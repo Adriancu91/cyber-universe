@@ -118,6 +118,14 @@ pub trait Host: core::any::Any {
     fn load_module(&mut self, _specifier: &str, _referrer: &str) -> Option<(String, String)> {
         None
     }
+    /// `import.meta.url` of a module; `None` = it has none.
+    fn module_url(&mut self, _module: &str) -> Option<String> {
+        None
+    }
+    /// `import.meta.resolve(specifier)` in the module `referrer`; `None` = the specifier is not valid.
+    fn resolve_module(&mut self, _specifier: &str, _referrer: &str) -> Option<String> {
+        None
+    }
     /// The bytes of the module named `specifier` (`with { type: "bytes" }`), like `load_module`.
     fn load_module_bytes(&mut self, _specifier: &str, _referrer: &str) -> Option<(String, alloc::vec::Vec<u8>)> {
         None
@@ -278,13 +286,28 @@ impl<H: Host> Engine<H> {
     }
 
     /// Runs the prelude here: its function is called with `make_realm` and `args`. `make_realm.checkpoint()` empties
-    /// the job queue at once. `make_realm(...more)` makes a new
+    /// the job queue at once; `make_realm.script(text, global)` runs a Script in the realm of `global`;
+    /// `make_realm.release(global)` says that this realm is not needed any more; the others are tools for the
+    /// prelude: see `vm::unused`, `enumerable`, `mix`, `brand`, `state`, `branded`. `make_realm(...more)` makes a new
     /// realm, runs the prelude there as `f(make_realm, ...more)` and returns what that returns.
     pub fn run_prelude(&mut self, args: &[HostValue]) -> Result<HostValue, JsError> {
         let maker = value::Value::Obj(self.vm.make_native("", 0, vm::make_realm, false));
-        let check = self.vm.make_native("checkpoint", 0, vm::checkpoint, false);
-        if let value::Value::Obj(m) = &maker {
-            let _ = self.vm.define_own_property(*m, value::PropKey::from_str("checkpoint"), object::Desc::data(value::Value::Obj(check), false, false, false));
+        let tools: [(&str, u32, vm::NativeTool); 9] = [
+            ("checkpoint", 0, vm::checkpoint),
+            ("script", 2, vm::nested_script),
+            ("release", 1, vm::release),
+            ("unused", 3, vm::unused),
+            ("enumerable", 1, vm::enumerable),
+            ("mix", 2, vm::mix),
+            ("brand", 2, vm::brand),
+            ("state", 1, vm::state),
+            ("branded", 1, vm::branded),
+        ];
+        for (name, length, f) in tools {
+            let f = self.vm.make_native(name, length, f, false);
+            if let value::Value::Obj(m) = &maker {
+                let _ = self.vm.define_own_property(*m, value::PropKey::from_str(name), object::Desc::data(value::Value::Obj(f), false, false, false));
+            }
         }
         let mut a = alloc::vec![maker];
         for v in args {

@@ -207,7 +207,7 @@ function keyDefault(s, self, key) {
   if (data !== null && max >= 0 && next.length > max) return;
   if (!dispatch(s, self, inputEvent(InputEvent, 'beforeinput', { bubbles: true, cancelable: true, composed: true, inputType: kind, data }))) return;
   if (s.typedFrom === undefined) s.typedFrom = value;
-  s.value = next; s.typed = true; s.selection = [at, at];
+  s.value = next; s.typed = true; s.selection = [at, at]; showField(s);
   dispatch(s, self, inputEvent(InputEvent, 'input', { bubbles: true, composed: true, inputType: kind, data }));
 }
 /** `change` comes once, when the user leaves the field. */
@@ -228,9 +228,11 @@ function moveFocus(step) {
 
 /** What the page does now comes from the user. */
 const byUser = (f) => (...a) => { X.byUser = X.everByUser = true; try { return f(...a); } finally { X.byUser = false; } };
-hOn('mouse', byUser((type, node, x, y, button) => inputMouse(type, wrap(node), x, y, button)));
-hOn('touch', byUser((type, node, x, y, id) => inputTouch(type, wrap(node), x, y, id)));
-hOn('wheel', (node, x, y, dx, dy) => inputWheel(wrap(node), x, y, dx, dy));
-hOn('key', byUser(inputKey));
-// Only for our test runner: the same input, asked for by a test page.
-hOn('testInput', () => { oDefine(win, '__intrare', { value: { mouse: inputMouse, touch: inputTouch, wheel: inputWheel, key: inputKey } }); });
+if (!frame) {
+  hOn('mouse', byUser((type, node, x, y, button) => inputMouse(type, wrap(node), x, y, button)));
+  hOn('touch', byUser((type, node, x, y, id) => inputTouch(type, wrap(node), x, y, id)));
+  hOn('wheel', (node, x, y, dx, dy) => inputWheel(wrap(node), x, y, dx, dy));
+  hOn('key', byUser(inputKey));
+  // Only for our test runner: the same input, asked for by a test page.
+  hOn('testInput', () => { oDefine(win, '__intrare', { value: { mouse: inputMouse, touch: inputTouch, wheel: inputWheel, key: inputKey } }); });
+}

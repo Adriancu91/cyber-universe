@@ -17,6 +17,8 @@ use alloc::vec::Vec;
 pub struct EnvId(pub u32);
 
 pub type PrivateName = SymId;
+/// A function of the engine that the host's prelude may use (`Engine::run_prelude`).
+pub type NativeTool = NativeFn;
 
 /// `CallEval` flag: the call is in tail position.
 pub const TAIL_EVAL: u32 = 1 << 30;
@@ -395,8 +397,17 @@ pub struct Vm {
     pub cur_realm: u32,
     /// Every realm's state when more than one exists (the running one's entry is a placeholder).
     pub realms: Vec<RealmState>,
+    /// The realm made last.
+    pub last_realm: u32,
     /// The [[Realm]] of functions made in realms other than 0.
-    pub fn_realms: BTreeMap<u32, u32>,
+    /// (By object id; shorter than `objects` while there is one realm.)
+    pub fn_realms: Vec<u16>,
+    /// Realms the host does not need any more (`release_realm`): they go when nothing of them is in use.
+    released: Vec<u32>,
+    /// How many since the last collection.
+    released_now: u32,
+    /// Places in `realms` left by them.
+    free_realms: Vec<u32>,
 }
 
 pub type Res<T> = Result<T, Value>;
@@ -505,7 +516,11 @@ impl Vm {
             regexp_statics: Default::default(),
             cur_realm: 0,
             realms: Vec::new(),
-            fn_realms: BTreeMap::new(),
+            last_realm: 0,
+            fn_realms: Vec::new(),
+            released: Vec::new(),
+            released_now: 0,
+            free_realms: Vec::new(),
         };
         vm.global_env = vm.alloc_env(None, 0, NO_SCOPE);
         crate::builtins::setup(&mut vm);
@@ -540,7 +555,11 @@ impl Vm {
             ObjId((self.objects.len() - 1) as u32)
         };
         if callable {
-            self.fn_realms.insert(id.0, self.cur_realm);
+            let k = id.0 as usize;
+            if self.fn_realms.len() <= k {
+                self.fn_realms.resize(self.objects.len().max(k + 1), 0);
+            }
+            self.fn_realms[k] = self.cur_realm as u16;
         }
         id
     }
@@ -577,7 +596,7 @@ impl Vm {
                 Kind::Bound { target, .. } => cur = *target,
                 Kind::Proxy { target: Some(t), .. } => cur = *t,
                 Kind::Proxy { .. } => return self.cur_realm,
-                _ => return self.fn_realms.get(&cur.0).copied().unwrap_or(0),
+                _ => return self.fn_realms.get(cur.0 as usize).copied().unwrap_or(0) as u32,
             }
         }
         self.cur_realm
@@ -591,7 +610,7 @@ impl Vm {
                 Kind::Bound { target, .. } => cur = *target,
                 Kind::Proxy { target: Some(t), .. } => cur = *t,
                 Kind::Proxy { .. } => return self.type_error("Cannot get the realm of a revoked proxy"),
-                _ => return Ok(if self.realms.is_empty() { 0 } else { self.fn_realms.get(&cur.0).copied().unwrap_or(0) }),
+                _ => return Ok(if self.realms.is_empty() { 0 } else { self.fn_realms.get(cur.0 as usize).copied().unwrap_or(0) as u32 }),
             }
         }
         Ok(self.cur_realm)
@@ -640,8 +659,18 @@ impl Vm {
             self.realms.push(RealmState { intr: Intrinsics::default(), global: self.global, global_env: self.global_env, global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() });
         }
         let genv = self.alloc_env(None, 0, NO_SCOPE);
-        self.realms.push(RealmState { intr: Intrinsics::default(), global: self.global, global_env: genv, global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() });
-        let id = (self.realms.len() - 1) as u32;
+        let st = RealmState { intr: Intrinsics::default(), global: self.global, global_env: genv, global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() };
+        let id = match self.free_realms.pop() {
+            Some(k) => {
+                self.realms[k as usize] = st;
+                k
+            }
+            None => {
+                self.realms.push(st);
+                (self.realms.len() - 1) as u32
+            }
+        };
+        self.last_realm = id;
         let saved = self.cur_realm;
         let dda = self.htmldda;
         self.switch_realm(id);
@@ -3460,7 +3489,7 @@ impl Vm {
             if self.fatal.is_some() {
                 return Err(Value::Empty);
             }
-            if self.allocs_since_gc > self.gc_after && self.native_depth <= 1 {
+            if (self.allocs_since_gc > self.gc_after || self.released_now > 24) && self.native_depth <= 1 {
                 self.gc();
             }
             let fi = self.frames.len().wrapping_sub(1);
@@ -6415,7 +6444,7 @@ impl Vm {
         let Some(at) = f.stack.len().checked_sub(below) else { return Ok(false) };
         let Some(Value::Obj(fo)) = f.stack.get(at) else { return Ok(false) };
         let fo = *fo;
-        if !self.realms.is_empty() && self.fn_realms.get(&fo.0).copied().unwrap_or(0) != self.cur_realm {
+        if !self.realms.is_empty() && self.fn_realms.get(fo.0 as usize).copied().unwrap_or(0) as u32 != self.cur_realm {
             return Ok(false);
         }
         let Some(Some(Object { kind: Kind::Function(c), .. })) = self.objects.get(fo.0 as usize) else { return Ok(false) };
@@ -6560,9 +6589,14 @@ impl Vm {
 
     // ------------------------------------------------------------------ garbage collector
 
-    /// Mark and sweep over objects and environments. Roots: global, intrinsics, frames, global lexicals.
-    pub fn gc(&mut self) {
-        self.allocs_since_gc = 0;
+    /// Is a released realm still in use? (Valid while the marks are set.) Its code needs it; plain objects do not.
+    fn realm_alive(&self, r: u32) -> bool {
+        r == self.cur_realm || self.fn_realms.iter().zip(&self.objects).any(|(k, o)| *k as u32 == r && o.as_ref().is_some_and(|o| o.mark))
+    }
+
+    /// Marks everything in use. `groups`: objects that keep each other alive, but are not in use by themselves (the
+    /// nodes of a tree that is not in the page); those found in use are emptied here.
+    fn mark(&mut self, groups: &mut [Vec<ObjId>]) {
         let mut vals: Vec<Value> = Vec::new();
         let mut envs: Vec<EnvId> = Vec::new();
         vals.push(Value::Obj(self.global));
@@ -6578,7 +6612,7 @@ impl Vm {
         }
         vals.extend(self.roots.iter().cloned());
         vals.extend(self.last_thrown.iter().cloned());
-        for m in &self.modules {
+        for m in self.modules.iter().filter(|m| !self.released.contains(&m.realm)) {
             m.trace(&mut vals, &mut envs);
         }
         for (_, o) in &self.template_cache {
@@ -6598,20 +6632,47 @@ impl Vm {
             vals.push(Value::Obj(*a));
             vals.push(Value::Obj(*b));
         }
-        for (k, st) in self.realms.iter().enumerate() {
-            if k as u32 == self.cur_realm {
-                continue;
-            }
-            vals.push(Value::Obj(st.global));
-            envs.push(st.global_env);
-            vals.extend(Self::intrinsic_list(&st.intr).into_iter().flatten().map(Value::Obj));
-            for (v, _) in st.global_lex.values() {
-                vals.push(v.clone());
-            }
-            for (_, o) in &st.template_cache {
-                vals.push(Value::Obj(*o));
+        for k in 0..self.realms.len() as u32 {
+            if k != self.cur_realm && !self.released.contains(&k) {
+                self.realm_roots(k, &mut vals, &mut envs);
             }
         }
+        let mut waiting: Vec<u32> = self.released.iter().copied().filter(|r| *r != self.cur_realm).collect();
+        loop {
+            self.drain_marks(&mut vals, &mut envs);
+            if let Some(i) = waiting.iter().position(|r| self.realm_alive(*r)) {
+                let r = waiting.remove(i);
+                self.realm_roots(r, &mut vals, &mut envs);
+                for m in self.modules.iter().filter(|m| m.realm == r) {
+                    m.trace(&mut vals, &mut envs);
+                }
+            }
+            for g in groups.iter_mut() {
+                if g.iter().any(|o| self.objects.get(o.0 as usize).is_some_and(|x| x.as_ref().is_some_and(|x| x.mark))) {
+                    vals.extend(g.drain(..).map(Value::Obj));
+                }
+            }
+            if vals.is_empty() && envs.is_empty() {
+                return;
+            }
+        }
+    }
+
+    /// What a realm that is not running now holds.
+    fn realm_roots(&self, k: u32, vals: &mut Vec<Value>, envs: &mut Vec<EnvId>) {
+        let Some(st) = self.realms.get(k as usize) else { return };
+        vals.push(Value::Obj(st.global));
+        envs.push(st.global_env);
+        vals.extend(Self::intrinsic_list(&st.intr).into_iter().flatten().map(Value::Obj));
+        for (v, _) in st.global_lex.values() {
+            vals.push(v.clone());
+        }
+        for (_, o) in &st.template_cache {
+            vals.push(Value::Obj(*o));
+        }
+    }
+
+    fn drain_marks(&mut self, vals: &mut Vec<Value>, envs: &mut Vec<EnvId>) {
         loop {
             if let Some(v) = vals.pop() {
                 if let Value::Obj(o) = v {
@@ -6622,7 +6683,7 @@ impl Vm {
                     obj.mark = true;
                     let obj = &self.objects[o.0 as usize];
                     if let Some(obj) = obj {
-                        trace_object(obj, &mut vals, &mut envs);
+                        trace_object(obj, vals, envs);
                     }
                 }
                 continue;
@@ -6645,14 +6706,81 @@ impl Vm {
             }
             break;
         }
+    }
+
+    /// The host does not need the realm of this global object any more: when nothing of it is in use, it goes.
+    pub fn release_realm(&mut self, global: ObjId) {
+        if let Some(r) = self.realm_of_global(global) {
+            if r != 0 && !self.released.contains(&r) {
+                self.released.push(r);
+                self.released_now += 1;
+            }
+        }
+    }
+
+    /// Which groups of objects (elements of the array `list`, by index) are used by nobody? `list` itself does not
+    /// count as a user of them. Does not free anything.
+    fn unused_groups(&mut self, list: ObjId, groups: &[Vec<usize>]) -> Vec<bool> {
+        let mut taken: Vec<(usize, Value)> = Vec::new();
+        let mut ids: Vec<Vec<ObjId>> = Vec::new();
+        if let Some(Kind::Array(v)) = self.obj_mut(list).map(|o| &mut o.kind) {
+            for g in groups {
+                let mut here = Vec::new();
+                for &i in g {
+                    if let Some(x @ Value::Obj(_)) = v.get_mut(i) {
+                        let old = core::mem::replace(x, Value::Undefined);
+                        here.extend(slot_obj(&old));
+                        taken.push((i, old));
+                    }
+                }
+                ids.push(here);
+            }
+        }
+        let empty: Vec<bool> = ids.iter().map(Vec::is_empty).collect();
+        self.mark(&mut ids);
+        for o in self.objects.iter_mut().flatten() {
+            o.mark = false;
+        }
+        for e in self.envs.iter_mut().flatten() {
+            e.mark = false;
+        }
+        if let Some(Kind::Array(v)) = self.obj_mut(list).map(|o| &mut o.kind) {
+            for (i, x) in taken {
+                if let Some(slot) = v.get_mut(i) {
+                    *slot = x;
+                }
+            }
+        }
+        ids.iter().zip(empty).map(|(g, e)| e || !g.is_empty()).collect()
+    }
+
+    /// Mark and sweep over objects and environments. Roots: global, intrinsics, frames, global lexicals.
+    pub fn gc(&mut self) {
+        self.allocs_since_gc = 0;
+        self.released_now = 0;
+        self.mark(&mut []);
+        // Released realms of which nothing was reached.
+        for r in core::mem::take(&mut self.released) {
+            if self.realm_alive(r) {
+                self.released.push(r);
+                continue;
+            }
+            if let Some(st) = self.realms.get_mut(r as usize) {
+                *st = RealmState { intr: Intrinsics::default(), global: ObjId(u32::MAX), global_env: EnvId(u32::MAX), global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() };
+                self.free_realms.push(r);
+                for m in self.modules.iter_mut().filter(|m| m.realm == r) {
+                    m.clear();
+                }
+            }
+        }
         for (i, slot) in self.objects.iter_mut().enumerate() {
             match slot {
                 Some(o) if o.mark => o.mark = false,
                 Some(_) => {
                     *slot = None;
                     self.free_objects.push(i as u32);
-                    if !self.fn_realms.is_empty() {
-                        self.fn_realms.remove(&(i as u32));
+                    if let Some(r) = self.fn_realms.get_mut(i) {
+                        *r = 0;
                     }
                 }
                 None => {}
@@ -6738,10 +6866,10 @@ fn same_value_static(a: &Value, b: &Value) -> bool {
 
 
 /// `checkpoint()`: "perform a microtask checkpoint" in the middle of the host's own script, for example between
-/// two listeners of an event. Does nothing while the queue is already being emptied.
+/// two listeners of an event. Gives back false and does nothing while the queue is already being emptied.
 pub fn checkpoint(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
     if vm.in_jobs {
-        return Ok(Value::Undefined);
+        return Ok(Value::Bool(false));
     }
     vm.in_jobs = true;
     let depth = vm.native_depth;
@@ -6749,7 +6877,7 @@ pub fn checkpoint(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Re
     if depth == 2 {
         vm.native_depth = 0;
     }
-    let mut r = Ok(Value::Undefined);
+    let mut r = Ok(Value::Bool(true));
     while let Some(job) = vm.next_job() {
         if vm.charge().is_err() || (crate::promise::run_job(vm, job).is_err() && vm.fatal.is_some()) {
             r = Err(Value::Empty);
@@ -6761,9 +6889,119 @@ pub fn checkpoint(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Re
     r
 }
 
+/// `script(text, global)`: runs a Script in the realm of that global object (`importScripts`).
+pub fn nested_script(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let src = vm.to_string(args.first().unwrap_or(&Value::Undefined))?;
+    let saved = vm.cur_realm;
+    if let Some(r) = args.get(1).and_then(slot_obj).and_then(|g| vm.realm_of_global(g)) {
+        vm.switch_realm(r);
+    }
+    let r = vm.eval_script_text(src.units());
+    vm.switch_realm(saved);
+    r
+}
+
+/// `enumerable(class)`: what Web IDL wants of the members of an interface, on the class and on its prototype.
+pub fn enumerable(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if let Some(c) = args.first().and_then(slot_obj) {
+        let key = vm.key("prototype");
+        let proto = vm.obj(c).props.get(&key).and_then(|p| if let crate::object::Slot::Data(v) = &p.slot { slot_obj(v) } else { None });
+        for o in [Some(c), proto].into_iter().flatten() {
+            if let Some(o) = vm.obj_mut(o) {
+                o.props.make_enumerable(&["constructor", "prototype", "length", "name"]);
+            }
+        }
+    }
+    Ok(Value::Undefined)
+}
+
+/// The private name under which the host's own script keeps the state of its objects: symbol 0 is a well-known one, so
+/// no script can make a private name equal to it.
+const BRAND: PrivateName = SymId(0);
+
+/// `brand(object, state)`: gives an object (a proxy too) its hidden state, once.
+pub fn brand(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let (Some(Value::Obj(o)), Some(state)) = (args.first(), args.get(1)) else { return vm.type_error("not an object") };
+    let o = *o;
+    if vm.obj(o).private.iter().any(|(n, _)| *n == BRAND) {
+        return vm.type_error("The object already has a state");
+    }
+    if let Some(obj) = vm.obj_mut(o) {
+        // First, where it is found at once.
+        obj.private.insert(0, (BRAND, Slot::Data(state.clone())));
+    }
+    Ok(Value::Obj(o))
+}
+
+/// `state(object)`: the hidden state; a TypeError when there is none.
+pub fn state(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if let Some(Value::Obj(o)) = args.first() {
+        if let Some((BRAND, Slot::Data(v))) = vm.obj(*o).private.first() {
+            return Ok(v.clone());
+        }
+    }
+    vm.type_error("Illegal invocation")
+}
+
+/// `branded(value)`: is it an object with a hidden state?
+pub fn branded(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    Ok(Value::Bool(matches!(args.first(), Some(Value::Obj(o)) if matches!(vm.obj(*o).private.first(), Some((BRAND, _))))))
+}
+
+/// `mix(target, source)`: gives `target` all own properties of `source`, as they are.
+pub fn mix(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if let (Some(to), Some(from)) = (args.first().and_then(slot_obj), args.get(1).and_then(slot_obj)) {
+        for k in vm.own_keys(from)? {
+            if let Some(d) = vm.get_own_property(from, &k) {
+                vm.define_own_property(to, k, d)?;
+            }
+        }
+    }
+    Ok(Value::Undefined)
+}
+
+/// `release(global)`: see `release_realm`.
+pub fn release(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if let Some(g) = args.first().and_then(slot_obj) {
+        vm.release_realm(g);
+    }
+    Ok(Value::Undefined)
+}
+
+/// `unused(list, indexes, groups)`: `list[indexes[i]]` belongs to group `groups[i]` (0, 1, 2 …); gives back the numbers
+/// of the groups that only `list` still holds, or undefined when this cannot be found out now.
+pub fn unused(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    // Deeper, native code may hold values that the marking does not see.
+    if vm.native_depth > 2 || vm.in_jobs {
+        return Ok(Value::Undefined);
+    }
+    let numbers = |vm: &Vm, i: usize| -> Vec<usize> {
+        match args.get(i).and_then(slot_obj).map(|o| &vm.obj(o).kind) {
+            Some(Kind::Array(v)) => v.iter().map(|x| if let Value::Num(n) = x { *n as usize } else { 0 }).collect(),
+            _ => Vec::new(),
+        }
+    };
+    let (Some(list), at, of) = (args.first().and_then(slot_obj), numbers(vm, 1), numbers(vm, 2)) else { return Ok(Value::Undefined) };
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for (i, g) in at.into_iter().zip(of) {
+        if g > 100_000_000 {
+            return Ok(Value::Undefined);
+        }
+        if groups.len() <= g {
+            groups.resize(g + 1, Vec::new());
+        }
+        groups[g].push(i);
+    }
+    let dead: Vec<Value> = vm.unused_groups(list, &groups).into_iter().enumerate().filter(|(_, d)| *d).map(|(k, _)| Value::Num(k as f64)).collect();
+    Ok(Value::Obj(vm.new_array(dead)))
+}
+
+/// Realms that may be in use at the same time.
+const MAX_REALMS: usize = 128;
+
 /// `make_realm(...args)` (see `Engine::run_prelude`).
 pub fn make_realm(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
-    if vm.realms.len() > 64 {
+    if vm.realms.len() > MAX_REALMS && vm.free_realms.is_empty() {
         return vm.throw("RangeError", "Too many realms");
     }
     let mut a = vec![vm.current_native.map_or(Value::Undefined, Value::Obj)];

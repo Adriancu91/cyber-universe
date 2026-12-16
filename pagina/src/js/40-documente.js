@@ -94,6 +94,7 @@ class Document extends Node {
     if (n.k === ATTRIBUTE) { if (n.el) dropAttr(n.el, n.ns, n.local); n.doc = this; return node; }
     if (n.k === FRAGMENT && n.templateHost) return node;
     adoptInto(n, s.id);
+    if (X.backup.length) settleReactions();
     return node;
   }
   createAttribute(name) {
@@ -471,6 +472,28 @@ const JS_TYPES = new Set(['', 'text/javascript', 'application/javascript', 'appl
   'text/javascript1.1', 'text/javascript1.2', 'text/javascript1.3', 'text/javascript1.4', 'text/javascript1.5', 'text/jscript', 'text/livescript', 'text/x-ecmascript', 'text/x-javascript']);
 /** A document of no site (a sandboxed frame) has no cookies to read. */
 function cookieDocument(x) { const d = D(x); if (d.view && d.sandbox && !d.sandbox.has('allow-same-origin')) fail('SecurityError', 'This document has no cookies'); return d; }
+/** HTML 8.1.6.2 "parse an import map string"; the rules are kept by the bridge (importmap.rs). */
+function addImportMap(text, base) {
+  const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v), m = JSON.parse(text);
+  if (!isMap(m)) throw new TypeError('An import map is an object');
+  for (const k of ['imports', 'scopes', 'integrity']) if (m[k] !== undefined && !isMap(m[k])) throw new TypeError(`"${k}" of an import map is an object`);
+  const rules = [], names = (scope, l) => {
+    for (const k of Object.keys(l)) {
+      if (k === '') { hLog('Import map: an empty name'); continue; }
+      let u = typeof l[k] === 'string' ? hLike(l[k], base) : null;
+      if (u !== null && k.endsWith('/') && !u.endsWith('/')) u = null;
+      if (u === null) hLog(`Import map: no good address for "${k}"`);
+      rules.push([scope, hLike(k, base) ?? k, u]);
+    }
+  };
+  names('', m.imports ?? {});
+  for (const k of Object.keys(m.scopes ?? {})) {
+    if (!isMap(m.scopes[k])) throw new TypeError('A scope of an import map is an object');
+    const u = hUrlParse(k, base);
+    if (u === null) hLog(`Import map: no good address for "${k}"`); else names(u[HREF], m.scopes[k]);
+  }
+  for (const r of rules) hImportRule(...r);
+}
 /** HTML "prepare the script element": may it run? */
 function prepareScript(s) {
   if (s.started || (s.ns !== HTML && s.ns !== SVG)) return false;
@@ -479,6 +502,14 @@ function prepareScript(s) {
   if (!connected(s)) return false;
   const type = hAttr(s.id, 'type'), language = hAttr(s.id, 'language');
   const t = type !== null ? lower(type.trim()) : language ? `text/${lower(language)}` : '';
+  if (type !== null && lower(type) === 'importmap') {
+    const d = docState(s);
+    if (!d.view || !allows(d, 'allow-scripts')) return false;
+    s.started = true;
+    if (src !== null) { addTimer(() => dispatch(s, s.self, makeEvent(Event, 'error')), 0, false, []); return false; }
+    try { addImportMap(text, baseUrl(d)); } catch (x) { reportException(x, d.view); }
+    return false;
+  }
   if (t !== 'module' && !JS_TYPES.has(t)) return false;
   const doc = docState(s);
   if (!doc.view || !allows(doc, 'allow-scripts')) return false;

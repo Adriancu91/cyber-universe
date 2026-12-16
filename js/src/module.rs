@@ -270,6 +270,8 @@ fn resolve_export(mods: &[ModInst], m: usize, name: &str, set: &mut Vec<(usize, 
 
 /// A loaded module: its record, compiled body (a suspended generator), environment and state.
 pub struct ModInst {
+    /// Every realm has modules of its own.
+    pub realm: u32,
     pub rec: ModuleRecord,
     pub prog: Option<Program>,
     pub json_text: Option<String>,
@@ -305,6 +307,10 @@ pub struct ModInst {
 }
 
 impl ModInst {
+    /// Its realm is gone: nothing of it is needed, only its place.
+    pub fn clear(&mut self) {
+        *self = ModInst { status: 4, fetched: true, realm: u32::MAX, ..new_inst(ModuleRecord::default(), None, None) };
+    }
     pub fn trace(&self, out: &mut Vec<Value>, envs: &mut Vec<EnvId>) {
         out.push(self.body.clone());
         out.push(self.error.clone());
@@ -332,6 +338,7 @@ fn syntax_err(vm: &mut Vm, msg: &str) -> Value {
 
 fn new_inst(rec: ModuleRecord, prog: Option<Program>, json_text: Option<String>) -> ModInst {
     ModInst {
+        realm: 0,
         rec,
         prog,
         json_text,
@@ -358,6 +365,12 @@ fn new_inst(rec: ModuleRecord, prog: Option<Program>, json_text: Option<String>)
 
 /// Finds or loads module `specifier` (as JSON or not) requested from `referrer`; returns its index.
 fn fetch_one(vm: &mut Vm, specifier: &str, referrer: &str, json: u8) -> Res<usize> {
+    // Already here: no need to ask the host for its text again.
+    if let Some(name) = vm.host.resolve_module(specifier, referrer) {
+        if let Some(k) = vm.modules.iter().position(|m| m.realm == vm.cur_realm && m.rec.name == name && m.rec.json == json) {
+            return Ok(k);
+        }
+    }
     let mut bytes = Vec::new();
     let loaded = if json == 3 {
         vm.host.load_module_bytes(specifier, referrer).map(|(name, data)| {
@@ -370,13 +383,14 @@ fn fetch_one(vm: &mut Vm, specifier: &str, referrer: &str, json: u8) -> Res<usiz
     let Some((resolved, source)) = loaded else {
         if json == 0 {
             if let Some((resolved, class)) = vm.host.load_module_source(specifier, referrer) {
-                if let Some(k) = vm.modules.iter().position(|m| m.rec.name == resolved && m.rec.json == 4) {
+                if let Some(k) = vm.modules.iter().position(|m| m.realm == vm.cur_realm && m.rec.name == resolved && m.rec.json == 4) {
                     return Ok(k);
                 }
                 let src = crate::builtins::new_module_source(vm, &class)?;
                 let mut i = new_inst(ModuleRecord { name: resolved, json: 4, ..ModuleRecord::default() }, None, Some(String::new()));
                 i.fetched = true;
                 i.source = Some(src);
+                i.realm = vm.cur_realm;
                 vm.modules.push(i);
                 return Ok(vm.modules.len() - 1);
             }
@@ -384,10 +398,10 @@ fn fetch_one(vm: &mut Vm, specifier: &str, referrer: &str, json: u8) -> Res<usiz
         let e = vm.make_error("TypeError", &alloc::format!("Cannot find module '{specifier}'"));
         return Err(e);
     };
-    if let Some(k) = vm.modules.iter().position(|m| m.rec.name == resolved && m.rec.json == json) {
+    if let Some(k) = vm.modules.iter().position(|m| m.realm == vm.cur_realm && m.rec.name == resolved && m.rec.json == json) {
         return Ok(k);
     }
-    let inst = if json != 0 {
+    let mut inst = if json != 0 {
         if json == 1 && !crate::json_check::is_valid_json(&source) {
             return Err(syntax_err(vm, "invalid JSON module"));
         }
@@ -411,6 +425,7 @@ fn fetch_one(vm: &mut Vm, specifier: &str, referrer: &str, json: u8) -> Res<usiz
     if vm.modules.len() > 10_000 {
         return vm.fatal(JsError::OutOfMemory);
     }
+    inst.realm = vm.cur_realm;
     vm.modules.push(inst);
     Ok(vm.modules.len() - 1)
 }
@@ -1003,7 +1018,8 @@ pub fn run_root(vm: &mut Vm, name: &str, prog: Program) -> Res<()> {
         Err(JsError::Thrown { message, .. }) => return Err(syntax_err(vm, &message)),
         Err(e) => return vm.fatal(e),
     };
-    vm.modules.push(new_inst(rec, Some(prog), None));
+    let realm = vm.cur_realm;
+    vm.modules.push(ModInst { realm, ..new_inst(rec, Some(prog), None) });
     let root = vm.modules.len() - 1;
     fetch_graph(vm, root)?;
     link(vm, root)?;
@@ -1019,13 +1035,38 @@ pub fn import_namespace(vm: &mut Vm, specifier: &str, referrer: &str) -> Res<Obj
     namespace(vm, m)
 }
 
-/// `import.meta` of module `m` (created on first use, with no properties).
+/// `import.meta.resolve(specifier)`; the address of its module is the function's data.
+fn meta_resolve(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let spec = vm.to_string(args.first().unwrap_or(&Value::Undefined))?.to_rust();
+    let base = match vm.current_native.map(|f| &vm.obj(f).kind) {
+        Some(Kind::Native { data: Value::Str(b), .. }) => b.to_rust(),
+        _ => String::new(),
+    };
+    match vm.host.resolve_module(&spec, &base) {
+        Some(u) => Ok(Value::str(&u)),
+        None => vm.type_error("The specifier of the module is not valid"),
+    }
+}
+
+/// `import.meta` of module `m` (created on first use; `url` and `resolve` only when the host knows addresses).
 pub fn import_meta(vm: &mut Vm, m: u32) -> Value {
     let m = m as usize;
     if let Some(o) = vm.modules.get(m).and_then(|x| x.meta) {
         return Value::Obj(o);
     }
     let o = vm.alloc(Object::new(None, Kind::Ordinary));
+    let name = vm.modules.get(m).map(|x| x.rec.name.clone()).unwrap_or_default();
+    if let Some(url) = vm.host.module_url(&name) {
+        let f = vm.make_native("resolve", 1, meta_resolve, false);
+        if let Some(obj) = vm.obj_mut(f) {
+            if let Kind::Native { data, .. } = &mut obj.kind {
+                *data = Value::str(&url);
+            }
+        }
+        for (k, v) in [("url", Value::str(&url)), ("resolve", Value::Obj(f))] {
+            let _ = vm.define_own_property(o, PropKey::from_str(k), crate::object::Desc::data(v, true, true, true));
+        }
+    }
     if let Some(x) = vm.modules.get_mut(m) {
         x.meta = Some(o);
     }

@@ -108,16 +108,17 @@ class MessagePort extends EventTarget {
   postMessage(message, options = undefined) {
     if (arguments.length < 1) few(1, arguments.length);
     const s = S(this);
-    if (Array.isArray(options) && options.includes(this)) fail('DataCloneError', 'A port cannot send itself');
-    const { data, ports } = cloneMessage(message, options), to = s.other;
-    if (!to) return;
-    to.queue.push({ data, ports });
-    portWork(to);
+    if ((Array.isArray(options) ? options : options?.transfer)?.includes?.(this)) fail('DataCloneError', 'A port cannot send itself');
+    const to = s.other, m = cloneMessage(message, options);
+    // A port sent through itself or through its pair takes the message nowhere.
+    if (!to || m.ports.some((c) => c.from === to.self)) return;
+    s.other.queue.push(m);
+    portWork(s.other);
   }
-  start() { const s = S(this); s.started = true; portWork(s); }
+  start() { const s = S(this); if (s.away) return; s.started = true; portWork(s); }
   close() { const s = S(this); if (s.other) { s.other.other = null; s.other = null; } }
 }
-handlerAccessors(MessagePort.prototype, ['message', 'messageerror', 'close']);
+handlerAccessors(MessagePort.prototype, ['message', 'messageerror']);
 {
   // Setting onmessage also starts the port.
   const d = oGetDesc(MessagePort.prototype, 'onmessage'), set = d.set;
@@ -125,23 +126,26 @@ handlerAccessors(MessagePort.prototype, ['message', 'messageerror', 'close']);
   oDefine(MessagePort.prototype, 'onmessage', d);
 }
 idl(MessagePort);
-function portWork(s) {
+const portWork = (s) => s.work?.();
+/** One task for each message, in the window of the port. */
+function portTask(s) {
   if (!s.started || s.working || s.queue.length === 0) return;
   s.working = true;
   addTimer(() => {
     s.working = false;
     const m = s.queue.shift();
-    if (m) dispatch(s, s.self, makeEvent(MessageEvent, 'message', { data: m.data, ports: m.ports }));
-    portWork(s);
+    if (m) { const { data, ports, failed } = receiveMessage(m); dispatch(s, s.self, messageEvent(failed ? 'messageerror' : 'message', { data, ports })); }
+    portTask(s);
   }, 0, false, []);
 }
-const newPort = () => { const o = oCreate(MessagePort.prototype); return brand(o, { port: true, listeners: null, self: o, queue: [], started: false, working: false, other: null }); };
+const newPort = () => { const o = oCreate(MessagePort.prototype); const s = { port: true, listeners: null, self: o, queue: [], started: false, working: false, away: false, other: null, work: () => portTask(s) }; return brand(o, s); };
 class MessageChannel {
   constructor() { const a = newPort(), b = newPort(); S(a).other = S(b); S(b).other = S(a); brand(this, { a, b }); }
   get port1() { return S(this).a; }
   get port2() { return S(this).b; }
 }
 idl(MessageChannel);
+S(win).api.broadcast = (c, value, origin) => { const { data, failed } = receiveMessage({ data: value, ports: [] }); dispatch(c, c.self, messageEvent(failed ? 'messageerror' : 'message', { data, origin })); };
 class BroadcastChannel extends EventTarget {
   constructor(name) { if (arguments.length < 1) few(1, arguments.length); super(); const s = S(this); Object.assign(s, { name: str(name), self: this, open: true, window: win, origin: originOf(S(document)) }); X.channels.push(s); }
   get name() { return S(this).name; }
@@ -151,7 +155,7 @@ class BroadcastChannel extends EventTarget {
     if (!s.open) fail('InvalidStateError', 'The channel is closed');
     const data = structuredClone(message), origin = originText(S(document));
     X.channels = X.channels.filter((c) => c.open && !S(c.window).dead);
-    for (const c of X.channels) if (c !== s && c.name === s.name && c.origin === s.origin) addTimer(() => { if (c.open && !S(c.window).dead) dispatch(c, c.self, S(c.window).api.event('MessageEvent', 'message', { data, origin })); }, 0, false, []);
+    for (const c of X.channels) if (c !== s && c.name === s.name && c.origin === s.origin) addTimer(() => { if (c.open && !S(c.window).dead) S(c.window).api.broadcast(c, data, origin); }, 0, false, []);
   }
   close() { S(this).open = false; }
 }

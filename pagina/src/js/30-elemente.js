@@ -55,7 +55,7 @@ function changeAttr(el, ns, prefix, local, value) {
   const old = hAttrNs(el.id, ns ?? '', local);
   if (X.observing) queueRecord('attributes', el, { attribute: local, attributeNs: ns, old });
   hSetAttr(el.id, ns ?? '', prefix ?? '', local, value);
-  X.version++;
+  X.version++; X.attrs++;
   attributeChanged(el, ns, local, old, value);
 }
 function dropAttr(el, ns, local) {
@@ -65,12 +65,13 @@ function dropAttr(el, ns, local) {
   const a = el.attrNodes?.get(attrKey(ns, local));
   if (a) { const s = S(a); s.value = old; s.doc = wrap(hOwner(el.id)); s.el = null; el.attrNodes.delete(attrKey(ns, local)); }
   hRemoveAttr(el.id, ns ?? '', local);
-  X.version++;
+  X.version++; X.attrs++;
   attributeChanged(el, ns, local, old, null);
 }
 function attributeChanged(el, ns, local, old, value) {
-  if (X.customElementsUsed && el.custom) reactAttribute(el, ns, local, old, value);
+  if (X.customElementsUsed && el.custom) { reactAttribute(el, ns, local, old, value); if (X.backup.length) settleReactions(); }
   if (ns !== null) return;
+  if (faces.size && (local === 'disabled' || local === 'form' || local === 'id')) X.facesDirty = true;
   if (local === 'slot' || local === 'name') slotsChanged(el, local);
   if (local.length > 2 && local.startsWith('on')) handlerAttribute(el, local.slice(2), value);
   if (local === 'style' && el.style && !el.styleWriting) el.style.map = null;
@@ -281,7 +282,8 @@ class Element extends Node {
   }
   attachShadow(init) {
     if (arguments.length < 1) few(1, arguments.length);
-    const s = E(this), d = dict(init), mode = str(d.mode);
+    const s = E(this), d = dict(init), mode = str(d.mode), def = customNames.get(s.is ?? s.local);
+    if (def?.noShadow) fail('NotSupportedError', 'The class of this element does not want a shadow root');
     if (mode !== 'open' && mode !== 'closed') throw new TypeError('mode must be "open" or "closed"');
     return attachShadow(s, { mode, delegatesFocus: !!d.delegatesFocus, slotAssignment: d.slotAssignment === undefined ? 'named' : str(d.slotAssignment), clonable: !!d.clonable, serializable: !!d.serializable });
   }
@@ -410,8 +412,8 @@ function insertAdjacent(s, where, node) {
 }
 /** The same arguments give the same live collection. */
 function cached(s, key, make) { return ((s.collections ??= new Map()).get(key)) ?? (s.collections.set(key, make()), s.collections.get(key)); }
-const byTagName = (s, name) => { const html = isHtmlDoc(s); return cached(s, `t${html}${name}`, () => collection(() => hByTag(s.id, name, null, false, html))); };
-const byTagNameNS = (s, ns, local) => cached(s, `n${ns ?? ''} ${local}`, () => collection(() => hByTag(s.id, local, ns === '*' ? null : ns ?? '', true)));
+const byTagName = (s, name) => { const html = isHtmlDoc(s); return cached(s, `t${html}${name}`, () => collection(() => hByTag(s.id, name, null, false, html), undefined, true)); };
+const byTagNameNS = (s, ns, local) => cached(s, `n${ns ?? ''} ${local}`, () => collection(() => hByTag(s.id, local, ns === '*' ? null : ns ?? '', true), undefined, true));
 const byClassName = (s, names) => cached(s, `c${names}`, () => collection(() => hByClass(s.id, names)));
 
 // ---- shadow roots and slots
@@ -619,7 +621,7 @@ class HTMLElement extends Element {
   get offsetHeight() { const r = hRects(E(this).id); return r.length ? Math.round(r[3]) : 0; }
   get offsetTop() { const r = hRects(E(this).id); return r.length ? Math.round(r[1] + hScroll(null)[1]) : 0; }
   get offsetLeft() { const r = hRects(E(this).id); return r.length ? Math.round(r[0] + hScroll(null)[0]) : 0; }
-  attachInternals() { fail('NotSupportedError', 'Not available yet'); }
+  attachInternals() { return attachInternals(E(this)); }
 }
 mixin([HTMLElement], commonElement);
 handlerAccessors(HTMLElement.prototype, GLOBAL_HANDLERS, (o, name) => {
@@ -631,24 +633,22 @@ handlerAccessors(HTMLElement.prototype, GLOBAL_HANDLERS, (o, name) => {
  * Reflected attributes (HTML 2.6.1): "name" text, "name?" yes/no, "name#" whole number, "name+" number ≥ 0, "name@" address,
  * "property=attribute" when they differ.
  */
-function reflect(X, spec) {
-  for (const item of spec.split(' ')) {
-    const m = /^(\w+)(?:=([\w-]+))?([?#+@]?)$/.exec(item);
-    if (!m) continue;
-    const prop = m[1], attr = m[2] ?? lower(m[1]);
-    const write = (o, v) => changeAttr(E(o), null, null, attr, v);
-    const read = (o) => hAttr(E(o).id, attr);
-    const d = {
-      '': { get() { return read(this) ?? ''; }, set(v) { write(this, str(v)); } },
-      '?': { get() { return read(this) !== null; }, set(v) { if (v) write(this, ''); else dropAttr(E(this), null, attr); } },
-      '#': { get() { const n = parseInt(read(this), 10); return Number.isNaN(n) ? 0 : n | 0; }, set(v) { write(this, `${v | 0}`); } },
-      '+': { get() { const n = parseInt(read(this), 10); return Number.isNaN(n) || n < 0 ? 0 : n | 0; }, set(v) { write(this, `${v >>> 0}`); } },
-      '@': { get() { const v = read(this); return v === null ? '' : hResolve(v, baseUrl(docState(S(this)))) ?? v; }, set(v) { write(this, str(v)); } },
-    }[m[3]];
-    oDefine(d.get, 'name', { value: `get ${prop}` });
-    oDefine(d.set, 'name', { value: `set ${prop}` });
-    oDefine(X.prototype, prop, { ...d, enumerable: true, configurable: true });
+const reflectors = {
+  '': (p, a) => ({ get [p]() { return hAttr(E(this).id, a) ?? ''; }, set [p](v) { changeAttr(E(this), null, null, a, str(v)); } }),
+  '?': (p, a) => ({ get [p]() { return hAttr(E(this).id, a) !== null; }, set [p](v) { if (v) changeAttr(E(this), null, null, a, ''); else dropAttr(E(this), null, a); } }),
+  '#': (p, a) => ({ get [p]() { const n = parseInt(hAttr(E(this).id, a), 10); return Number.isNaN(n) ? 0 : n | 0; }, set [p](v) { changeAttr(E(this), null, null, a, `${v | 0}`); } }),
+  '+': (p, a) => ({ get [p]() { const n = parseInt(hAttr(E(this).id, a), 10); return Number.isNaN(n) || n < 0 ? 0 : n | 0; }, set [p](v) { changeAttr(E(this), null, null, a, `${v >>> 0}`); } }),
+  '@': (p, a) => ({ get [p]() { const s = E(this), v = hAttr(s.id, a); return v === null ? '' : hResolve(v, baseUrl(docState(s))) ?? v; }, set [p](v) { changeAttr(E(this), null, null, a, str(v)); } }),
+};
+function reflect(C, spec) {
+  // Read once for all realms.
+  let list = X.reflected.get(spec);
+  if (!list) {
+    list = [];
+    for (const item of spec.split(' ')) { const m = /^(\w+)(?:=([\w-]+))?([?#+@]?)$/.exec(item); if (m) list.push([m[3], m[1], m[2] ?? lower(m[1])]); }
+    X.reflected.set(spec, list);
   }
+  for (const [kind, prop, attr] of list) newRealm.mix(C.prototype, reflectors[kind](prop, attr));
 }
 reflect(HTMLElement, 'title lang accessKey dir inert? popover draggable? spellcheck? translate? enterKeyHint inputMode autocapitalize');
 idl(HTMLElement);
@@ -793,8 +793,12 @@ member(HTMLSlotElement, {
   assign(...nodes) { const s = E(this); for (const n of s.manual ?? []) S(n).manualSlot = null; s.manual = [...new Set(nodes)]; for (const n of s.manual) S(n).manualSlot = this; const r = rootState(s); if (r.host) checkSlots(r); },
 });
 member(G.HTMLTitleElement, { get text() { return childText(E(this)); }, set text(v) { setTextContent(E(this), str(v)); } });
-member(G.HTMLScriptElement, { get text() { return childText(E(this)); }, set text(v) { setTextContent(E(this), str(v)); } });
-oDefine(G.HTMLScriptElement, 'supports', { value: function supports(t) { return str(t) === 'classic' || str(t) === 'module'; }, writable: true, enumerable: true, configurable: true });
+member(G.HTMLScriptElement, {
+  get text() { return childText(E(this)); }, set text(v) { setTextContent(E(this), str(v)); },
+  /** Scripts made by scripts are asynchronous until told otherwise ("force async"). */
+  get async() { const s = E(this); return !!s.forceAsync || hAttr(s.id, 'async') !== null; }, set async(v) { const s = E(this); s.forceAsync = false; if (v) changeAttr(s, null, null, 'async', ''); else dropAttr(s, null, 'async'); },
+});
+oDefine(G.HTMLScriptElement, 'supports', { value: function supports(t) { return ['classic', 'module', 'importmap'].includes(str(t)); }, writable: true, enumerable: true, configurable: true });
 const childText = (s) => { let t = ''; for (const c of hChildren(s.id)) if (hKind(c) === TEXT || hKind(c) === CDATA) t += hData(c); return t; };
 member(G.HTMLBaseElement, { get href() { const s = E(this), v = hAttr(s.id, 'href') ?? ''; return hResolve(v, docState(s).url) ?? v; }, set href(v) { changeAttr(E(this), null, null, 'href', str(v)); } });
 for (const X of [G.HTMLAnchorElement, G.HTMLAreaElement, G.HTMLLinkElement]) {
@@ -903,7 +907,7 @@ const LABELABLE = new Set(['button', 'input', 'meter', 'output', 'progress', 'se
 member(G.HTMLLabelElement, {
   get control() {
     const s = E(this), f = hAttr(s.id, 'for');
-    const ok = (x) => S(x).ns === HTML && (LABELABLE.has(S(x).local) && !(S(x).local === 'input' && x.type === 'hidden'));
+    const ok = (x) => S(x).ns === HTML && ((LABELABLE.has(S(x).local) && !(S(x).local === 'input' && x.type === 'hidden')) || isFace(S(x)));
     if (f !== null) { const x = firstById(rootState(s), f); return x && ok(x) ? x : null; }
     for (const id of hElements(s.id)) if (ok(wrap(id))) return wrap(id);
     return null;
@@ -924,10 +928,10 @@ member(G.HTMLInputElement, {
   set value(v) {
     const s = E(this), t = inputType(s), x = strNullEmpty(v);
     if (['hidden', 'submit', 'image', 'reset', 'button', 'checkbox', 'radio'].includes(t)) changeAttr(s, null, null, 'value', x);
-    else if (t === 'file') { if (x !== '') fail('InvalidStateError', 'The file name cannot be set'); } else { s.value = x.replace(/[\r\n]/g, ''); s.selection = [s.value.length, s.value.length]; }
+    else if (t === 'file') { if (x !== '') fail('InvalidStateError', 'The file name cannot be set'); } else { s.value = x.replace(/[\r\n]/g, ''); s.selection = [s.value.length, s.value.length]; showField(s); }
   },
   get checked() { return isChecked(E(this)); }, set checked(v) { setChecked(E(this), !!v); },
-  get indeterminate() { return !!E(this).indeterminate; }, set indeterminate(v) { E(this).indeterminate = !!v; },
+  get indeterminate() { return !!E(this).indeterminate; }, set indeterminate(v) { const s = E(this); s.indeterminate = !!v; showField(s); },
   get files() { E(this); return null; }, get list() { const s = E(this), l = hAttr(s.id, 'list'), x = l && firstById(rootState(s), l); return x && S(x).local === 'datalist' ? x : null; },
   get valueAsNumber() { const n = parseFloat(this.value); return n; }, set valueAsNumber(v) { this.value = `${v}`; },
   get size() { const n = parseInt(hAttr(E(this).id, 'size'), 10); return n > 0 ? n : 20; }, set size(v) { changeAttr(E(this), null, null, 'size', `${v >>> 0}`); },
@@ -937,7 +941,13 @@ member(G.HTMLInputElement, {
 const isChecked = (s) => s.checked ?? hAttr(s.id, 'checked') !== null;
 function setChecked(s, v) {
   s.checked = v;
-  if (v && inputType(s) === 'radio') for (const o of radioGroup(s)) if (o !== s) o.checked = false;
+  if (v && inputType(s) === 'radio') for (const o of radioGroup(s)) if (o !== s) { o.checked = false; showField(o); }
+  showField(s);
+}
+/** Tells the page engine what a field holds, when that is not what its attributes say. */
+function showField(s) {
+  if (s.local === 'select') { const on = selectedIds(s); for (const id of optionsOf(s)) hField(id, null, on.includes(id), false); return; }
+  hField(s.id, s.value ?? null, s.local === 'input' ? s.checked ?? null : s.local === 'option' ? s.selected ?? null : null, !!s.indeterminate);
 }
 function radioGroup(s) {
   const name = hAttr(s.id, 'name');
@@ -959,7 +969,7 @@ member(G.HTMLTextAreaElement, {
   get type() { E(this); return 'textarea'; },
   get defaultValue() { return childText(E(this)); }, set defaultValue(v) { setTextContent(E(this), str(v)); },
   get value() { const s = E(this); return (s.value ?? childText(s)).replace(/\r\n?/g, '\n'); },
-  set value(v) { const s = E(this); s.value = strNullEmpty(v); const n = s.value.length; s.selection = [n, n]; },
+  set value(v) { const s = E(this); s.value = strNullEmpty(v); const n = s.value.length; s.selection = [n, n]; showField(s); },
   get textLength() { return this.value.length; },
   get rows() { const n = parseInt(hAttr(E(this).id, 'rows'), 10); return n > 0 ? n : 2; }, set rows(v) { changeAttr(E(this), null, null, 'rows', `${v >>> 0}`); },
   get cols() { const n = parseInt(hAttr(E(this).id, 'cols'), 10); return n > 0 ? n : 20; }, set cols(v) { changeAttr(E(this), null, null, 'cols', `${v >>> 0}`); },
@@ -978,7 +988,7 @@ function selectedIds(s) {
   return first === undefined ? [] : [first];
 }
 class HTMLOptionsCollection extends HTMLCollection {
-  get length() { return listItems(S(this)).length; }
+  get length() { return listSize(S(this)); }
   set length(v) { const l = listItems(S(this)).slice(), n = v >>> 0; for (let i = l.length - 1; i >= n; i--) l[i].remove(); for (let i = l.length; i < n; i++) S(this).select.appendChild(htmlElementLike(S(this).select, 'option')); }
   add(o, before = null) { S(this).select.add(o, before); }
   remove(i) { const x = listItems(S(this))[i | 0]; if (x) x.remove(); }
@@ -994,7 +1004,7 @@ member(G.HTMLSelectElement, {
   add(o, before = null) { const b = typeof before === 'number' ? this.options[before] ?? null : before; (b ? b.parentNode : this).insertBefore(o, b); },
   remove(i) { const s = E(this); if (arguments.length === 0) removeNode(s); else this.options.remove(i); },
   get selectedIndex() { const s = E(this), x = selectedIds(s)[0]; return x === undefined ? -1 : optionsOf(s).indexOf(x); },
-  set selectedIndex(v) { const s = E(this), all = optionsOf(s); all.forEach((id, i) => { S(wrap(id)).selected = i === (v | 0); }); s.noneSelected = !(all[v | 0] !== undefined); },
+  set selectedIndex(v) { const s = E(this), all = optionsOf(s); all.forEach((id, i) => { S(wrap(id)).selected = i === (v | 0); }); s.noneSelected = !(all[v | 0] !== undefined); showField(s); },
   get value() { const x = selectedIds(E(this))[0]; return x === undefined ? '' : wrap(x).value; },
   set value(v) { const t = str(v), all = optionsOf(E(this)); this.selectedIndex = all.findIndex((id) => wrap(id).value === t); },
   get size() { return Math.max(0, parseInt(hAttr(E(this).id, 'size'), 10) || 0); }, set size(v) { changeAttr(E(this), null, null, 'size', `${v >>> 0}`); },
@@ -1004,12 +1014,12 @@ member(G.HTMLOptionElement, {
   get value() { return hAttr(E(this).id, 'value') ?? this.text; }, set value(v) { changeAttr(E(this), null, null, 'value', str(v)); },
   get label() { return hAttr(E(this).id, 'label') || this.text; }, set label(v) { changeAttr(E(this), null, null, 'label', str(v)); },
   get selected() { const s = E(this), p = selectOf(s); return p ? selectedIds(p).includes(s.id) : isSelected(s); },
-  set selected(v) { const s = E(this), p = selectOf(s); if (v && p && hAttr(p.id, 'multiple') === null) for (const id of optionsOf(p)) S(wrap(id)).selected = false; s.selected = !!v; },
+  set selected(v) { const s = E(this), p = selectOf(s); if (v && p && hAttr(p.id, 'multiple') === null) for (const id of optionsOf(p)) S(wrap(id)).selected = false; s.selected = !!v; showField(p ?? s); },
   get index() { const s = E(this), p = selectOf(s); return p ? optionsOf(p).indexOf(s.id) : 0; },
   get form() { const p = selectOf(E(this)); return p ? formOf(p) : null; },
 });
 const LISTED = new Set(['button', 'fieldset', 'input', 'object', 'output', 'select', 'textarea']);
-const formControls = (s, all) => hElements(rootState(s).id).filter((id) => { const n = hName(id); return n[0] === HTML && LISTED.has(n[2]) && (all || !(n[2] === 'input' && inputType({ id }) === 'image')) && formOf(S(wrap(id))) === s.self; });
+const formControls = (s, all) => hElements(rootState(s).id).filter((id) => { const n = hName(id); return n[0] === HTML && (LISTED.has(n[2]) || isFaceId(id)) && (all || !(n[2] === 'input' && inputType({ id }) === 'image')) && formOf(S(wrap(id))) === s.self; });
 class HTMLFormControlsCollection extends HTMLCollection {}
 idl(HTMLFormControlsCollection);
 member(G.HTMLFormElement, {
@@ -1024,7 +1034,7 @@ member(G.HTMLFormElement, {
   requestSubmit(submitter = null) { submitForm(E(this), submitter, true); },
   reset() { resetForm(E(this)); },
 });
-member(G.HTMLFieldSetElement, { get type() { E(this); return 'fieldset'; }, get elements() { const s = E(this); return cached(s, 'elements', () => collection(() => hElements(s.id).filter((id) => hName(id)[0] === HTML && LISTED.has(hName(id)[2])))); } });
+member(G.HTMLFieldSetElement, { get type() { E(this); return 'fieldset'; }, get elements() { const s = E(this); return cached(s, 'elements', () => collection(() => hElements(s.id).filter((id) => hName(id)[0] === HTML && (LISTED.has(hName(id)[2]) || isFaceId(id))))); } });
 member(G.HTMLOutputElement, { get type() { E(this); return 'output'; }, get value() { return hText(E(this).id); }, set value(v) { setTextContent(E(this), str(v)); }, get htmlFor() { return tokenList(E(this), 'for'); } });
 for (const n of ['Progress', 'Meter']) member(G[`HTML${n}Element`], { get value() { return parseFloat(hAttr(E(this).id, 'value')) || 0; }, set value(v) { changeAttr(E(this), null, null, 'value', `${+v}`); }, get max() { return parseFloat(hAttr(E(this).id, 'max')) || 1; }, set max(v) { changeAttr(E(this), null, null, 'max', `${+v}`); } });
 member(G.HTMLDialogElement, {
@@ -1051,6 +1061,7 @@ function formAttribute(el, local, old, value) {
   if ((local === 'src' || local === 'srcdoc') && (el.local === 'iframe' || el.local === 'frame') && el.frame && !el.inserting && !(local === 'src' && hAttr(el.id, 'srcdoc') !== null)) navigateFrame(el, false);
   if ((local === 'src' || local === 'srcset') && el.local === 'img') imageChanged(el);
   if ((local === 'href' || local === 'rel') && el.local === 'link') { el.loaded = false; el.sheet = null; }
+  if (local === 'async' && el.local === 'script') el.forceAsync = false;
   if (local === 'src' && el.local === 'script' && value !== null && old === null && connected(el)) runInsertedScript(el);
 }
 function elementChildrenChanged(el) {
@@ -1059,7 +1070,7 @@ function elementChildrenChanged(el) {
 }
 function resetForm(s) {
   if (!dispatch(s, s.self, makeEvent(Event, 'reset', { bubbles: true, cancelable: true }))) return;
-  for (const id of formControls(s, true)) { const c = S(wrap(id)); c.value = undefined; c.checked = undefined; if (c.local === 'select') for (const o of optionsOf(c)) S(wrap(o)).selected = undefined; }
+  for (const id of formControls(s, true)) { const c = S(wrap(id)); if (isFace(c)) { callReaction(c, 'formResetCallback', []); continue; } c.value = undefined; c.checked = undefined; if (c.local === 'select') for (const o of optionsOf(c)) S(wrap(o)).selected = undefined; showField(c); }
 }
 /** HTML 4.10.22.3 "form submission algorithm". `events` = with validation and the submit event (a button, requestSubmit). */
 function submitForm(s, submitter, events) {
@@ -1111,12 +1122,14 @@ for (const f of FLAGS) oDefine(ValidityState.prototype, f, { ...oGetDesc({ get [
 idl(ValidityState);
 const EMAIL = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
 const willValidate = (s) => {
+  if (isFace(s)) return !faceDisabled(s) && hAttr(s.id, 'readonly') === null && !hMatches(s.id, 'datalist *');
   if (s.ns !== HTML || !['input', 'button', 'select', 'textarea'].includes(s.local) || hMatches(s.id, ':disabled') || hMatches(s.id, 'datalist *')) return false;
   if (s.local === 'input') return !['hidden', 'reset', 'button'].includes(inputType(s)) && !(hAttr(s.id, 'readonly') !== null && TEXT_TYPES.has(inputType(s)));
   return s.local === 'textarea' ? hAttr(s.id, 'readonly') === null : s.local !== 'button' || s.self.type === 'submit';
 };
 /** What is wrong with the value of a field (names of the ValidityState flags). */
 function problems(s) {
+  if (isFace(s)) return s.flags ?? [];
   const out = [];
   if (s.customError) out.push('customError');
   if (s.ns !== HTML || !['input', 'select', 'textarea'].includes(s.local)) return out;
@@ -1166,7 +1179,7 @@ function checkField(s) {
 
 // ---- activation: what a click does (DOM "legacy-pre-activation behavior", "activation behavior")
 
-const isDisabled = (s) => s.ns === HTML && ['button', 'input', 'select', 'textarea'].includes(s.local) && hMatches(s.id, ':disabled');
+const isDisabled = (s) => (isFace(s) ? faceDisabled(s) : s.ns === HTML && ['button', 'input', 'select', 'textarea'].includes(s.local) && hMatches(s.id, ':disabled'));
 function hasActivation(s) {
   if (s.k !== ELEMENT || s.ns !== HTML) return false;
   switch (s.local) {
@@ -1182,12 +1195,13 @@ function preActivation(s) {
   if (t === 'checkbox') {
     const checked = s.checked, now = isChecked(s), ind = s.indeterminate;
     s.checked = !now; s.indeterminate = false;
-    return () => { s.checked = checked; s.indeterminate = ind; };
+    showField(s);
+    return () => { s.checked = checked; s.indeterminate = ind; showField(s); };
   }
   if (t === 'radio') {
     const old = radioGroup(s).map((o) => [o, o.checked]);
     setChecked(s, true);
-    return () => { for (const [o, c] of old) o.checked = c; };
+    return () => { for (const [o, c] of old) { o.checked = c; showField(o); } };
   }
   return null;
 }
@@ -1232,164 +1246,10 @@ function focusElement(s, doc = docState(s)) {
   const old = doc.active ?? null;
   if (old === s) return;
   doc.active = s;
+  hFocus(s ? s.id : null);
   X.focused = doc;
   const fire = (x, type, bubbles, other) => dispatch(x, x.self, makeEvent(FocusEvent, type, { bubbles, composed: true, relatedTarget: other ? other.self : null }));
   if (old) commitChange(old);
   if (old && connected(old)) { fire(old, 'blur', false, s); fire(old, 'focusout', true, s); }
   if (s && doc.active === s) { fire(s, 'focus', false, old); fire(s, 'focusin', true, old); }
-}
-
-// ---- custom elements
-
-const customNames = new Map(), customClasses = new Map(), customWaiting = new Map(), construction = X.construction;
-const RESERVED = new Set(['annotation-xml', 'color-profile', 'font-face', 'font-face-src', 'font-face-uri', 'font-face-format', 'font-face-name', 'missing-glyph']);
-const validCustomName = (n) => /^[a-z][^\t\n\f\r \0/>A-Z]*-[^\t\n\f\r \0/>A-Z]*$/.test(n) && !RESERVED.has(n);
-class CustomElementRegistry {
-  constructor() { illegal(); }
-  define(name, constructor, options) {
-    if (arguments.length < 2) few(2, arguments.length);
-    S(this);
-    if (typeof constructor !== 'function') throw new TypeError('Not a constructor');
-    try { rConstruct(Object, [], constructor); } catch { throw new TypeError('Not a constructor'); }
-    const n = str(name);
-    if (!validCustomName(n)) fail('SyntaxError', `'${n}' is not a valid custom element name`);
-    if (customNames.has(n)) fail('NotSupportedError', 'The name is already used');
-    if (customClasses.has(constructor)) fail('NotSupportedError', 'The class is already used');
-    let local = n;
-    const ext = dict(options).extends;
-    if (ext !== undefined) {
-      local = str(ext);
-      if (validCustomName(local) || elementClass(HTML, local) === HTMLUnknownElement) fail('NotSupportedError', `'${local}' cannot be extended`);
-    }
-    const proto = constructor.prototype;
-    if (typeof proto !== 'object' && typeof proto !== 'function' || proto === null) throw new TypeError('The prototype is not an object');
-    const callbacks = {};
-    for (const k of ['connectedCallback', 'disconnectedCallback', 'connectedMoveCallback', 'adoptedCallback', 'attributeChangedCallback']) {
-      const f = proto[k];
-      if (f !== undefined && typeof f !== 'function') throw new TypeError(`${k} is not a function`);
-      callbacks[k] = f;
-    }
-    let observed = [];
-    if (callbacks.attributeChangedCallback) { const l = constructor.observedAttributes; if (l !== undefined) observed = Array.from(l, str); }
-    const def = { name: n, local, C: constructor, callbacks, observed };
-    customNames.set(n, def);
-    customClasses.set(constructor, def);
-    if (!X.customElementsUsed) { X.customElementsUsed = true; if (!X.observing) hWatch(1); }
-    if (document) for (const id of hElements(S(document).id)) upgradeIfDefined(id, def);
-    const w = customWaiting.get(n);
-    if (w) { customWaiting.delete(n); w.resolve(constructor); }
-  }
-  get(name) { if (arguments.length < 1) few(1, arguments.length); S(this); return customNames.get(str(name))?.C; }
-  getName(C) { if (arguments.length < 1) few(1, arguments.length); S(this); return customClasses.get(C)?.name ?? null; }
-  whenDefined(name) {
-    if (arguments.length < 1) few(1, arguments.length);
-    const n = str(name);
-    if (!validCustomName(n)) return Promise.reject(new DOMException('Bad name', 'SyntaxError'));
-    if (customNames.has(n)) return Promise.resolve(customNames.get(n).C);
-    if (!customWaiting.has(n)) customWaiting.set(n, Promise.withResolvers());
-    return customWaiting.get(n).promise;
-  }
-  upgrade(root) { if (arguments.length < 1) few(1, arguments.length); for (const id of inclusiveDescendants(nodeArg(root).id)) upgradeIfDefined(id); }
-}
-idl(CustomElementRegistry);
-const definitionFor = (doc, ns, local, is) => {
-  if (ns !== HTML || !X.customElementsUsed) return null;
-  const v = S(wrap(doc)).view, names = v && S(v).customNames;
-  if (!names) return null;
-  const d = names.get(is ?? local) ?? names.get(local);
-  return d && d.local === local ? d : null;
-};
-/** Element made by `createElement`, the parser's fragments or a clone. */
-function createElementIn(doc, ns, prefix, local, is, sync) {
-  const def = definitionFor(doc, ns, local, is);
-  if (def && sync && def.name === local) {
-    try {
-      const el = new def.C();
-      const s = S(el);
-      if (s.k !== ELEMENT || s.ns !== HTML) throw new TypeError('The constructor did not make an HTML element');
-      if (hAttrs(s.id).length || hFirst(s.id) !== null || hParent(s.id) !== null || s.local !== local) fail('NotSupportedError', 'The new element is not empty');
-      if (hOwner(s.id) !== doc) hAdopt(s.id, doc);
-      return s;
-    } catch (x) {
-      reportException(x);
-      const s = S(wrap(hCreate(doc, ELEMENT, ns, '', local)));
-      oSetProto(s.self, HTMLUnknownElement.prototype);
-      s.failed = true;
-      return s;
-    }
-  }
-  const s = S(wrap(hCreate(doc, ELEMENT, ns ?? '', prefix ?? '', local)));
-  if (is !== null) s.is = is;
-  if (def) { if (sync) upgrade(s, def); else microtaskUpgrade(s, def); }
-  return s;
-}
-const microtaskUpgrade = (s, def) => { if (!s.custom && !s.failed) upgrade(s, def); };
-/** `new X()` and `super()` in a custom element's constructor. */
-function constructCustom(target) {
-  const def = customClasses.get(target);
-  if (!def || target === HTMLElement) illegal();
-  if (construction.length && construction[construction.length - 1].def === def) {
-    const top = construction[construction.length - 1];
-    if (top.used) throw new TypeError('The element was already constructed');
-    top.used = true;
-    oSetProto(top.s.self, target.prototype);
-    return top.s.self;
-  }
-  const id = hCreate(S(document).id, ELEMENT, HTML, '', def.local);
-  const s = { k: ELEMENT, ns: HTML, prefix: null, local: def.local, custom: def };
-  if (def.local !== def.name) s.is = def.name;
-  return adoptWrapper(id, oCreate(target.prototype), s);
-}
-function upgradeIfDefined(id, only) {
-  const [ns, , local] = hName(id);
-  if (ns !== HTML) return;
-  const w = wrappers[id], is = hAttr(id, 'is') ?? (w ? S(w).is ?? null : null);
-  const def = definitionFor(hOwner(id), ns, local, is);
-  if (!def || (only && def !== only)) return;
-  const s = S(wrap(id));
-  if (!s.custom && !s.failed) upgrade(s, def);
-}
-function upgrade(s, def) {
-  s.custom = def;
-  const step = { s, def, used: false };
-  construction.push(step);
-  try {
-    const r = new def.C();
-    if (r !== s.self) throw new TypeError('The constructor returned another object');
-  } catch (x) { s.custom = null; s.failed = true; reportException(x); return; } finally { construction.pop(); }
-  const a = hAttrs(s.id);
-  for (let i = 0; i < a.length; i += 4) reactAttribute(s, a[i], a[i + 2], null, a[i + 3]);
-  if (connected(s)) callReaction(s, 'connectedCallback', []);
-}
-function callReaction(s, name, args) {
-  const f = s.custom?.callbacks[name];
-  if (f) try { rApply(f, s.self, args); } catch (x) { reportException(x); }
-}
-function reactAttribute(s, ns, local, old, value) {
-  if (s.custom.observed.includes(local)) callReaction(s, 'attributeChangedCallback', [local, old, value, ns]);
-}
-function shadowInclusive(id) {
-  const out = [];
-  for (const x of inclusiveDescendants(id)) {
-    out.push(x);
-    const w = wrappers[x], r = w && S(w).shadow;
-    if (r) for (const c of hElements(S(r).id)) out.push(...shadowInclusive(c).slice(0, 1));
-  }
-  return out;
-}
-function reactConnected(id) {
-  for (const x of shadowInclusive(id)) {
-    const w = wrappers[x];
-    if (w && S(w).custom) callReaction(S(w), 'connectedCallback', []); else upgradeIfDefined(x);
-  }
-}
-function reactDisconnected(id) { for (const x of shadowInclusive(id)) { const w = wrappers[x]; if (w && S(w).custom) callReaction(S(w), 'disconnectedCallback', []); } }
-function reactAdopted(id, old, doc) { const w = wrappers[id]; if (w && S(w).custom) callReaction(S(w), 'adoptedCallback', [wrap(old), wrap(doc)]); }
-function reactMoved(id) {
-  for (const x of shadowInclusive(id)) {
-    const w = wrappers[x], s = w && S(w);
-    if (!s?.custom || !connected(s)) continue;
-    if (s.custom.callbacks.connectedMoveCallback) callReaction(s, 'connectedMoveCallback', []);
-    else { callReaction(s, 'disconnectedCallback', []); callReaction(s, 'connectedCallback', []); }
-  }
 }

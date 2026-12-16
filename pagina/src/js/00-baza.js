@@ -1,9 +1,10 @@
 // The base of the prelude: the page's functions, platform objects (Web IDL), DOMException.
 //
 // The prelude runs once in every realm (the page and each of its frames). `X` is what all of them share: the node
-// wrappers, the private brand, the queues. `frame` says which frame this realm is for (null = the page itself).
+// wrappers, the queues. `frame` says which frame this realm is for (null = the page itself).
 
 const win = globalThis;
+const nativeNames = frame?.worker ? win.Object.getOwnPropertyNames(win).filter((k) => k !== 'print') : null;
 // The page may change its globals later; the prelude keeps the original ones.
 const {
   Object, Array, Map, Set, Math, JSON, Promise, Reflect, Proxy, Symbol, String, Number, Date, WeakRef, TypeError, SyntaxError, RangeError, Error, Function, Uint8Array, RegExp,
@@ -12,9 +13,9 @@ const {
 const runText = win.eval;
 const { checkpoint } = newRealm;
 X ??= {
-  wrappers: [], version: 0, liveRanges: [], liveIterators: [], rangePurge: 64, observing: 0, notifyQueued: false, pending: new Set(), signalSlots: [], serial: 0, shadowsUsed: false,
-  customElementsUsed: false, timers: new Map(), scrolling: new Map(), plan: [], timerId: 0, nesting: 0, reporting: false, scripts: [], byUser: false, storage: new Map(), windows: [], channels: [], sockets: new Map(), construction: [],
-  makers: new Map(), mainMaker: null, framed: false, frames: [], running: win, depth: 0, focused: null, blobs: new Map(), requests: new Map(), requestId: 0, loading: null, Brand: null,
+  wrappers: [], version: 0, attrs: 0, liveRanges: [], liveIterators: [], rangePurge: 64, observing: 0, notifyQueued: false, pending: new Set(), signalSlots: [], serial: 0, shadowsUsed: false,
+  customElementsUsed: false, timers: new Map(), scrolling: new Map(), plan: [], timerId: 0, nesting: 0, reporting: false, scripts: [], byUser: false, storage: new Map(), windows: [], channels: [], sockets: new Map(), construction: [], /* (They wait for their `load` event even if nobody holds them.) */ imagesLoading: new Set(), reflected: new Map(), reactions: [], backup: [], faces: new Set(), facesDirty: false,
+  makers: new Map(), mainMaker: null, framed: false, frames: [], running: win, depth: 0, focused: null, blobs: new Map(), requests: new Map(), requestId: 0, loading: null,
 };
 
 const {
@@ -22,12 +23,12 @@ const {
   ids: hIds, create: hCreate, newDoc: hNewDoc, insert: hInsert, remove: hRemove, adopt: hAdopt, attr: hAttr, attrNs: hAttrNs, attrs: hAttrs,
   setAttr: hSetAttr, removeAttr: hRemoveAttr, query: hQuery, matches: hMatches, byTag: hByTag, byClass: hByClass, byAttr: hByAttr,
   contains: hContains, order: hOrder, text: hText, content: hContent, shadow: hShadow, parseFragment: hParseFragment, parseDoc: hParseDoc,
-  children: hChildren, childCount: hChildCount, log: hLog, now: hNow, url: hUrl, resolve: hResolve, index: hIndex, on: hOn, isHtml: hIsHtml,
+  children: hChildren, kids: hKids, firstByAttr: hFirstByAttr, named: hNamed, childCount: hChildCount, log: hLog, now: hNow, url: hUrl, resolve: hResolve, index: hIndex, on: hOn, isHtml: hIsHtml,
   quirks: hQuirks, html: hHtml, xml: hXml, validName: hValidName, rects: hRects, style: hStyle, viewport: hViewport, scroll: hScroll,
   setScroll: hSetScroll, rootOf: hRootOf, elements: hElements, loadText: hLoadText, hit: hHit, byTags: hByTags, watch: hWatch, target: hTarget, urlParse: hUrlParse, urlSet: hUrlSet, utf8: hUtf8, decode: hDecode,
   encoding: hEncoding, percentDecode: hPercentDecode, percentBytes: hPercentBytes, blobKeep: hBlobKeep, blobDrop: hBlobDrop, hash: hHash, request: hRequest, cancel: hCancel, requestNow: hRequestNow, stored: hStored, store: hStore, cookies: hCookies, setCookie: hSetCookie, navigate: hNavigate,
   historyChanged: hHistoryChanged, historyGo: hHistoryGo, historyOthers: hHistoryOthers, random: hRandom, sheet: hSheet, sheetText: hSheetText, image: hImage, getAttr: hGetAttr, inHtml: hInHtml, leaf: hLeaf,
-  socketOpen: hSocketOpen, socketSend: hSocketSend, socketClose: hSocketClose,
+  socketOpen: hSocketOpen, socketSend: hSocketSend, socketClose: hSocketClose, importRule: hImportRule, like: hLike, looseNodes: hLooseNodes, dropNodes: hDropNodes, nowLoose: hNowLoose, marks: hMarks, field: hField, focus: hFocus, loadScript: hLoadScript, database: hDatabase, setDatabase: hSetDatabase, dropDatabase: hDropDatabase,
 } = gazda;
 
 const HTML = 'http://www.w3.org/1999/xhtml', SVG = 'http://www.w3.org/2000/svg', MATHML = 'http://www.w3.org/1998/Math/MathML';
@@ -37,17 +38,10 @@ const ELEMENT = 1, ATTRIBUTE = 2, TEXT = 3, CDATA = 4, PI = 7, COMMENT = 8, DOCU
 const { create: oCreate, defineProperty: oDefine, getOwnPropertyDescriptor: oGetDesc, getOwnPropertyNames: oNames, setPrototypeOf: oSetProto } = Object;
 const { apply: rApply, ownKeys: rOwnKeys, get: rGet, set: rSet, has: rHas, construct: rConstruct } = Reflect;
 
-// ---- platform objects: the state lives in a private field, so scripts cannot see or fake it
+// ---- platform objects: the engine keeps their state, so scripts cannot see or fake it
 
-class Returned { constructor(o) { return o; } }
-const Brand = (X.Brand ??= class Brand extends Returned {
-  #state;
-  constructor(o, state) { super(o); this.#state = state; }
-  static get(o) { return o.#state; }
-  static has(o) { return typeof o === 'object' && o !== null && #state in o; }
-});
-const S = Brand.get, branded = Brand.has;
-const brand = (o, state) => { new Brand(o, state); return o; };
+/** `brand(object, state)` gives the object its hidden state, `S(object)` reads it (a TypeError = not one of ours). */
+const { brand, state: S, branded } = newRealm;
 const illegal = () => { throw new TypeError('Illegal constructor'); };
 
 // ---- Web IDL conversions
@@ -67,15 +61,7 @@ const callbackOrNull = (v) => (typeof v === 'function' || (typeof v === 'object'
 
 /** Makes a class look like a Web IDL interface and puts it on the global object. */
 function idl(C, { constants, expose = true, name = C.name, unscopables } = {}) {
-  for (const target of [C.prototype, C]) {
-    for (const key of oNames(target)) {
-      if (key === 'constructor' || key === 'prototype' || key === 'length' || key === 'name') continue;
-      const d = oGetDesc(target, key);
-      if (!d.configurable) continue;
-      d.enumerable = true;
-      oDefine(target, key, d);
-    }
-  }
+  newRealm.enumerable(C);
   oDefine(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
   if (constants) {
     for (const key in constants) {
@@ -91,6 +77,13 @@ function idl(C, { constants, expose = true, name = C.name, unscopables } = {}) {
   }
   if (expose) oDefine(win, name, { value: C, writable: true, configurable: true });
   return C;
+}
+
+/** A part that most pages never use: `init` defines these globals when a script first asks for one of them. */
+function lazy(names, init) {
+  let done = false;
+  const run = () => { if (!done) { done = true; init(); } };
+  for (const k of names.split(' ')) oDefine(win, k, { get() { run(); return win[k]; }, set(v) { run(); win[k] = v; }, configurable: true });
 }
 
 // ---- DOMException
@@ -124,8 +117,8 @@ const fail = (name, message) => { throw new DOMException(message ?? name, name);
 
 // ---- lists that scripts read with list[i]: one proxy handler for all of them
 
-/** `items(state)` = array of values; `named(state, name)` = value or undefined; `names(state)` = supported names. */
-function listHandler({ items, named, names, setNamed, deleteNamed }) {
+/** `items(state)` = array of values (`at`, `size`: one of them, how many, when that is cheaper); `named(state, name)` = value or undefined; `names(state)` = supported names. */
+function listHandler({ items, at = (s, i) => items(s)[i], size = (s) => items(s).length, named, names, setNamed, deleteNamed }) {
   const indexOf = (k) => {
     if (typeof k !== 'string') return -1;
     const c = k.charCodeAt(0);
@@ -137,19 +130,19 @@ function listHandler({ items, named, names, setNamed, deleteNamed }) {
   return {
     get(t, k, r) {
       const i = indexOf(k);
-      if (i >= 0) { const v = items(S(t))[i]; return v === undefined ? rGet(oCreate(t.constructor?.prototype ?? null), k, r) : v; }
+      if (i >= 0) { const v = at(S(t), i); return v === undefined ? rGet(oCreate(t.constructor?.prototype ?? null), k, r) : v; }
       if (k in t) return rGet(t, k, r);
       return lookup(t, k);
     },
     has(t, k) {
       const i = indexOf(k);
-      if (i >= 0) return i < items(S(t)).length;
+      if (i >= 0) return i < size(S(t));
       return k in t || lookup(t, k) !== undefined;
     },
     getOwnPropertyDescriptor(t, k) {
       const i = indexOf(k);
       if (i >= 0) {
-        const v = items(S(t))[i];
+        const v = at(S(t), i);
         return v === undefined ? undefined : { value: v, writable: false, enumerable: true, configurable: true };
       }
       const own = oGetDesc(t, k);
@@ -159,7 +152,7 @@ function listHandler({ items, named, names, setNamed, deleteNamed }) {
     },
     ownKeys(t) {
       const keys = [];
-      const n = items(S(t)).length;
+      const n = size(S(t));
       for (let i = 0; i < n; i++) keys.push(`${i}`);
       if (names) for (const k of names(S(t))) if (!keys.includes(k) && !(k in t)) keys.push(k);
       for (const k of rOwnKeys(t)) if (!keys.includes(k)) keys.push(k);
@@ -181,7 +174,7 @@ function listHandler({ items, named, names, setNamed, deleteNamed }) {
     },
     deleteProperty(t, k) {
       const i = indexOf(k);
-      if (i >= 0) return !(i < items(S(t)).length);
+      if (i >= 0) return !(i < size(S(t)));
       if (!(k in t) && lookup(t, k) !== undefined) { if (!deleteNamed) return false; deleteNamed(S(t), k); return true; }
       return Reflect.deleteProperty(t, k);
     },
@@ -208,5 +201,6 @@ function reportException(e, w = win) {
       handled = !dispatch(S(w), w, ev);
     } finally { X.reporting = false; }
   }
-  if (!handled) hLog(message);
+  if (handled) return;
+  if (frame?.worker) frame.report(message, S(document).url, 1, 1); else hLog(message);
 }

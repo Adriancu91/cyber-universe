@@ -13,11 +13,12 @@ Pentru cine leagă crate-ul de `web/` (laboratorul, sesiunea OS). `no_std` + `al
 | mouse, degete, rotiță, taste | `mouse`, `touch`, `wheel`, `key` |
 | omul a derulat pagina sau o casetă | `scrolled` |
 | fereastra are altă mărime | `resized` |
-| a venit răspunsul unei cereri | `response` |
+| a venit răspunsul unei cereri | `response` (tot o dată) sau `response_start`, `response_data`, `response_end` (pe bucăți) |
 | a venit o imagine sau o foaie de stil | `resource_loaded` |
 | ceva pe un WebSocket | `socket` |
 | Înapoi / Înainte | `go` (`false` = încarcă tu pagina) |
 | omul pleacă din pagină | `may_leave`, apoi `leave` |
+| calculatorul are nevoie de memorie | `free_unused` |
 
 Model de urmat: `src/arbore.rs` (arborele de probă) și `examples/pagina.rs`.
 
@@ -26,6 +27,11 @@ Model de urmat: `src/arbore.rs` (arborele de probă) și `examples/pagina.rs`.
 - **`parser_resume`** se oprește la fiecare `</script>`; legătura rulează scriptul și cheamă din nou.
 - **`request`** trimite exact ce primește, fără să urmeze redirecționările: regulile (același site, CORS, redirecționări) sunt ale legăturii. La `load` (scripturi, cadre) le urmezi tu.
 - **`cookies`** din `Request` spune dacă cererea trimite și păstrează cookie-uri; borcanul gata scris e `cookies::Jar`.
+- **`set_field`** spune ce arată acum un câmp (textul, bifa, opțiunea aleasă), când un script sau omul l-a schimbat; de atunci nu mai contează atributele. **`focused`** spune cine primește tastele.
+- **`set_marks`** dă stilurilor ce știe numai legătura despre elementele proprii: `:defined` (multe site-uri își ascund elementele până atunci), `:disabled`, `:invalid`, `:state(x)`.
+- **`forget`**: nodul, cu tot ce e sub el, nu va mai fi folosit; locul lui se poate da altui nod. Fără el, paginile lungi cresc mereu.
+- **`database`, `set_database`, `drop_database`** țin `indexedDB` pe disc, pe site-uri. Fără ele, bazele țin cât pagina.
+- **`load`** aduce și scripturile workerilor; tipul (`text/javascript`) trebuie să fie cel trimis de server, altfel workerul nu pornește.
 - **`random_u64`** trebuie să vină dintr-o sursă bună pentru secrete. Valoarea implicită e fixă, doar pentru probe.
 - **`hit_test`** hotărăște ce element primește clicul; arborele de probă dă un răspuns simplificat, deci nu îl copia.
 - **Adresele `blob:` și `data:`** din imagini, stiluri și descărcări: `page.local(url)` dă conținutul.

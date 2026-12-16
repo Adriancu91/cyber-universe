@@ -184,8 +184,15 @@ function killWindow(w) {
   const s = S(w);
   if (s.dead) return;
   s.dead = true;
+  for (const f of [...s.ending]) f();
+  X.windows = X.windows.filter((x) => x !== w);
+  X.channels = X.channels.filter((c) => c.window !== w);
+  newRealm.release(w);
   for (const f of childFrames(S(s.api.document))) { killWindow(f.frame); f.frame = null; }
-  S(s.api.document).view = null;
+  const d = S(s.api.document);
+  d.view = null;
+  X.makers.delete(d.id);
+  hNowLoose(d.id);
   for (const t of [...timers.values()]) if (t.win === w) timers.delete(t.id);
 }
 function framesRemoved(id) {
@@ -205,8 +212,9 @@ function framesRemoved(id) {
 }
 // ---- structured clone (HTML 2.7)
 
-function structuredClone(value) {
-  const seen = new Map(), bad = (w) => fail('DataCloneError', `${w} cannot be cloned`);
+/** `stored` = for storage, where nothing can be shared. */
+function structuredClone(value, stored = false, seen = new Map()) {
+  const bad = (w) => fail('DataCloneError', `${w} cannot be cloned`);
   const copy = (v, depth) => {
     if (typeof v === 'symbol') bad('A symbol');
     if (typeof v === 'function') bad('A function');
@@ -219,7 +227,8 @@ function structuredClone(value) {
       const s = S(v);
       if (s.exception) return keep(new DOMException(s.message, s.name));
       if (s.blob) return keep(brand(oCreate(s.name !== undefined ? File.prototype : Blob.prototype), { ...s }));
-      if (s.port) return keep(v);
+      
+      if (s.items && tag === '[object FileList]') return keep(makeList(FileList.prototype, fileListHandler, { items: s.items.map((f) => copy(f, depth + 1)) }));
       if (s.w !== undefined && s.h !== undefined) return keep(new DOMRect(s.x, s.y, s.w, s.h));
       bad(tag);
     }
@@ -230,33 +239,59 @@ function structuredClone(value) {
       case '[object Boolean]': case '[object Number]': case '[object String]': case '[object BigInt]': return keep(Object(v.valueOf()));
       case '[object Map]': { const c = keep(new Map()); for (const [k, x] of [...v]) c.set(copy(k, depth + 1), copy(x, depth + 1)); return c; }
       case '[object Set]': { const c = keep(new Set()); for (const x of [...v]) c.add(copy(x, depth + 1)); return c; }
-      case '[object ArrayBuffer]': return keep(v.slice(0));
+      case '[object ArrayBuffer]': if (v.detached) bad('A buffer that was given away'); { if (!v.resizable) return keep(v.slice(0)); const c = keep(new ArrayBuffer(v.byteLength, { maxByteLength: v.maxByteLength })); new Uint8Array(c).set(new Uint8Array(v)); return c; }
+      case '[object SharedArrayBuffer]': return bad('Shared memory');
       case '[object DataView]': return keep(new win.DataView(copy(v.buffer, depth + 1), v.byteOffset, v.byteLength));
       case '[object Promise]': case '[object WeakMap]': case '[object WeakSet]': case '[object WeakRef]': case '[object Generator]': return bad(tag);
     }
     if (ArrayBuffer.isView(v)) return keep(new win[v[Symbol.toStringTag]](copy(v.buffer, depth + 1), v.byteOffset, v.length));
     if (Error.isError(v)) {
       const name = ['EvalError', 'RangeError', 'ReferenceError', 'SyntaxError', 'TypeError', 'URIError'].includes(v.name) ? v.name : 'Error';
-      const c = keep(new win[name](v.message));
+      const m = oGetDesc(v, 'message'), c = keep(m && 'value' in m ? new win[name](str(m.value)) : new win[name]());
       if (Object.hasOwn(v, 'cause')) oDefine(c, 'cause', { value: copy(v.cause, depth + 1), writable: true, configurable: true });
       return c;
     }
     const c = keep({});
-    for (const k of Object.keys(v)) c[k] = copy(v[k], depth + 1);
+    for (const k of Object.keys(v)) { const x = copy(v[k], depth + 1); if (k in c) oDefine(c, k, { value: x, writable: true, enumerable: true, configurable: true }); else c[k] = x; }
     return c;
   };
   return copy(value, 0);
 }
-/** The copy of a message, with what it transfers: { data, ports }. `options` = a list or { transfer }. */
+/** The copy of a message, with what it transfers: { data, ports, moved }. `options` = a list or { transfer }. */
 function cloneMessage(value, options) {
   const given = options === undefined || options === null ? undefined : typeof options === 'object' && Symbol.iterator in options ? options : dict(options).transfer;
+  if (given !== undefined && (given === null || typeof given !== 'object' || typeof given[Symbol.iterator] !== 'function')) throw new TypeError('The list of transferred values is not a sequence');
   const list = given === undefined ? [] : [...given], ports = [], buffers = [];
   for (const x of list) {
-    if (branded(x) && S(x).port && !ports.includes(x)) ports.push(x);
+    if (branded(x) && S(x).port && !S(x).away && !ports.includes(x)) ports.push(x);
     else if (Object.prototype.toString.call(x) === '[object ArrayBuffer]' && !x.detached && !buffers.includes(x)) buffers.push(x);
     else fail('DataCloneError', 'A value cannot be transferred');
   }
-  const data = structuredClone(value);
+  // The ports stay themselves in the copy; the receiver puts its own in their place.
+  const data = structuredClone(value, false, new Map(ports.map((p) => [p, p])));
+  for (const p of ports) if (S(p).away) fail('DataCloneError', 'A port was already given away');
   for (const b of buffers) b.transfer();
-  return { data, ports };
+  return { data, ports: ports.map(sendPort) };
 }
+/** Takes a port from its owner: { from, state }. */
+function sendPort(p) {
+  const s = S(p), carrier = { port: true, from: p, other: s.other, queue: s.queue, started: false, working: false, away: false, carried: true };
+  if (s.other) s.other.other = carrier;
+  Object.assign(s, { away: true, other: null, queue: [], started: false });
+  return carrier;
+}
+/** The message as the scripts of this window (or worker) get it. */
+function receiveMessage({ data, ports }) {
+  const mine = ports.map(landPort);
+  try { return { data: structuredClone(data, false, new Map(ports.map((c, i) => [c.from, mine[i]]))), ports: mine }; } catch { return { data: null, ports: [], failed: true }; }
+}
+/** A port of this window in the place of one that was sent. */
+function landPort(carrier) {
+  const p = newPort(), s = S(p);
+  s.other = carrier.other; s.queue = carrier.queue;
+  if (s.other) s.other.other = s;
+  return p;
+}
+const movePort = (p) => landPort(sendPort(p));
+/** A MessageEvent of the browser; `data` may be undefined. */
+function messageEvent(type, init) { const e = makeEvent(MessageEvent, type, init); S(e).data = init.data; Object.freeze(S(e).ports); return e; }

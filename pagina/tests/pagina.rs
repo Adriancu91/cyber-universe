@@ -370,3 +370,106 @@ fn scrolling_resizing_and_media_queries() {
     p.run_script("d.scrollTo({ top: 30 }); scrollBy(0, 10); scrollTo(0, 60)", "t").unwrap();
     assert_eq!(lines(&mut p), ["box 30", "scroll 60", "end"]);
 }
+
+/// `indexedDB`: what a transaction commits is there in the next visit, with the types of the values; an aborted one leaves nothing.
+#[test]
+fn databases_last_between_visits() {
+    let mut p = open("<script>const r = indexedDB.open('magazin', 3);\
+        r.onupgradeneeded = e => { const s = r.result.createObjectStore('produse', {keyPath: 'id', autoIncrement: true}); s.createIndex('pret', 'pret'); console.log('de la', e.oldVersion); };\
+        r.onsuccess = () => { const t = r.result.transaction('produse', 'readwrite'), s = t.objectStore('produse');\
+          s.add({nume: 'măr', pret: 5, zi: new Date(7), m: new Map([[1, {a: undefined}]]), b: new Uint8Array([1, 2])}); s.add({nume: 'pară', pret: 3});\
+          t.oncomplete = () => { const u = r.result.transaction('produse', 'readwrite'); u.objectStore('produse').delete(2).onsuccess = () => u.abort(); u.onabort = () => console.log('gata'); }; };</script>");
+    assert_eq!(lines(&mut p), ["de la 0", "gata"]);
+    let kept = std::mem::take(&mut p.page_mut().world.databases);
+    assert_eq!(kept.len(), 3);
+    let mut tree = Arbore::new(true);
+    tree.world.url = "https://exemplu.ro/alta.html".into();
+    tree.world.now_ms = Some(now);
+    tree.world.databases = kept;
+    tree.open("<script>const r = indexedDB.open('magazin'); r.onsuccess = () => { const s = r.result.transaction('produse').objectStore('produse');\
+        s.index('pret').getAll().onsuccess = e => { const [x, y] = e.target.result; console.log(r.result.version, x.nume, y.nume, y.zi.getTime(), y.m.get(1).hasOwnProperty('a'), y.b.length); }; }</script>");
+    let mut q = Page::new(tree, Limits::default()).expect("the prelude runs");
+    q.load();
+    assert_eq!(lines(&mut q), ["3 pară măr 7 true 2"]);
+}
+
+/// Workers: a small world of their own, messages both ways, errors that reach the page, `importScripts`, the end.
+#[test]
+fn workers() {
+    let mut p = open("<script>const make = (t, o) => new Worker(URL.createObjectURL(new Blob([t])), o);\
+        const lib = URL.createObjectURL(new Blob(['const twice = x => 2 * x'], {type: 'text/javascript'}));\
+        const a = make(`importScripts('${lib}'); onmessage = e => { const [n, port] = e.data; port.postMessage([twice(n), typeof window, typeof document, self instanceof DedicatedWorkerGlobalScope]); }`);\
+        const c = new MessageChannel(); c.port1.onmessage = e => { console.log(e.data.join(), e.data instanceof Array); a.terminate(); };\
+        a.postMessage([21, c.port2], [c.port2]);\
+        const b = make('throw new Error(\"rău\")'); b.onerror = e => { console.log('eroare', e.message); e.preventDefault(); };\
+        const d = make('not a script ('); d.onerror = e => console.log('stricat', e.constructor.name);\
+        const m = make('postMessage(typeof import.meta.url); close()', {type: 'module'}); m.onmessage = e => console.log('modul', e.data);</script>");
+    let mut l = lines(&mut p);
+    l.sort();
+    assert_eq!(l, ["42,undefined,undefined,true true", "eroare Uncaught Error: rău", "modul string", "stricat Event"]);
+}
+
+/// Answers that come piece by piece: `fetch` with a reader, `XMLHttpRequest`, `EventSource` and its return after a break.
+#[test]
+fn answers_in_pieces() {
+    let mut p = open("<script>fetch('/a').then(async r => { const t = []; for await (const b of r.body.pipeThrough(new TextDecoderStream())) t.push(b); console.log(r.status, t.join('|')); });\
+        const x = new XMLHttpRequest(); x.open('GET', '/b'); x.onprogress = () => console.log('xhr', x.readyState, x.responseText); x.onload = () => console.log('gata', x.response); x.send();\
+        const s = new EventSource('/c'); s.onmessage = e => console.log('știre', e.data, e.lastEventId); s.addEventListener('alt', e => console.log('alt', e.data)); s.onerror = () => console.log('pauză', s.readyState);</script>");
+    let r: Vec<Request> = p.page_mut().world.requests.drain(..).collect();
+    let header = |v: &str| [("Content-Type".to_string(), v.to_string())];
+    p.response_start(r[0].id, 200, "OK", &header("text/plain"));
+    p.response_data(r[0].id, "a\u{103}".as_bytes()[..2].to_vec());
+    p.response_data(r[0].id, "a\u{103}b".as_bytes()[2..].to_vec());
+    p.response_end(r[0].id, Ok(()));
+    p.response_start(r[1].id, 200, "OK", &header("text/plain"));
+    p.response_data(r[1].id, b"unu".to_vec());
+    p.response_data(r[1].id, b" doi".to_vec());
+    p.response_end(r[1].id, Ok(()));
+    p.response_start(r[2].id, 200, "OK", &header("text/event-stream"));
+    for part in ["id: 7\nda", "ta: x\r", "\ndata: y\n\n:nimic\nretry: 50\nevent: alt\ndata\ndata:z\n\n"] {
+        p.response_data(r[2].id, part.as_bytes().to_vec());
+    }
+    p.response_end(r[2].id, Err("întrerupt".into()));
+    let l = lines(&mut p);
+    assert_eq!(l, ["200 a|ăb", "xhr 3 unu", "xhr 3 unu doi", "gata unu doi", "știre x\ny 7", "alt \nz", "pauză 0"]);
+    let again: Vec<Request> = p.page_mut().world.requests.drain(..).collect();
+    assert_eq!(again.len(), 1);
+    assert!(again[0].headers.contains(&("Last-Event-ID".to_string(), "7".to_string())));
+}
+
+/// Custom elements: callbacks run when the operation that caused them ends; ElementInternals puts the element in its form.
+#[test]
+fn custom_elements_and_forms() {
+    let mut p = open("<form id=f><fieldset id=s><x-camp name=oras></x-camp></fieldset><input type=checkbox id=b></form><script>const l = [];\
+        customElements.define('x-camp', class extends HTMLElement { static formAssociated = true; static observedAttributes = ['a'];\
+          constructor() { super(); this.i = this.attachInternals(); this.i.setFormValue('Iași'); this.i.states.add('nou'); }\
+          connectedCallback() { l.push('c' + this.childNodes.length); } attributeChangedCallback(n, o, v) { l.push(n + o + v); }\
+          formAssociatedCallback(f) { l.push(f ? f.id : '-'); } formDisabledCallback(d) { l.push(d); } });\
+        const x = document.querySelector('x-camp'); l.push(new FormData(f).get('oras'), x.matches(':state(nou):defined:enabled')); s.disabled = true; l.push([...new FormData(f)].length, x.matches(':disabled'));\
+        x.setAttribute('a', 1); const d = document.createElement('div'); d.innerHTML = '<x-camp a=2><b></b></x-camp>'; l.push('gata'); document.body.append(d); d.remove();\
+        b.click(); l.push(document.querySelector('input:checked') === b); b.focus(); l.push(b.matches(':focus'), f.matches(':focus-within')); console.log(l.join());</script>");
+    assert_eq!(lines(&mut p), ["c0,f,Iași,true,true,0,true,anull1,gata,anull2,c1,true,true,true"]);
+}
+
+/// Nodes and frames that nobody needs go away; those that a script still holds stay whole.
+#[test]
+fn memory_of_unused_nodes_and_frames() {
+    let mut p = open("<body><div id=d></div><script>const keep = document.createElement('p'); keep.innerHTML = '<b><i>x</i></b>'; keep.firstChild.firstChild.mine = 7; const deep = keep.querySelector('i');\
+        const r = document.createRange(); { const t = document.createElement('u'); t.innerHTML = 'abc'; r.selectNodeContents(t); }\
+        const tpl = document.createElement('template'); tpl.innerHTML = '<a>1</a>'; const im = tpl.content.firstChild;\
+        let n = 0; function make() { for (let i = 0; i < 500; i++) { d.innerHTML = '<span><em>a</em></span>'; const e = d.firstChild; e.onclick = () => e; } if (++n < 40) setTimeout(make); } make();\
+        let k = 0; function frames() { const f = document.createElement('iframe'); document.body.append(f); f.contentWindow.x = f.contentDocument.createElement('p'); f.remove(); if (++k < 300) setTimeout(frames); else console.log('cadre', k); } frames();\
+        setTimeout(() => { const i = document.createElement('iframe'); document.body.append(i); console.log(typeof i.contentWindow, deep.mine, deep.parentNode.parentNode === keep, r.toString(), im.parentNode === tpl.content, tpl.innerHTML); }, 5000);</script>");
+    assert_eq!(lines(&mut p), ["cadre 300", "object 7 true abc true <a>1</a>"]);
+    p.free_unused();
+    assert!(p.page().count() < 200, "{} nodes are still here", p.page().count());
+}
+
+/// Import maps: bare names, whole folders, other rules for some modules; a blocked name.
+#[test]
+fn import_maps() {
+    let mut p = open("<script type=importmap>{\"imports\": {\"vue\": \"data:text/javascript,export default 'vue'\", \"lib/\": \"/l/\", \"rău\": \"fără adresă\"}, \"scopes\": {\"/l/\": {\"vue\": \"data:text/javascript,export default 'alt vue'\"}}}</script>\
+        <script type=module>import v from 'vue'; console.log(v, import.meta.resolve('lib/x.js'), import.meta.url); try { import.meta.resolve('rău') } catch (e) { console.log(e.name) } try { await import('necunoscut') } catch (e) { console.log(e.name) }</script>");
+    let l = lines(&mut p);
+    assert_eq!(l[1..], ["vue https://exemplu.ro/l/x.js https://exemplu.ro/pagina.html", "TypeError", "TypeError"]);
+}

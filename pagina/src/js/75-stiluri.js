@@ -218,11 +218,12 @@ function imageChanged(s) {
   s.image = { done: src === null && set === null, w: 0, h: 0, waiting: [] };
   const url = src ? hResolve(src, baseUrl(docState(s))) : null;
   s.image.url = url ?? '';
-  if (url !== null || set) hImage(s.id, url ?? ''); else if (src !== null) { s.image.done = true; addTimer(() => dispatch(s, s.self, makeEvent(Event, 'error')), 0, false, []); }
+  if (url !== null || set) { X.imagesLoading.add(s); hImage(s.id, url ?? ''); } else if (src !== null) { s.image.done = true; addTimer(() => dispatch(s, s.self, makeEvent(Event, 'error')), 0, false, []); }
 }
 /** bridge.rs: the image or the sheet of an element has arrived, or could not be loaded. */
 function resourceLoaded(id, ok, w, h) {
   const s = S(wrap(id));
+  X.imagesLoading.delete(s);
   if (s.local === 'img' || s.local === 'image') {
     const im = (s.image ??= { waiting: [], url: s.self.src });
     Object.assign(im, { done: true, w: ok ? w : 0, h: ok ? h : 0 });

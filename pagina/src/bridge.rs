@@ -6,6 +6,7 @@ use crate::local::{Local, LocalData, is_local};
 use crate::serialize;
 use crate::tree::*;
 use crate::encoding;
+use crate::importmap::ImportMap;
 use crate::sha2;
 use crate::url::{self, Url};
 use alloc::collections::BTreeMap;
@@ -21,6 +22,7 @@ const PRELUDE: &[&str] = &[
     include_str!("js/10-evenimente.js"),
     include_str!("js/20-noduri.js"),
     include_str!("js/30-elemente.js"),
+    include_str!("js/32-proprii.js"),
     include_str!("js/40-documente.js"),
     include_str!("js/45-xpath.js"),
     include_str!("js/50-intervale.js"),
@@ -30,10 +32,15 @@ const PRELUDE: &[&str] = &[
     include_str!("js/88-ecran.js"),
     include_str!("js/90-fereastra.js"),
     include_str!("js/72-socket.js"),
+    include_str!("js/73-sursa.js"),
     include_str!("js/75-stiluri.js"),
     include_str!("js/80-diverse.js"),
     include_str!("js/85-intl.js"),
+    include_str!("js/86-baze.js"),
+    include_str!("js/94-nefolosite.js"),
     include_str!("js/95-intrare.js"),
+    include_str!("js/96-reactii.js"),
+    include_str!("js/97-lucratori.js"),
 ];
 
 macro_rules! ops {
@@ -47,9 +54,12 @@ macro_rules! ops {
 
 ops!(
     kind, parent, first, last, next, prev, owner, name, data, setData, ids, create, newDoc, insert, remove, adopt, attr, attrNs, attrs, setAttr,
-    removeAttr, query, matches, byTag, byClass, byAttr, contains, order, text, content, shadow, parseFragment, parseDoc, children, childCount, log, now,
-    url, resolve, index, on, isHtml, quirks, html, xml, validName, rects, style, viewport, scroll, setScroll, redraw, forget, loadText, rootOf, elements, hit, byTags, watch, target, urlParse, urlSet, utf8, decode, encoding, percentDecode, percentBytes, hash, request, cancel, requestNow, stored, store, cookies, setCookie, navigate, historyChanged, historyGo, historyOthers, random, sheet, sheetText, image, socketOpen, socketSend, socketClose, getAttr, inHtml, leaf, blobKeep, blobDrop,
+    removeAttr, query, matches, byTag, byClass, byAttr, contains, order, text, content, shadow, parseFragment, parseDoc, children, kids, firstByAttr, named, childCount, log, now,
+    url, resolve, index, on, isHtml, quirks, html, xml, validName, rects, style, viewport, scroll, setScroll, redraw, forget, loadText, rootOf, elements, hit, byTags, watch, target, urlParse, urlSet, utf8, decode, encoding, percentDecode, percentBytes, hash, request, cancel, requestNow, stored, store, cookies, setCookie, navigate, historyChanged, historyGo, historyOthers, random, sheet, sheetText, image, socketOpen, socketSend, socketClose, getAttr, inHtml, leaf, blobKeep, blobDrop, importRule, like, looseNodes, dropNodes, nowLoose, marks, field, focus, loadScript, database, setDatabase, dropDatabase,
 );
+
+/// How many nodes may gather before we ask which of them nobody needs.
+const LOOSE: usize = 4000;
 
 /// The engine's host: the page, plus the functions the prelude has registered.
 pub struct Bridge<P: Pagina> {
@@ -61,7 +71,21 @@ pub struct Bridge<P: Pagina> {
     /// possible custom elements, 2 = all.
     watch: u8,
     /// The `:target` element of each document.
-    targets: BTreeMap<Node, Node>,
+    pub(crate) targets: BTreeMap<Node, Node>,
+    /// Nodes that were made or taken out of their parent: perhaps nobody needs them any more (`unused.rs`).
+    pub(crate) loose: Vec<Node>,
+    /// When so many of them have gathered, it is time to look.
+    loose_mark: usize,
+    /// Frames and workers closed since the last look: each of them holds a whole world.
+    closed: usize,
+    pub(crate) loose_groups: Vec<Vec<Node>>,
+    /// Shadow root or content of a template → its element; element → shadow root.
+    pub(crate) hosts: BTreeMap<Node, Node>,
+    pub(crate) shadows: BTreeMap<Node, Node>,
+    /// The element that has the focus.
+    focus: Option<Node>,
+    /// The import maps of the page and of its frames, in one.
+    modules: ImportMap,
     /// What the `blob:` addresses of the page hold.
     local: Local,
 }
@@ -255,9 +279,15 @@ impl<P: Pagina + 'static> Bridge<P> {
                     10 => NewNode::Doctype { name: x, public_id: y, system_id: z },
                     _ => NewNode::Fragment,
                 };
-                V::Number(p.new_node(n, what) as f64)
+                let made = p.new_node(n, what);
+                self.loose.push(made);
+                V::Number(made as f64)
             }
-            Op::newDoc => V::Number(p.new_document(flag(a, 0)) as f64),
+            Op::newDoc => {
+                let made = p.new_document(flag(a, 0));
+                self.loose.push(made);
+                V::Number(made as f64)
+            }
             Op::insert => {
                 if let Some(c) = node(a, 1) {
                     p.insert(n, c, node(a, 2));
@@ -266,6 +296,7 @@ impl<P: Pagina + 'static> Bridge<P> {
             }
             Op::remove => {
                 p.remove(n);
+                self.loose.push(n);
                 V::Undefined
             }
             Op::adopt => {
@@ -323,12 +354,12 @@ impl<P: Pagina + 'static> Bridge<P> {
             }
             Op::query => {
                 let Some(l) = self.selector(text(a, 1)) else { return Ok(V::Null) };
-                let cx = Ctx::new(Some(n), self.target_of(n));
+                let cx = Ctx::new(Some(n), self.target_of(n), self.focus);
                 list(l.select(&self.page, n, &cx, flag(a, 2)))
             }
             Op::matches => {
                 let Some(l) = self.selector(text(a, 1)) else { return Ok(V::Null) };
-                V::Bool(l.matches(&self.page, n, &Ctx::new(node(a, 2).or(Some(n)), self.target_of(n))))
+                V::Bool(l.matches(&self.page, n, &Ctx::new(node(a, 2).or(Some(n)), self.target_of(n), self.focus)))
             }
             Op::byTag => {
                 // (root, qualified name): getElementsByTagName; (root, local, namespace or null for any, true): …NS.
@@ -397,13 +428,81 @@ impl<P: Pagina + 'static> Bridge<P> {
                 }
                 V::String(out)
             }
-            Op::content => some(p.template_content(n)),
-            Op::shadow => some(p.attach_shadow(n)),
-            Op::parseFragment => V::Number(p.parse_fragment(n, text(a, 1)) as f64),
+            Op::content => {
+                let c = p.template_content(n);
+                if let Some(c) = c {
+                    self.hosts.insert(c, n);
+                }
+                some(c)
+            }
+            Op::shadow => {
+                let root = p.attach_shadow(n);
+                if let Some(r) = root {
+                    self.hosts.insert(r, n);
+                    self.shadows.insert(n, r);
+                }
+                some(root)
+            }
+            Op::parseFragment => {
+                let made = p.parse_fragment(n, text(a, 1));
+                self.loose.push(made);
+                V::Number(made as f64)
+            }
+            Op::looseNodes => {
+                let live: Vec<Node> = (0..a.len()).filter_map(|i| node(a, i)).collect();
+                let (ids, groups) = self.look_for_unused(&live);
+                V::List(alloc::vec![list(ids), list(groups)])
+            }
+            Op::importRule => {
+                let address = match a.get(2) {
+                    Some(V::String(u)) => Some(u.as_str()),
+                    _ => None,
+                };
+                self.modules.add(text(a, 0), text(a, 1), address);
+                V::Undefined
+            }
+            Op::like => crate::importmap::like_url(text(a, 0), text(a, 1)).map_or(V::Null, V::String),
+            Op::nowLoose => {
+                self.loose.push(n);
+                self.closed += 1;
+                V::Undefined
+            }
+            Op::dropNodes => {
+                let dead: Vec<usize> = (0..a.len()).filter_map(|i| node(a, i)).map(|n| n as usize).collect();
+                V::Number(self.drop_unused(&dead) as f64)
+            }
             Op::parseDoc => match p.parse_document(n, text(a, 1)) {
                 Ok(()) => V::Null,
                 Err(e) => V::String(e),
             },
+            // The children that are elements.
+            Op::kids => {
+                let mut out = Vec::new();
+                let mut m = p.first_child(n);
+                while let Some(x) = m {
+                    if p.kind(x) == Some(NodeKind::Element) {
+                        out.push(x);
+                    }
+                    m = p.next_sibling(x);
+                }
+                list(out)
+            }
+            Op::firstByAttr => {
+                let (k, v) = (text(a, 1), text(a, 2));
+                let mut m = next_in_tree(p, n, n);
+                while let Some(x) = m {
+                    if attr(p, x, k) == Some(v) && p.kind(x) == Some(NodeKind::Element) {
+                        break;
+                    }
+                    m = next_in_tree(p, x, n);
+                }
+                some(m)
+            }
+            // HTML elements with this id or name.
+            Op::named => {
+                let k = text(a, 1);
+                self.collect(n, |p, x| (attr(p, x, "id") == Some(k) || attr(p, x, "name") == Some(k)) && p.namespace(x) == HTML_NS)
+            }
             Op::children => {
                 let mut out = Vec::new();
                 let mut m = p.first_child(n);
@@ -484,6 +583,22 @@ impl<P: Pagina + 'static> Bridge<P> {
                     _ => None,
                 };
                 p.set_storage(flag(a, 0), text(a, 1), some(2), some(3));
+                V::Undefined
+            }
+            Op::database => match p.database(text(a, 0), text(a, 1)) {
+                Some(l) => V::List(l.into_iter().flat_map(|(k, v)| [V::String(k), V::Bytes(v)]).collect()),
+                None => V::Null,
+            },
+            Op::setDatabase => {
+                let value = match a.get(2) {
+                    Some(V::Bytes(b)) => Some(b.as_slice()),
+                    _ => None,
+                };
+                p.set_database(text(a, 0), text(a, 1), value);
+                V::Undefined
+            }
+            Op::dropDatabase => {
+                p.drop_database(text(a, 0), text(a, 1));
                 V::Undefined
             }
             Op::cookies => V::String(p.cookies(text(a, 0))),
@@ -606,6 +721,29 @@ impl<P: Pagina + 'static> Bridge<P> {
                 V::Undefined
             }
             Op::loadText => self.load(text(a, 0)).map_or(V::Null, |r| V::String(r.body)),
+            Op::field => {
+                let value = match a.get(1) {
+                    Some(V::String(t)) => Some(t.as_str()),
+                    _ => None,
+                };
+                let checked = match a.get(2) {
+                    Some(V::Bool(b)) => Some(*b),
+                    _ => None,
+                };
+                p.set_field(n, value, checked, flag(a, 3));
+                V::Undefined
+            }
+            Op::focus => {
+                self.focus = node(a, 0);
+                p.focused(self.focus);
+                V::Undefined
+            }
+            Op::marks => {
+                p.set_marks(n, text(a, 1));
+                V::Undefined
+            }
+            // (media type, text) of a script that a worker needs at once.
+            Op::loadScript => self.load(text(a, 0)).map_or(V::Null, |r| V::List(alloc::vec![V::String(r.content_type), V::String(r.body)])),
             Op::blobKeep => {
                 self.local.keep(text(a, 0), text(a, 1), bytes(a, 2));
                 V::Undefined
@@ -632,9 +770,15 @@ impl<P: Pagina + 'static> Host for Bridge<P> {
         self.page.random_u64()
     }
     fn load_module(&mut self, specifier: &str, referrer: &str) -> Option<(String, String)> {
-        let u = url::resolve(specifier, referrer)?;
+        let u = self.modules.resolve(specifier, referrer)?;
         let r = self.load(&u)?;
         Some((u, r.body))
+    }
+    fn module_url(&mut self, module: &str) -> Option<String> {
+        Some(module.to_string())
+    }
+    fn resolve_module(&mut self, specifier: &str, referrer: &str) -> Option<String> {
+        self.modules.resolve(specifier, referrer)
     }
     /// Only the prelude ever sees this object.
     fn host_get(&mut self, obj: u64, key: &str) -> Option<V> {
@@ -671,7 +815,7 @@ impl<P: Pagina + 'static> Page<P> {
 
     /// The same, with the prelude kept in `cache` (first `None`) for the next pages: they start twice as fast.
     pub fn with_prelude(page: P, limits: Limits, cache: &mut Option<Prelude>) -> Result<Self, JsError> {
-        let mut engine = Engine::new(Bridge { page, hooks: BTreeMap::new(), selectors: Vec::new(), watch: 0, targets: BTreeMap::new(), local: Local::default() }, limits);
+        let mut engine = Engine::new(Bridge { page, hooks: BTreeMap::new(), selectors: Vec::new(), watch: 0, targets: BTreeMap::new(), loose: Vec::new(), loose_mark: LOOSE, closed: 0, loose_groups: Vec::new(), hosts: BTreeMap::new(), shadows: BTreeMap::new(), focus: None, modules: ImportMap::default(), local: Local::default() }, limits);
         let compiled = match cache {
             Some(p) => p.clone(),
             None => cache.insert(engine.compile_prelude(&prelude())?).clone(),
@@ -879,6 +1023,47 @@ impl<P: Pagina + 'static> Page<P> {
             self.hook("frameLoaded", &[V::Number(doc as f64)]);
             self.run_scripts();
         }
+        while let V::String(url) = self.hook("nextWorker", &[]) {
+            self.run_worker(&url);
+        }
+        if depth == 0 && (self.engine.host().loose.len() >= self.engine.host().loose_mark || self.engine.host().closed >= 16) {
+            self.free_unused();
+        }
+    }
+
+    /// Frees the nodes that are in no page and that no script can reach; how many. The bridge does it by itself when
+    /// many have gathered; call it when the machine needs memory.
+    pub fn free_unused(&mut self) -> usize {
+        let n = match self.hook("unused", &[]) {
+            V::Number(n) => n as usize,
+            _ => 0,
+        };
+        let host = self.engine.host_mut();
+        // Those that stay are looked at again only after as many new ones.
+        host.closed = 0;
+        host.loose_mark = LOOSE.max(host.loose.len() * 2);
+        n
+    }
+
+    /// Makes a worker and runs its script.
+    fn run_worker(&mut self, url: &str) {
+        let r = self.engine.host_mut().load(url);
+        let ok = r.is_some();
+        let r = r.unwrap_or(Resource { url: String::new(), content_type: String::new(), body: String::new() });
+        self.engine.new_task();
+        let V::JsObject(global) = self.hook("workerOpen", &[V::Bool(ok), V::String(r.content_type), V::String(r.url.clone())]) else { return };
+        let module = self.hook("workerModule", &[]) == V::Bool(true);
+        let name = if r.url.is_empty() { url } else { &r.url };
+        self.engine.new_task();
+        let e = if module { self.engine.eval_module_in(global, &r.body, name) } else { self.engine.eval_script_in(global, &r.body, name) };
+        if matches!(e, Err(JsError::Syntax(_))) {
+            self.hook("workerBroken", &[]);
+            return;
+        }
+        // The error is already reported to the worker.
+        let _ = self.finish(e, None);
+        self.engine.new_task();
+        self.hook("workerStarted", &[]);
     }
 
     /// The answer of an exchange started with `Pagina::request`; `Err` = it failed (why).
@@ -889,6 +1074,28 @@ impl<P: Pagina + 'static> Page<P> {
             Ok(r) => self.hook("network", &[id, V::Number(r.status as f64), V::String(r.status_text), V::String(header_text(&r.headers)), V::Bytes(r.body)]),
             Err(e) => self.hook("network", &[id, V::Number(0.0), V::String(e)]),
         };
+        self.run_waiting(0);
+    }
+
+    /// An answer that comes piece by piece (long downloads, `EventSource`): first this, then `response_data` for every
+    /// piece and `response_end`. Pages see the bytes as they come; `response` does all of it at once.
+    pub fn response_start(&mut self, id: u32, status: u16, status_text: &str, headers: &[(String, String)]) {
+        self.engine.new_task();
+        self.hook("networkStart", &[V::Number(id as f64), V::Number(status as f64), s(status_text), V::String(header_text(headers))]);
+        self.run_waiting(0);
+    }
+
+    /// The next bytes, after decompression.
+    pub fn response_data(&mut self, id: u32, bytes: Vec<u8>) {
+        self.engine.new_task();
+        self.hook("networkData", &[V::Number(id as f64), V::Bytes(bytes)]);
+        self.run_waiting(0);
+    }
+
+    /// The answer is complete (`Ok`), or the connection broke (`Err`, why).
+    pub fn response_end(&mut self, id: u32, how: Result<(), String>) {
+        self.engine.new_task();
+        self.hook("networkEnd", &[V::Number(id as f64), how.map_or_else(V::String, |()| V::Null)]);
         self.run_waiting(0);
     }
 

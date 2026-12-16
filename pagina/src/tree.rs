@@ -189,6 +189,22 @@ pub trait Pagina {
     /// Changes the value of the attribute (`ns`, `local`), or adds it at the end.
     fn set_attr(&mut self, el: Node, ns: &str, prefix: &str, local: &str, value: &str);
     fn remove_attr(&mut self, el: Node, ns: &str, local: &str);
+    /// What the pseudo-classes need to know about a custom element, as words: "defined", "enabled", "disabled",
+    /// "valid", "invalid", "state:x" (`:state(x)`, percent-encoded). An element with a `-` in its name and without
+    /// "defined" is not `:defined` yet: many sites hide it until then.
+    fn set_marks(&mut self, _el: Node, _words: &str) {}
+    fn marks(&self, _el: Node) -> &str {
+        ""
+    }
+    /// What a field holds now, when a script or the user has changed it: from here on this is shown, not what the
+    /// attributes say (`None` = the attributes again). `checked` is for check boxes, radio buttons and options.
+    fn set_field(&mut self, _el: Node, _value: Option<&str>, _checked: Option<bool>, _indeterminate: bool) {}
+    /// The last `checked` of `set_field`.
+    fn field_checked(&self, _el: Node) -> Option<bool> {
+        None
+    }
+    /// The element that gets the keys now (`None` = the page itself).
+    fn focused(&mut self, _el: Option<Node>) {}
     /// The content fragment of an HTML `template` element.
     fn template_content(&mut self, _el: Node) -> Option<Node> {
         None
@@ -197,7 +213,8 @@ pub trait Pagina {
     fn attach_shadow(&mut self, _el: Node) -> Option<Node> {
         None
     }
-    /// The bridge will never use this detached subtree again: its memory may be taken back.
+    /// The bridge will never use this detached subtree (or document) again, with the contents of its templates and its
+    /// shadow trees, which come one by one: the memory may be taken back and the numbers given to new nodes.
     fn forget(&mut self, _n: Node) {}
 
     // ---- parsing
@@ -299,6 +316,15 @@ pub trait Pagina {
     }
     /// One change: `value` `None` = the key is removed, `key` `None` = everything is.
     fn set_storage(&mut self, _local: bool, _origin: &str, _key: Option<&str>, _value: Option<&str>) {}
+    /// What a site has kept with `indexedDB`: the entries whose name begins with `prefix`, in any order. `None` =
+    /// this page engine keeps nothing (databases then last as long as the page).
+    fn database(&mut self, _origin: &str, _prefix: &str) -> Option<Vec<(String, Vec<u8>)>> {
+        None
+    }
+    /// One entry changed (`None` = removed). Called when a transaction ends well, for all its changes one after the other.
+    fn set_database(&mut self, _origin: &str, _name: &str, _value: Option<&[u8]>) {}
+    /// Removes all entries whose name begins with `prefix`.
+    fn drop_database(&mut self, _origin: &str, _prefix: &str) {}
     /// Opens a WebSocket connection (`protocols`: "a, b" or ""); what happens comes back through `Page::socket`.
     fn socket_open(&mut self, _id: u32, _url: &str, _protocols: &str, _origin: &str) {}
     fn socket_send(&mut self, _id: u32, _data: &[u8], _binary: bool) {}

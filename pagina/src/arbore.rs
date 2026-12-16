@@ -35,6 +35,8 @@ struct Item {
     system_id: String,
     attrs: Vec<Attr>,
     content: Option<Node>,
+    marks: String,
+    checked: Option<bool>,
     html: bool,
     quirks: bool,
 }
@@ -55,6 +57,10 @@ pub struct World {
     pub history: Vec<HistoryChange>,
     /// What was asked of the sockets: (id, "open …" / "text …" / "close …").
     pub sockets: Vec<(u32, String)>,
+    /// What sites keep with `indexedDB`: (origin, name) → bytes.
+    pub databases: alloc::collections::BTreeMap<(String, String), Vec<u8>>,
+    /// What the fields of the page were told to show.
+    pub fields: Vec<(Node, Option<String>)>,
     pub exchange: Option<fn(&Request) -> Option<Response>>,
     /// The size of a window in which everything scrolls without limits (our own tests; there is no layout here).
     pub window: Option<(f64, f64)>,
@@ -63,6 +69,8 @@ pub struct World {
 
 pub struct Arbore {
     items: Vec<Item>,
+    /// Places of forgotten nodes.
+    free: Vec<Node>,
     empty: Rc<str>,
     html_ns: Rc<str>,
     /// Documents being read.
@@ -84,9 +92,14 @@ impl Default for Arbore {
 }
 
 impl Arbore {
+    /// Nodes in use.
+    pub fn count(&self) -> usize {
+        self.items.len() - self.free.len()
+    }
+
     /// A page with an empty document (node 0).
     pub fn new(html: bool) -> Self {
-        let mut a = Arbore { items: Vec::new(), empty: "".into(), html_ns: HTML_NS.into(), parsers: Vec::new(), xml: Vec::new(), scripts: Vec::new(), log: None, parsed: Vec::new(), random: 0x9E37_79B9_7F4A_7C15, world: World::default() };
+        let mut a = Arbore { items: Vec::new(), free: Vec::new(), empty: "".into(), html_ns: HTML_NS.into(), parsers: Vec::new(), xml: Vec::new(), scripts: Vec::new(), log: None, parsed: Vec::new(), random: 0x9E37_79B9_7F4A_7C15, world: World::default() };
         a.new_document(html);
         a
     }
@@ -120,9 +133,8 @@ impl Arbore {
     }
 
     fn push(&mut self, kind: NodeKind, doc: Node) -> (Node, &mut Item) {
-        let id = self.items.len() as Node;
         let e = self.empty.clone();
-        self.items.push(Item {
+        let item = Item {
             kind,
             doc,
             parent: None,
@@ -137,15 +149,69 @@ impl Arbore {
             system_id: String::new(),
             attrs: Vec::new(),
             content: None,
+            marks: String::new(),
+            checked: None,
             html: false,
             quirks: false,
-        });
-        let last = self.items.len() - 1;
-        (id, &mut self.items[last])
+        };
+        let at = match self.free.pop() {
+            Some(n) if (n as usize) < self.items.len() => n as usize,
+            _ => {
+                self.items.push(item.clone());
+                self.items.len() - 1
+            }
+        };
+        self.items[at] = item;
+        (at as Node, &mut self.items[at])
     }
 }
 
 impl Pagina for Arbore {
+    fn forget(&mut self, n: Node) {
+        let mut todo = alloc::vec![n];
+        while let Some(x) = todo.pop() {
+            let mut c = self.first_child(x);
+            while let Some(y) = c {
+                todo.push(y);
+                c = self.next_sibling(y);
+            }
+            let empty = self.empty.clone();
+            if let Some(i) = self.at_mut(x) {
+                *i = Item { kind: NodeKind::Comment, doc: 0, parent: None, first: None, last: None, prev: None, next: None, ns: empty.clone(), prefix: empty.clone(), local: empty, data: String::new(), system_id: String::new(), attrs: Vec::new(), content: None, marks: String::new(), checked: None, html: false, quirks: false };
+                self.free.push(x);
+            }
+        }
+    }
+    fn set_marks(&mut self, el: Node, words: &str) {
+        if let Some(i) = self.at_mut(el) {
+            i.marks = words.to_string();
+        }
+    }
+    fn marks(&self, el: Node) -> &str {
+        self.at(el).map_or("", |i| &i.marks)
+    }
+    fn set_field(&mut self, el: Node, value: Option<&str>, checked: Option<bool>, _indeterminate: bool) {
+        if let Some(i) = self.at_mut(el) {
+            i.checked = checked;
+            self.world.fields.push((el, value.map(String::from)));
+        }
+    }
+    fn field_checked(&self, el: Node) -> Option<bool> {
+        self.at(el).and_then(|i| i.checked)
+    }
+    fn database(&mut self, origin: &str, prefix: &str) -> Option<Vec<(String, Vec<u8>)>> {
+        Some(self.world.databases.iter().filter(|(k, _)| k.0 == origin && k.1.starts_with(prefix)).map(|(k, v)| (k.1.clone(), v.clone())).collect())
+    }
+    fn set_database(&mut self, origin: &str, name: &str, value: Option<&[u8]>) {
+        let key = (origin.to_string(), name.to_string());
+        match value {
+            Some(v) => self.world.databases.insert(key, v.to_vec()),
+            None => self.world.databases.remove(&key),
+        };
+    }
+    fn drop_database(&mut self, origin: &str, prefix: &str) {
+        self.world.databases.retain(|k, _| k.0 != origin || !k.1.starts_with(prefix));
+    }
     fn viewport(&self) -> (f64, f64) {
         self.world.window.unwrap_or((1024.0, 768.0))
     }
@@ -216,8 +282,8 @@ impl Pagina for Arbore {
     }
 
     fn new_document(&mut self, html: bool) -> Node {
-        let id = self.items.len() as Node;
-        let (_, i) = self.push(NodeKind::Document, id);
+        let (id, i) = self.push(NodeKind::Document, 0);
+        i.doc = id;
         i.html = html;
         id
     }

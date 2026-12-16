@@ -160,6 +160,14 @@ impl PropMap {
         }
         self.insert_new(k, p);
     }
+    /// Makes every configurable property enumerable, except those in `but`.
+    pub fn make_enumerable(&mut self, but: &[&str]) {
+        for (k, p) in self.entries.iter_mut().flatten() {
+            if p.configurable && !matches!(k, PropKey::Str(s) if but.iter().any(|b| s.eq_str(b))) {
+                p.enumerable = matches!(k, PropKey::Str(_)) || p.enumerable;
+            }
+        }
+    }
     /// Adds a property known to be absent.
     pub fn insert_new(&mut self, k: PropKey, p: Prop) {
         if k.array_index().is_some() {

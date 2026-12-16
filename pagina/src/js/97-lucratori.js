@@ -1,0 +1,213 @@
+// Web workers (HTML 10): every worker is a realm of its own in the same engine, like a frame, but with a small global
+// object and without a page. Its tasks take turns with those of the page.
+
+const SCRIPT_TYPES = new Set(['application/ecmascript', 'application/javascript', 'application/x-ecmascript', 'application/x-javascript', 'text/ecmascript', 'text/javascript', 'text/javascript1.0', 'text/javascript1.1', 'text/javascript1.2', 'text/javascript1.3', 'text/javascript1.4', 'text/javascript1.5', 'text/jscript', 'text/livescript', 'text/x-ecmascript', 'text/x-javascript']);
+
+/** The first arguments of `new Worker` / `new SharedWorker`. */
+function workerOptions(url, options, shared = false) {
+  const d = shared && options !== undefined && options !== null && typeof options !== 'object' && typeof options !== 'function' ? { name: options } : dict(options);
+  const name = d.name === undefined ? '' : str(d.name), type = d.type === undefined ? 'classic' : oneOf(d.type, ['classic', 'module'], 'type'), credentials = d.credentials === undefined ? 'same-origin' : oneOf(d.credentials, ['omit', 'same-origin', 'include'], 'credentials');
+  const u = hUrlParse(usv(url), baseUrl(S(document)));
+  if (u === null) fail('SyntaxError', `'${str(url)}' is not a valid address`);
+  return { name, type, credentials, url: u[HREF] };
+}
+/** May a worker of this window come from this address? */
+const workerAllowed = (url) => url.startsWith('data:') || originOf({ url }) === originOf(S(document)) || (url.startsWith('file:') && S(document).url.startsWith('file:'));
+
+/** Asks bridge.rs for the script of a worker. `job` = { url, type, name, kind, ready(window), failed() }. */
+function startWorker(job) {
+  if (!workerAllowed(job.url)) { addTimer(() => job.failed(), 0, false, []); return; }
+  if (job.url.startsWith('blob:')) job.blob = blobAt(job.url) !== undefined;
+  job.owner = win;
+  (X.workers ??= []).push(job);
+}
+if (!frame) {
+  /** The address of the next worker's script, or null. */
+  hOn('nextWorker', () => {
+    for (;;) {
+      const j = X.workers?.shift();
+      if (!j) return null;
+      if (j.stopped || S(j.owner).dead) continue;
+      X.workerJob = j;
+      return j.url;
+    }
+  });
+  /** The script arrived: makes the global object; null = there will be no worker. */
+  hOn('workerOpen', (ok, contentType, url) => {
+    const j = X.workerJob, good = ok && (!/^https?:/.test(j.url) || SCRIPT_TYPES.has(contentType));
+    const w = good ? S(j.owner).api.openWorker(j, url) : null;
+    if (w === null) { S(j.owner).api.task(() => j.failed()); return null; }
+    X.workerStarting = w;
+    X.running = w;
+    X.depth++;
+    return w;
+  });
+  hOn('workerModule', () => X.workerJob.type === 'module');
+  /** The script is not valid: the page gets a plain `error` event and the worker never runs. */
+  hOn('workerBroken', () => { if (X.depth > 0) X.depth--; X.running = win; const w = X.workerStarting, j = X.workerJob; X.workerStarting = null; killWindow(w); S(j.owner).api.task(() => j.failed()); });
+  hOn('workerStarted', () => { if (X.depth > 0) X.depth--; X.running = win; const w = X.workerStarting; X.workerStarting = null; if (w && !S(w).dead) X.workerJob.ready(w); });
+}
+S(win).api.task = (f) => addTimer(f, 0, false, []);
+S(win).api.openWorker = (j, url) => {
+  const address = url && !j.url.startsWith('blob:') ? url : j.url;
+  let w;
+  try {
+    const doc = blankDocument();
+    w = newRealm(gazda, X, { worker: j.kind, module: j.type === 'module', name: j.name, doc, parent: win, element: null, url: address, contentType: 'text/html', loading: false, origin: address.startsWith('data:') ? `null:${doc}` : address.startsWith('blob:null/') ? originOf(S(document)) : undefined, secure: win.isSecureContext, report: j.report });
+  } catch (x) { if (x instanceof RangeError) return null; throw x; }
+  return w;
+};
+
+/** Messages that a worker cannot take yet wait until its script has run. */
+function deliver(s, w, m) {
+  if (S(w).dead) return;
+  S(w).api.task(() => { if (!S(w).dead) S(w).api.message(m); });
+}
+
+class Worker extends EventTarget {
+  constructor(scriptURL, options = undefined) {
+    if (arguments.length < 1) few(1, arguments.length);
+    const o = workerOptions(scriptURL, options);
+    super();
+    const s = S(this), self = this;
+    Object.assign(s, { worker: true, self, w: null, waiting: [], over: false });
+    const job = {
+      ...o, kind: 'dedicated', stopped: false,
+      ready(w) { s.w = w; if (S(w).closing) s.closed = true; S(w).outside = s; for (const m of s.waiting.splice(0)) deliver(s, w, m); },
+      failed() { if (!s.over) dispatch(s, self, makeEvent(Event, 'error', { cancelable: true })); },
+      /** An error that nobody in the worker has handled. */
+      report(message, filename, lineno, colno) {
+        addTimer(() => {
+          if (s.over && !s.closed) return;
+          const e = makeEvent(ErrorEvent, 'error', { cancelable: true, message, filename, lineno, colno, error: null });
+          if (dispatch(s, self, e)) { const g = makeEvent(ErrorEvent, 'error', { cancelable: true, message, filename, lineno, colno, error: null }); if (dispatch(S(win), win, g)) { hLog(message); frame?.report?.(message, filename, lineno, colno); } }
+        }, 0, false, []);
+      },
+    };
+    s.job = job;
+    s.receive = (m) => { const { data, ports, failed } = receiveMessage(m); if (!s.over || s.closed) dispatch(s, self, messageEvent(failed ? 'messageerror' : 'message', { data, ports })); };
+    s.ending = () => stopWorker(s);
+    S(win).ending.add(s.ending);
+    startWorker(job);
+  }
+  postMessage(message, options = undefined) {
+    if (arguments.length < 1) few(1, arguments.length);
+    const s = S(this), m = cloneMessage(message, options);
+    if (s.over) return;
+    if (s.w) deliver(s, s.w, m); else s.waiting.push(m);
+  }
+  terminate() { stopWorker(S(this)); }
+}
+function stopWorker(s) {
+  if (s.over) return;
+  s.over = true; s.job.stopped = true;
+  S(win).ending.delete(s.ending);
+  const { w } = s;
+  s.w = null;
+  if (w) killWindow(w);
+}
+handlerAccessors(Worker.prototype, ['message', 'messageerror', 'error']);
+idl(Worker);
+
+class SharedWorker extends EventTarget {
+  constructor(scriptURL, options = undefined) {
+    if (arguments.length < 1) few(1, arguments.length);
+    const o = workerOptions(scriptURL, options, true);
+    super();
+    const s = S(this), self = this, inside = newPort(), port = newPort();
+    S(inside).other = S(port); S(port).other = S(inside);
+    Object.assign(s, { port, self });
+    const failed = () => dispatch(s, self, makeEvent(Event, 'error', { cancelable: true }));
+    if (!workerAllowed(o.url)) { addTimer(failed, 0, false, []); return; }
+    const key = `${originOf(S(document))} ${o.url} ${o.name}`, all = (X.shared ??= new Map());
+    let x = all.get(key);
+    if (x && (x.type !== o.type || x.credentials !== o.credentials)) { addTimer(failed, 0, false, []); return; }
+    if (!x) {
+      all.set(key, (x = { ...o, w: null, owners: new Set(), waiting: [] }));
+      const job = { ...o, kind: 'shared', stopped: false, report: (message) => hLog(message), failed() { all.delete(key); for (const c of x.waiting.splice(0)) c.failed(); }, ready(w) { x.w = w; S(w).gone = () => all.delete(key); for (const c of x.waiting.splice(0)) c.connect(w); } };
+      x.job = job;
+      startWorker(job);
+    }
+    const connect = (w) => S(w).api.task(() => { if (!S(w).dead) S(w).api.connect(inside); });
+    if (x.w) connect(x.w); else x.waiting.push({ connect, failed });
+    x.owners.add(win);
+    S(win).ending.add(() => { x.owners.delete(win); if (x.owners.size === 0) { all.delete(key); x.job.stopped = true; if (x.w) killWindow(x.w); } });
+  }
+  get port() { return S(this).port; }
+}
+handlerAccessors(SharedWorker.prototype, ['error']);
+idl(SharedWorker);
+
+// ---- inside a worker
+
+if (frame?.worker) {
+  const dedicated = frame.worker === 'dedicated', s = S(win);
+  class WorkerGlobalScope extends EventTarget { constructor() { illegal(); } }
+  idl(WorkerGlobalScope);
+  const Scope = dedicated ? class DedicatedWorkerGlobalScope extends WorkerGlobalScope { constructor() { illegal(); } } : class SharedWorkerGlobalScope extends WorkerGlobalScope { constructor() { illegal(); } };
+  idl(Scope, { constants: undefined });
+
+  class WorkerLocation {
+    constructor() { illegal(); }
+    get href() { S(this); return S(document).url; }
+    toString() { return this.href; }
+  }
+  for (const k of ['origin', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']) oDefine(WorkerLocation.prototype, k, { ...oGetDesc({ get [k]() { const u = S(this).parts; return u[k === 'origin' ? ORIGIN : URL_PARTS[k]]; } }, k), enumerable: true });
+  idl(WorkerLocation);
+  class WorkerNavigator { constructor() { illegal(); } }
+  for (const k of ['appCodeName', 'appName', 'appVersion', 'platform', 'product', 'userAgent', 'language', 'languages', 'onLine', 'hardwareConcurrency', 'permissions']) oDefine(WorkerNavigator.prototype, k, oGetDesc(Navigator.prototype, k));
+  idl(WorkerNavigator);
+
+  // Only what the standards expose in workers stays on the global object.
+  const keep = new Set([...nativeNames, ...(`AbortController AbortSignal Blob BroadcastChannel ByteLengthQueuingStrategy CloseEvent CompressionStream CountQueuingStrategy Crypto CustomEvent DOMException DOMMatrix DOMMatrixReadOnly DOMPoint DOMPointReadOnly DOMQuad
+    DOMRect DOMRectReadOnly DOMStringList DecompressionStream ErrorEvent Event EventSource EventTarget File FileList FileReader FormData Headers IDBCursor IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBKeyRange IDBObjectStore IDBOpenDBRequest IDBRecord IDBRequest
+    IDBTransaction IDBVersionChangeEvent MessageChannel MessageEvent MessagePort Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent
+    QuotaExceededError ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader Request Response Scheduler SubtleCrypto TextDecoder TextDecoderStream TextEncoder TextEncoderStream
+    TransformStream TransformStreamDefaultController URL URLSearchParams WebSocket WorkerGlobalScope WorkerLocation WorkerNavigator WritableStream WritableStreamDefaultController WritableStreamDefaultWriter XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Worker
+    atob btoa clearInterval clearTimeout console crossOriginIsolated crypto fetch indexedDB isSecureContext origin performance queueMicrotask reportError scheduler self setInterval setTimeout structuredClone Intl`).split(/\s+/), Scope.name]);
+  if (dedicated) for (const k of ['requestAnimationFrame', 'cancelAnimationFrame']) keep.add(k);
+  for (const k of oNames(win)) if (!keep.has(k)) delete win[k];
+  oSetProto(win, Scope.prototype);
+  delete XMLHttpRequest.prototype.responseXML;
+
+  const url = hUrlParse(frame.url, null), location = brand(oCreate(WorkerLocation.prototype), { parts: url ?? Array(11).fill('') }), navigator = brand(oCreate(WorkerNavigator.prototype), { languages: Object.freeze(['ro-RO', 'ro', 'en']) });
+  const { name } = frame;
+  const fixed = { self: () => win, location: () => location, navigator: () => navigator, isSecureContext: () => frame.secure };
+  for (const k in fixed) oDefine(win, k, { get: fixed[k], set: undefined, enumerable: true, configurable: true });
+  oDefine(win, 'name', { get: () => name, set(v) { oDefine(win, 'name', { value: v, writable: true, enumerable: true, configurable: true }); }, enumerable: true, configurable: true });
+  s.close = () => {
+    if (s.closing) return;
+    s.closing = true;
+    for (const t of [...timers.values()]) if (t.win === win) timers.delete(t.id);
+    if (s.outside) s.outside.closed = true;
+    S(frame.parent).api.task(() => { if (s.outside) { s.outside.over = true; s.outside.w = null; } if (!s.dead) killWindow(win); });
+  };
+  s.ending.add(() => s.gone?.());
+  const functions = {
+    close() { s.close(); },
+    importScripts(...urls) {
+      const list = urls.map((u) => { const p = hUrlParse(usv(u), baseUrl(S(document))); if (p === null) fail('SyntaxError', `'${str(u)}' is not a valid address`); return p[HREF]; });
+      if (frame.module) throw new TypeError('A module worker uses import');
+      for (const u of list) {
+        const r = hLoadScript(u);
+        if (r === null || !(!/^https?:/.test(u) || SCRIPT_TYPES.has(r[0]))) fail('NetworkError', `'${u}' could not be loaded`);
+        newRealm.script(r[1], win);
+      }
+    },
+  };
+  if (dedicated) functions.postMessage = function postMessage(message, options = undefined) {
+    if (arguments.length < 1) few(1, arguments.length);
+    const m = cloneMessage(message, options), o = s.outside, send = () => S(frame.parent).api.task(() => s.outside?.receive(m));
+    if (o) send(); else s.early.push(send);
+  };
+  s.early = [];
+  for (const k in functions) oDefine(win, k, { value: functions[k], writable: true, enumerable: true, configurable: true });
+  let { outside } = s;
+  // What the script sends while it runs for the first time leaves when the worker is known outside.
+  oDefine(s, 'outside', { get: () => outside, set(v) { outside = v; for (const f of s.early.splice(0)) f(); } });
+  Object.assign(s.api, {
+    message(m) { const { data, ports, failed } = receiveMessage(m); dispatch(s, win, messageEvent(failed ? 'messageerror' : 'message', { data, ports })); },
+    connect(p) { const port = movePort(p); const e = messageEvent('connect', { data: '', ports: [port] }); S(e).source = port; dispatch(s, win, e); },
+  });
+  handlerAccessors(win, ['error', 'languagechange', 'offline', 'online', 'rejectionhandled', 'unhandledrejection', ...(dedicated ? ['message', 'messageerror'] : ['connect'])]);
+}

@@ -14,12 +14,14 @@ mod bridge;
 pub mod cookies;
 mod encoding;
 mod encoding_tables;
+mod importmap;
 pub mod html;
 mod local;
 pub mod selectors;
 mod serialize;
 mod sha2;
 pub mod tree;
+mod unused;
 pub mod url;
 pub mod xml;
 

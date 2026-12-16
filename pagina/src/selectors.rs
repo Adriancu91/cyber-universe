@@ -3,6 +3,7 @@
 
 use crate::tree::*;
 use alloc::boxed::Box;
+use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -65,13 +66,17 @@ enum Simple {
     Required(bool),
     PlaceholderShown,
     Defined,
+    Focus,
+    FocusWithin,
+    /// One of the words of `Pagina::marks`.
+    Mark(String),
     /// Valid, but never true here (`:hover`, `::before` …).
     Never,
 }
 
 /// Pseudo-classes that depend on the user or the screen: known, not matched from scripts yet.
 const QUIET: &[&str] = &[
-    "hover", "active", "focus", "focus-visible", "focus-within", "target-within", "visited", "default", "indeterminate", "valid", "invalid",
+    "hover", "active", "target-within", "visited", "default", "indeterminate",
     "in-range", "out-of-range", "user-valid", "user-invalid", "autofill", "fullscreen", "modal", "open", "popover-open", "picture-in-picture",
     "playing", "paused", "seeking", "buffering", "stalled", "muted", "volume-locked", "current", "past", "future", "host", "before", "after",
     "first-line", "first-letter", "blank", "local-link", "active-view-transition",
@@ -461,7 +466,11 @@ impl Parser {
                     }
                     Simple::Lang(langs)
                 }
-                "dir" | "state" => {
+                "state" => {
+                    let name = self.ident()?;
+                    Simple::Mark(format!("state:{}", encoded(&name)))
+                }
+                "dir" => {
                     self.ident()?;
                     Simple::Never
                 }
@@ -497,6 +506,10 @@ impl Parser {
             "optional" => Simple::Required(false),
             "placeholder-shown" => Simple::PlaceholderShown,
             "defined" => Simple::Defined,
+            "focus" | "focus-visible" => Simple::Focus,
+            "focus-within" => Simple::FocusWithin,
+            "valid" => Simple::Mark("valid".into()),
+            "invalid" => Simple::Mark("invalid".into()),
             n if QUIET.contains(&n) || n.starts_with("-webkit-autofill") => Simple::Never,
             _ => return Err(()),
         };
@@ -568,12 +581,14 @@ pub struct Ctx {
     pub scope: Option<Node>,
     /// What `:target` means.
     pub target: Option<Node>,
+    /// The element with the focus.
+    pub focus: Option<Node>,
     anchor: Option<Node>,
 }
 
 impl Ctx {
-    pub fn new(scope: Option<Node>, target: Option<Node>) -> Self {
-        Ctx { scope, target, anchor: None }
+    pub fn new(scope: Option<Node>, target: Option<Node>, focus: Option<Node>) -> Self {
+        Ctx { scope, target, focus, anchor: None }
     }
 }
 
@@ -686,9 +701,49 @@ fn is_html_el<P: Pagina + ?Sized>(p: &P, el: Node) -> bool {
 
 const FORM: &[&str] = &["button", "input", "select", "textarea", "optgroup", "option", "fieldset"];
 
+/// As `encodeURIComponent` writes it.
+fn encoded(t: &str) -> String {
+    let mut out = String::new();
+    for b in t.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) { out.push(b as char) } else { out.push_str(&format!("%{b:02X}")) }
+    }
+    out
+}
+
+fn marked<P: Pagina + ?Sized>(p: &P, el: Node, word: &str) -> bool {
+    p.marks(el).split(' ').any(|w| w == word)
+}
+
+/// Is this option the one its `select` shows?
+fn option_on<P: Pagina + ?Sized>(p: &P, el: Node) -> bool {
+    let on = |o: Node| p.field_checked(o).unwrap_or_else(|| attr(p, o, "selected").is_some());
+    let mut select = parent_el(p, el);
+    if select.is_some_and(|x| p.local_name(x) == "optgroup") {
+        select = select.and_then(|x| parent_el(p, x));
+    }
+    let Some(select) = select.filter(|&x| p.local_name(x) == "select" && attr(p, x, "multiple").is_none()) else { return on(el) };
+    let (mut last, mut first, mut known, mut n) = (None, None, false, next_in_tree(p, select, select));
+    while let Some(x) = n {
+        if is_element(p, x) && p.local_name(x) == "option" {
+            known |= p.field_checked(x).is_some();
+            if on(x) {
+                last = Some(x);
+            }
+            if first.is_none() && disabled(p, x) == Some(false) {
+                first = Some(x);
+            }
+        }
+        n = next_in_tree(p, x, select);
+    }
+    // Without a choice, a list of one line shows its first option.
+    let line = attr(p, select, "size").and_then(|t| t.trim().parse::<u32>().ok()).unwrap_or(1) <= 1;
+    last.or(if line && !known { first } else { None }) == Some(el)
+}
+
 fn disabled<P: Pagina + ?Sized>(p: &P, el: Node) -> Option<bool> {
     if p.namespace(el) != HTML_NS || !FORM.contains(&p.local_name(el)) {
-        return None;
+        // A form-associated custom element says it itself.
+        return if marked(p, el, "disabled") { Some(true) } else if marked(p, el, "enabled") { Some(false) } else { None };
     }
     if attr(p, el, "disabled").is_some() {
         return Some(true);
@@ -815,7 +870,7 @@ impl Simple {
             Simple::Not(l) => !l.matches(p, el, cx),
             Simple::Is(l) => l.matches(p, el, cx),
             Simple::Has(l) => {
-                let inner = Ctx { scope: cx.scope, target: cx.target, anchor: Some(el) };
+                let inner = Ctx { scope: cx.scope, target: cx.target, focus: cx.focus, anchor: Some(el) };
                 l.0.iter().any(|c| has(p, el, c, &inner))
             }
             Simple::Lang(ranges) => {
@@ -842,9 +897,10 @@ impl Simple {
                 p.namespace(el) == HTML_NS
                     && match p.local_name(el) {
                         "input" => {
-                            attr(p, el, "type").is_some_and(|t| t.eq_ignore_ascii_case("checkbox") || t.eq_ignore_ascii_case("radio")) && attr(p, el, "checked").is_some()
+                            attr(p, el, "type").is_some_and(|t| t.eq_ignore_ascii_case("checkbox") || t.eq_ignore_ascii_case("radio"))
+                                && p.field_checked(el).unwrap_or_else(|| attr(p, el, "checked").is_some())
                         }
-                        "option" => attr(p, el, "selected").is_some(),
+                        "option" => option_on(p, el),
                         _ => false,
                     }
             }
@@ -868,7 +924,19 @@ impl Simple {
             Simple::PlaceholderShown => {
                 matches!(p.local_name(el), "input" | "textarea") && attr(p, el, "placeholder").is_some() && attr(p, el, "value").is_none_or(str::is_empty)
             }
-            Simple::Defined => !(p.namespace(el) == HTML_NS && p.local_name(el).contains('-')),
+            Simple::Defined => !(p.namespace(el) == HTML_NS && (p.local_name(el).contains('-') || attr(p, el, "is").is_some())) || marked(p, el, "defined"),
+            Simple::Focus => cx.focus == Some(el),
+            Simple::FocusWithin => {
+                let mut n = cx.focus;
+                while let Some(x) = n {
+                    if x == el {
+                        return true;
+                    }
+                    n = p.parent(x);
+                }
+                false
+            }
+            Simple::Mark(w) => marked(p, el, w),
             Simple::Never => false,
         }
     }

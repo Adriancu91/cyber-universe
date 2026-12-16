@@ -409,7 +409,9 @@ function invoke(e, event, i, capture) {
 /** The window a target belongs to (undefined = none any more). */
 const windowOf = (s) => (s.k !== undefined ? docState(s).view : s.api !== undefined ? s.self : win);
 /** "Clean up after running script": the promise jobs run as soon as no script of the page is at work. */
-const cleanUp = () => { if (--X.depth === 0) checkpoint(); };
+const cleanUp = () => { if (--X.depth === 0 && checkpoint()) endFresh(); };
+/** The end of a script and of its promise jobs: transactions made meanwhile (Indexed DB) are not active any more. */
+const endFresh = () => { const l = X.freshTxs; if (l) { X.freshTxs = null; for (const f of l) f(); } };
 function innerInvoke(e, event, list, step, capture) {
   let found = false;
   const w = windowOf(step.state), ws = w ? S(w) : null;
@@ -431,7 +433,7 @@ function innerInvoke(e, event, list, step, capture) {
         if (typeof f !== 'function') throw new TypeError('handleEvent is not a function');
         rApply(f, l.callback, [event]);
       }
-    } catch (x) { reportException(x, w ?? win); }
+    } catch (x) { X.listenerThrew = true; reportException(x, w ?? win); }
     cleanUp();
     e.passive = false;
     if (ws) { ws.event = before; X.running = running; }
@@ -497,13 +499,10 @@ function handlerValue(s, self, name) {
 /** Adds `on…` accessors to a prototype. */
 function handlerAccessors(proto, names, forward) {
   for (const name of names) {
-    const key = `on${name}`;
-    const d = oGetDesc({
-      get [key]() { const self = forward?.(this ?? win, name) ?? this ?? win; return handlerValue(S(self), self, name); },
-      set [key](v) { const self = forward?.(this ?? win, name) ?? this ?? win; setHandler(S(self), self, name, callbackOrNull(v)); },
-    }, key);
-    d.enumerable = true;
-    oDefine(proto, key, d);
+    newRealm.mix(proto, {
+      get [`on${name}`]() { const self = forward?.(this ?? win, name) ?? this ?? win; return handlerValue(S(self), self, name); },
+      set [`on${name}`](v) { const self = forward?.(this ?? win, name) ?? this ?? win; setHandler(S(self), self, name, callbackOrNull(v)); },
+    });
   }
 }
 

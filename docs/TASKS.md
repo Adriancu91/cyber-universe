@@ -20,6 +20,8 @@ Reguli:
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
+- [x] **P6-489** (C-199, a șaptea PREDARE Navigator, hub `971b3e0b`) `js/` + `pagina/` la zi (`indexedDB`, workeri, elemente proprii,
+  memoria eliberată); test262 pe copie 48 954 / 48 974, teste proprii 38 + 24. Nelegate de `web/`. Plan: `docs/plans/P6-489.md`.
 - [x] **P6-488** CI roșu pe `main`: (727) `println!` din programe trimitea rândul pe bucăți și alt text intra în mijlocul lui; acum
   un singur apel, verificat în `fire-1` (pică pe codul vechi). (726) testele verzi, Release-ul refuzat de GitHub (403) fiindcă
   `ci.yml` s-a schimbat pe `main` în timpul rulării; jobul spune acum cauza, regula e în `NOTITE-TESTE.md`. Plan: `docs/plans/P6-488.md`.

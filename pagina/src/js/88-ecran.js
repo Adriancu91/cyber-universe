@@ -262,15 +262,11 @@ idl(PerformanceObserver);
 // ---- small things sites ask about
 
 // ARIA attributes as properties (WAI-ARIA 1.3, "ARIAMixin"): null = no attribute.
-for (const name of ('Atomic AutoComplete BrailleLabel BrailleRoleDescription Busy Checked ColCount ColIndex ColIndexText ColSpan Current Description Disabled Expanded HasPopup Hidden Invalid KeyShortcuts Label Level Live Modal MultiLine MultiSelectable '
-  + 'Orientation Placeholder PosInSet Pressed ReadOnly Relevant Required RoleDescription RowCount RowIndex RowIndexText RowSpan Selected SetSize Sort ValueMax ValueMin ValueNow ValueText').split(' ').concat('')) {
-  const prop = name === '' ? 'role' : `aria${name}`, attr = name === '' ? 'role' : `aria-${lower(name)}`;
-  const d = oGetDesc({
-    get [prop]() { return hAttr(E(this).id, attr); },
-    set [prop](v) { const s = E(this); if (v === null || v === undefined) dropAttr(s, null, attr); else changeAttr(s, null, null, attr, str(v)); },
-  }, prop);
-  oDefine(Element.prototype, prop, { ...d, enumerable: true });
-}
+const ARIA = ('Atomic AutoComplete BrailleLabel BrailleRoleDescription Busy Checked ColCount ColIndex ColIndexText ColSpan Current Description Disabled Expanded HasPopup Hidden Invalid KeyShortcuts Label Level Live Modal MultiLine MultiSelectable '
+  + 'Orientation Placeholder PosInSet Pressed ReadOnly Relevant Required RoleDescription RowCount RowIndex RowIndexText RowSpan Selected SetSize Sort ValueMax ValueMin ValueNow ValueText').split(' ').map((n) => [`aria${n}`, `aria-${lower(n)}`]);
+ARIA.push(['role', 'role']);
+const ariaMember = (p, a) => ({ get [p]() { return hAttr(E(this).id, a); }, set [p](v) { const s = E(this); if (v === null || v === undefined) dropAttr(s, null, a); else changeAttr(s, null, null, a, str(v)); } });
+for (const [prop, attr] of ARIA) newRealm.mix(Element.prototype, ariaMember(prop, attr));
 member(Element, {
   checkVisibility(options = undefined) {
     const s = E(this), d = dict(options);

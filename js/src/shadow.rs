@@ -116,7 +116,7 @@ fn shadow_construct(vm: &mut Vm, _t: Value, _a: &[Value], nt: Option<ObjId>) -> 
         return vm.fatal(crate::JsError::OutOfMemory);
     }
     let _g = vm.create_realm_inner(false);
-    let r = (vm.realms.len() - 1) as u32;
+    let r = vm.last_realm;
     Ok(Value::Obj(vm.alloc(Object::new(p, Kind::ShadowRealm(r)))))
 }
 
