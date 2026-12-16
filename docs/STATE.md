@@ -6,15 +6,16 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-16 10:35 RO** — sesiune programată, fără Adrian. Cerute de laborator și de centru, toate fără nimic nou pentru placă:
-  - **P6-494** (`SYS_FUTEX`, apelul 58, D-018): firele unui program așteaptă pe o adresă fără să consume procesor. Baza pentru `std` pasul 4.
-  - **P6-495**: lista automată cu `telecomanda N` sau `ramai` așteaptă adresa de rețea cel mult 30 s (înainte: „retea fara adresa” + repornire).
-  - **P6-496** (PLAN-OS 2.6): telecomanda are `stare` (și doar cu vedere) și `reporneste` (doar cu control, cu placa liberă).
-  - **P6-497** (nota centrului 11:25): agentul din listă pornește și înaintea examenelor Kronos. Examenele țineau 98 de minute fiindcă firele
-    merg pe un singur nucleu fără `cpu porneste`; lista nouă 1.5 e în plan și în starea din hub.
-  - **P6-TUF-94** unit (editorul pentru cod, PLAN-OS 4.2).
-  - **Pe placă:** 1.4, 1.5 și 2.4 TREC (`cand-708d`); 1.6 rulează pe `cand-708a` din 11:27, până pe la 14:15.
-  - **CI 732 (`bbdcec6`) verde**; rularea pentru push-ul acesta (vârful P6-497) le acoperă pe toate cele noi. Fără `[candidat]`, ca `cand-708a` să rămână la Releases cât merg probele C și D.
+- **2026-12-16 12:35 RO** — sesiune programată, fără Adrian. După proba 1.6, care n-a pornit (`cand-708a`, 11:23):
+  - **P6-498** (`d94c6dc`, `[candidat]`): rezerva de RAM sub 4 GiB ține cont de adunare (6 × 4 = 96 MiB, nu 72). Scenariul nou `ram-513`
+    (128 GiB, 1 GiB sub 4 GiB, ca workstation-ul) pică pe rezerva veche. Cererea 1.6 rescrisă în hub pe commit-ul acesta, aceeași listă.
+  - **P6-499**: jurnalele peste 1 MiB pleacă scurtate în hub; înainte `gh-trimite` ieșea mereu cu 1. „Firul 9 oprit -9” = agentul, oprit intenționat.
+  - **P6-500**: rândul cu tipul memoriei ecranului. În QEMU doar nucleul 0 scrie *write-combining*; celelalte scriu fără cache.
+  - **P6-501** (reparația lui P6-500): toate nucleele scriu ecranul *write-combining*. Ultimul commit de pe `main`, `[candidat]`; proba 2.4 reluată.
+  - **P6-TUF-89 pasul 4** (firele în `std`, `c730a09`) unit; QEMU `std-fire`, `std-fire-1`, `std-hello`, `fire`, `boot`.
+  - **`cand-708e` = `d94c6dc`, candidat bun pe TUF** (13:33, 12 scenarii): pe el merge 1.6. Scenariul lung `…-q8-adunare-4` trece și local (111 verificări).
+  - CI: 734 anulat de push-ul nou; rularea pentru vârful lui `main` (P6-501) acoperă tot de la `bbdcec6` (CI 732, verde) încoace.
+- 2026-12-16 10:35 RO — **P6-494** … **P6-497**, **P6-TUF-94** (`SYS_FUTEX`, lista așteaptă adresa, `stare` / `reporneste`, agentul înaintea examenelor).
 - 2026-12-16 08:36 RO — **P6-491 / P6-492** (clientul releului, pornit singur), **P6-493** (a noua predare Navigator). Detalii: jurnal.
 - 2026-12-16 06:35 RO — **P6-490** (`10943310`, a opta predare Navigator); 04:35 RO — **P6-489** (a șaptea). Detalii: jurnal.
 - **2026-12-16 02:35 RO** — **P6-488** (`575cf331`), CI roșu 726 / 727 reparat (`println!` într-un singur apel). **`os-726` NU există** (403 la publicare,
@@ -53,9 +54,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI-ul ultimului commit și Release-ul de noapte → GATA DE TEST; (2) o predare nouă (Navigator, laborator: `std`
-  pasul 4); (3) proba reală a releului (2.3), după Funnel și candidat; (4) hotărârea lui Adrian pe „paznicul și examenele lungi”.
-  În Coadă nu mai e niciun rând liber: fără predare, comandă sau CI roșu = „Nimic nou.”.
+  **Sesiunea următoare:** (1) CI-ul vârfului lui `main` (roșu → întâi el); (2) rezultatele 1.6 (`cand-708e`) și 2.4 (candidatul P6-501), dacă au
+  rulat; (3) Release-ul de noapte → GATA DE TEST; (4) o predare nouă; (5) hotărârea lui Adrian pe „paznicul și examenele lungi”.
+  Altfel „Nimic nou.”.
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
   C-198 **4.6 gata** (P6-475;
   „gata când” = folosit de Adrian). Din „Pe sesiuni” nu mai e niciun pas OS liber: 4.5 cere 3.5, 3.5 cere ca centrul să
