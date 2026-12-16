@@ -50,6 +50,13 @@ pub enum Wire {
 }
 
 /// The outside world of the test page.
+/// Fonts of the test runner: what `Pagina::add_font`, `drop_font` and `text_shape` are asked.
+pub struct Letters {
+    pub add: fn(u32, &str, &[u8]) -> bool,
+    pub drop: fn(u32),
+    pub shape: fn(&str, &str, f64, f64) -> Option<crate::tree::TextShape>,
+}
+
 #[derive(Default)]
 pub struct World {
     pub url: String,
@@ -78,6 +85,8 @@ pub struct World {
     pub databases: alloc::collections::BTreeMap<(String, String), Vec<u8>>,
     /// What the fields of the page were told to show.
     pub fields: Vec<(Node, Option<String>)>,
+    /// The styles that animations have given to elements.
+    pub animated: Vec<(Node, String)>,
     /// The headers with which the page came.
     pub headers: Vec<(String, String)>,
     /// The encoding in which it came ("" = UTF-8).
@@ -88,6 +97,11 @@ pub struct World {
     pub all: bool,
     /// Answers a synchronous request.
     pub exchange: Option<fn(&Request) -> Option<Response>>,
+    /// Decodes pictures (type, bytes) → width, height, pixels; what the images show is then kept.
+    pub decode: Option<fn(&str, &[u8]) -> Option<(u32, u32, Vec<u8>)>>,
+    pub shown: alloc::collections::BTreeMap<Node, Vec<u8>>,
+    /// Letters for `<canvas>`: what `Pagina::text_shape` is asked.
+    pub letters: Option<Letters>,
     /// `getComputedStyle` answers, for simple sheets (`stil.rs`).
     pub styled: bool,
     /// The size of a window in which everything scrolls without limits (our own tests; there is no layout here).
@@ -691,8 +705,48 @@ impl Pagina for Arbore {
     fn requests_all(&self) -> bool {
         self.world.all
     }
-    fn show_image(&mut self, _el: Node, _url: &str, _content_type: &str, bytes: &[u8]) -> Option<(f64, f64)> {
+    fn show_image(&mut self, el: Node, _url: &str, content_type: &str, bytes: &[u8]) -> Option<(f64, f64)> {
+        self.world.shown.remove(&el);
+        if let Some(decode) = self.world.decode {
+            if matches!(bytes, [0x89, b'P', ..] | [b'G', b'I', b'F', ..]) {
+                let (w, h, _) = decode(content_type, bytes)?;
+                self.world.shown.insert(el, bytes.to_vec());
+                return Some((w as f64, h as f64));
+            }
+        }
         image_size(bytes)
+    }
+    fn picture_of(&mut self, el: Node) -> Option<(u32, u32, Vec<u8>)> {
+        let b = self.world.shown.get(&el)?;
+        self.world.decode?("", b)
+    }
+    fn set_animated_style(&mut self, el: Node, style: &str) {
+        if self.world.animated.len() < 1000 {
+            self.world.animated.push((el, style.into()));
+        }
+    }
+    fn loads_fonts(&self) -> bool {
+        self.world.letters.is_none()
+    }
+    fn add_font(&mut self, number: u32, family: &str, _descriptors: &str, bytes: &[u8]) -> bool {
+        match &self.world.letters {
+            Some(l) => (l.add)(number, family, bytes),
+            None => bytes.len() > 100,
+        }
+    }
+    fn drop_font(&mut self, number: u32) {
+        if let Some(l) = &self.world.letters {
+            (l.drop)(number);
+        }
+    }
+    fn decode_picture(&mut self, content_type: &str, bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+        self.world.decode?(content_type, bytes)
+    }
+    fn text_shape(&mut self, font: &str, text: &str, letter: f64, word: f64) -> crate::tree::TextShape {
+        if let Some(t) = self.world.letters.as_ref().and_then(|f| (f.shape)(font, text, letter, word)) {
+            return t;
+        }
+        crate::tree::guess_text(font, text, letter, word)
     }
     fn cookies(&mut self, url: &str) -> String {
         self.cookies_from(url, cookies::From::SameSite)

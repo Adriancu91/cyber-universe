@@ -168,6 +168,24 @@ pub struct Response {
     pub body: Vec<u8>,
 }
 
+/// A line of text, in pixels; its baseline begins at (0, 0), down is positive.
+pub struct TextShape {
+    pub width: f64,
+    /// Of the font: how far it goes above and below the baseline.
+    pub ascent: f64,
+    pub descent: f64,
+    /// The outlines of the letters, one after another: each step is its kind and its points: 0 = begin at (x, y), 1 = line to
+    /// (x, y), 2 = curve through (cx, cy) to (x, y), 3 = curve through (cx, cy) and (dx, dy) to (x, y), 4 = close.
+    pub outline: Vec<f32>,
+}
+
+/// The width that a line of text might have, when there are no fonts.
+pub(crate) fn guess_text(font: &str, text: &str, letter: f64, word: f64) -> TextShape {
+    let size: f64 = font.split_ascii_whitespace().find_map(|w| w.strip_suffix("px")?.parse().ok()).unwrap_or(10.0);
+    let width = text.chars().map(|c| size * 0.5 + letter + if c == ' ' { word } else { 0.0 }).sum();
+    TextShape { width, ascent: size * 0.9, descent: size * 0.25, outline: Vec::new() }
+}
+
 pub trait Pagina {
     // ---- reading the tree
     /// The document shown in this page.
@@ -319,6 +337,10 @@ pub trait Pagina {
     fn computed_style(&mut self, _el: Node, _property: &str) -> Option<String> {
         None
     }
+    /// The style that the animations of scripts (`element.animate()`) give an element in this moment, as in a `style`
+    /// attribute (`opacity: 0.4; transform: translate(3px, 0px)`); "" = none any more. It is stronger than all the sheets
+    /// and the attribute, but not than `!important`. `computed_style` answers without it.
+    fn set_animated_style(&mut self, _el: Node, _style: &str) {}
     /// The elements of `doc` shown over all the others, the last one on top: open popovers and modal dialogs (those whose
     /// `marks` have "modal" also get a `::backdrop`, and what is behind them gets no clicks).
     fn set_top_layer(&mut self, _doc: Node, _els: &[Node]) {}
@@ -395,6 +417,36 @@ pub trait Pagina {
     /// The bytes of an image for this element have come: its size, or `None` when it cannot be shown.
     fn show_image(&mut self, _el: Node, _url: &str, _content_type: &str, _bytes: &[u8]) -> Option<(f64, f64)> {
         None
+    }
+    /// The pixels of the picture that this element shows (its first one, if it moves): width, height, then red, green, blue,
+    /// alpha for each pixel, the colours not multiplied. For `drawImage` and `createPattern` of `<canvas>`.
+    fn picture_of(&mut self, _el: Node) -> Option<(u32, u32, Vec<u8>)> {
+        None
+    }
+    /// The same for the bytes of a file (`createImageBitmap`).
+    fn decode_picture(&mut self, _content_type: &str, _bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+        None
+    }
+    /// Does the page engine bring the fonts of the sheets (`@font-face`) by itself? `false` = the bridge brings them all and
+    /// gives them with `add_font`.
+    fn loads_fonts(&self) -> bool {
+        true
+    }
+    /// A script has brought a font (`new FontFace(…)`, `document.fonts.load(…)`): its number, its family in small letters, its
+    /// descriptors as in `@font-face` (`font-style: normal; font-weight: bold …`), its file (TTF, OTF, WOFF, WOFF2).
+    /// `false` = the file is no font. It counts until `drop_font`.
+    fn add_font(&mut self, _number: u32, _family: &str, _descriptors: &str, bytes: &[u8]) -> bool {
+        matches!(bytes.get(..4), Some([0, 1, 0, 0] | b"OTTO" | b"true" | b"ttcf" | b"wOFF" | b"wOF2")) && bytes.len() > 100
+    }
+    fn drop_font(&mut self, _number: u32) {}
+    /// The same for a font of the computer (`local("Arial")`), by its full name; `false` = there is none.
+    fn local_font(&mut self, _number: u32, _name: &str, _family: &str) -> bool {
+        false
+    }
+    /// A line of text for `<canvas>`, in the CSS font `font` (`italic bold 20px Arial, sans-serif`), with so much more room
+    /// after each letter and each space. Without fonts: only a guess of its width.
+    fn text_shape(&mut self, font: &str, text: &str, letter: f64, word: f64) -> TextShape {
+        guess_text(font, text, letter, word)
     }
     /// Leaves the page (or opens a tab). The page goes on until its place is taken.
     fn navigate(&mut self, _n: Navigation) {}

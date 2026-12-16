@@ -11,7 +11,9 @@ function adoptWrapper(id, o, state) {
   state.id = id;
   state.self = o;
   state.listeners = null;
-  return brand(o, state);
+  brand(o, state);
+  if (state.k === DOCUMENT) tail(o, new Proxy(brand(oCreate(null), state), namedHandler));
+  return o;
 }
 function wrap(id) {
   if (id === null) return null;

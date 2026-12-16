@@ -15,6 +15,48 @@ function baseUrl(doc) {
   for (const id of hByTag(doc.id, 'base', HTML, true)) { const h = hAttr(id, 'href'); if (h !== null) { const u = hResolve(h, own); return u === null || /^(?:data|javascript):/.test(u) || (X.policed && baseStops(doc, u)) ? own : u; } }
   return own;
 }
+/** The elements that a document has as properties of its own (HTML 3.1.6): by name, some by `id` too. Like the other
+ *  engines try to, we do not let them hide what a document always has (`document.forms`). */
+const DOCUMENT_NAMES = new Set(['embed', 'form', 'iframe', 'img', 'object']);
+function namedIds(d, k) {
+  if (k === '') return [];
+  if (d.namedAt !== X.version) { d.namedAt = X.version; d.namedIds = new Map(); }
+  let l = d.namedIds.get(k);
+  if (l === undefined) {
+    l = hNamed(d.id, k).filter((id) => { const n = hName(id); return n[0] === HTML && DOCUMENT_NAMES.has(n[2]) && (hAttr(id, 'name') === k || n[2] === 'object' || (n[2] === 'img' && hAttr(id, 'name'))); });
+    d.namedIds.set(k, l);
+  }
+  return l;
+}
+function namedOnDocument(d, k) {
+  const l = namedIds(d, k);
+  if (l.length === 0) return undefined;
+  if (l.length > 1) {
+    const lists = (d.namedLists ??= new Map());
+    let c = lists.get(k);
+    if (c === undefined) lists.set(k, (c = collection(() => namedIds(d, k).slice())));
+    return c;
+  }
+  const s = S(wrap(l[0]));
+  return s.local === 'iframe' && s.frame ? contentWindow(s) : s.self;
+}
+/** Asked only for what the document and its prototypes do not have (`tail`). */
+const namedHandler = {
+  get(t, k) { return typeof k === 'string' ? namedOnDocument(S(t), k) : undefined; },
+  has(t, k) { return typeof k === 'string' && namedIds(S(t), k).length > 0; },
+  getOwnPropertyDescriptor(t, k) { const v = typeof k === 'string' ? namedOnDocument(S(t), k) : undefined; return v === undefined ? undefined : { value: v, writable: false, enumerable: false, configurable: true }; },
+  ownKeys(t) {
+    const out = new Set();
+    for (const id of hElements(S(t).id)) {
+      const [ns, , local] = hName(id);
+      if (ns !== HTML || !DOCUMENT_NAMES.has(local)) continue;
+      const name = hAttr(id, 'name');
+      if (local === 'object' || (local === 'img' && name)) { const i = hAttr(id, 'id'); if (i) out.add(i); }
+      if (name) out.add(name);
+    }
+    return Array.from(out);
+  },
+};
 /** The address `u` as document `d` means it: its query in the encoding of the page. */
 const docResolve = (u, d) => hResolve(u, baseUrl(d), d.charset);
 const firstOf = (id, name) => { for (const c of elementChildren(id)) { const n = hName(c); if (n[0] === HTML && n[2] === name) return c; } return null; };
@@ -568,7 +610,7 @@ const JS_TYPES = new Set(['', 'text/javascript', 'application/javascript', 'appl
 /** A document of no site (a sandboxed frame) has no cookies to read. */
 function cookieDocument(x) { const d = D(x); if (d.view && d.sandbox && !d.sandbox.has('allow-same-origin')) fail('SecurityError', 'This document has no cookies'); return d; }
 /** HTML 8.1.6.2 "parse an import map string"; the rules are kept by the bridge (importmap.rs). */
-function addImportMap(text, base) {
+function addImportMap(text, base, view) {
   const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v), m = JSON.parse(text);
   if (!isMap(m)) throw new TypeError('An import map is an object');
   for (const k of ['imports', 'scopes', 'integrity']) if (m[k] !== undefined && !isMap(m[k])) throw new TypeError(`"${k}" of an import map is an object`);
@@ -587,7 +629,11 @@ function addImportMap(text, base) {
     const u = hUrlParse(k, base);
     if (u === null) hLog(`Import map: no good address for "${k}"`); else names(u[HREF], m.scopes[k]);
   }
-  for (const r of rules) hImportRule(...r);
+  for (const r of rules) hImportRule(view, ...r);
+  for (const k of Object.keys(m.integrity ?? {})) {
+    const u = hLike(k, base), v = m.integrity[k];
+    if (u === null || typeof v !== 'string') hLog(`Import map: no good "integrity" for "${k}"`); else hImportHash(view, u, v);
+  }
 }
 const asciiTrim = (t) => t.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
 /** The address of an external script, or null: `src`, in SVG `href`. */
@@ -623,12 +669,13 @@ function prepareScript(s, parser) {
     if (u === null) return wrong();
     url = u;
   } else if (map) {
-    try { addImportMap(text, url); } catch (x) { reportException(x, doc.view); }
+    try { addImportMap(text, url, doc.view); } catch (x) { reportException(x, doc.view); }
     return false;
   } else if (!module) return 'now';
   const how = async || s.forceAsync ? 'async' : !parser ? 'order' : module || hAttr(s.id, 'defer') !== null ? 'defer' : 'block';
   X.scripts.add(s);
-  hScript(s.id, how, doc.id, doc.view, module, src !== null, url, src === null ? text : '', src === null ? '' : hAttr(s.id, 'integrity') ?? '');
+  if (blocksRender(s) || (parser && how === 'block')) blockRender(s, doc, parser && how === 'block');
+  hScript(s.id, how, doc.id, doc.view, module, src !== null, url, src === null ? text : '', src === null ? '' : hAttr(s.id, 'integrity') ?? (module ? hExpectedHash(doc.view, url) : ''));
   return how;
 }
 /** A script put into the page by another one, or changed by it. */

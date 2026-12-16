@@ -38,3 +38,17 @@ Aceleași reguli ca la motor (`navigator/CLAUDE.md` §3): scriem după standarde
 | 2026-12-16 | `src/js/62-politica.js` (politica de conținut, rapoartele, trecerea la https) | W3C Content Security Policy 3, Upgrade Insecure Requests, Mixed Content 2, Reporting API | W3C | algoritmii, din cunoașterea lor; verificați cu testele WPT |
 | 2026-12-16 | `<object>` și `<embed>` (`src/js/60-cadre.js`), foile de stil pe care le așteaptă scripturile (`src/loading.rs`) | WHATWG HTML | CC BY 4.0 | algoritmii, din cunoașterea lor |
 | 2026-12-16 | `src/stil.rs` (stiluri simple, doar pentru arborele de probă) | W3C CSS Cascade 4, Selectors 4 (greutatea unui selector), CSS Color 4 (numele culorilor) | W3C | algoritmii, simplificați; o parte din numele culorilor |
+| 2026-12-16 | `src/html.rs` (`ahead`), „files asked for before their turn” din `70` și `74` | WHATWG HTML („speculative HTML parsing”, `preload`, `modulepreload`, antetul `Link`) | CC BY 4.0 | ce se cere din timp și cine folosește răspunsul |
+| 2026-12-16 | `src/js/61-istoric.js` (paginile ținute vii) | WHATWG HTML (descărcarea și reactivarea documentelor) | CC BY 4.0 | evenimentele și ordinea lor; condițiile sunt ale noastre |
+| 2026-12-16 | `src/js/89-timpi.js` | W3C: Performance Timeline, User Timing 3, Resource Timing, Navigation Timing 2, Server Timing | W3C Document License | numele, ordinea timpilor, ce se ascunde pentru alt site |
+| 2026-12-16 | `navigator.locks` din `80-diverse.js` | W3C Web Locks API | W3C Document License | regulile de așteptare |
+| 2026-12-16 | `innerText`, atributele ca proprietăți (`30-elemente.js`), `:dir()` (`selectors.rs`) | WHATWG HTML | CC BY 4.0 | pașii și valorile implicite |
+| 2026-12-16 | `src/importmap.rs`, suma de control; oprirea desenului (`74-incarcare.js`); căutarea după nume pe document (`40-documente.js`) | WHATWG HTML; Subresource Integrity | CC BY 4.0; W3C | algoritmii |
+| 2026-12-16 | `src/desen.rs`, `src/js/87-canvas.js` (`<canvas>`, `Path2D`, `ImageData`, `OffscreenCanvas`) | WHATWG HTML (contextul 2D); W3C Compositing and Blending 1 (formulele de amestec), Filter Effects 1 (filtrele, umbra ca trei medii), SVG 2 (textul unei forme, arcele) | CC BY 4.0; W3C | regulile și formulele; umplerea formelor (linii subțiri cu acoperire exactă pe orizontală) e scrisă de noi |
+| 2026-12-16 | scrierea fișierelor PNG (`src/desen.rs`) | PNG 1.2, RFC 1950, RFC 1951 | W3C; RFC | formatul |
+| 2026-12-16 | `src/culoare.rs` | W3C CSS Color 4 și 5 (numele culorilor, matricele de trecere, formulele) | W3C Document License | date și formule |
+| 2026-12-16 | `DOMMatrix`, `DOMPoint`, `DOMQuad` (`87-canvas.js`) | W3C Geometry Interfaces 1, CSS Transforms 1 și 2 | W3C | regulile |
+| 2026-12-16 | `src/js/88-fonturi.js` | W3C CSS Font Loading 3, CSS Fonts 4 (alegerea fontului cel mai apropiat) | W3C | algoritmii |
+| 2026-12-16 | `src/js/89-animatii.js` | W3C Web Animations 1, CSS Easing 2, CSS Transforms 1 (cum se desface o matrice) | W3C | algoritmii |
+| 2026-12-16 | ajutoarele rulatorului de teste: poze PNG și GIF (`png.rs`), litere TrueType (`litere.rs`) | PNG 1.2, GIF89a, specificația OpenType | publice | formatele; nu intră în navigator |
+| 2026-12-16 | probele cu Chart.js, ECharts, uPlot, lightweight-charts | pachetele publice npm | MIT; Apache-2.0 | doar rulate, ca pagini de probă; nimic copiat în hub |

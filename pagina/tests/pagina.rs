@@ -1006,3 +1006,113 @@ fn workers_of_plain_http() {
     p.load();
     assert_eq!(lines(&mut p), ["false undefined false,undefined"]);
 }
+
+/// The hash that an import map gives for a file counts for `import` too; each window has a map of its own.
+#[test]
+fn import_map_hashes() {
+    let mut p = open("<script type=importmap>{\"imports\": {\"x\": \"data:text/javascript,export default 'bun'\"}, \"integrity\": {\"https://exemplu.ro/a.js\": \"sha256-AAAA\", \"data:text/javascript,export default 1\": \"sha256-AAAA\"}}</script>\
+        <script type=module src=a.js></script><script type=module>import 'data:text/javascript,export default 1'; console.log('nu')</script>\
+        <script>onmessage = e => console.log(e.data)</script>\
+        <iframe srcdoc=\"<script>import('x').then(() => parent.postMessage('a', '*'), e => parent.postMessage(e.name, '*'))</script>\"></iframe>\
+        <script type=module>for (const u of ['https://exemplu.ro/a.js', 'data:text/javascript,export default 1']) await import(u).catch(e => console.log(e.name)); console.log((await import('x')).default)</script>");
+    let mut l = lines(&mut p);
+    l.retain(|x| !x.contains("not found"));
+    l.sort();
+    assert_eq!(l, ["TypeError", "TypeError", "TypeError", "bun"]);
+}
+
+/// Forms, pictures and frames with a name are properties of the document, but never hide what it always has.
+#[test]
+fn names_on_the_document() {
+    let mut p = open("<form name=f></form><form name=forms></form><img name=p id=q><img id=r><object id=o></object><iframe name=c></iframe><script>\
+        const d = document, l = []; l.push(d.f === d.querySelector('form'), d.forms.length, d.q === d.p, 'r' in d, d.o.localName, d.c === frames[0], 'f' in d, 'g' in d, d.g);\
+        l.push(Object.getOwnPropertyNames(d).join(), Object.keys(d).includes('f'), Object.hasOwn(d, 'f'), Object.hasOwn(d, 'forms'));\
+        const g = d.createElement('form'); g.name = 'f'; d.body.append(g); l.push(d.f.length, d.f === d.f); g.remove(); d.querySelector('form').remove(); l.push(typeof d.f); d.f = 5; l.push(d.f); console.log(l.join(' '))</script>");
+    assert_eq!(lines(&mut p), ["true 2 true false object true true false  location,f,q,p,o,c false true false 2 true undefined 5"]);
+}
+
+/// The first picture waits for the body, for `<link rel=expect>` and for what says `blocking=render`.
+#[test]
+fn drawing_waits() {
+    let mut p = open("<head><link rel=expect href=#b blocking=render><script>requestAnimationFrame(() => console.log(!!document.getElementById('b')))</script></head><p id=a><script>console.log('a')</script><p id=b>b</p>");
+    assert!(p.may_paint());
+    p.painted(true);
+    p.painted(true);
+    p.run_script("console.log(performance.getEntriesByType('paint').map(e => e.name).join())", "").unwrap();
+    assert_eq!(lines(&mut p), ["a", "first-paint,first-contentful-paint", "true"]);
+}
+
+/// `<canvas>`: what scripts draw, read back, and what the page engine gets to show.
+#[test]
+fn drawing_on_a_canvas() {
+    let mut p = open("<canvas id=c width=20 height=10></canvas><script>\
+        const x = c.getContext('2d'), at = (i, j) => x.getImageData(i, j, 1, 1).data.join(); const l = [];\
+        l.push(c.getContext('2d') === x, c.getContext('webgl'), x.fillStyle, x.font);\
+        x.fillStyle = 'rgb(255 0 0 / 50%)'; l.push(x.fillStyle); x.fillRect(0, 0, 10, 10); l.push(at(5, 5), at(15, 5));\
+        x.fillStyle = 'nu'; x.fillStyle = 'HSL(240, 100%, 50%)'; l.push(x.fillStyle); x.beginPath(); x.arc(15, 5, 4, 0, 7); x.fill(); l.push(at(15, 5), at(11, 1), x.isPointInPath(15, 5), x.isPointInPath(10, 0));\
+        const g = x.createLinearGradient(0, 0, 20, 0); g.addColorStop(0, '#000'); g.addColorStop(1, '#fff'); x.save(); x.fillStyle = g; x.globalCompositeOperation = 'copy'; x.fillRect(0, 0, 20, 10); x.restore(); l.push(at(0, 0), at(19, 9));\
+        x.setTransform(2, 0, 0, 2, 0, 0); x.clearRect(0, 0, 1, 1); l.push(at(1, 1), at(2, 2) !== '0,0,0,0', x.getTransform().a);\
+        x.resetTransform(); x.lineWidth = 2; x.strokeStyle = 'lime'; x.stroke(new Path2D('M0 5h20')); l.push(at(10, 4), at(10, 5)); x.putImageData(new ImageData(new Uint8ClampedArray([1, 2, 3, 255]), 1), 3, 3); l.push(at(3, 3));\
+        const o = new OffscreenCanvas(2, 2), y = o.getContext('2d'); y.fillStyle = '#123456'; y.fillRect(0, 0, 2, 2); x.drawImage(o, 0, 0, 4, 4); l.push(at(3, 3));\
+        l.push(c.toDataURL().slice(0, 22), atob(c.toDataURL().slice(22)).length > 60, x.measureText('ab').width); c.width = 4; l.push(at(0, 0), x.lineWidth); x.fillRect(0, 0, 1, 1); console.log(l.join(' '))</script>");
+    assert_eq!(lines(&mut p), ["true  #000000 10px sans-serif rgba(255, 0, 0, 0.5) 255,0,0,128 0,0,0,0 #0000ff 0,0,255,255 0,0,0,0 true false 6,6,6,255 249,249,249,255 0,0,0,0 true 2 0,255,0,255 0,255,0,255 1,2,3,255 18,52,86,255 data:image/png;base64, true 10 0,0,0,0 1"]);
+    let changed = p.canvases_changed();
+    assert_eq!(changed.len(), 1);
+    assert!(p.canvases_changed().is_empty());
+    let (w, h, px) = p.canvas(changed[0]).expect("it is drawn on");
+    assert_eq!((w, h, px[0], px[1]), (4, 10, [0, 0, 0, 255], [0; 4]));
+}
+
+/// Nothing that a script asks of a canvas can bring the engine down.
+#[test]
+fn strange_drawings() {
+    let mut p = open("<canvas id=c width=50 height=50></canvas><script>\
+        const x = c.getContext('2d'), odd = [NaN, Infinity, -Infinity, 1e308, -1e308, 1e-308, 0, -1, 1e15, 0.1, 49.99, 2 ** 31, -(2 ** 31)]; let n = 0; const r = () => odd[(n = (n * 7 + 3) % 101) % odd.length];\
+        const f = ['moveTo', 'lineTo', 'quadraticCurveTo', 'bezierCurveTo', 'arc', 'arcTo', 'ellipse', 'rect', 'roundRect', 'fillRect', 'strokeRect', 'clearRect', 'scale', 'rotate', 'translate', 'transform', 'setTransform', 'stroke', 'fill', 'clip', 'save', 'restore', 'isPointInPath', 'isPointInStroke', 'setLineDash', 'fillText'];\
+        for (let i = 0; i < 4000; i++) { const k = f[(i * 11) % f.length]; try { if (k === 'setLineDash') x[k]([r(), r(), r()]); else if (k === 'fillText') x[k]('a', r(), r()); else x[k](...['stroke', 'fill', 'clip', 'save', 'restore'].includes(k) ? [] : [r(), r(), r(), r(), r(), r(), r(), r()].slice(0, x[k].length || 2)); } catch (e) {}\
+          if (i % 50 === 0) { x.resetTransform(); x.beginPath(); x.lineWidth = r(); x.shadowBlur = i % 500 ? 0 : r(); x.shadowColor = 'red'; x.shadowOffsetX = r(); x.lineCap = ['round', 'square', 'butt'][i % 3]; x.lineJoin = ['round', 'miter', 'bevel'][i % 3]; x.globalCompositeOperation = ['copy', 'xor', 'hue', 'lighter'][i % 4]; } }\
+        for (const [w, h] of [[0, 0], [1e9, 1e9], [4294967295, 1], [65535, 65535]]) { const o = new OffscreenCanvas(w, h), y = o.getContext('2d'); y.fillRect(0, 0, 10, 10); try { x.drawImage(o, 0, 0) } catch (e) {} try { y.getImageData(0, 0, 2e9, 2e9) } catch (e) {} }\
+        for (const d of ['M', 'M1', 'M1 1a1 1 0 112 2', 'M0 0A0 0 0 0 0 1 1z', 'M0,0L1e999,1', 'M0 0' + 'l1 1'.repeat(5000), 'é']) x.fill(new Path2D(d)); console.log('gata')</script>");
+    assert_eq!(lines(&mut p), ["gata"]);
+}
+
+/// Fonts asked for by scripts, and those of the sheets as scripts see them; the filters of a canvas.
+#[test]
+fn fonts_and_filters() {
+    let font = "\u{0}\u{1}\u{0}\u{0}".to_string() + &"x".repeat(200);
+    let font: &'static str = Box::leak(font.into_boxed_str());
+    let (log, asked) = open_net(&[], "<style>@font-face { font-family: 'Unu Doi'; src: local('Nu'), url(/unu.ttf); font-weight: bold }</style><script>\
+        const a = new FontFace('Trei', 'url(trei.ttf)', { weight: '300' }), b = new FontFace('Rea', 'nimic'), c = new FontFace('Patru', 'url(lipsa.ttf)');\
+        console.log(document.fonts.size, a.status, a.weight, b.status, [...document.fonts][0].weight, document.fonts.check('12px Trei'));\
+        b.loaded.catch(e => console.log(e.name)); document.fonts.add(a); document.fonts.add(c); console.log(document.fonts.check('12px Trei'), document.fonts.size);\
+        document.fonts.load('bold 12px \"unu doi\"').then(l => console.log('foaie', l.length, l[0].status)); a.load().then(f => console.log(f === a, document.fonts.check('12px Trei'))); c.load().catch(e => console.log(e.name, c.status));\
+        document.fonts.onloadingerror = e => console.log(e.type, e.fontfaces.length); document.fonts.load('12').catch(e => console.log(e.name));</script>", move |r| match r.url.as_str() {
+        "https://exemplu.ro/unu.ttf" | "https://exemplu.ro/trei.ttf" => Some((vec![("Content-Type", "font/ttf")], font)),
+        _ => None,
+    });
+    let mut l = log.clone();
+    l.sort();
+    assert_eq!(l, ["1 unloaded 300 error bold true", "NetworkError error", "SyntaxError", "SyntaxError", "false 3", "foaie 1 loaded", "loadingerror 1", "true true"]);
+    assert_eq!(asked.len(), 3, "{asked:?}");
+
+    let mut p = open("<canvas id=c width=9 height=9></canvas><script>const x = c.getContext('2d'), at = (i, j) => [...x.getImageData(i, j, 1, 1).data]; x.fillStyle = '#204060';\
+        x.filter = 'invert(1) opacity(50%)'; x.fillRect(0, 0, 3, 3); console.log(at(1, 1).join(), x.filter); x.filter = 'blur(2)'; x.filter = 'drop-shadow(3px 3px red)'; x.fillRect(4, 4, 1, 1); console.log(at(4, 4).join(), at(7, 7).join());\
+        x.filter = 'none'; x.filter = 'blur(1px)'; x.clearRect(0, 0, 9, 9); x.fillStyle = '#000'; x.fillRect(4, 4, 1, 1); const s = at(4, 4)[3]; console.log(s > 20 && s < 60, at(5, 4)[3] > 5, at(0, 0)[3]);</script>");
+    assert_eq!(lines(&mut p), ["223,191,159,128 invert(1) opacity(50%)", "32,64,96,255 255,0,0,255", "true true 0"]);
+}
+
+/// `element.animate()`: the style of each moment, the end of the animation and what it tells.
+#[test]
+fn animations_of_scripts() {
+    let mut p = open("<style>#d { width: 10px }</style><div id=d></div><script>\
+        const a = d.animate([{ opacity: 0, transform: 'translateX(0px)' }, { opacity: 1, transform: 'translateX(100px)' }], { duration: 160, easing: 'steps(2)', fill: 'forwards', id: 'x' }), s = getComputedStyle(d);\
+        console.log(a.playState, a.pending, a.id, document.getAnimations().length, a.effect.getKeyframes().map(k => k.computedOffset).join());\
+        a.onfinish = e => console.log('gata', e.currentTime, s.opacity, s.transform); a.finished.then(x => console.log('promis', x === a, a.playState));\
+        const b = d.animate({ width: ['10px', '2em'], color: ['red', 'rgb(0 0 255)'] }, 1000); b.pause(); b.currentTime = 500; console.log(s.width, s.color, b.playState); b.cancel(); console.log(b.playState, document.getAnimations()[0] === a);\
+        b.oncancel = () => console.log('oprit'); try { d.animate({}, { duration: -1 }) } catch (e) { console.log(e.name) } try { d.animate(null, { easing: 'nu' }) } catch (e) { console.log(e.name) }</script>");
+    assert_eq!(lines(&mut p), ["running true x 1 0,1", "21px rgb(128, 0, 128) paused", "idle true", "TypeError", "TypeError", "oprit", "promis true finished", "gata 160 1 translateX(100px)"]);
+    let shown = p.page_mut().world.animated.drain(..).map(|x| x.1).collect::<Vec<_>>();
+    assert_eq!(shown.first().map(String::as_str), Some("opacity: 0; transform: translateX(0px)"));
+    assert!(shown.iter().any(|s| s == "opacity: 0.5; transform: translateX(50px)"));
+    assert_eq!(shown.last().map(String::as_str), Some("opacity: 1; transform: translateX(100px)"));
+}

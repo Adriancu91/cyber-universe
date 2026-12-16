@@ -20,6 +20,9 @@ Pentru cine leagă crate-ul de `web/` (laboratorul, sesiunea OS). `no_std` + `al
 | Înapoi / Înainte | `go` (`false` = încarcă tu pagina) |
 | omul pleacă din pagină | `may_leave`, apoi `leave` |
 | o foaie de stil cere o poză, un font sau altă foaie (`url(…)`, `@import`) | `may_load` **înainte** de cerere; `false` = nu o aduci |
+| a mai venit o bucată din pagină (ai dat-o analizorului tău) | `more` |
+| omul pleacă, dar vrei să ții pagina vie pentru Înapoi | `freeze` în loc de `leave` (`false` = nu se poate, cheamă `leave`); la întoarcere, `thaw` |
+| desenezi un cadru nou | întâi `may_paint` (`false` = pagina își așteaptă stilurile; mai întreabă la cadrul următor), apoi `painted`; `canvases_changed` și `canvas` dau ce s-a desenat pe `<canvas>` |
 | calculatorul are nevoie de memorie | `free_unused` |
 
 Model de urmat: `src/arbore.rs` (arborele de probă) și `examples/pagina.rs`.
@@ -58,6 +61,22 @@ Model de urmat: `src/arbore.rs` (arborele de probă) și `examples/pagina.rs`.
 - **`Navigation.referrer`** și **`from`** (nou): pentru prima cerere a paginii următoare.
 - **`history_changed`** vine acum și când un cadru din pagină merge mai departe: butonul Înapoi trebuie să cheme întâi `Page::go`.
 - Limitele (pași pe sarcină, memorie) sunt cele din `cyber_js::Limits`; o pagină care le depășește primește o eroare, nu oprește motorul.
+
+- **Pagina pe bucăți** (nou, sesiunea 15): analizorul tău poate primi doar începutul textului. Când a citit tot ce are, `parser_resume` dă `ParserStop::More` (variantă nouă, de tratat); când mai vine ceva, îi dai bucata și chemi `page.more()`. Omul vede pagina pe măsură ce vine. Pentru cadre face legătura totul, prin `open_part` și `parser_feed`; cu corpurile implicite, textul se adună și se dă întreg, ca înainte.
+- **`parser_rest`** (nou): textul pe care analizorul îl are și nu l-a citit încă. Cât pagina așteaptă un script, legătura caută în el scripturile, stilurile și pozele de mai jos și le cere din timp: pagina se încarcă mai repede. Fără ea (`None`), se cer pe rând.
+- **`encoding`** (nou): în ce codificare a venit pagina. `encoding::find` o spune din primii 1 024 de octeți, iar `encoding::decode_part` citește și pe bucăți; toate codificările standardului, și cele din Asia de Est. Atenție: o pagină HTML care nu își spune codificarea e windows-1252, chiar dacă arată a UTF-8 (așa cere standardul).
+- **`navigation_began`** (nou): când a pornit drumul spre pagină (clicul, adresa scrisă); de acolo numără `performance`. Fără ea, de la construirea paginii.
+- **`freeze` / `thaw`** (nou): `Page`-ul ținut viu nu mai are ceasuri (`next_timer` dă `None`); răspunsurile din rețea i le poți da, le ține pentru când se întoarce. Câte pagini ții și cât timp hotărăști tu.
+- **`show_image`** vine acum și pentru posterul unui `<video>`, pentru `<input type=image>` și pentru `<image>` din SVG.
+- **`field_text`** (nou, nu e grabă): ce ai primit ultima dată prin `set_field`; îl folosește doar `:dir()` la câmpurile cu `dir=auto`.
+- **`computed_style`** contează acum și pentru `innerText` (`display`, `visibility`, `white-space`, `text-transform`, `float`, `position`): fără răspuns, legătura merge după numele elementului.
+
+- **`<canvas>`** (nou, sesiunea 16): desenul îl facem noi, în memorie (`src/desen.rs`). Când desenezi pagina, `page.canvases_changed()` spune care `<canvas>` s-au schimbat, iar `page.canvas(nod)` dă lățimea, înălțimea și punctele (roșu, verde, albastru, transparență; culorile sunt deja înmulțite cu transparența). Mărimea lui obișnuită în pagină e cea din atributele `width` și `height` (300 × 150 dacă lipsesc).
+- **`picture_of`, `decode_picture`** (nou): punctele unei poze arătate de un element, respectiv ale unui fișier. Fără ele, `drawImage` cu poze nu desenează nimic (din alt `<canvas>` merge).
+- **`text_shape`** (nou): scrisul de pe `<canvas>`: cât de lat e un rând și conturul literelor, în fontul CSS primit. Fără el, lățimea e ghicită și literele nu se văd.
+- **`loads_fonts`, `add_font`, `drop_font`, `local_font`** (nou): fonturile. Dacă aduci singur fonturile din `@font-face`, lasă `loads_fonts` pe `true`; cu `false`, le aducem noi pe toate și ți le dăm prin `add_font`. Fonturile cerute de scripturi (`new FontFace`, `document.fonts.load`) vin oricum prin `add_font`.
+- **`set_animated_style`** (nou): stilul pe care animațiile din scripturi (`element.animate()`) îl dau unui element în clipa asta; "" = nu mai e niciunul. E mai tare decât foile de stil și decât atributul `style`, dar nu decât `!important`. `computed_style` răspunde fără el. Animațiile și tranzițiile scrise în CSS rămân ale tale.
+- **`may_paint`** (nou): nu desena pagina cât dă `false`: ar clipi fără stiluri. Nu ține mai mult de zece secunde. `painted` dă `performance` cele două momente pe care le citesc multe site-uri.
 
 ## Construire și teste
 `cargo test` · `cargo build --release --lib --target x86_64-unknown-none` · `cargo run --release --example pagina -- pagina.html` · măsurătoarea WPT: `PROGRES.md`.

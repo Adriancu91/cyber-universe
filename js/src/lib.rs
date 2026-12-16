@@ -76,6 +76,12 @@ pub enum HostValue {
     List(alloc::vec::Vec<HostValue>),
 }
 
+/// Mathematics without `std`, for the host.
+pub mod numbers {
+    pub use crate::math::{acos, ceil, cos, exp, floor, pow, sin, sqrt, tan};
+    pub use crate::mathfn::atan2;
+}
+
 /// Unicode normalization form NFKC of a text (used by the host for domain names).
 pub fn nfkc(text: &str) -> String {
     let units: alloc::vec::Vec<u16> = text.encode_utf16().collect();
@@ -118,6 +124,8 @@ pub trait Host: core::any::Any {
     fn load_module(&mut self, _specifier: &str, _referrer: &str) -> Option<(String, String)> {
         None
     }
+    /// The names asked for next (`resolve_module`, `load_module`) come from modules of the window `global`.
+    fn modules_for(&mut self, _global: u32) {}
     /// `import.meta.url` of a module; `None` = it has none.
     fn module_url(&mut self, _module: &str) -> Option<String> {
         None
@@ -317,7 +325,7 @@ impl<H: Host> Engine<H> {
     pub fn run_prelude(&mut self, args: &[HostValue]) -> Result<HostValue, JsError> {
         let maker = value::Value::Obj(self.vm.make_native("", 0, vm::make_realm, false));
         self.vm.tracks_rejections = true;
-        let tools: [(&str, u32, vm::NativeTool); 25] = [
+        let tools: [(&str, u32, vm::NativeTool); 26] = [
             ("checkpoint", 0, vm::checkpoint),
             ("here", 0, vm::here),
             ("tag", 0, vm::tag),
@@ -339,6 +347,7 @@ impl<H: Host> Engine<H> {
             ("enumerable", 1, vm::enumerable),
             ("mix", 2, vm::mix),
             ("brand", 2, vm::brand),
+            ("tail", 2, vm::tail),
             ("state", 1, vm::state),
             ("branded", 1, vm::branded),
             ("waiting", 3, vm::waiting),

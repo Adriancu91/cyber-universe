@@ -572,6 +572,7 @@ function structuredClone(value, stored = false, seen = new Map()) {
     if (branded(v)) {
       const s = S(v);
       if (s.exception) return keep(new DOMException(s.message, s.name));
+      if (canvasParts) { const c = canvasParts.cloneDrawn(s); if (c !== null) return keep(c); }
       if (s.blob) return keep(brand(oCreate(s.name !== undefined ? File.prototype : Blob.prototype), { ...s }));
       
       if (s.items && tag === '[object FileList]') return keep(makeList(FileList.prototype, fileListHandler, { items: s.items.map((f) => copy(f, depth + 1)) }));

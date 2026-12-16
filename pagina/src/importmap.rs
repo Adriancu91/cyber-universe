@@ -1,7 +1,7 @@
 //! Import maps (HTML 8.1.6.2): which address stands behind the name of a module.
 
 use crate::url::{self, Url};
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -15,6 +15,8 @@ pub struct ImportMap {
     scopes: Vec<(String, Names)>,
     /// (name, module that asked) already resolved: later rules do not change them.
     used: BTreeSet<(String, String)>,
+    /// What the content of these addresses has to be (as the attribute `integrity`).
+    integrity: BTreeMap<String, String>,
 }
 
 impl ImportMap {
@@ -43,21 +45,27 @@ impl ImportMap {
         }
     }
 
+    /// The content expected at an address; what is there already stays.
+    pub fn expect(&mut self, address: &str, integrity: &str) {
+        self.integrity.entry(address.to_string()).or_insert_with(|| integrity.to_string());
+    }
+
+    /// "Resolve a module integrity metadata": "" = nothing is expected.
+    pub fn expected(&self, address: &str) -> &str {
+        self.integrity.get(address).map_or("", String::as_str)
+    }
+
     /// "Resolve a module specifier"; `None` = it cannot be used.
     pub fn resolve(&mut self, specifier: &str, referrer: &str) -> Option<String> {
         let own = like_url(specifier, referrer);
         let name = own.as_deref().unwrap_or(specifier);
-        if self.used.len() < 100_000 {
+        let scope = self.scopes.iter().filter(|(s, _)| s == referrer || (s.ends_with('/') && referrer.starts_with(s.as_str()))).find_map(|(_, names)| look(names, name, own.is_some()));
+        let found = scope.or_else(|| look(&self.names, name, own.is_some())).unwrap_or_else(|| own.clone());
+        // (A name that could not be resolved may get its address from a later map.)
+        if found.is_some() && self.used.len() < 100_000 {
             self.used.insert((name.to_string(), referrer.to_string()));
         }
-        for (scope, names) in &self.scopes {
-            if scope == referrer || (scope.ends_with('/') && referrer.starts_with(scope.as_str())) {
-                if let Some(found) = look(names, name, own.is_some()) {
-                    return found;
-                }
-            }
-        }
-        look(&self.names, name, own.is_some()).unwrap_or(own)
+        found
     }
 }
 

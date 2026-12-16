@@ -402,10 +402,21 @@ fn new_inst(rec: ModuleRecord, prog: Option<Program>, json_text: Option<String>)
     }
 }
 
+/// Which window the next names of modules are for: each has its own import map.
+fn tell_window(vm: &mut Vm) {
+    let global = vm.global.0;
+    vm.host.modules_for(global);
+}
+
+fn resolve(vm: &mut Vm, specifier: &str, referrer: &str) -> Option<String> {
+    tell_window(vm);
+    vm.host.resolve_module(specifier, referrer)
+}
+
 /// Finds or loads module `specifier` (as JSON or not) requested from `referrer`; returns its index.
 fn fetch_one(vm: &mut Vm, specifier: &str, referrer: &str, json: u8) -> Res<usize> {
     // Already here: no need to ask the host for its text again.
-    if let Some(name) = vm.host.resolve_module(specifier, referrer) {
+    if let Some(name) = resolve(vm, specifier, referrer) {
         if let Some(k) = known(vm, &name, json) {
             if vm.modules[k].broken {
                 return Err(vm.modules[k].error.clone());
@@ -420,6 +431,7 @@ fn fetch_one(vm: &mut Vm, specifier: &str, referrer: &str, json: u8) -> Res<usiz
             (name, String::new())
         })
     } else {
+        tell_window(vm);
         vm.host.load_module(specifier, referrer)
     };
     let Some((resolved, source)) = loaded else {
@@ -1146,7 +1158,7 @@ pub fn wants(vm: &mut Vm, m: usize) -> Vec<(String, u8)> {
     let (requests, referrer) = (x.rec.requests.clone(), x.address());
     let mut out = Vec::new();
     for r in requests.iter().filter(|r| !r.source) {
-        match vm.host.resolve_module(&r.specifier, &referrer) {
+        match resolve(vm, &r.specifier, &referrer) {
             Some(url) => out.push((url, r.json)),
             None => {
                 let e = vm.make_error("TypeError", &alloc::format!("'{}' is not the name of a module", r.specifier));
@@ -1190,7 +1202,7 @@ fn meta_resolve(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Re
         Some(Kind::Native { data: Value::Str(b), .. }) => b.to_rust(),
         _ => String::new(),
     };
-    match vm.host.resolve_module(&spec, &base) {
+    match resolve(vm, &spec, &base) {
         Some(u) => Ok(Value::str(&u)),
         None => vm.type_error("The specifier of the module is not valid"),
     }
@@ -1264,7 +1276,7 @@ pub fn dynamic_import(vm: &mut Vm, referrer: String, spec: Value, opts: Option<V
         }
         let specifier = s.to_rust();
         if phase != 2 {
-            if let Some(url) = vm.host.resolve_module(&specifier, &referrer) {
+            if let Some(url) = resolve(vm, &specifier, &referrer) {
                 let id = vm.next_import;
                 // Already here, with all that it needs: no need to wait.
                 let here = known(vm, &url, json).is_some_and(|k| vm.modules[k].status != 0);

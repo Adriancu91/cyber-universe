@@ -1,6 +1,6 @@
 // The window: timers, location, navigator, console, the hooks called by bridge.rs.
 
-function performanceNow() { return hNow() - startTime; }
+function performanceNow(at = hNow()) { return at - startTime; }
 
 class DOMRectReadOnly {
   constructor(x = 0, y = 0, width = 0, height = 0) { brand(this, { x: +x, y: +y, w: +width, h: +height }); }
@@ -75,6 +75,8 @@ function nextTimer() {
 function runTimer() {
   const t = nextTimer(), now = hNow();
   if (t === null || t.at > now) return false;
+  // Nothing is drawn while the page waits for its styles.
+  if (t.frame && renderBlocked(S(S(t.win).api.document))) { t.at = now + 16; planTimer(t.at, t); return true; }
   if (t.repeat) { t.nested++; t.at = now + Math.max(t.ms, t.nested > 5 ? 4 : 0); planTimer(t.at, t); } else timers.delete(t.id);
   X.nesting = t.nested + 1;
   const w = S(t.win), running = X.running;
@@ -84,7 +86,7 @@ function runTimer() {
   try {
     if (typeof t.f === 'function') {
       // All the frames drawn together have the same time.
-      if (t.frame) { if (X.frameAt !== t.at) { X.frameAt = t.at; X.frameNow = hNow(); } rApply(t.f, outside(t.win), [w.api.now(X.frameNow)]); } else rApply(t.f, outside(t.win), t.args);
+      if (t.frame) { if (X.frameAt !== t.at) { X.frameAt = t.at; X.frameNow = hNow(); } X.inFrame = true; try { rApply(t.f, outside(t.win), [w.api.now(X.frameNow)]); } finally { X.inFrame = false; } } else rApply(t.f, outside(t.win), t.args);
     }
     else w.api.run(t.f, t.from, 1, t.tag);
   } catch (x) { reportException(x, t.page ? homeOf(t.f, t.win) : t.win); } finally { if (t.page) X.depth--; X.nesting = 0; X.running = running; }
@@ -520,7 +522,7 @@ brand(win, {
     /** A script of the page, as text: where it comes from (else this page), its line there. */
     run(text, from = S(document).url, line = 1, tag = 0) { const r = X.running; X.running = win; X.depth++; try { newRealm.script(text, win, from, line, tag); } catch (x) { reportException(x); } finally { X.running = r; } cleanUp(); },
     evaluate(text) { const r = X.running; X.running = win; X.compiling = true; try { return runText(text); } catch (x) { reportException(x); } finally { X.running = r; X.compiling = false; } },
-    mayCompile, violation: tellViolation,
+    mayCompile, violation: tellViolation, painted: paintEntry,
     event: (name, type, init) => makeEvent(win[name], type, init),
     get document() { return document; },
     /** A "secure context": brought safely, like all the pages around it. A page without an address of its own is like the one that made it. */
@@ -726,6 +728,7 @@ function pageState(id, state) {
   const d = S(wrap(id)), w = d.view;
   X.version++;
   if (state === 'interactive') {
+    bringFonts(d);
     findTarget(d);
     const time = (name) => { if (w && !S(w).dead) S(w).api.time(name); };
     time('domInteractive');
@@ -756,6 +759,7 @@ if (!frame) {
   on('prepare', (id, doc) => {
     X.version++;
     const s = S(wrap(id));
+    lookAtExpected(S(wrap(doc)));
     // (One that was taken to another document before its end was read never runs.)
     if (docState(s).id !== doc && connected(s)) { s.started = true; return false; }
     return prepareScript(s, true) === 'now';
@@ -768,6 +772,7 @@ if (!frame) {
     X.version++;
     const s = S(wrap(id)), d = docState(s);
     X.scripts.delete(s);
+    unblockRender(s, S(wrap(docId)));
     if (d.id !== docId || !d.view || S(d.view).dead) return false;
     if (external && !module) {
       if (/^https?:/.test(url) && hAttr(id, 'crossorigin') === null && originOf({ url }) !== originOf(d)) X.muted.add(url); else X.muted.delete(url);
@@ -795,6 +800,7 @@ if (!frame) {
   on('scriptFailed', (id, docId, parser) => {
     const s = S(wrap(id)), d = docState(s);
     X.scripts.delete(s);
+    unblockRender(s, S(wrap(docId)));
     if (d.id !== docId || !d.view || S(d.view).dead) return;
     if (parser) { d.parserScript = (d.parserScript ?? 0) + 1; d.writePoint = null; }
     fireOn(s.self, 'error');

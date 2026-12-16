@@ -176,7 +176,7 @@ if (!frame) hOn('bring', (id, kind, url, a, b, el, tag) => {
     }, (x) => {
       // (No content, or a file to keep: the old page stays.)
       const { feed } = x;
-      if (x.error === undefined && (x.status === 204 || x.status === 205 || /^\s*attachment\b/i.test(headerOf(x.headers, 'content-disposition') ?? ''))) { X.frames.delete(a); if (s.going === f) s.going = null; feed?.drop(); give(false); return; }
+      if (notShown(x)) { X.frames.delete(a); if (s.going === f) s.going = null; feed?.drop(); give(false); return; }
       if (x.error === undefined && !s.tab && !frameAllowed(x, s)) x = { error: 'the page does not let itself be shown in a frame' };
       if (x.error !== undefined) feed?.drop();
       if (x.error === undefined) f.answer = { headers: x.headers, referrer: x.referrer, status: x.status, times: x.times }; else hLog(`${url}: ${x.error}`);
@@ -206,6 +206,7 @@ if (!frame) hOn('bring', (id, kind, url, a, b, el, tag) => {
   const r = { url, doc: outer !== null ? S(S(S(a).parent).api.document) : kind === 'module' ? S(S(a).api.document) : docState(s), referrerPolicy: REFERRER_POLICIES.has(policy) ? policy : '', ...(s ? scriptFacts(s) : X.facts[tag] ?? {}) };
   if (kind === 'module') Object.assign(r, { mode: 'cors', dest: b === 1 ? 'json' : b === 5 ? 'style' : b === 2 ? 'text' : 'script', credentials: cors !== null && lower(cors) === 'use-credentials' ? 'include' : 'same-origin' });
   else Object.assign(r, { mode: cors === null ? 'no-cors' : 'cors', dest: 'script', credentials: credentialsOf(s, cors) });
+  r.blocking = s !== null && isBlocking(s, docState(s));
   if (outer !== null) {
     const j = X.modulesOfWorkers?.get(a), d = S(S(a).api.document);
     if (b === 0) r.dest = outer === 'shared' ? 'sharedworker' : 'worker';
@@ -219,6 +220,57 @@ if (!frame) hOn('bring', (id, kind, url, a, b, el, tag) => {
     if (x.error === undefined && kind === 'module' && type === '') x = { error: 'a module without a type' };
     give(x.error === undefined, x, kind !== 'module' && s ? hEncoding(lower((hAttr(s.id, 'charset') ?? '').trim())) ?? r.doc.charset : '');
   });
+});
+
+/** A page that cannot be shown: there is nothing in it, or it is a file to keep. */
+function notShown(x) {
+  if (x.error !== undefined) return false;
+  if (x.status === 204 || x.status === 205 || /^\s*attachment\b/i.test(headerOf(x.headers, 'content-disposition') ?? '')) return true;
+  return /^application\/(?:octet-stream|zip|gzip|x-gzip|x-tar|x-rar-compressed|vnd\.rar|x-7z-compressed|x-msdownload|vnd\.android\.package-archive|x-iso9660-image|vnd\.(?:ms-|openxmlformats).*|msword)$/.test(typeOf(x.headers)?.essence ?? '');
+}
+
+// ---- what the first picture of the page waits for (HTML 3.1.4, "render-blocking")
+
+const blocksRender = (s) => { const t = hAttr(s.id, 'blocking'); return t !== null && hTokens(lower(t)).includes('render'); };
+/** The first picture waits for `s`, if the page has not come to its `<body>` yet. */
+function blockRender(s, d, always, byParser = false) { if (headOnly(d, s, byParser)) { (d.blockers ??= new Set()).add(s); s.alwaysBlocks = always; } }
+/** (What the parser tells about may have been read a while ago.) */
+const headOnly = (d, s, byParser) => d.view !== null && d.readyState === 'loading' && hIsHtml(d.id) && (d.self.body === null || (byParser && hClosest(s.id, 'head') !== null));
+/** For `performance`: does the page wait for the file of `s` to be drawn? */
+const isBlocking = (s, d) => !!d.blockers?.has(s) || (blocksRender(s) && hClosest(s.id, 'head') !== null);
+function unblockRender(s, d = docState(s)) { if (d.blockers?.size) d.blockers.delete(s); }
+/** Does `<link rel=expect>` still wait for its element? Yes until the parser has read all of that. */
+function stillExpects(s, d) {
+  if (!connected(s) || docState(s) !== d || !blocksRender(s) || !hTokens(lower(hAttr(s.id, 'rel') ?? '')).includes('expect')) return false;
+  const media = hAttr(s.id, 'media'), href = hAttr(s.id, 'href'), u = href === null ? null : docResolve(href, d);
+  if (u === null || !u.includes('#') || (media !== null && asciiTrim(media) !== '' && !S(d.view).api.media(media))) return false;
+  const i = u.indexOf('#');
+  if (u.slice(0, i) !== d.url.replace(/#.*$/s, '')) return false;
+  const id = u.slice(i + 1), e = firstById(d, id) ?? firstById(d, hPercentDecode(id)) ?? hByAttr(d.id, 'name', id).map(wrap).find((x) => S(x).local === 'a') ?? null;
+  if (e === null) return true;
+  // An element is open while the last thing that the parser has put is in it.
+  for (let n = hLast(d.id); n !== null; n = hLast(n)) if (n === S(e).id) return true;
+  return false;
+}
+/** The parser has read more, or the links have changed. */
+function lookAtExpected(d) { if (d.expects?.size) for (const s of d.expects) if (!stillExpects(s, d)) d.expects.delete(s); }
+/** May the page be drawn now? (Not longer than ten seconds: a page without its styles is better than none.) */
+function renderBlocked(d) {
+  if (!d.view || S(d.view).dead || S(d.view).api.now() > 10000 + (d.born ??= S(d.view).api.now())) return false;
+  if (d.readyState === 'loading') {
+    if (d.self.body === null && hIsHtml(d.id)) return true;
+    lookAtExpected(d);
+    if (d.expects?.size) return true;
+  }
+  for (const s of d.blockers ?? []) if (connected(s) && (s.alwaysBlocks || blocksRender(s))) return true;
+  return false;
+}
+if (!frame) hOn('mayPaint', (doc) => !renderBlocked(doc === null ? S(document) : S(wrap(doc))));
+/** The page engine has shown the page: `first-paint`, `first-contentful-paint`. */
+if (!frame) hOn('painted', (content) => {
+  const d = S(document);
+  if (!d.view || S(d.view).dead) return;
+  for (const k of content ? ['first-paint', 'first-contentful-paint'] : ['first-paint']) S(d.view).api.painted(k);
 });
 
 /** What the policy wants to know of the element that asks for a file. */
@@ -297,6 +349,7 @@ function loadImage(s) {
     if (s.image !== im) { go(); return; }
     im.stop = undefined;
     const size = x.error === undefined && !NULL_BODY.has(x.status) ? hShowImage(s.id, x.url, typeOf(x.headers)?.essence ?? '', x.bytes.slice().buffer) : null;
+    im.foreign = x.type === 'opaque' || x.type === 'opaqueredirect';
     resourceLoaded(s.id, size !== null, size?.[0] ?? 0, size?.[1] ?? 0);
     go();
   };
@@ -335,7 +388,7 @@ function earlyLink(d, a, base = baseUrl(d), policy = '') {
   const url = hResolve(text, base, d.charset);
   if (url === null) return module ? false : null;
   return {
-    ...(X.policed ? { nonce: a('nonce') ?? '', early: false } : {}), integrity: module || as === 'script' || as === 'style' ? a('integrity') ?? '' : '', url, doc: d, origin: originText(d), referrerPolicy: REFERRER_POLICIES.has(own) ? own : policy, by: 'link',
+    ...(X.policed ? { nonce: a('nonce') ?? '', early: false } : {}), integrity: module ? a('integrity') ?? hExpectedHash(d.view, url) : as === 'script' || as === 'style' ? a('integrity') ?? '' : '', url, doc: d, origin: originText(d), referrerPolicy: REFERRER_POLICIES.has(own) ? own : policy, by: 'link',
     ...(module ? { mode: 'cors', dest: MODULE_KINDS[as], credentials: cors !== null && lower(cors) === 'use-credentials' ? 'include' : 'same-origin', module: true }
       : { mode: cors === null ? 'no-cors' : 'cors', dest: as === 'fetch' ? '' : as, credentials: credentialsOf(null, cors) }),
   };
@@ -370,7 +423,7 @@ function pickImage(text, sizes = null) {
 if (!frame) hOn('ahead', (id, items) => {
   const d = S(wrap(id));
   if (!d.view || S(d.view).dead) return;
-  let base = baseUrl(d), based = hByTag(d.id, 'base', HTML, true).some((b) => hAttr(b, 'href') !== null), policy = '', picture = null;
+  let head = d.self.body === null, base = baseUrl(d), based = hByTag(d.id, 'base', HTML, true).some((b) => hAttr(b, 'href') !== null), policy = '', picture = null;
   const media = (m) => m === null || asciiTrim(m) === '' || S(d.view).api.media(m), policies = [];
   const ask = (r) => {
     let p = hUrlParse(r.url, null);
@@ -390,6 +443,7 @@ if (!frame) hOn('ahead', (id, items) => {
     const common = { doc: d, origin: originText(d), referrerPolicy: REFERRER_POLICIES.has(own) ? own : policy, nonce: a('nonce') ?? '', integrity: a('integrity') ?? '', byParser: true };
     const image = (text) => { const url = text ? hResolve(text, base, d.charset) : null; if (url !== null) ask({ ...common, url, dest: 'image', mode: cors === null ? 'no-cors' : 'cors', credentials: credentialsOf(null, cors), by: tag === 'svg:image' ? 'image' : tag }); };
     switch (tag) {
+      case 'body': head = false; break;
       case 'base': if (!based && a('href') !== null) { const u = hResolve(a('href'), base); based = true; if (u !== null && !/^(?:data|javascript):/.test(u)) base = u; } break;
       case 'meta':
         if (lower(asciiTrim(a('http-equiv') ?? '')) === 'content-security-policy') policies.push(...parsePolicies(a('content') ?? '', false, d.url, false));
@@ -399,14 +453,14 @@ if (!frame) hOn('ahead', (id, items) => {
         const src = tag === 'script' ? a('src') : a('href') ?? a('xlink:href'), type = a('type'), t = type === null ? (a('language') ? `text/${lower(a('language'))}` : '') : lower(asciiTrim(type)), module = t === 'module';
         if (!src || !allows(d, 'allow-scripts') || (!module && (!JS_TYPES.has(t) || (a('nomodule') !== null && tag === 'script')))) break;
         const url = hResolve(src, base, d.charset);
-        if (url !== null) ask({ ...common, url, dest: 'script', by: 'script', ...(module ? { mode: 'cors', credentials: cors !== null && lower(cors) === 'use-credentials' ? 'include' : 'same-origin' } : { mode: cors === null ? 'no-cors' : 'cors', credentials: credentialsOf(null, cors) }) });
+        if (url !== null) ask({ ...common, url, dest: 'script', by: 'script', blocking: head && (hTokens(lower(a('blocking') ?? '')).includes('render') || (!module && a('async') === null && a('defer') === null)), ...(module ? { mode: 'cors', credentials: cors !== null && lower(cors) === 'use-credentials' ? 'include' : 'same-origin' } : { mode: cors === null ? 'no-cors' : 'cors', credentials: credentialsOf(null, cors) }) });
         break;
       }
       case 'link': {
         const rel = hTokens(lower(a('rel') ?? ''));
         if (rel.includes('stylesheet')) {
           const url = a('href') ? hResolve(a('href'), base, d.charset) : null, type = a('type');
-          if (url !== null && !rel.includes('alternate') && a('disabled') === null && media(a('media')) && (!type || lower(type.trim()) === 'text/css')) ask({ ...common, url, dest: 'style', mode: cors === null ? 'no-cors' : 'cors', credentials: credentialsOf(null, cors), by: 'link' });
+          if (url !== null && !rel.includes('alternate') && a('disabled') === null && media(a('media')) && (!type || lower(type.trim()) === 'text/css')) ask({ ...common, url, dest: 'style', blocking: head, mode: cors === null ? 'no-cors' : 'cors', credentials: credentialsOf(null, cors), by: 'link' });
         } else { const r = earlyLink(d, a, base, policy); if (r) ask(r); }
         break;
       }
@@ -445,17 +499,27 @@ function otherPicture(s) {
   const go = holdLoad(s);
   const stop = bringFile({ url, mode: cors === null ? 'no-cors' : 'cors', dest: 'image', credentials: credentialsOf(s, cors), doc: d, origin: originText(d), by: s.local }, (x) => {
     s.pictureStop = undefined;
-    tell(x.error === undefined && !NULL_BODY.has(x.status) && hShowImage(s.id, x.url, typeOf(x.headers)?.essence ?? '', x.bytes.slice().buffer) !== null);
+    const size = x.error === undefined && !NULL_BODY.has(x.status) ? hShowImage(s.id, x.url, typeOf(x.headers)?.essence ?? '', x.bytes.slice().buffer) : null;
+    if (s.local === 'image') s.image = { done: true, broken: size === null, w: size?.[0] ?? 0, h: size?.[1] ?? 0, foreign: x.type === 'opaque', url };
+    tell(size !== null);
     go();
   });
   s.pictureStop = () => { stop(); go(); };
 }
+/** A `<link>` already in the page got `blocking=render`. */
+function linkBlocks(s) {
+  const d = docState(s), rel = hTokens(lower(hAttr(s.id, 'rel') ?? ''));
+  if (rel.includes('expect')) expectChanged(s, d); else if (s.linkStop && rel.includes('stylesheet')) blockRender(s, d, false);
+}
+/** Only the links in the head can begin to hold the page. */
+function expectChanged(s, d, byParser) { if (headOnly(d, s, byParser) && stillExpects(s, d)) (d.expects ??= new Set()).add(s); else lookAtExpected(d); }
 /** A `<link>` came into the page or changed: its sheet, or the file it asks for early. */
 function linkChanged(s, byParser = false) {
   if (!ALL || s.ns !== HTML || !connected(s) || !docState(s).view) return;
   s.linkStop?.();
   s.linkStop = undefined;
   const rel = hTokens(lower(hAttr(s.id, 'rel') ?? '')), href = hAttr(s.id, 'href'), d = docState(s), as = lower(hAttr(s.id, 'as') ?? ''), type = hAttr(s.id, 'type');
+  if (rel.includes('expect') || d.expects?.has(s)) expectChanged(s, d, byParser);
   const sheet = rel.includes('stylesheet'), early = !sheet && (rel.includes('preload') || rel.includes('modulepreload')), later = !sheet && !early && rel.includes('prefetch');
   if (early) { preloadLink(s, d); return; }
   if (X.policed && rel.includes('icon') && href) { const u = docResolve(href, d); if (u !== null && policyStops(d, { dest: 'image' }, hUrlParse(u, null), u)) addTimer(() => dispatch(s, s.self, makeEvent(Event, 'error')), 0, false, []); return; }
@@ -469,10 +533,11 @@ function linkChanged(s, byParser = false) {
   // The scripts after a sheet written in the page wait for it: they may ask how things look.
   const blocks = sheet && byParser && d.readyState === 'loading';
   if (blocks) hSheetWaits(d.id, true);
-  const go = () => { letGo(); if (blocks) hSheetWaits(d.id, false); };
+  if (sheet && (byParser || blocksRender(s)) && !rel.includes('alternate') && (hAttr(s.id, 'media') === null || asciiTrim(hAttr(s.id, 'media')) === '' || S(d.view).api.media(hAttr(s.id, 'media')))) blockRender(s, d, byParser, byParser);
+  const go = () => { letGo(); unblockRender(s, d); if (blocks) hSheetWaits(d.id, false); };
   const stop = bringFile({
     ...(X.policed ? { nonce: nonceOf(s), integrity: as === 'script' || rel.includes('modulepreload') ? hAttr(s.id, 'integrity') ?? '' : '', early: later } : {}),
-    url, mode: cors === null ? 'no-cors' : 'cors', dest: sheet ? 'style' : '', by: 'link', credentials: credentialsOf(s, cors), doc: d, origin: originText(d),
+    blocking: isBlocking(s, d), url, mode: cors === null ? 'no-cors' : 'cors', dest: sheet ? 'style' : '', by: 'link', credentials: credentialsOf(s, cors), doc: d, origin: originText(d),
     referrerPolicy: REFERRER_POLICIES.has(policy) ? policy : '', headers: later ? [['Sec-Purpose', 'prefetch'], ...(as === 'document' ? [['Accept', ACCEPT.document]] : [])] : [],
   }, (x) => {
     let ok = x.error === undefined && (later || (x.status >= 200 && x.status <= 299));

@@ -1,4 +1,8 @@
 //! Opens an HTML file with its scripts and prints what they log: `cargo run --release --example pagina -- file.html`.
+//! `FONT=file.ttf` gives letters to `<canvas>` (for the usual families).
+#[path = "comun/litere.rs"]
+mod litere;
+
 use cyber_pagina::arbore::Arbore;
 use cyber_pagina::{Limits, Page};
 
@@ -13,10 +17,17 @@ fn main() {
         let mut tree = Arbore::new(true);
         tree.world.url = format!("file://{}", std::fs::canonicalize(&file).unwrap().display());
         tree.world.now_ms = Some(now);
+        tree.world.styled = true;
         tree.world.load = Some(|u| {
             let body = std::fs::read_to_string(u.strip_prefix("file://")?).ok()?;
             Some(cyber_pagina::Resource { url: String::new(), content_type: if u.ends_with(".xml") { "application/xml" } else { "text/html" }.into(), body })
         });
+        if let Some(b) = std::env::var("FONT").ok().and_then(|f| std::fs::read(f).ok()) {
+            for (i, family) in ["sans-serif", "arial", "helvetica", "serif", "monospace"].iter().enumerate() {
+                litere::add(u32::MAX - i as u32, family, &b);
+            }
+            tree.world.letters = Some(cyber_pagina::arbore::Letters { add: litere::add, drop: litere::drop, shape: litere::shape });
+        }
         tree.open(&text);
         let mut cache = None;
         let t = std::time::Instant::now();

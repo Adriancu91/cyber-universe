@@ -114,6 +114,7 @@ pub fn ahead(text: &str) -> Vec<Ahead> {
     let mut templates: Vec<bool> = Vec::new();
     // Inside `<svg>` / `<math>`.
     let mut foreign = "";
+    let mut body = false;
     while p.pos < p.src.len() {
         if p.src[p.pos] != '<' {
             p.pos += 1;
@@ -134,6 +135,10 @@ pub fn ahead(text: &str) -> Vec<Ahead> {
                         }
                         continue;
                     }
+                }
+                if !body && !matches!(name, "html" | "head" | "title" | "base" | "link" | "meta" | "style" | "script" | "noscript" | "template") && templates.is_empty() {
+                    body = true;
+                    out.push(("body".into(), Vec::new()));
                 }
                 match name {
                     "svg" | "math" if !t.self_closing => foreign = if name == "svg" { "svg" } else { "math" },

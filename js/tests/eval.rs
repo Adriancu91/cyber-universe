@@ -357,3 +357,13 @@ fn weak_references_let_go() {
     e.run_jobs().unwrap();
     assert_eq!(e.host().0.lines().collect::<Vec<_>>(), ["object,object,object", "undefined,undefined,object 101", "gone 0", "gone 500"]);
 }
+
+/// A chain that is cut does nothing of what comes after it, also when a call is what cuts it.
+#[test]
+fn optional_chains_are_cut_whole() {
+    let src = "let n = 0, u; const o = { p: {}, z: null, f() { return { g: 1, h() { return this.g } } } }, k = () => { n++; return 'x' };
+        print([u?.(1).g, u?.(1).g.h(), o.a?.(1).g, o.p.a?.(1).g(k()), o['a']?.(1)[k()], o.z?.x(k()).y, o.a?.b?.(1).c, o?.a?.(...[k()]).c.d].every(x => x === undefined), n, o.f?.().g, o.f?.().h(), o.f?.().h?.());
+        try { (o.a?.(1)).g } catch (e) { print(e.name) }
+        print(delete o.z?.x, delete o.p?.q, delete o?.f, 'f' in o, delete o.a?.(1).c, delete o.z?.[k()], n);";
+    assert_eq!(run(src), "true 0 1 1 1\nTypeError\ntrue true true false true true 0");
+}

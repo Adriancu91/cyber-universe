@@ -8,6 +8,7 @@ use crate::tree::*;
 use crate::encoding;
 use crate::cache::CacheMode;
 use crate::cookies::From;
+use crate::desen::{self, Drawings, Edge, Paint, Picture};
 use crate::importmap::ImportMap;
 use crate::sha2;
 use crate::url::{self, Url};
@@ -36,6 +37,7 @@ const PRELUDE: &[&str] = &[
     include_str!("js/70-retea.js"),
     include_str!("js/71-fluxuri.js"),
     include_str!("js/88-ecran.js"),
+    include_str!("js/88-fonturi.js"),
     include_str!("js/89-timpi.js"),
     include_str!("js/90-fereastra.js"),
     include_str!("js/72-socket.js"),
@@ -45,6 +47,8 @@ const PRELUDE: &[&str] = &[
     include_str!("js/80-diverse.js"),
     include_str!("js/85-intl.js"),
     include_str!("js/86-baze.js"),
+    include_str!("js/89-animatii.js"),
+    include_str!("js/87-canvas.js"),
     include_str!("js/94-nefolosite.js"),
     include_str!("js/95-intrare.js"),
     include_str!("js/96-reactii.js"),
@@ -63,7 +67,7 @@ macro_rules! ops {
 ops!(
     kind, parent, first, last, next, prev, owner, name, data, setData, ids, create, newDoc, insert, remove, adopt, attr, attrNs, attrs, setAttr,
     removeAttr, query, matches, byTag, byClass, byAttr, contains, order, text, content, shadow, parseFragment, parseDoc, children, kids, firstByAttr, named, childCount, log, now,
-    url, resolve, index, on, isHtml, quirks, html, xml, validName, rects, style, viewport, scroll, setScroll, redraw, forget, loadText, rootOf, elements, hit, byTags, watch, target, urlParse, urlSet, utf8, decode, began, pageEncoding, decodePart, encodeText, encoding, percentDecode, percentBytes, hash, request, cancel, requestNow, stored, store, cookies, setCookie, navigate, historyChanged, historyGo, historyOthers, random, sheet, sheetText, image, socketOpen, socketSend, socketClose, getAttr, inHtml, leaf, blobKeep, blobDrop, importRule, like, looseNodes, dropNodes, nowLoose, marks, field, focus, loadScript, database, setDatabase, dropDatabase,
+    url, resolve, index, on, isHtml, quirks, html, xml, validName, rects, style, viewport, scroll, setScroll, redraw, forget, loadText, rootOf, elements, hit, byTags, watch, target, urlParse, urlSet, utf8, decode, began, pageEncoding, decodePart, encodeText, encoding, percentDecode, percentBytes, hash, request, cancel, requestNow, stored, store, cookies, setCookie, navigate, historyChanged, historyGo, historyOthers, random, sheet, sheetText, image, socketOpen, socketSend, socketClose, getAttr, inHtml, leaf, blobKeep, blobDrop, importRule, importHash, animated, loadsFonts, addFont, dropFont, localFont, cNew, cDrop, cReset, cEmpty, cShow, cSave, cRestore, cMatrix, cPaint, cSet, cDash, cShadow, cFilter, cPath, cFill, cStroke, cClip, cRect, cHit, cDraw, cRead, cWrite, cSnap, cPicture, cNode, cDecode, cColor, cPng, cText, expectedHash, like, looseNodes, dropNodes, nowLoose, marks, field, focus, loadScript, database, setDatabase, dropDatabase,
     place, pour, setText, putAttr, up, active, clone, size, custom, light, htmlShadow, write, openDoc, closeDoc, closest, tokens, script, frame, worker, stopDoc, endDoc, told, marked, topLayer, site, openTab, tabShows, closeTab, all, got, gotHead, gotBytes, gotEnd, hold, letGo, due, showImage, referrer, headers, policed, forbidStyle, underPolicy, scriptLine, withHandlers, sheetWaits, nodesIn,
 );
 
@@ -96,8 +100,13 @@ pub struct Bridge<P: Pagina> {
     pub(crate) shadows: BTreeMap<Node, Node>,
     /// The element that has the focus.
     focus: Rc<selectors::Focused>,
-    /// The import maps of the page and of its frames, in one.
-    modules: ImportMap,
+    /// What the scripts draw (`<canvas>`), and the canvases that are elements, by their node.
+    drawings: Drawings,
+    shown: BTreeMap<Node, u32>,
+    /// The import maps, by the global object of their window.
+    pub(crate) maps: BTreeMap<u32, ImportMap>,
+    /// The window the engine asks for now.
+    map_of: u32,
     /// What the `blob:` addresses of the page hold.
     local: Local,
     /// What the prelude has given us to do (`loading.rs`).
@@ -830,13 +839,36 @@ impl<P: Pagina + 'static> Bridge<P> {
                 let (ids, groups) = self.look_for_unused(&live);
                 V::List(alloc::vec![list(ids), list(groups)])
             }
+            Op::cNode | Op::cDecode | Op::loadsFonts | Op::addFont | Op::dropFont | Op::localFont | Op::cText => self.from_engine(op, n, a),
+            Op::animated => {
+                p.set_animated_style(n, text(a, 1));
+                V::Undefined
+            }
+            Op::cShow => {
+                if let Some(el) = node(a, 1) {
+                    self.shown.insert(el, n);
+                }
+                V::Undefined
+            }
+            Op::cNew | Op::cDrop | Op::cReset | Op::cEmpty | Op::cSave | Op::cRestore | Op::cMatrix | Op::cPaint | Op::cSet | Op::cDash | Op::cShadow | Op::cFilter | Op::cPath | Op::cFill | Op::cStroke | Op::cClip | Op::cRect | Op::cHit | Op::cDraw | Op::cRead
+            | Op::cWrite | Op::cSnap | Op::cPicture | Op::cColor | Op::cPng => draw(&mut self.drawings, op, n, a),
             Op::importRule => {
-                let address = match a.get(2) {
+                let Some(&V::JsObject(window)) = a.first() else { return Ok(V::Undefined) };
+                let address = match a.get(3) {
                     Some(V::String(u)) => Some(u.as_str()),
                     _ => None,
                 };
-                self.modules.add(text(a, 0), text(a, 1), address);
+                self.maps.entry(window).or_default().add(text(a, 1), text(a, 2), address);
                 V::Undefined
+            }
+            Op::importHash => {
+                let Some(&V::JsObject(window)) = a.first() else { return Ok(V::Undefined) };
+                self.maps.entry(window).or_default().expect(text(a, 1), text(a, 2));
+                V::Undefined
+            }
+            Op::expectedHash => {
+                let Some(&V::JsObject(window)) = a.first() else { return Ok(V::String(String::new())) };
+                V::String(self.expected(window, text(a, 1)).into())
             }
             Op::like => crate::importmap::like_url(text(a, 0), text(a, 1)).map_or(V::Null, V::String),
             Op::nowLoose => {
@@ -1291,6 +1323,212 @@ impl<P: Pagina + 'static> Bridge<P> {
     }
 }
 
+/// Numbers from place `i` on.
+fn nums<const N: usize>(a: &[V], i: usize) -> [f64; N] {
+    core::array::from_fn(|k| num(a, i + k))
+}
+
+/// The drawing functions: `n` = the canvas, picture or path they work on.
+#[inline(never)]
+fn draw(d: &mut Drawings, op: Op, n: u32, a: &[V]) -> V {
+    let side = |i: usize| num(a, i).clamp(0.0, u32::MAX as f64) as u32;
+    let int = |i: usize| num(a, i) as i32;
+    match op {
+        Op::cNew => {
+            let id = d.number();
+            d.canvases.insert(id, desen::Canvas::new(side(0), side(1), flag(a, 2)));
+            return V::Number(id as f64);
+        }
+        Op::cDrop => {
+            let _ = (d.canvases.remove(&n), d.pictures.remove(&n), d.paths.remove(&n));
+            return V::Undefined;
+        }
+        Op::cPicture => return Picture::new(side(0), side(1), bytes(a, 2)).map_or(V::Null, |p| V::Number(d.keep(p) as f64)),
+        Op::cColor => {
+            let current = nums::<4>(a, 1).map(|v| v as f32);
+            return match crate::culoare::parse(text(a, 0), current) {
+                Some((c, t)) => V::List(c.iter().map(|v| V::Number(*v as f64)).chain([V::String(t)]).collect()),
+                None => V::Null,
+            };
+        }
+        Op::cPath => return d.path(n, num(a, 1) as u8, a.get(2..).unwrap_or(&[])),
+        Op::cPaint => {
+            let p = d.paint_from(a);
+            if let (Some(c), Some(p)) = (d.canvases.get_mut(&n), p) {
+                *(if flag(a, 1) { &mut c.now.stroke } else { &mut c.now.fill }) = p;
+            }
+            return V::Undefined;
+        }
+        Op::cDraw => {
+            // (A canvas may be drawn on itself.)
+            let from = node(a, 1).unwrap_or(0);
+            let Some(mut c) = d.canvases.remove(&n) else { return V::Number(0.0) };
+            let (s, t) = (nums::<4>(a, 2), nums::<4>(a, 6));
+            if from == n {
+                if let Some(copy) = c.picture.part(0, 0, c.picture.w, c.picture.h) {
+                    c.image(&copy, s, t);
+                }
+            } else if let Some(p) = d.pictures.get(&from).cloned() {
+                c.image(&p, s, t);
+            } else if let Some(o) = d.canvases.get(&from) {
+                c.image(&o.picture, s, t);
+            }
+            let work = c.worked();
+            d.canvases.insert(n, c);
+            return V::Number(work);
+        }
+        _ => {}
+    }
+    let Some(c) = d.canvases.get_mut(&n) else { return V::Null };
+    let path = |i: usize| node(a, i).and_then(|k| d.paths.get(&k));
+    match op {
+        Op::cReset => c.reset(side(1), side(2)),
+        Op::cEmpty => c.empty(),
+        Op::cSave => c.save(),
+        Op::cRestore => c.restore(),
+        Op::cMatrix => c.now.m = nums(a, 1),
+        Op::cSet => c.set(num(a, 1) as u8, num(a, 2)),
+        Op::cDash => c.now.pen.dash = (1..a.len()).map(|i| num(a, i)).collect(),
+        Op::cShadow => {
+            let v = nums::<7>(a, 1);
+            c.now.shadow = ([v[0] as f32, v[1] as f32, v[2] as f32, v[3] as f32], [v[4], v[5]], v[6].min(2000.0));
+        }
+        Op::cFilter => {
+            let (mut i, mut list) = (1, Vec::new());
+            while i < a.len() {
+                let kind = num(a, i) as u8;
+                list.push(match kind {
+                    0 => desen::Effect::Blur(num(a, i + 1).min(250.0)),
+                    1 => desen::Effect::Colors(core::array::from_fn(|k| num(a, i + 1 + k) as f32)),
+                    _ => desen::Effect::Shadow(nums::<4>(a, i + 1).map(|v| v as f32), nums(a, i + 5), num(a, i + 7).min(250.0)),
+                });
+                i += [2, 21, 8][(kind as usize).min(2)];
+            }
+            c.now.filter = alloc::rc::Rc::new(list);
+        }
+        Op::cFill => c.fill(path(2), flag(a, 1)),
+        Op::cStroke => c.stroke(path(1)),
+        Op::cClip => c.clip(path(2), flag(a, 1)),
+        Op::cRect => c.rect(num(a, 1) as u8, num(a, 2), num(a, 3), num(a, 4), num(a, 5)),
+        Op::cHit => {
+            let p = [num(a, 2), num(a, 3)];
+            return V::Bool(if flag(a, 1) { c.in_stroke(path(5), p) } else { c.in_path(path(5), p, flag(a, 4)) });
+        }
+        Op::cRead => return c.picture.part(int(1), int(2), side(3), side(4)).map_or(V::Null, |p| V::Bytes(p.bytes())),
+        Op::cWrite => c.put(bytes(a, 1), int(2), int(3), int(4), int(5), [int(6), int(7), int(8), int(9)]),
+        Op::cSnap => {
+            let p = c.picture.part(int(1), int(2), side(3), side(4));
+            return p.map_or(V::Null, |p| V::Number(d.keep(p) as f64));
+        }
+        Op::cPng => return if c.picture.px.is_empty() { V::Null } else { V::Bytes(desen::png(&c.picture)) },
+        _ => {}
+    }
+    V::Number(c.worked())
+}
+
+impl Drawings {
+    /// The path functions (the kinds are those of 87-canvas.js).
+    fn path(&mut self, n: u32, kind: u8, a: &[V]) -> V {
+        if kind == 11 {
+            let id = self.number();
+            self.paths.insert(id, desen::Path::default());
+            return V::Number(id as f64);
+        }
+        let other = if kind == 9 { node(a, 0).and_then(|k| self.paths.get(&k)).cloned() } else { None };
+        let (p, m) = match self.canvases.get_mut(&n) {
+            Some(c) => (&mut c.path, c.now.m),
+            None => match self.paths.get_mut(&n) {
+                Some(p) => (p, desen::SAME),
+                None => return V::Undefined,
+            },
+        };
+        let v = nums::<12>(a, 0);
+        let at = |i: usize| desen::at(&m, [v[i], v[i + 1]]);
+        match kind {
+            0 => p.move_to(at(0)),
+            1 => p.line_to(at(0)),
+            2 => p.quad_to(at(0), at(2)),
+            3 => p.cubic_to(at(0), at(2), at(4)),
+            4 => p.close(),
+            5 => p.rect(&m, v[0], v[1], v[2], v[3]),
+            6 => p.round_rect(&m, [v[0], v[1], v[2], v[3]], core::array::from_fn(|i| v[4 + i])),
+            7 => p.ellipse(&m, [v[0], v[1]], v[2], v[3], v[4], v[5], v[6], v[7] != 0.0),
+            8 => p.arc_to(&m, [v[0], v[1]], [v[2], v[3]], v[4]),
+            9 => {
+                if let Some(o) = other {
+                    p.add_path(&o, &nums(a, 1));
+                }
+            }
+            10 => *p = desen::Path::default(),
+            12 => p.svg(text(a, 0)),
+            13 => {
+                let old = core::mem::take(p);
+                p.add_path(&old, &nums(a, 0));
+            }
+            _ => {}
+        }
+        V::Undefined
+    }
+    fn paint_from(&self, a: &[V]) -> Option<Paint> {
+        let color = |i: usize| nums::<4>(a, i).map(|v| v as f32);
+        let stops = |from: usize| alloc::rc::Rc::new((from..a.len()).step_by(5).map(|i| (num(a, i) as f32, color(i + 1))).collect::<Vec<_>>());
+        Some(match num(a, 2) as u8 {
+            0 => Paint::Color(color(3)),
+            1 => Paint::Linear { p: nums(a, 3), stops: stops(7) },
+            2 => Paint::Radial { p: nums(a, 3), stops: stops(9) },
+            3 => Paint::Conic { angle: num(a, 3), c: nums(a, 4), stops: stops(6) },
+            _ => {
+                let edge = |i: usize| if num(a, i) == 0.0 { Edge::Again } else { Edge::Nothing };
+                Paint::Pattern { picture: self.pictures.get(&node(a, 3)?)?.clone(), x: edge(4), y: edge(5), m: nums(a, 6) }
+            }
+        })
+    }
+}
+
+impl<P: Pagina> Bridge<P> {
+    /// Pictures and letters from the page engine. (Apart from `call`, which has to stay light.)
+    #[inline(never)]
+    fn from_engine(&mut self, op: Op, n: Node, a: &[V]) -> V {
+        let p = &mut self.page;
+        match op {
+            Op::cNode => p.picture_of(n).and_then(|(w, h, b)| Picture::new(w, h, &b)).map_or(V::Null, |x| V::Number(self.drawings.keep(x) as f64)),
+            Op::cDecode => match p.decode_picture(text(a, 0), bytes(a, 1)).and_then(|(w, h, b)| Picture::new(w, h, &b)) {
+                Some(x) => {
+                    let (w, h) = (x.w as f64, x.h as f64);
+                    V::List(alloc::vec![V::Number(self.drawings.keep(x) as f64), V::Number(w), V::Number(h)])
+                }
+                None => V::Null,
+            },
+            Op::loadsFonts => V::Bool(p.loads_fonts()),
+            Op::addFont => V::Bool(p.add_font(num(a, 0) as u32, text(a, 1), text(a, 2), bytes(a, 3))),
+            Op::dropFont => {
+                p.drop_font(num(a, 0) as u32);
+                V::Undefined
+            }
+            Op::localFont => V::Bool(p.local_font(num(a, 0) as u32, text(a, 1), text(a, 2))),
+            Op::cText => {
+                let t = p.text_shape(text(a, 1), text(a, 2), num(a, 3), num(a, 4));
+                self.text_drawn(t)
+            }
+            _ => V::Null,
+        }
+    }
+
+    /// The outline of a text is kept as a path: [its number, width, ascent, descent, left, top, right, bottom].
+    fn text_drawn(&mut self, t: crate::tree::TextShape) -> V {
+        let mut p = desen::Path::default();
+        let b = p.letters(&t.outline);
+        let id = self.drawings.number();
+        self.drawings.paths.insert(id, p);
+        V::List([id as f64, t.width, t.ascent, t.descent, b[0], b[1], b[2], b[3]].map(V::Number).to_vec())
+    }
+
+    /// The hash that the import map of a window gives for an address.
+    pub(crate) fn expected(&self, window: u32, url: &str) -> &str {
+        self.maps.get(&window).map_or("", |m| m.expected(url))
+    }
+}
+
 impl<P: Pagina + 'static> Host for Bridge<P> {
     fn print(&mut self, text: &str) {
         self.page.log(text);
@@ -1305,15 +1543,21 @@ impl<P: Pagina + 'static> Host for Bridge<P> {
         self.page.random_u64()
     }
     fn load_module(&mut self, specifier: &str, referrer: &str) -> Option<(String, String)> {
-        let u = self.modules.resolve(specifier, referrer)?;
+        let u = self.resolve_module(specifier, referrer)?;
         let r = self.load(&u)?;
+        if !crate::loading::intact(self.expected(self.map_of, &u), &r.body) {
+            return None;
+        }
         Some((u, r.body))
     }
     fn module_url(&mut self, module: &str) -> Option<String> {
         Some(module.to_string())
     }
     fn resolve_module(&mut self, specifier: &str, referrer: &str) -> Option<String> {
-        self.modules.resolve(specifier, referrer)
+        self.maps.entry(self.map_of).or_default().resolve(specifier, referrer)
+    }
+    fn modules_for(&mut self, global: u32) {
+        self.map_of = global;
     }
     fn import_later(&mut self, id: u32, url: &str, kind: u8) -> bool {
         // (Bytes are only for those who load at once.)
@@ -1358,7 +1602,7 @@ impl<P: Pagina + 'static> Page<P> {
 
     /// The same, with the prelude kept in `cache` (first `None`) for the next pages: they start twice as fast.
     pub fn with_prelude(page: P, limits: Limits, cache: &mut Option<Prelude>) -> Result<Self, JsError> {
-        let mut engine = Engine::new(Bridge { page, hooks: BTreeMap::new(), selectors: Vec::new(), watch: 0, targets: BTreeMap::new(), loose: Vec::new(), loose_mark: LOOSE, closed: 0, loose_groups: Vec::new(), hosts: BTreeMap::new(), shadows: BTreeMap::new(), focus: Rc::default(), modules: ImportMap::default(), local: Local::default(), news: VecDeque::new(), marked: Vec::new(), policed: false }, limits);
+        let mut engine = Engine::new(Bridge { page, hooks: BTreeMap::new(), selectors: Vec::new(), watch: 0, targets: BTreeMap::new(), loose: Vec::new(), loose_mark: LOOSE, closed: 0, loose_groups: Vec::new(), hosts: BTreeMap::new(), shadows: BTreeMap::new(), focus: Rc::default(), maps: BTreeMap::new(), map_of: 0, drawings: Drawings::default(), shown: BTreeMap::new(), local: Local::default(), news: VecDeque::new(), marked: Vec::new(), policed: false }, limits);
         let compiled = match cache {
             Some(p) => p.clone(),
             None => cache.insert(engine.compile_prelude(&prelude())?).clone(),
@@ -1669,6 +1913,33 @@ impl<P: Pagina + 'static> Page<P> {
         let ran = self.hook("runTimer", &[]) == V::Bool(true);
         self.settle();
         ran
+    }
+
+    /// The canvases (`<canvas>`) whose pixels have changed since the last time this was asked.
+    pub fn canvases_changed(&mut self) -> Vec<Node> {
+        let b = self.engine().host_mut();
+        let Bridge { drawings, shown, page, .. } = b;
+        shown.retain(|el, _| page.local_name(*el) == "canvas");
+        shown.iter().filter(|(_, id)| drawings.canvases.get_mut(id).is_some_and(|c| core::mem::take(&mut c.changed))).map(|(el, _)| *el).collect()
+    }
+
+    /// What is drawn on a canvas now: width, height, and for each pixel red, green, blue, alpha (the colours multiplied by
+    /// the alpha). `None` = nothing has been drawn on it.
+    pub fn canvas(&mut self, el: Node) -> Option<(u32, u32, &[[u8; 4]])> {
+        let b = self.engine().host_mut();
+        let p = &b.drawings.canvases.get(b.shown.get(&el)?)?.picture;
+        Some((p.w, p.h, &p.px))
+    }
+
+    /// May the page be drawn? `false` while it waits for the styles and scripts that its first picture needs (at most ten
+    /// seconds); ask again at the next frame.
+    pub fn may_paint(&mut self) -> bool {
+        self.hook("mayPaint", &[V::Null]) != V::Bool(false)
+    }
+
+    /// The page has been drawn; `content` = with some text or picture in it. Only the first times count (`performance`).
+    pub fn painted(&mut self, content: bool) {
+        self.hook("painted", &[V::Bool(content)]);
     }
 
     /// Milliseconds until the next timer; `None` = no timer is waiting.

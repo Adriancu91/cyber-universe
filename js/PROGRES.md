@@ -5,7 +5,7 @@ Comanda: `cargo run --release --example test262 -- <copia test262>` (din `naviga
 
 ## Ultima măsurătoare
 2026-12-16 · **48 954 / 48 974 = 100,0 %** · language 23 959 / 23 979 (99,9 %) · built-ins 23 909 / 23 909 (100,0 %) · annexB 1 086 / 1 086 (100,0 %)
-(100,0 % e rotunjit: 99,96 %; 0 căderi, 0 teste peste bugetul de pași; măsurată din nou la sfârșitul sesiunii 14; măsurătoarea întreagă ~5–7 min pe 2 nuclee)
+(100,0 % e rotunjit: 99,96 %; 0 căderi, 0 teste peste bugetul de pași; măsurată din nou la sfârșitul sesiunii 16; măsurătoarea întreagă ~5–7 min pe 2 nuclee)
 (ce lipsește, 20 de teste: toate cer decoratorii `@nume`, o propunere care nu e în standard)
 Separat, nenumărat: `test/intl402/Temporal` 204 / 2 066 — cele picate cer `Intl` sau alte calendare; dintre cele care țin doar de fusuri pică unul, unde baza IANA 2026f spune altceva decât testul (`CST6CDT`).
 
@@ -107,3 +107,5 @@ Testul vechi de viteză (`--example viteza`, fixat la J4): 1 342 → ≈ 600–8
 | 2026-12-16 | N3b: B6, părțile 8–12 (scripturile care se încarcă singure, erorile cu fișier și rând, registrele de elemente, `popover` / `dialog`, `location` și `Origin`); în motor: harta de module a paginii, locul din sursă în `error.stack`, promisiunile respinse — sesiunea 12 | 48 954 / 48 974 | 100,0 % |
 | 2026-12-16 | N3b: B6, părțile 13–17 (serverul WPT local, ferestrele legate între ele, cererile care spun de unde vin, memoria de pagini, istoricul comun); în motor: obiectul care ține locul ferestrei (`WindowProxy`), memoria se eliberează și în timpul apelurilor prin `apply` / `call` — sesiunea 13 | 48 954 / 48 974 | 100,0 % |
 | 2026-12-16 | N3b: B6, părțile 18–21 (politica de conținut, trecerea la https, `<object>` / `<embed>`, intervalele); în motor: ce e ținut „slab” se eliberează cu adevărat, gazda poate opri `eval` și `Function`, importurile știu din ce script pleacă — sesiunea 14 | 48 954 / 48 974 | 100,0 % |
+| 2026-12-16 | N3b: B6, părțile 22–26 (scrierile din Asia de Est, pagina citită pe bucăți, paginile ținute vii la Înapoi, timpii paginii, atributele ca proprietăți); în motor: membrii `name` și `length` ai interfețelor paginii se văd la parcurgere, ca în standard — sesiunea 15 | 48 954 / 48 974 | 100,0 % |
+| 2026-12-16 | N3b: B6, părțile 27–31 (suma de control din `importmap`, numele pe document, oprirea desenului, `canvas` 2D, fonturile și animațiile din scripturi); în motor: `a?.(b).c` se oprește întreg când `a` lipsește și `delete a?.b` merge (defecte pe care test262 nu le prinde) — sesiunea 16 | 48 954 / 48 974 | 100,0 % |

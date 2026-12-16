@@ -237,7 +237,7 @@ function resourceLoaded(id, ok, w, h) {
   X.imagesLoading.delete(s);
   if (s.local === 'img' || s.local === 'image') {
     const im = (s.image ??= { waiting: [], url: s.self.src });
-    Object.assign(im, { done: true, w: ok ? w : 0, h: ok ? h : 0 });
+    Object.assign(im, { done: true, broken: !ok, w: ok ? w : 0, h: ok ? h : 0 });
     for (const p of (im.waiting ??= []).splice(0)) ok ? p.resolve() : p.reject(new DOMException('The image cannot be decoded', 'EncodingError'));
   } else if (s.local === 'link') { s.loaded = ok; s.sheet = null; }
   dispatch(s, s.self, makeEvent(Event, ok ? 'load' : 'error'));

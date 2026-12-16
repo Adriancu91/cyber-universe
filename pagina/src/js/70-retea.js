@@ -981,10 +981,10 @@ const earlyKey = (r) => `${r.dest ?? ''} ${r.mode} ${r.credentials} ${r.url.repl
 /** Asks for a file early, if it is not on its way already. */
 function askEarly(r) {
   const d = r.doc, k = earlyKey(r), list = (d.early ??= new Map()), old = list.get(k);
-  if (old) return old;
-  const e = { x: null, waiting: [], stop: undefined, integrity: r.integrity ?? '' };
+  if (old) { if (r.blocking) old.r.blocking = true; return old; }
+  const e = { x: null, waiting: [], stop: undefined, integrity: r.integrity ?? '', r: { method: 'GET', headers: [], bytes: null, redirect: 'follow', inner: true, fresh: true, ...r } };
   list.set(k, e);
-  e.stop = doFetch({ method: 'GET', headers: [], bytes: null, redirect: 'follow', inner: true, fresh: true, ...r }, (a) => {
+  e.stop = doFetch(e.r, (a) => {
     const done = (x) => {
       // A file that is not the expected one is not given to anybody (a module is brought again).
       if (r.integrity && !r.module && x.error === undefined && (x.type === 'opaque' || !checkIntegrity(r.integrity, x.bytes ?? new Uint8Array(0)))) x = { error: 'the content is not the expected one (integrity)' };
@@ -1003,6 +1003,7 @@ function takeEarly(r, end) {
   // Each is used once; a picture, as often as the page wants.
   if (r.dest !== 'image') r.doc.early.delete(k);
   let wanted = true;
+  if (r.blocking) e.r.blocking = true;
   const give = (x) => {
     if (!wanted) return;
     if (x.error === undefined && !r.inner) {
@@ -1026,7 +1027,7 @@ function doFetch(r, end) {
     if (stopped) return;
     stopped = true;
     x.times = { r, x, url: urls[0] ?? url, begun, moved, hops, came: hNow(), open, size: 0 };
-    if (!x.early && r.doc?.view && !r.top && r.dest !== 'report' && /^http/.test(urls[0] ?? '')) {
+    if (!x.early && !(nav && notShown(x)) && r.doc?.view && !r.top && r.dest !== 'report' && /^http/.test(urls[0] ?? '')) {
       const t = { r, x, url: urls[0], begun, moved, hops, came: hNow(), open }, w = r.doc.view;
       if (x.feed) x.feed.ended = (size) => { if (!S(w).dead) S(w).api.timing({ ...t, size }); }; else S(w).api.timing({ ...t, size: x.bytes?.length ?? 0 });
     }

@@ -1,0 +1,664 @@
+// Animations made by scripts (Web Animations Level 1): `element.animate()`, Animation, KeyframeEffect, `document.timeline`.
+// The values between the keyframes are computed here; the page engine gets the style of each moment
+// (`Pagina::set_animated_style`). Transitions and animations written in CSS are the page engine's own.
+
+let animationParts = null;
+const animationKit = () => (animationParts ??= makeAnimationKit());
+lazy('AnimationTimeline DocumentTimeline AnimationEffect KeyframeEffect Animation AnimationPlaybackEvent', animationKit);
+mixin([Element], {
+  animate(keyframes, options = undefined) { const s = E(this); if (arguments.length < 1) few(1, arguments.length); return animationKit().animate(s, keyframes, options); },
+  getAnimations(options = undefined) { const s = E(this); return animationParts === null ? [] : animationParts.of((x) => x === s || (!!dict(options).subtree && animationParts.under(x, s))); },
+});
+idl(Element);
+member(Document, {
+  get timeline() { const d = D(this); return (d.timeline ??= animationKit().timelineOf()); },
+  getAnimations() { const d = D(this); return animationParts === null ? [] : animationParts.of((x) => connected(x) && docState(x) === d); },
+});
+mixin([ShadowRoot], { getAnimations() { const r = S(this); return animationParts === null ? [] : animationParts.of((x) => rootState(x) === r); } });
+idl(ShadowRoot);
+
+function makeAnimationKit() {
+// ---- easing (CSS Easing Functions)
+
+const NAMED_EASINGS = { linear: [0, 0, 1, 1], ease: [0.25, 0.1, 0.25, 1], 'ease-in': [0.42, 0, 1, 1], 'ease-out': [0, 0, 0.58, 1], 'ease-in-out': [0.42, 0, 0.58, 1] };
+const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+/** → { text, at(progress, before) }; a TypeError = it is none. */
+function parseEasing(v) {
+  const t = lower(asciiTrim(v.replace(/\\([0-9a-f]{1,6})\s?/gi, (_, h) => String.fromCodePoint(Math.min(0x10ffff, parseInt(h, 16)))))), bad = () => { throw new TypeError(`'${v}' is not an easing function`); };
+  if (t === 'linear') return { text: t, at: (p) => p };
+  if (Object.hasOwn(NAMED_EASINGS, t)) return { text: t, at: bezier(...NAMED_EASINGS[t]) };
+  if (t === 'step-start') return { text: 'steps(1, start)', at: steps(1, 'start') };
+  if (t === 'step-end') return { text: 'steps(1)', at: steps(1, 'end') };
+  const m = /^([a-z-]+)\(([^()]*)\)$/.exec(t), a = m ? m[2].split(',').map(asciiTrim) : bad();
+  if (m[1] === 'cubic-bezier') {
+    if (a.length !== 4 || !a.every((x) => NUMBER.test(x))) bad();
+    const n = a.map(Number);
+    if (n[0] < 0 || n[0] > 1 || n[2] < 0 || n[2] > 1) bad();
+    return { text: `cubic-bezier(${n.join(', ')})`, at: bezier(...n) };
+  }
+  if (m[1] === 'steps') {
+    if (a.length < 1 || a.length > 2 || !/^\+?\d+$/.test(a[0])) bad();
+    const n = +a[0], how = a[1] ?? 'end';
+    if (!['start', 'end', 'jump-start', 'jump-end', 'jump-none', 'jump-both'].includes(how) || n < (how === 'jump-none' ? 2 : 1)) bad();
+    return { text: how === 'end' || how === 'jump-end' ? `steps(${n})` : `steps(${n}, ${how})`, at: steps(n, how) };
+  }
+  if (m[1] === 'linear') {
+    const l = [];
+    for (const x of a) {
+      const p = x.split(/\s+/), n = p.filter((y) => NUMBER.test(y)), at = p.filter((y) => /%$/.test(y) && NUMBER.test(y.slice(0, -1))).map((y) => parseFloat(y) / 100);
+      if (n.length !== 1 || n.length + at.length !== p.length || at.length > 2) bad();
+      if (at.length === 0) l.push([+n[0], null]); else for (const q of at) l.push([+n[0], q]);
+    }
+    if (l.length < 2) bad();
+    l[0][1] ??= 0; l[l.length - 1][1] ??= 1;
+    let most = -Infinity;
+    for (const x of l) if (x[1] !== null) x[1] = most = Math.max(most, x[1]);
+    for (let i = 1; i < l.length; i++) if (l[i][1] === null) { let j = i; while (l[j][1] === null) j++; const from = l[i - 1][1], n = j - i + 1; for (let k = i; k < j; k++) l[k][1] = from + (l[j][1] - from) * (k - i + 1) / n; }
+    return { text: `linear(${l.map(([v, q]) => `${v} ${+(q * 100).toFixed(4)}%`).join(', ')})`, at: (p) => {
+      let i = l.findLastIndex((x) => x[1] <= p);
+      i = Math.max(0, Math.min(l.length - 2, i));
+      const [a1, b1] = l[i], [a2, b2] = l[i + 1];
+      return b1 === b2 ? a2 : a1 + (a2 - a1) * (p - b1) / (b2 - b1);
+    } };
+  }
+  return bad();
+}
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => ((1 - 3 * b + 3 * a) * t + (3 * b - 6 * a)) * t * t + 3 * a * t, slope = (a, b, t) => 3 * (1 - 3 * b + 3 * a) * t * t + 2 * (3 * b - 6 * a) * t + 3 * a;
+  return (p) => {
+    if (p <= 0) return p < 0 ? p * (x1 > 0 ? y1 / x1 : y1 === 0 && x2 > 0 ? y2 / x2 : 0) : 0;
+    if (p >= 1) return p > 1 ? 1 + (p - 1) * (x2 < 1 ? (1 - y2) / (1 - x2) : y2 === 1 && x1 < 1 ? (1 - y1) / (1 - x1) : 0) : 1;
+    let t = p, low = 0, high = 1;
+    for (let i = 0; i < 60; i++) {
+      const d = f(x1, x2, t) - p;
+      if (Math.abs(d) < 1e-12) break;
+      if (d > 0) high = t; else low = t;
+      const k = slope(x1, x2, t), n = t - d / k;
+      t = k > 1e-9 && n > low && n < high ? n : (low + high) / 2;
+    }
+    return f(y1, y2, t);
+  };
+}
+function steps(n, how) {
+  const first = how === 'start' || how === 'jump-start' || how === 'jump-both', jumps = how === 'jump-none' ? n - 1 : how === 'jump-both' ? n + 1 : n;
+  return (p, before) => {
+    let k = Math.floor(p * n) + (first ? 1 : 0);
+    if (before && Number.isInteger(p * n)) k--;
+    if (p >= 0 && k < 0) k = 0;
+    if (p <= 1 && k > jumps) k = jumps;
+    return k / jumps;
+  };
+}
+
+// ---- values between two others
+
+const LENGTHS = { px: 1, in: 96, cm: 96 / 2.54, mm: 9.6 / 2.54, q: 2.4 / 2.54, pt: 4 / 3, pc: 16 };
+/** A value as its numbers and what stands between them: [texts, numbers with units]; colours become rgba. */
+function partsOf(t) {
+  const texts = [], numbers = [], re = /#[0-9a-f]{3,8}\b|(?:rgba?|hsla?|hwb)\([^()]*\)|[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(%|[a-z]+)?|[a-z-]+\(?|[^]/gi;
+  let text = '';
+  for (const m of t.matchAll(re)) {
+    const x = m[0], first = x.charCodeAt(0);
+    const color = first === 35 || /^(?:rgb|hsl|hwb)/i.test(x) || (/^[a-z]+$/i.test(x) && x !== 'none') ? hCColor(x, 0, 0, 0, 1) : null;
+    if (color !== null) { texts.push(text); numbers.push({ color: color.slice(0, 4) }); text = ''; }
+    else if (/^[+-]?[\d.]/.test(x)) { texts.push(text); let n = parseFloat(x), u = lower(m[1] ?? ''); if (Object.hasOwn(LENGTHS, u)) { n *= LENGTHS[u]; u = 'px'; } numbers.push({ n, u }); text = ''; }
+    else text += x;
+  }
+  texts.push(text);
+  return [texts, numbers];
+}
+const short = (n) => `${+n.toFixed(6)}`;
+function colorText([r, g, b, a]) { const c = [r, g, b].map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255)); return a >= 1 ? `rgb(${c.join(', ')})` : `rgba(${c.join(', ')}, ${+Math.max(0, a).toFixed(3)})`; }
+/** `k` = where between `a` and `b`; with `add`, `b` comes on top of `a`. null = there is nothing between them. */
+function between(a, b, k, add = false) {
+  const [x, n] = partsOf(a), [y, m] = partsOf(b);
+  if (n.length !== m.length || x.some((t, i) => t.replace(/\s+/g, ' ') !== y[i].replace(/\s+/g, ' '))) return null;
+  if (n.length === 0) return null;
+  let out = y[0];
+  for (let i = 0; i < n.length; i++) {
+    const p = n[i], q = m[i];
+    if (p.color && q.color) {
+      const al = add ? Math.min(1, p.color[3] + q.color[3]) : p.color[3] + (q.color[3] - p.color[3]) * k;
+      out += colorText([0, 1, 2].map((j) => (al <= 0 ? 0 : (add ? p.color[j] * p.color[3] + q.color[j] * q.color[3] : p.color[j] * p.color[3] * (1 - k) + q.color[j] * q.color[3] * k) / al)).concat(al));
+    } else if (p.color || q.color) return null;
+    else {
+      let { u } = q, from = p.n, to = q.n;
+      if (p.u !== u) { if (p.n === 0 && p.u === '') from = 0; else if (q.n === 0 && u === '') u = p.u; else if (/^(?:px|%)$/.test(p.u) && /^(?:px|%)$/.test(u)) { const w = add ? 1 : k, v = add ? 1 : 1 - k; out += `calc(${short(p.u === '%' ? from * v : to * w)}% + ${short(p.u === '%' ? to * w : from * v)}px)`; out += y[i + 1]; continue; } else return null; }
+      out += short(add ? from + to : from + (to - from) * k) + u;
+    }
+    out += y[i + 1];
+  }
+  return out;
+}
+const functionsOf = (t) => (lower(t) === 'none' ? [] : [...t.matchAll(/([a-z0-9]+)\(([^()]*(?:\([^()]*\)[^()]*)*)\)/gi)].map((m) => [lower(m[1]), m[2].split(',').map(asciiTrim)]));
+const SAME_FUNCTION = { scale: '1', scalex: '1', scaley: '1', scalez: '1', scale3d: '1' }, TRANSFORM_CASE = { translatex: 'translateX', translatey: 'translateY', translatez: 'translateZ', scalex: 'scaleX', scaley: 'scaleY', scalez: 'scaleZ', rotatex: 'rotateX', rotatey: 'rotateY', rotatez: 'rotateZ', skewx: 'skewX', skewy: 'skewY' };
+/** Two lists of transforms: function by function when they are alike, else by their matrices. */
+function transformBetween(a, b, k) {
+  const x = functionsOf(a), y = functionsOf(b), out = [];
+  const nothing = ([name, args]) => [name, args.map((v) => SAME_FUNCTION[name] ?? v.replace(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i, '0'))];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    let p = x[i] ?? nothing(y[i]), q = y[i] ?? nothing(x[i]);
+    if (/^matrix/.test(p[0]) || /^matrix/.test(q[0])) return matrixBetween(a, b, k);
+    // The shapes with fewer arguments are said with more.
+    const wide = ([n, g]) => (n === 'translatex' ? ['translate', [g[0], '0px']] : n === 'translatey' ? ['translate', ['0px', g[0]]] : n === 'translate' && g.length === 1 ? ['translate', [g[0], '0px']] : n === 'scalex' ? ['scale', [g[0], '1']] : n === 'scaley' ? ['scale', ['1', g[0]]] : n === 'scale' && g.length === 1 ? ['scale', [g[0], g[0]]] : [n, g]);
+    if (p[0] !== q[0] || p[1].length !== q[1].length) { p = wide(p); q = wide(q); }
+    if (p[0] !== q[0] || p[1].length !== q[1].length) return matrixBetween(a, b, k);
+    const l = [];
+    for (let j = 0; j < p[1].length; j++) { const v = between(p[1][j], q[1][j], k); if (v === null) return matrixBetween(a, b, k); l.push(v); }
+    out.push(`${TRANSFORM_CASE[p[0]] ?? p[0]}(${l.join(', ')})`);
+  }
+  return out.length === 0 ? 'none' : out.join(' ');
+}
+/** CSS Transforms 1, 12.2: a flat matrix is cut into how far it moves, scales, turns and leans. */
+function matrixBetween(a, b, k) {
+  let m, n;
+  try { m = new win.DOMMatrix(a); n = new win.DOMMatrix(b); } catch { return null; }
+  if (!m.is2D || !n.is2D) { const p = m.toFloat64Array(), q = n.toFloat64Array(); return `matrix3d(${Array.from(p, (v, i) => short(v + (q[i] - v) * k)).join(', ')})`; }
+  const cut = (x) => {
+    let [a1, b1, c1, d1] = [x.a, x.b, x.c, x.d];
+    const det = a1 * d1 - b1 * c1;
+    if (det === 0) return null;
+    let sx = Math.hypot(a1, b1), sy = Math.hypot(c1, d1);
+    if (det < 0) { if (a1 < d1) sx = -sx; else sy = -sy; }
+    a1 /= sx; b1 /= sx; c1 /= sy; d1 /= sy;
+    const angle = Math.atan2(b1, a1), s = Math.sin(-angle), c = Math.cos(-angle);
+    return { e: x.e, f: x.f, sx, sy, angle: angle * 180 / Math.PI, m: [a1 * c - b1 * s, a1 * s + b1 * c, c1 * c - d1 * s, c1 * s + d1 * c] };
+  };
+  const p = cut(m), q = cut(n), w = (u, v) => u + (v - u) * k;
+  if (p === null || q === null) return null;
+  if ((p.sx < 0 && q.sy < 0) || (p.sy < 0 && q.sx < 0)) { p.sx = -p.sx; p.sy = -p.sy; p.angle += p.angle < 0 ? 180 : -180; }
+  p.angle ||= 360; q.angle ||= 360;
+  if (Math.abs(p.angle - q.angle) > 180) { if (p.angle > q.angle) p.angle -= 360; else q.angle -= 360; }
+  const r = w(p.angle, q.angle) * Math.PI / 180, l = p.m.map((v, i) => w(v, q.m[i])), s = Math.sin(r), c = Math.cos(r), sx = w(p.sx, q.sx), sy = w(p.sy, q.sy);
+  return `matrix(${[(l[0] * c - l[1] * s) * sx, (l[0] * s + l[1] * c) * sx, (l[2] * c - l[3] * s) * sy, (l[2] * s + l[3] * c) * sy, w(p.e, q.e), w(p.f, q.f)].map(short).join(', ')})`;
+}
+function mixValues(prop, a, b, k) {
+  if (a === b) return b;
+  if (prop === 'transform') { const v = transformBetween(a, b, k); if (v !== null) return v; }
+  else if (prop === 'visibility') { if ((a === 'visible') !== (b === 'visible')) return k <= 0 ? a : k >= 1 ? b : 'visible'; }
+  else if (!prop.startsWith('--') && !/^(?:font-family|content|display|position|z-index|order)$/.test(prop)) {
+    let v = between(prop === 'box-shadow' && a === 'none' ? b.replace(/[+-]?[\d.]+(px)?/g, '0$1') : a, b, k);
+    if (v !== null) {
+      if (prop === 'opacity') v = short(Math.max(0, Math.min(1, /%$/.test(v) ? parseFloat(v) / 100 : +v)));
+      else if (/^(?:width|height|min-|max-|padding|border.*(?:width|radius)|font-size|line-height)/.test(prop)) v = v.replace(/(^|\s)-[\d.]+(px|%|)/g, '$10$2');
+      return v;
+    }
+  } else if (prop === 'z-index' || prop === 'order') { if (NUMBER.test(a) && NUMBER.test(b)) return `${Math.round(+a + (+b - +a) * k)}`; }
+  return k < 0.5 ? a : b;
+}
+function onTop(prop, under, v) {
+  if (prop === 'transform') return under === 'none' || under === '' ? v : v === 'none' ? under : `${under} ${v}`;
+  return under === '' ? v : between(under, v, 0, true) ?? v;
+}
+
+// ---- timelines
+
+/** The time of the last frame: it stays the same while the scripts of one moment run. */
+let lastTime = 0;
+function frameTime() {
+  if (S(win).dead) return null;
+  const now = hNow(), at = X.frameAt !== undefined && (X.inFrame || (now >= X.frameNow && now < X.frameNow + 16)) ? X.frameNow : Math.floor(now / 16) * 16;
+  return (lastTime = Math.max(lastTime, at - startTime, 0));
+}
+class AnimationTimeline { constructor() { illegal(); } get currentTime() { return timeOf(S(this)); } get duration() { S(this); return null; } }
+idl(AnimationTimeline);
+class DocumentTimeline extends AnimationTimeline {
+  constructor(options = undefined) { const o = dict(options).originTime, s = { timeline: true, origin: o === undefined ? 0 : +o }; if (!Number.isFinite(s.origin)) throw new TypeError('not a finite number'); const t = brand(oCreate(new.target.prototype), s); s.self = t; return t; }
+}
+idl(DocumentTimeline);
+const timeOf = (s) => { if (s === null) return null; const t = frameTime(); return t === null ? null : t - s.origin; };
+const timelineArg = (v) => { if (v === null) return null; if (!branded(v) || !S(v).timeline) throw new TypeError('not an AnimationTimeline'); return S(v); };
+
+// ---- effects
+
+const FILLS = ['none', 'forwards', 'backwards', 'both', 'auto'], DIRECTIONS = ['normal', 'reverse', 'alternate', 'alternate-reverse'], COMPOSITES = ['replace', 'add', 'accumulate'];
+const firstTiming = () => ({ delay: 0, endDelay: 0, fill: 'auto', iterationStart: 0, iterations: 1, duration: 'auto', direction: 'normal', easing: parseEasing('linear') });
+function readTiming(v, t) {
+  const d = dict(v), n = { ...t };
+  const bad = (k) => { throw new TypeError(`${k} has a value that it cannot have`); };
+  for (const k of ['delay', 'endDelay']) if (d[k] !== undefined) { n[k] = +d[k]; if (!Number.isFinite(n[k])) bad(k); }
+  if (d.fill !== undefined) n.fill = oneWord(d.fill, FILLS);
+  if (d.iterationStart !== undefined) { n.iterationStart = +d.iterationStart; if (!(n.iterationStart >= 0) || n.iterationStart === Infinity) bad('iterationStart'); }
+  if (d.iterations !== undefined) { n.iterations = +d.iterations; if (!(n.iterations >= 0)) bad('iterations'); }
+  if (d.duration !== undefined) { if (typeof d.duration === 'string' || (typeof d.duration === 'object' && d.duration !== null)) { if (str(d.duration) !== 'auto') bad('duration'); n.duration = 'auto'; } else { n.duration = +d.duration; if (!(n.duration >= 0)) bad('duration'); } }
+  if (d.direction !== undefined) n.direction = oneWord(d.direction, DIRECTIONS);
+  if (d.easing !== undefined) n.easing = parseEasing(str(d.easing));
+  return n;
+}
+function oneWord(v, list) { const t = str(v); if (!list.includes(t)) throw new TypeError(`'${t}' is not one of: ${list.join(', ')}`); return t; }
+const durationOf = (t) => (t.duration === 'auto' ? 0 : t.duration), activeOf = (t) => (durationOf(t) === 0 || t.iterations === 0 ? 0 : durationOf(t) * t.iterations), endOf = (e) => (e === null ? 0 : Math.max(0, e.timing.delay + activeOf(e.timing) + e.timing.endDelay));
+/** Where an effect is now: { phase, active, progress, iteration }; null = it does nothing. */
+function computed(e) {
+  const t = e.timing, a = e.animation, local = a === null ? null : nowOf(a), out = { local, phase: 'idle', active: null, progress: null, iteration: null };
+  if (local === null) return out;
+  const end = endOf(e), active = activeOf(t), from = Math.max(Math.min(t.delay, end), 0), to = Math.max(Math.min(t.delay + active, end), 0), back = a.rate < 0;
+  out.phase = local < from || (back && local === from) ? 'before' : local > to || (!back && local === to) ? 'after' : 'active';
+  const fill = t.fill === 'auto' ? 'none' : t.fill;
+  if (out.phase === 'before') { if (fill === 'backwards' || fill === 'both') out.active = Math.max(local - t.delay, 0); }
+  else if (out.phase === 'active') out.active = local - t.delay;
+  else if (fill === 'forwards' || fill === 'both') out.active = Math.max(Math.min(local - t.delay, active), 0);
+  if (out.active === null) return out;
+  const duration = durationOf(t), overall = (duration === 0 ? (out.phase === 'before' ? 0 : t.iterations) : out.active / duration) + t.iterationStart;
+  let simple = overall === Infinity ? t.iterationStart % 1 : overall % 1;
+  if (simple === 0 && (out.phase === 'active' || out.phase === 'after') && out.active === active && t.iterations !== 0) simple = 1;
+  out.iteration = out.phase === 'after' && t.iterations === Infinity ? Infinity : simple === 1 ? Math.floor(overall) - 1 : Math.floor(overall);
+  let forwards = t.direction === 'normal';
+  if (t.direction.startsWith('alternate')) { const d = out.iteration + (t.direction === 'alternate-reverse' ? 1 : 0); forwards = d === Infinity || d % 2 === 0; }
+  const directed = forwards ? simple : 1 - simple;
+  out.progress = t.easing.at(directed, (forwards && out.phase === 'before') || (!forwards && out.phase === 'after'));
+  return out;
+}
+class AnimationEffect {
+  constructor() { illegal(); }
+  getTiming() { const t = Eff(this).timing; return { delay: t.delay, direction: t.direction, duration: t.duration, easing: t.easing.text, endDelay: t.endDelay, fill: t.fill, iterationStart: t.iterationStart, iterations: t.iterations }; }
+  getComputedTiming() {
+    const s = Eff(this), t = s.timing, c = computed(s);
+    return { ...this.getTiming(), duration: durationOf(t), fill: t.fill === 'auto' ? 'none' : t.fill, startTime: 0, activeDuration: activeOf(t), endTime: endOf(s), localTime: c.local, progress: c.progress, currentIteration: c.iteration };
+  }
+  updateTiming(timing = undefined) { const s = Eff(this); s.timing = readTiming(timing, s.timing); if (s.animation) updateFinished(s.animation, false, false); }
+}
+const Eff = (o) => { const s = S(o); if (!s.effect) throw new TypeError('Illegal invocation'); return s; };
+idl(AnimationEffect);
+
+const SIDES = ['top', 'right', 'bottom', 'left'], LONG = { margin: SIDES.map((x) => `margin-${x}`), padding: SIDES.map((x) => `padding-${x}`), inset: SIDES, 'border-width': SIDES.map((x) => `border-${x}-width`), 'border-color': SIDES.map((x) => `border-${x}-color`) };
+const NOT_ANIMATED = /^(?:animation|transition|will-change$)/, MORE_NAMES = new Set(['border-image-width', 'stroke', 'stroke-width', 'stroke-dashoffset', 'fill', 'fill-opacity', 'backdrop-filter', 'translate', 'scale', 'rotate', 'offset-distance', 'offset-path', 'perspective', 'text-decoration-color', 'caret-color', 'outline-color', 'outline-width', 'outline-offset', 'text-shadow', 'background-position-x', 'background-position-y',
+  ...['top', 'right', 'bottom', 'left'].flatMap((x) => [`border-${x}-color`, `border-${x}-width`, `border-${x}-style`]), 'border-top-left-radius', 'border-top-right-radius', 'border-bottom-left-radius', 'border-bottom-right-radius']);
+/** The CSS name of a member of a keyframe; null = it names no property that can be animated. */
+function animatedName(k) {
+  if (k.startsWith('--')) return k;
+  if (k === 'cssOffset') return 'offset';
+  if (k === 'cssFloat') return 'float';
+  if (k === 'float' || k.includes('-') || ['offset', 'easing', 'composite', 'computedOffset'].includes(k)) return null;
+  const n = k.replace(/[A-Z]/g, (c) => `-${lower(c)}`).replace(/^webkit-/, '-webkit-');
+  return !NOT_ANIMATED.test(n) && (KNOWN_CSS.has(n) || MORE_NAMES.has(n)) ? n : null;
+}
+/** (What we can tell is wrong counts as nothing.) */
+const fineValue = (prop, v) => v !== '' && !/[;{}]/.test(v) && (prop !== 'opacity' || /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?$/i.test(v)) && !(/^(?:left|right|top|bottom|width|height|margin|padding)/.test(prop) && /^[a-z]+$/i.test(v) && !/^(?:auto|none|inherit|initial|unset|revert|min-content|max-content|fit-content)$/i.test(v)) && !(/color$/.test(prop) && /^[a-z]+$/i.test(v) && !/^(?:inherit|initial|unset|revert)$/i.test(v) && hCColor(v, 0, 0, 0, 1) === null);
+function readKeyframes(v) {
+  const out = [];
+  if (v === null || v === undefined) return out;
+  if (typeof v !== 'object' && typeof v !== 'function') throw new TypeError('The keyframes are not an object');
+  const put = (f, k, x) => { f.values.set(k, x); };
+  const iterate = v[Symbol.iterator];
+  if (iterate !== undefined && iterate !== null) {
+    if (typeof iterate !== 'function') throw new TypeError('not iterable');
+    const it = rApply(iterate, v, []);
+    for (let n = it.next(); !n.done; n = it.next()) {
+      const d = n.value;
+      if (d === undefined || d === null) { out.push({ offset: null, easing: 'linear', composite: 'auto', values: new Map() }); continue; }
+      if (typeof d !== 'object' && typeof d !== 'function') throw new TypeError('A keyframe is not an object');
+      const { composite, easing, offset } = d, f = { offset: offset === undefined || offset === null ? null : +offset, easing: easing === undefined ? 'linear' : str(easing), composite: composite === undefined ? 'auto' : oneWord(composite, [...COMPOSITES, 'auto']), values: new Map() };
+      if (f.offset !== null && !Number.isFinite(f.offset)) throw new TypeError('An offset is not a number');
+      for (const k of oNames(d).filter((k) => oGetDesc(d, k).enumerable && animatedName(k) !== null).sort((a, b) => (animatedName(a) < animatedName(b) ? -1 : 1))) put(f, k, str(d[k]));
+      out.push(f);
+    }
+  } else {
+    const list = (x) => (typeof x === 'object' && x !== null && typeof x[Symbol.iterator] === 'function' ? Array.from(x) : [x]);
+    const { composite, easing, offset } = v, byOffset = new Map();
+    const offsets = offset === undefined ? [] : list(offset).map((x) => (x === null ? null : +x)), easings = (easing === undefined ? [] : list(easing)).map(str), modes = (composite === undefined ? [] : list(composite)).map((x) => oneWord(x, [...COMPOSITES, 'auto']));
+    if (offsets.some((x) => x !== null && !Number.isFinite(x))) throw new TypeError('An offset is not a number');
+    const frames = [];
+    for (const k of oNames(v).filter((k) => oGetDesc(v, k).enumerable && animatedName(k) !== null).sort((a, b) => (animatedName(a) < animatedName(b) ? -1 : 1))) {
+      const l = list(v[k]).map(str);
+      l.forEach((x, i) => { const at = l.length === 1 ? 1 : i / (l.length - 1); let f = byOffset.get(at); if (!f) { f = { at, values: new Map() }; byOffset.set(at, f); frames.push(f); } put(f, k, x); });
+    }
+    frames.sort((a, b) => a.at - b.at);
+    frames.forEach((f, i) => out.push({ offset: offsets[i] ?? null, easing: easings.length === 0 ? 'linear' : easings[i % easings.length], composite: modes.length === 0 ? 'auto' : modes[i % modes.length], values: f.values }));
+    // (Easings that no frame takes have to be good ones too.)
+    for (const e of easings.slice(frames.length)) parseEasing(e);
+  }
+  let last = -Infinity;
+  for (const f of out) if (f.offset !== null) { if (f.offset < last) throw new TypeError('The offsets are not in order'); last = f.offset; if (last < 0 || last > 1) throw new TypeError('An offset is not between 0 and 1'); }
+  for (const f of out) f.ease = parseEasing(f.easing);
+  return out;
+}
+/** Each keyframe gets its place: [place, keyframe]. */
+function placed(frames) {
+  const l = frames.map((f) => f.offset);
+  if (l.length > 0) { l[l.length - 1] ??= 1; if (l.length > 1) l[0] ??= 0; }
+  for (let i = 0; i < l.length; i++) if (l[i] === null) { let j = i; while (l[j] === null) j++; const from = l[i - 1], n = j - i + 1; for (let k = i; k < j; k++) l[k] = from + (l[j] - from) * (k - i + 1) / n; }
+  return l;
+}
+class KeyframeEffect extends AnimationEffect {
+  constructor(target, keyframes, options = undefined) {
+    if (arguments.length === 0) few(1, 0);
+    const s = { effect: true, animation: null, target: null, pseudo: null, composite: 'replace', iterationComposite: 'replace', timing: firstTiming(), frames: [] };
+    if (arguments.length === 1 && branded(target) && S(target).frames) { const x = S(target); Object.assign(s, { target: x.target, pseudo: x.pseudo, composite: x.composite, iterationComposite: x.iterationComposite, timing: { ...x.timing }, frames: x.frames }); }
+    else {
+      if (arguments.length < 2) few(2, arguments.length);
+      if (target !== null) { if (!branded(target) || S(target).k !== ELEMENT) throw new TypeError('The target is not an element'); s.target = S(target); }
+      if (typeof options === 'number') s.timing = readTiming({ duration: options }, s.timing);
+      else if (options !== undefined) { const d = dict(options); s.timing = readTiming(d, s.timing); if (d.composite !== undefined) s.composite = oneWord(d.composite, COMPOSITES); if (d.iterationComposite !== undefined) s.iterationComposite = oneWord(d.iterationComposite, ['replace', 'accumulate']); if (d.pseudoElement !== undefined) s.pseudo = pseudoName(d.pseudoElement); }
+      s.frames = readKeyframes(keyframes);
+    }
+    const o = brand(oCreate(new.target.prototype), s);
+    s.self = o;
+    return o;
+  }
+  get target() { return S(this).target?.self ?? null; }
+  set target(v) { const s = S(this), old = s.target; if (v !== null && (!branded(v) || S(v).k !== ELEMENT)) throw new TypeError('not an element'); s.target = v === null ? null : S(v); if (old) showStyle(old); if (s.animation) changed(s.animation); }
+  get pseudoElement() { return S(this).pseudo; } set pseudoElement(v) { S(this).pseudo = pseudoName(v); }
+  get composite() { return S(this).composite; } set composite(v) { const t = str(v); if (COMPOSITES.includes(t)) S(this).composite = t; }
+  get iterationComposite() { return S(this).iterationComposite; } set iterationComposite(v) { const t = str(v); if (t === 'replace' || t === 'accumulate') S(this).iterationComposite = t; }
+  getKeyframes() {
+    const { frames } = S(this), at = placed(frames);
+    return frames.map((f, i) => { const o = { offset: f.offset, computedOffset: at[i], easing: f.ease.text, composite: f.composite }; for (const [k, v] of f.values) oDefine(o, k, { value: v, writable: true, enumerable: true, configurable: true }); return o; });
+  }
+  setKeyframes(keyframes) { const s = S(this); if (arguments.length < 1) few(1, arguments.length); s.frames = readKeyframes(keyframes); s.byProperty = undefined; if (s.animation) changed(s.animation); }
+}
+const pseudoName = (v) => { if (v === null) return null; const t = str(v); if (/^:(?:before|after|first-line|first-letter)$/.test(t)) return `:${t}`; if (!/^::[a-z-]+(?:\([^()]*\))?$/i.test(t)) fail('SyntaxError', `'${t}' is not a pseudo-element`); return t; };
+idl(KeyframeEffect);
+
+/** The keyframes of each property: name → [[place, value, easing, composite] …]. */
+function byProperty(e) {
+  if (e.byProperty) return e.byProperty;
+  const out = new Map(), at = placed(e.frames);
+  e.frames.forEach((f, i) => {
+    for (const [k, v] of f.values) {
+      const name = animatedName(k), put = (n, x) => { if (!fineValue(n, x)) return; let l = out.get(n); if (!l) out.set(n, (l = [])); l.push([at[i], x, f.ease, f.composite === 'auto' ? null : f.composite]); };
+      if (LONG[name]) { const p = v.trim().split(/\s+(?![^(]*\))/), [a, b = a, c = a, d = b] = p; [a, b, c, d].forEach((x, j) => put(LONG[name][j], x)); } else put(name, asciiTrim(v));
+    }
+  });
+  return (e.byProperty = out);
+}
+/** A value of a keyframe as a computed one: lengths in px, `inherit` and the like as what they mean for the element. */
+function computedOf(el, prop, v, base) {
+  const word = lower(v);
+  if (word === 'inherit' || (word === 'unset' && /^(?:color|visibility|cursor|direction|font|letter-spacing|line-height|text-align|text-indent|text-transform|white-space|word-spacing)/.test(prop))) { const p = hParent(el.id); return p === null || hKind(p) !== ELEMENT ? '' : styleOf(S(wrap(p)), prop); }
+  if (word === 'revert' || word === 'revert-layer') return base();
+  if (word === 'currentcolor') return styleOf(el, 'color');
+  if (prop === 'font-weight') { if (word === 'normal') return '400'; if (word === 'bold') return '700'; if (word === 'bolder' || word === 'lighter') { const p = hParent(el.id), w = p === null || hKind(p) !== ELEMENT ? 400 : +(styleOf(S(wrap(p)), prop) || 400) || 400; return word === 'bolder' ? (w < 350 ? '400' : w < 550 ? '700' : '900') : w < 550 ? '100' : w < 750 ? '400' : '700'; } }
+  if (prop.startsWith('--') || !/\d(?:r?em|r?ex|r?ch|r?lh|v[wh]|vmin|vmax)\b/i.test(v)) return v;
+  const size = (x) => parseFloat(x === null ? '16' : styleOf(x, 'font-size')) || 16;
+  // (The font size itself is measured with that of the parent.)
+  const own = () => { if (prop !== 'font-size') return size(el); const p = hParent(el.id); return size(p === null || hKind(p) !== ELEMENT ? null : S(wrap(p))); };
+  const root = () => size(S(docState(el).self.documentElement)), [w, h] = hViewport();
+  return v.replace(/([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(r?em|r?ex|r?ch|r?lh|v[wh]|vmin|vmax)\b/gi, (_, n, u) => {
+    const t = lower(u), k = t === 'vw' ? w / 100 : t === 'vh' ? h / 100 : t === 'vmin' ? Math.min(w, h) / 100 : t === 'vmax' ? Math.max(w, h) / 100 : (t[0] === 'r' ? root() : own()) * (t.endsWith('em') ? 1 : t.endsWith('lh') ? 1.2 : 0.5);
+    return `${short(n * k)}px`;
+  });
+}
+const styleOf = (el, prop) => el.animated?.(el, prop).get(prop) ?? hStyle(el.id, prop) ?? '';
+
+/** What an effect makes of the property `prop`, over the value `under()`. */
+function valueAt(e, prop, frames, progress, iteration, under) {
+  const full = (f) => { if (f[1] === null) return under(); const how = f[3] ?? e.composite, v = computedOf(e.target, prop, f[1], under); return how === 'replace' ? v : onTop(prop, under(), v); };
+  let l = frames;
+  if (l[0][0] !== 0) l = [[0, null, parseEasing('linear'), 'replace'], ...l];
+  if (l[l.length - 1][0] !== 1) l = [...l, [1, null, parseEasing('linear'), 'replace']];
+  // The interval: the last keyframe that is not after the progress; outside of 0 … 1 the first or the last one.
+  let i;
+  if (progress < 0 && l.filter((f) => f[0] === 0).length > 1) return full(l[0]);
+  if (progress >= 1 && l.filter((f) => f[0] === 1).length > 1) return full(l[l.length - 1]);
+  i = l.findLastIndex((f) => f[0] <= progress && f[0] < 1);
+  if (i < 0) i = l.findLastIndex((f) => f[0] === 0);
+  const a = l[i], b = l[i + 1], k = a[2].at((progress - a[0]) / (b[0] - a[0]), false);
+  let v = mixValues(prop, full(a), full(b), k);
+  if (e.iterationComposite === 'accumulate' && iteration > 0 && iteration < 1e4 && l[l.length - 1][1] !== null) { const last = full(l[l.length - 1]); for (let n = 0; n < iteration; n++) v = prop === 'transform' ? onTop(prop, last, v) : between(last, v, 0, true) ?? v; }
+  return v;
+}
+
+// ---- animations
+
+/** The animations that may still change something, in the order in which they were made. */
+const live = new Set(), events = [];
+let made = 0, ticking = false;
+const order = (a, b) => a.number - b.number;
+const relevant = (a) => { if (a.effect === null || a.replace === 'removed') return false; const c = computed(a.effect); return c.progress !== null || c.phase === 'active' || (c.phase === 'before' && a.rate > 0) || (c.phase === 'after' && a.rate < 0) || a.pending !== null; };
+const of = (test) => [...live].filter((a) => a.effect?.target && test(a.effect.target) && relevant(a)).sort(order).map((a) => a.self);
+const under = (x, s) => { for (let id = x.id; id !== null; id = hParent(id)) if (id === s.id) return true; return false; };
+
+/** The style that all the animations of an element make together now (`only` = of one property). */
+function animatedStyle(el, only = undefined) {
+  const out = new Map();
+  for (const a of [...live].filter((a) => a.effect?.target === el && a.effect.pseudo === null && a.replace !== 'removed').sort(order)) {
+    const e = a.effect, c = computed(e);
+    if (c.progress === null) continue;
+    for (const [prop, frames] of byProperty(e)) if (only === undefined || only === prop) out.set(prop, valueAt(e, prop, frames, c.progress, c.iteration, () => out.get(prop) ?? hStyle(el.id, prop) ?? ''));
+  }
+  return out;
+}
+/** Tells the page engine how an element looks now. */
+function showStyle(el) {
+  const m = animatedStyle(el), text = [...m].map(([k, v]) => `${k}: ${v}`).join('; ');
+  el.animated = m.size > 0 || [...live].some((a) => a.effect?.target === el) ? animatedStyle : undefined;
+  if ((el.animatedText ?? '') === text) return;
+  el.animatedText = text;
+  hAnimated(el.id, text);
+}
+function changed(a) { live.add(a); if (a.effect?.target) showStyle(a.effect.target); tickSoon(); }
+function nowOf(a) {
+  if (a.hold !== null) return a.hold;
+  const t = timeOf(a.timeline);
+  return t === null || a.start === null ? null : (t - a.start) * a.rate;
+}
+const rateOf = (a) => a.pendingRate ?? a.rate;
+function applyRate(a) { if (a.pendingRate !== null) { a.rate = a.pendingRate; a.pendingRate = null; } }
+function stateOf(a) {
+  const t = nowOf(a);
+  if (t === null && a.start === null && a.pending === null) return 'idle';
+  if (a.pending === 'pause' || (a.start === null && a.pending !== 'play')) return 'paused';
+  if (t !== null && ((rateOf(a) > 0 && t >= endOf(a.effect)) || (rateOf(a) < 0 && t <= 0))) return 'finished';
+  return 'running';
+}
+/** (A failure that nobody looks at is not told.) */
+function newPromise() { const p = Promise.withResolvers(); rApply(promiseThen, p.promise, [undefined, () => {}]); return p; }
+function setSilently(a, t) {
+  const now = timeOf(a.timeline);
+  if (a.hold !== null || a.start === null || now === null || a.rate === 0) a.hold = t; else a.start = now - t / a.rate;
+  if (now === null) a.start = null;
+  a.before = null;
+}
+function setNow(a, t) {
+  if (t === null) { if (nowOf(a) !== null) throw new TypeError('The time cannot be taken away'); return; }
+  setSilently(a, t);
+  if (a.pending === 'pause') { a.hold = t; applyRate(a); a.start = null; a.pending = null; a.ready.resolve(a.self); }
+  updateFinished(a, true, false);
+}
+function updateFinished(a, seeked, atOnce) {
+  const hold = a.hold, now = timeOf(a.timeline), end = endOf(a.effect);
+  const free = seeked || hold === null ? nowOf(a) : now === null || a.start === null ? null : (now - a.start) * a.rate;
+  if (free !== null && a.start !== null && a.pending === null) {
+    if (a.rate > 0 && free >= end) a.hold = seeked ? free : a.before === null ? end : Math.max(a.before, end);
+    else if (a.rate < 0 && free <= 0) a.hold = seeked ? free : a.before === null ? 0 : Math.min(a.before, 0);
+    else if (a.rate !== 0 && now !== null) { if (seeked && a.hold !== null) a.start = now - a.hold / a.rate; a.hold = null; }
+  }
+  a.before = nowOf(a);
+  const done = stateOf(a) === 'finished';
+  if (done && !a.done) {
+    if (atOnce) { a.telling = false; tellFinish(a); } else if (!a.telling) { a.telling = true; rApply(promiseThen, Promise.resolve(), [() => { if (a.telling) { a.telling = false; tellFinish(a); } }]); }
+  }
+  if (!done && a.done) { a.done = false; a.finished = newPromise(); }
+  changed(a);
+}
+function tellFinish(a) {
+  if (stateOf(a) !== 'finished') return;
+  a.done = true;
+  a.finished.resolve(a.self);
+  tellEvent(a, 'finish', nowOf(a), a.timeline === null || a.start === null ? -Infinity : a.start + (a.rate === 0 ? 0 : endOf(a.effect) / a.rate));
+}
+function tellEvent(a, type, time, at) { events.push({ a, type, time, at }); tickSoon(); }
+function play(a, rewind) {
+  const stopped = a.pending === 'pause', t = nowOf(a), end = endOf(a.effect), rate = rateOf(a);
+  let seek = null, same = false;
+  if (rate >= 0 && rewind && (t === null || t < 0 || t >= end)) seek = 0;
+  else if (rate < 0 && rewind && (t === null || t <= 0 || t > end)) { if (end === Infinity) fail('InvalidStateError', 'The animation has no end'); seek = end; }
+  else if (rate === 0 && t === null) seek = 0;
+  if (seek !== null) { a.hold = seek; a.start = null; applyRate(a); }
+  if (a.hold !== null) a.start = null;
+  if (a.pending !== null) { a.pending = null; same = true; }
+  if (a.hold === null && seek === null && !stopped && a.pendingRate === null) return;
+  if (!same) a.ready = newPromise();
+  a.pending = 'play';
+  updateFinished(a, false, false);
+}
+function pause(a) {
+  if (a.pending === 'pause' || stateOf(a) === 'paused') return;
+  const end = endOf(a.effect);
+  let same = false;
+  if (nowOf(a) === null) { if (rateOf(a) >= 0) a.hold = 0; else { if (end === Infinity) fail('InvalidStateError', 'The animation has no end'); a.hold = end; } }
+  if (a.pending === 'play') { a.pending = null; same = true; }
+  if (!same) a.ready = newPromise();
+  a.pending = 'pause';
+  updateFinished(a, false, false);
+}
+/** The next frame after `play()` or `pause()`. */
+function becomeReady(a, now) {
+  const what = a.pending;
+  a.pending = null;
+  if (what === 'pause') { if (a.start !== null && a.hold === null) a.hold = (now - a.start) * a.rate; applyRate(a); a.start = null; }
+  else if (a.hold !== null) { applyRate(a); a.start = a.rate === 0 ? now : now - a.hold / a.rate; if (a.rate !== 0) a.hold = null; }
+  else if (a.start !== null && a.pendingRate !== null) { const t = (now - a.start) * a.rate; applyRate(a); if (a.rate === 0) a.hold = t; a.start = a.rate === 0 ? now : now - t / a.rate; }
+  a.ready.resolve(a.self);
+  updateFinished(a, false, false);
+}
+function dropPending(a) { if (a.pending === null) return; a.pending = null; applyRate(a); a.ready.reject(new DOMException('The animation was stopped', 'AbortError')); a.ready = newPromise(); a.ready.resolve(a.self); }
+function cancel(a) {
+  if (stateOf(a) !== 'idle') {
+    dropPending(a);
+    a.finished.reject(new DOMException('The animation was stopped', 'AbortError'));
+    a.finished = newPromise(); a.done = false; a.telling = false;
+    tellEvent(a, 'cancel', null, timeOf(a.timeline) ?? -Infinity);
+  }
+  a.hold = null; a.start = null; a.before = null;
+  changed(a);
+}
+/** Before the frame is drawn (and before the callbacks of `requestAnimationFrame`). */
+function tickSoon() {
+  if (ticking || S(win).dead) return;
+  if (events.length === 0 && ![...live].some((a) => a.pending !== null || (stateOf(a) === 'running' && a.timeline !== null))) return;
+  ticking = true;
+  const now = hNow(), id = addTimer(tick, (Math.floor(now / 16) + 1) * 16 - now, false, []), t = timers.get(id);
+  if (!t) return;
+  t.at = Math.round(t.at); t.frame = true; planTimer(t.at, t);
+}
+function tick() {
+  ticking = false;
+  const shown = new Set();
+  for (const a of [...live].sort(order)) {
+    const now = timeOf(a.timeline);
+    if (a.pending !== null && now !== null) becomeReady(a, now); else updateFinished(a, false, false);
+    if (a.effect?.target) shown.add(a.effect.target);
+    if (a.pending === null && (stateOf(a) === 'idle' || (a.effect !== null && !relevant(a)) || a.effect === null)) { live.delete(a); }
+  }
+  replaceOld();
+  for (const el of shown) showStyle(el);
+  checkpoint();
+  const list = events.splice(0).sort((x, y) => (x.at === y.at ? order(x.a, y.a) : x.at - y.at));
+  for (const { a, type, time } of list) { const e = makeEvent(AnimationPlaybackEvent, type); Object.assign(S(e), { currentTime: time, timelineTime: timeOf(a.timeline) }); dispatch(a, a.self, e); checkpoint(); }
+  tickSoon();
+}
+/** "Remove replaced animations": a finished one that others, finished too, cover whole is dropped. */
+function replaceOld() {
+  const done = [...live].filter((a) => a.effect?.target && a.replace === 'active' && stateOf(a) === 'finished' && computed(a.effect).progress !== null).sort(order);
+  if (done.length < 2) return;
+  for (let i = 0; i < done.length; i++) {
+    const a = done[i], { target } = a.effect, over = new Set();
+    for (const b of done.slice(i + 1)) if (b.effect.target === target && b.effect.pseudo === a.effect.pseudo) for (const k of byProperty(b.effect).keys()) over.add(k);
+    if (![...byProperty(a.effect).keys()].every((k) => over.has(k))) continue;
+    a.replace = 'removed';
+    live.delete(a);
+    tellEvent(a, 'remove', nowOf(a), timeOf(a.timeline));
+  }
+}
+class Animation extends EventTarget {
+  constructor(effect = null, timeline = undefined) {
+    super();
+    const s = S(this);
+    Object.assign(s, { animation: true, self: this, number: ++made, effect: null, timeline: timeline === undefined ? S(document.timeline) : timelineArg(timeline), start: null, hold: null, before: null, rate: 1, pendingRate: null, pending: null, ready: newPromise(), finished: newPromise(), done: false, telling: false, label: '', replace: 'active' });
+    s.ready.resolve(this);
+    if (effect !== null) setEffect(s, effect);
+  }
+  get id() { return An(this).label; } set id(v) { An(this).label = str(v); }
+  get effect() { return An(this).effect?.self ?? null; }
+  set effect(v) { const s = An(this), old = s.effect; setEffect(s, v); if (old && old !== s.effect && old.target) showStyle(old.target); updateFinished(s, false, false); }
+  get timeline() { return An(this).timeline?.self ?? null; }
+  set timeline(v) { const s = An(this), t = timelineArg(v); if (t === s.timeline) return; const now = nowOf(s); s.timeline = t; if (s.start !== null && t !== null) s.hold = null; else if (t === null && s.start !== null) { s.hold = now; } updateFinished(s, false, false); }
+  get startTime() { return An(this).start; }
+  set startTime(v) {
+    const s = An(this), t = v === null ? null : finite(v), now = timeOf(s.timeline), was = (applyLater(s), nowOf(s));
+    if (now === null && t !== null) s.hold = null;
+    applyRate(s);
+    s.start = t;
+    if (t !== null) { if (s.rate !== 0) s.hold = null; } else s.hold = was;
+    if (s.pending !== null) { s.pending = null; s.ready.resolve(this); }
+    updateFinished(s, true, false);
+  }
+  get currentTime() { return nowOf(An(this)); } set currentTime(v) { setNow(An(this), v === null ? null : finite(v)); }
+  get playbackRate() { return An(this).rate; }
+  set playbackRate(v) { const s = An(this), r = finite(v); s.pendingRate = null; const t = nowOf(s); s.rate = r; if (t !== null) setNow(s, t); }
+  get playState() { return stateOf(An(this)); }
+  get pending() { return An(this).pending !== null; }
+  get replaceState() { return An(this).replace; }
+  get ready() { return An(this).ready.promise; }
+  get finished() { return An(this).finished.promise; }
+  get overallProgress() { const s = An(this), t = nowOf(s), end = endOf(s.effect); return s.effect === null || t === null ? null : end === 0 ? (t < 0 ? 0 : 1) : end === Infinity ? 0 : Math.max(0, Math.min(1, t / end)); }
+  cancel() { cancel(An(this)); }
+  finish() {
+    const s = An(this), end = endOf(s.effect), rate = rateOf(s);
+    if (rate === 0 || (rate > 0 && end === Infinity)) fail('InvalidStateError', 'The animation has no end');
+    applyRate(s);
+    const limit = s.rate > 0 ? end : 0, now = timeOf(s.timeline);
+    setSilently(s, limit);
+    if (s.start === null && now !== null) s.start = now - limit / s.rate;
+    if (s.pending !== null && s.start !== null) { if (s.pending === 'pause') s.hold = null; s.pending = null; s.ready.resolve(this); }
+    updateFinished(s, true, true);
+  }
+  play() { play(An(this), true); }
+  pause() { pause(An(this)); }
+  updatePlaybackRate(rate) {
+    const s = An(this), state = stateOf(s), r = finite(rate);
+    if (arguments.length < 1) few(1, arguments.length);
+    s.pendingRate = r;
+    if (s.pending !== null) return;
+    if (state === 'idle' || state === 'paused') { applyRate(s); return; }
+    if (state === 'finished') { const now = timeOf(s.timeline), t = s.start === null || now === null ? null : (now - s.start) * s.rate; s.start = r === 0 ? now : t === null ? null : now - t / r; applyRate(s); updateFinished(s, false, false); return; }
+    play(s, false);
+  }
+  reverse() {
+    const s = An(this), old = s.pendingRate;
+    if (timeOf(s.timeline) === null) fail('InvalidStateError', 'The animation has no timeline');
+    s.pendingRate = -rateOf(s) + 0;
+    try { play(s, true); } catch (x) { s.pendingRate = old; throw x; }
+  }
+  persist() { const s = An(this); if (s.replace === 'removed') { s.replace = 'persisted'; live.add(s); changed(s); } else s.replace = 'persisted'; }
+  commitStyles() {
+    const s = An(this), t = s.effect?.target;
+    if (!t || s.effect.pseudo !== null) fail('NoModificationAllowedError', 'The animation has no element');
+    if (!connected(t)) fail('InvalidStateError', 'The element is not in the page');
+    const was = s.replace, had = live.has(s);
+    if (was === 'removed') s.replace = 'persisted';
+    live.add(s);
+    const m = animatedStyle(t), names = byProperty(s.effect);
+    s.replace = was;
+    if (!had) live.delete(s);
+    for (const [k, v] of m) if (names.has(k)) t.self.style.setProperty(k, v);
+  }
+}
+const An = (o) => { const s = S(o); if (!s.animation || s.effect === undefined) throw new TypeError('Illegal invocation'); return s; };
+const applyLater = () => {};
+function setEffect(s, v) {
+  if (v !== null && (!branded(v) || !S(v).effect || S(v).timing === undefined)) throw new TypeError('not an AnimationEffect');
+  const e = v === null ? null : S(v);
+  if (e === s.effect) return;
+  if (s.effect) s.effect.animation = null;
+  if (e?.animation) { const other = e.animation; other.effect = null; updateFinished(other, false, false); }
+  s.effect = e;
+  if (e) e.animation = s;
+}
+handlerAccessors(Animation.prototype, ['finish', 'cancel', 'remove']);
+idl(Animation);
+class AnimationPlaybackEvent extends Event {
+  constructor(type, init = undefined) { super(type, init); const d = dict(init), n = (v) => (v === undefined || v === null ? null : finite(v)); Object.assign(S(this), { currentTime: n(d.currentTime), timelineTime: n(d.timelineTime) }); }
+  get currentTime() { return S(this).currentTime ?? null; } get timelineTime() { return S(this).timelineTime ?? null; }
+}
+idl(AnimationPlaybackEvent);
+function animate(s, keyframes, options) {
+  const e = new KeyframeEffect(s.self, keyframes, options), d = typeof options === 'object' && options !== null ? options : {};
+  const a = new Animation(e, d.timeline);
+  if (d.id !== undefined) a.id = str(d.id);
+  play(S(a), true);
+  return a;
+}
+return { animate, of, under, timelineOf: () => new DocumentTimeline(), style: animatedStyle };
+}

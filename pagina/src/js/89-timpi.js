@@ -53,6 +53,10 @@ class PerformanceMark extends PerformanceEntry {
 idl(PerformanceMark);
 class PerformanceMeasure extends PerformanceEntry { constructor() { illegal(); } get detail() { return S(this).detail; } }
 idl(PerformanceMeasure);
+class PerformancePaintTiming extends PerformanceEntry { constructor() { illegal(); } get paintTime() { return S(this).start; } get presentationTime() { S(this); return null; } }
+idl(PerformancePaintTiming);
+/** Each of them is told once. */
+function paintEntry(name) { if (!entryList.some((e) => S(e).type === 'paint' && S(e).name === name)) addEntry(oCreate(PerformancePaintTiming.prototype), { name, type: 'paint', start: performanceNow(), time: 0 }); }
 const finite = (v) => { const n = +v; if (!Number.isFinite(n)) throw new TypeError('not a finite number'); return n; };
 
 /** A file brought for the page. */
@@ -240,7 +244,7 @@ class PerformanceObserverEntryList {
 }
 idl(PerformanceObserverEntryList);
 const entriesOf = (list) => brand(oCreate(PerformanceObserverEntryList.prototype), { entries: list });
-const ENTRY_TYPES = Object.freeze(frame?.worker ? ['mark', 'measure', 'resource'] : ['mark', 'measure', 'navigation', 'resource']);
+const ENTRY_TYPES = Object.freeze(frame?.worker ? ['mark', 'measure', 'resource'] : ['mark', 'measure', 'navigation', 'paint', 'resource']);
 class PerformanceObserver {
   constructor(f) { if (arguments.length < 1) few(1, arguments.length); if (typeof f !== 'function') throw new TypeError('not a function'); brand(this, { f, self: this, list: [], types: new Set(), kind: null, told: false }); }
   static get supportedEntryTypes() { return ENTRY_TYPES; }

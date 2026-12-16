@@ -366,7 +366,8 @@ impl<P: Pagina + 'static> Page<P> {
                             self.import_done(id, false);
                             continue;
                         }
-                        self.want_graph(Owner::Import(id), window, (window, url, kind), String::new());
+                        let hash = self.engine().host_mut().expected(window, &url).into();
+                        self.want_graph(Owner::Import(id), window, (window, url, kind), hash);
                     }
                 }
             }
@@ -414,6 +415,9 @@ impl<P: Pagina + 'static> Page<P> {
     }
 
     fn stop(&mut self, doc: Node, window: Option<u32>) {
+        if let Some(w) = window {
+            self.engine().host_mut().maps.remove(&w);
+        }
         let l = &mut self.loader;
         l.streams.retain(|s| s.doc != Some(doc) && s.parent != doc);
         l.readings.retain(|r| r.doc != doc);
@@ -520,11 +524,18 @@ impl<P: Pagina + 'static> Page<P> {
                 if !matches!(self.loader.known.get(&key), Some(Known::Coming)) {
                     return;
                 }
-                let good = r.filter(|r| right_kind(key.2, &r.content_type));
-                let wrong: Vec<Owner> = match &good {
-                    Some(r) => self.loader.graphs.iter().filter(|g| g.root.as_ref() == Some(&key) && !intact(&g.integrity, &r.body)).map(|g| g.owner).collect(),
-                    None => Vec::new(),
-                };
+                let mut good = r.filter(|r| right_kind(key.2, &r.content_type));
+                // The first module of a graph has the hash its element gives; one that is imported, that of the import map.
+                let hash: String = self.engine().host_mut().expected(key.0, &key.1).into();
+                let mut wrong: Vec<Owner> = Vec::new();
+                if let Some(r) = &good {
+                    let imported = intact(&hash, &r.body);
+                    let waiting = || self.loader.graphs.iter().filter(|g| g.missing.contains(&key));
+                    wrong = waiting().filter(|g| if g.root.as_ref() == Some(&key) { !intact(&g.integrity, &r.body) } else { !imported }).map(|g| g.owner).collect();
+                    if !wrong.is_empty() && wrong.len() == waiting().count() {
+                        good = None;
+                    }
+                }
                 // The module is known by the address it was asked for; what it imports goes by the one it came from.
                 let tag = self.tag_of(&key);
                 self.engine().set_script_tag(tag);
@@ -996,7 +1007,7 @@ fn right_kind(kind: u8, t: &str) -> bool {
 }
 
 /// Subresource Integrity (3.3): does the text have one of the strongest of these hashes? Nothing known = yes.
-fn intact(integrity: &str, body: &str) -> bool {
+pub(crate) fn intact(integrity: &str, body: &str) -> bool {
     let mut best: (u8, Vec<&str>) = (0, Vec::new());
     for one in integrity.split_ascii_whitespace() {
         let Some((name, hash)) = one.split('?').next().and_then(|h| h.split_once('-')) else { continue };

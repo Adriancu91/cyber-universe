@@ -277,34 +277,5 @@ fn initial<P: Pagina>(p: &P, el: Node, property: &str) -> Option<String> {
 
 /// A colour as `getComputedStyle` writes it.
 fn color(v: &str) -> Option<String> {
-    let v = v.to_ascii_lowercase();
-    if v == "transparent" {
-        return Some("rgba(0, 0, 0, 0)".into());
-    }
-    let rgb = |n: u32| format!("rgb({}, {}, {})", n >> 16 & 255, n >> 8 & 255, n & 255);
-    if let Some(h) = v.strip_prefix('#') {
-        let n = u32::from_str_radix(h, 16).ok()?;
-        return match h.len() {
-            3 => Some(rgb((n >> 8) * 0x110000 | (n >> 4 & 15) * 0x1100 | (n & 15) * 0x11)),
-            6 => Some(rgb(n)),
-            _ => None,
-        };
-    }
-    if let Some(t) = v.strip_prefix("rgb(").or_else(|| v.strip_prefix("rgba(")).and_then(|t| t.strip_suffix(')')) {
-        let part: Vec<&str> = t.split([',', ' ', '/']).filter(|x| !x.is_empty()).collect();
-        return match part.as_slice() {
-            [a, b, c] | [a, b, c, "1"] => Some(format!("rgb({a}, {b}, {c})")),
-            [a, b, c, d] => Some(format!("rgba({a}, {b}, {c}, {d})")),
-            _ => None,
-        };
-    }
-    NAMES.iter().find(|n| n.0 == v).map(|n| rgb(n.1))
+    crate::culoare::computed(v)
 }
-
-/// CSS Color 4, "named colors": those that tests use.
-const NAMES: &[(&str, u32)] = &[
-    ("aqua", 0x00ffff), ("black", 0), ("blue", 0x0000ff), ("brown", 0xa52a2a), ("coral", 0xff7f50), ("crimson", 0xdc143c), ("cyan", 0x00ffff), ("darkblue", 0x00008b), ("darkgreen", 0x006400), ("fuchsia", 0xff00ff), ("gold", 0xffd700),
-    ("gray", 0x808080), ("green", 0x008000), ("grey", 0x808080), ("hotpink", 0xff69b4), ("indigo", 0x4b0082), ("lightblue", 0xadd8e6), ("lightgreen", 0x90ee90), ("lime", 0x00ff00), ("magenta", 0xff00ff), ("maroon", 0x800000), ("navy", 0x000080),
-    ("olive", 0x808000), ("orange", 0xffa500), ("pink", 0xffc0cb), ("purple", 0x800080), ("red", 0xff0000), ("salmon", 0xfa8072), ("silver", 0xc0c0c0), ("tan", 0xd2b48c), ("teal", 0x008080), ("tomato", 0xff6347), ("violet", 0xee82ee),
-    ("white", 0xffffff), ("yellow", 0xffff00), ("yellowgreen", 0x9acd32),
-];

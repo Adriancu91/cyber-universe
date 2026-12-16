@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-508**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-509**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -25,6 +25,8 @@ Reguli:
   mută ecranul cel mult de două ori pe text, `finish` pune mijlocul doar pe serial / raport, marcaje noi. QEMU `raport-lung` + 9. Plan: `docs/plans/P6-506.md`.
 - [x] **P6-507** (predarea Cyber-GPU, nota C-201_1.6 §1) rândurile unei rulări lungi pe stick înainte de eliberarea memoriei
   (`/usb/raport/ciclu-auto-<data>-randuri-513.txt`). QEMU `antrenare-model-513`. Plan: `docs/plans/P6-507.md`.
+- [x] **P6-508** (C-199, a treisprezecea PREDARE Navigator, hub `b312797f3`) `js/` + `pagina/` la zi (desenul, fonturile și animațiile din
+  scripturi); teste proprii 41 + 63. test262 nerulat de noi. Nelegate de `web/`. Plan: `docs/plans/P6-508.md`.
 - [x] **P6-505** `kgb-std`, `calc-std`, `pdf-std` (programe de probă, 31 MiB) doar în imaginea scenariului lor, nu și pe stick: initrd 16 MiB în loc
   de 47, iar CI-ul nu mai construiește `typst` în fiecare parte. QEMU: cele 8 scenarii de la pasul 6. Plan: `docs/plans/P6-505.md`.
 - [x] **P6-504** (C-199, a douăsprezecea PREDARE Navigator, hub `f10d8287d`) `js/` + `pagina/` la zi (pagina citită pe bucăți, Înapoi fără

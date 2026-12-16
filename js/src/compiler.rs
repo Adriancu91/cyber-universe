@@ -3570,9 +3570,11 @@ impl Compiler {
                     self.patch(j, h);
                     self.emit(Op::Swap);
                     self.emit(Op::Pop);
+                    // The rest of the chain (`f?.().x`) is not done either.
+                    let out = self.emit(Op::Jump(0));
+                    self.chain_push(out);
                     let end = self.here();
                     self.patch(skip, end);
-                    self.chain_exit_patch();
                 }
             }
             Expr::New(callee, args, pos) => {
@@ -3655,7 +3657,6 @@ impl Compiler {
             }
         }
     }
-    fn chain_exit_patch(&mut self) {}
 
     fn member_get(&mut self, prop: &MemberProp) -> CR<()> {
         match prop {
@@ -3932,9 +3933,28 @@ impl Compiler {
                         let k = self.konst(Value::str("Unsupported reference to 'super'"));
                         self.emit(Op::ThrowRef(k));
                     }
-                    Expr::OptChain(_) => {
-                        // delete a?.b
-                        return unsupported("delete of optional chain");
+                    Expr::OptChain(m) if matches!(&**m, Expr::Member { prop: MemberProp::Name(_) | MemberProp::Computed(_), .. }) => {
+                        // delete a?.b: `true` when the chain is cut.
+                        let Expr::Member { obj, prop, optional, .. } = &**m else { return unsupported("optional chain") };
+                        let saved = self.chain_start();
+                        self.expr(obj)?;
+                        if *optional {
+                            let j = self.emit(Op::JumpIfNullishUndef(0));
+                            self.chain_push(j);
+                        }
+                        if let MemberProp::Computed(k) = prop {
+                            self.expr(k)?;
+                            self.emit(Op::DeleteElem { strict });
+                        } else if let MemberProp::Name(n) = prop {
+                            let k = self.name(n);
+                            self.emit(Op::DeleteProp { name: k, strict });
+                        }
+                        let done = self.emit(Op::Jump(0));
+                        self.chain_end(saved);
+                        self.emit(Op::Pop);
+                        self.emit(Op::True);
+                        let h = self.here();
+                        self.patch(done, h);
                     }
                     _ => {
                         self.expr(x)?;

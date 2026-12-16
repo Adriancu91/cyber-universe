@@ -193,21 +193,6 @@ member(Element, {
 });
 const getComputedStyleOf = (el) => win.getComputedStyle(el);
 
-/** CSS Font Loading: the page engine loads the fonts itself, so for scripts they are always ready. */
-class FontFaceSet extends EventTarget {
-  constructor() { illegal(); }
-  get status() { return 'loaded'; }
-  get ready() { return (S(this).ready ??= Promise.resolve(this)); }
-  get size() { return 0; }
-  check() { return true; }
-  async load() { return []; }
-  forEach() {} has() { return false; }
-  [Symbol.iterator]() { return [].values(); }
-}
-handlerAccessors(FontFaceSet.prototype, ['loading', 'loadingdone', 'loadingerror']);
-idl(FontFaceSet);
-member(Document, { get fonts() { const s = D(this); return (s.fonts ??= brand(oCreate(FontFaceSet.prototype), { listeners: null })); } });
-
 class PermissionStatus extends EventTarget { constructor() { illegal(); } get state() { return S(this).state; } get name() { return S(this).name; } }
 handlerAccessors(PermissionStatus.prototype, ['change']);
 idl(PermissionStatus);

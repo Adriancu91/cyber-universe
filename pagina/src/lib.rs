@@ -13,6 +13,8 @@ pub mod arbore;
 mod bridge;
 pub mod cache;
 pub mod cookies;
+mod culoare;
+mod desen;
 pub mod encoding;
 #[rustfmt::skip]
 #[allow(long_running_const_eval)]
@@ -35,4 +37,4 @@ pub mod xml;
 pub use bridge::{Bridge, Page};
 pub use cyber_js::{HostValue, JsError, Limits, Prelude};
 pub use local::LocalData;
-pub use tree::{AttrRef, HistoryChange, Navigation, NewNode, Node, NodeKind, Pagina, ParserStop, Rect, Request, Resource, Response, SocketEvent};
+pub use tree::{AttrRef, HistoryChange, Navigation, NewNode, Node, NodeKind, Pagina, ParserStop, Rect, Request, Resource, Response, SocketEvent, TextShape};
