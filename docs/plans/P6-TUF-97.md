@@ -78,8 +78,8 @@ Totul merge doar prin TLS 1.3, cu certificatul verificat (`https::open`, rădăc
 Doar specificațiile publice IETF: RFC 9051 / 3501 (IMAP), RFC 5321 (SMTP), RFC 4954 / 4616 (AUTH PLAIN), RFC 5322, RFC 2045–2047, RFC 2231 și RFC 4648 (base64). Nu e cod copiat.
 
 ## Stare
-- 16 dec, 23:30: plan scris, ramura `wip/tuf-email`.
-- 17 dec: pașii 1–5 gata pe `wip/tuf-email`.
+- 16 dec, 22:40: plan scris, ramura `wip/tuf-email`.
+- 16 dec, 23:25: pașii 1–5 gata pe `wip/tuf-email`.
   - QEMU `email` trece: 34 de verificări, plus `after-email` (atașamentul salvat de OS are aceiași octeți, și după drumul SMTP → IMAP; `4.eml` e citit de Python fără defecte).
   - Pe gazdă: 5 scrisori de probă făcute cu biblioteca `email` din Python sunt citite corect (diacritice, `ISO-8859-2` / `-16`, `windows-1250` / `-1252`, `multipart` în `multipart`, RFC 2231). O scrisoare scrisă de `mail.rs` e citită de Python fără defecte. Tabelele de caractere sunt verificate cu toate cele 256 de valori. Am încercat 1 200 de variante stricate: nicio cădere.
   - Neprobat: un cont adevărat (Gmail / Outlook) și fereastra (pasul următor).
