@@ -63,7 +63,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
   **Sesiunea următoare:** (1) CI 732 pe `bbdcec6` și Release-ul de noapte; (2) hotărârea lui Adrian pe rândul „paznicul și
-  examenele lungi” din Coadă; (3) proba reală a releului (2.3), după Funnel și candidat; (4) o predare nouă Navigator / laborator.
+  examenele lungi” din Coadă; (3) proba reală a releului (2.3), după Funnel și candidat; (4) o predare nouă; altfel `SYS_FUTEX` (Coadă, liber).
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
   C-198 **4.6 gata** (P6-475;
   „gata când” = folosit de Adrian). Din „Pe sesiuni” nu mai e niciun pas OS liber: 4.5 cere 3.5, 3.5 cere ca centrul să

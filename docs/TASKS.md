@@ -20,6 +20,8 @@ Reguli:
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
+- [ ] **`SYS_FUTEX`** (cerut de laborator, `stare/laborator-tuf.md` 16 dec 07:50, pentru `std` pasul 4, firele; PLAN-OS 4.3): așteptare și trezire pe o
+  adresă din memoria programului, cu limită de timp; scenariu QEMU cu mai multe fire. Nimic nou pentru placă.
 - [x] **P6-493** (C-199, a noua PREDARE Navigator, hub `293b2b52c`) `js/` + `pagina/` la zi (scripturi `async`, `popover` / `dialog`,
   erori cu fișier și rând, adresa și istoricul); test262 pe copie 48 954 / 48 974, teste proprii 38 + 38. Nelegate de `web/`.
   Plan: `docs/plans/P6-493.md`.
