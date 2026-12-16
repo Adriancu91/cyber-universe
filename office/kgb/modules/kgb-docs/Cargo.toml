@@ -1,0 +1,31 @@
+[package]
+name = "kgb-docs"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "K.G.B. module: library of document models (DOCX) filled with {{fields}}, company data, generated documents."
+
+[dependencies]
+kgb-core.workspace = true
+kgb-store.workspace = true
+# The Sheets module's verified XLSX/CSV writers, for exporting form answers (step 4.9).
+kgb-sheets.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+base64 = "0.22.1"
+# DOCX = zip + XML; the same versions the project already uses (D-045, spike S6).
+zip = { version = "9.4.1", default-features = false, features = ["deflate"] }
+quick-xml = "0.42.0"
+# PDF from the built-in models (D-045: Typst, chosen by the owner). The fonts
+# are built in so a document looks the same on any computer, in any year.
+typst.workspace = true
+typst-pdf.workspace = true
+typst-layout.workspace = true
+typst-assets.workspace = true
+# Reading the generated PDF back for the check (already used by kgb.pdf).
+lopdf = "0.47.0"
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -78,7 +78,7 @@ OFFICE_PROGRAMS=(kgb-proba)
 # P6-505: the big proofs (kgb-std, calc-std, pdf-std: 25 MB of typst) only in the image of their own scenario. The root
 # is copied from the initrd into memory at every start, and nothing else starts them.
 STD_PROGRAMS=(hello-std)
-for p in kgb-std calc-std pdf-std; do
+for p in kgb-std calc-std pdf-std office-std; do
     if [[ ",$EXTRA_FEATURES," == *",test-$p,"* ]]; then STD_PROGRAMS+=("$p"); fi
 done
 "$ROOT/tools/std-cyber.sh" "${STD_PROGRAMS[@]}"

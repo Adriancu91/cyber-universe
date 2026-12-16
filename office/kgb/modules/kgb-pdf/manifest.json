@@ -1,0 +1,24 @@
+{
+  "manifest_format": 1,
+  "id": "kgb.pdf",
+  "name": "Documente PDF",
+  "description": "Citește, unește, separă, extrage și rotește pagini PDF; completează formulare, editează textul, pune ștampila firmei și semnătura digitală cu certificat, ascunde definitiv datele care nu trebuie văzute, scoate textul din scanări (OCR), comprimă și pune mai multe pagini pe o foaie. Fiecare modificare devine o versiune nouă; originalul importat rămâne neatins. PDF-urile deteriorate sau criptate se deschid doar pentru citire.",
+  "version": "0.1.0",
+  "core": ">=0.1.0, <0.2.0",
+  "status": "beta",
+  "permissions": [
+    "files.own"
+  ],
+  "services": [
+    "files",
+    "log"
+  ],
+  "data_types": [],
+  "events": {
+    "emits": [],
+    "listens": []
+  },
+  "data_format": 1,
+  "migrations": [],
+  "on_disable": "Documentele PDF și toate versiunile lor rămân în spațiul de lucru și reapar când modulul este activat din nou."
+}

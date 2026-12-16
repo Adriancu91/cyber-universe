@@ -469,9 +469,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-navigator")]
     test_navigator(); // P6-TUF-51
     #[cfg(feature = "test-navigator-stil")]
-    test_navigator_style(); // P6-TUF-90
+    test_navigator_style(); // P6-TUF-95
     #[cfg(feature = "test-navigator-public")]
-    test_navigator_public(); // P6-TUF-90
+    test_navigator_public(); // P6-TUF-95
     #[cfg(feature = "test-navigator-n1")]
     test_navigator_n1(); // P6-TUF-92
     #[cfg(feature = "test-navigator-n2")]
@@ -708,6 +708,8 @@ fn run_tests() -> ! {
     test_calc_std();
     #[cfg(feature = "test-pdf-std")]
     test_pdf_std();
+    #[cfg(feature = "test-office-std")]
+    test_office_std();
 
     #[cfg(any(feature = "test-joc-2048", feature = "test-mine", feature = "test-sah"))]
     test_games();
@@ -3641,6 +3643,26 @@ fn test_pdf_std() {
     serial_println!("test: pdf-std OK");
 }
 
+/// P6-TUF-95 (plan 5.1-5.3): the tests of Adrian's K.G.B. document modules (sheets with formulas, PDF with
+/// annotations and forms, .docx models and their PDF, extraction) run in the OS by `/bin/office-std` (real std), on the
+/// K.G.B. test files the scenario puts on the disk (tests/disk/office-std). tools/after-office-std.sh then checks the disk.
+#[cfg(feature = "test-office-std")]
+fn test_office_std() {
+    let run = |args: &[&str]| -> i64 {
+        let mut all = alloc::vec!["office-std"];
+        all.extend_from_slice(args);
+        let id = proc::spawn_path("/bin/office-std", &all).expect("test: /bin/office-std");
+        proc::wait(id)
+    };
+    assert!(run(&[]) == 0, "test office-std: testele modulelor de documente");
+    serial_println!("test: office-std: modulele K.G.B. de documente trec in OS, cu std");
+    assert!(run(&["pastreaza", "/disk/office"]) == 0, "test office-std: fisierele scrise prin module");
+    assert!(run(&["verifica", "/disk/office"]) == 0, "test office-std: fisierele recitite");
+    serial_println!("test: office-std: foaie cu formule, .docx, PDF si PDF cu stampila scrise si recitite");
+    serial_println!("{}", fs::flush_all());
+    serial_println!("test: office-std OK");
+}
+
 /// P6-TUF-81: the guest mode (on from the very start in this build) writes nothing on the test disk nor on the stick,
 /// not through the files and not straight through the drivers; memory (`/acasa`) works. tools/after-musafir.sh then checks
 /// that both disk images are byte for byte the ones QEMU started with.
@@ -5590,7 +5612,7 @@ fn test_navigator() {
     serial_println!("test: navigator OK");
 }
 
-/// P6-TUF-90 (coada #95), scenario `navigator-stil`: the browser v2 on the test page /stil2 (colours, backgrounds, a
+/// P6-TUF-95 (coada #95), scenario `navigator-stil`: the browser v2 on the test page /stil2 (colours, backgrounds, a
 /// centred block, white text on white, a table in columns, a nested table cell by cell, a picture): the screenshot,
 /// then the tabs: Ctrl+T opens the home page in a second tab, Ctrl+K / Ctrl+J move between them, Ctrl+W closes one
 /// and the first tab comes back with its page (and its picture loaded again).
@@ -5693,7 +5715,7 @@ fn test_navigator_n2() {
     serial_println!("test: navigator-n2 OK");
 }
 
-/// P6-TUF-90 (coada #95), scenario `navigator-public` (needs the internet, CYBER_NET=1): three simple public sites
+/// P6-TUF-95 (coada #95), scenario `navigator-public` (needs the internet, CYBER_NET=1): three simple public sites
 /// through verified HTTPS, each in its own tab (Ctrl+T, Ctrl+L, the address, Enter); the scenario checks their titles.
 #[cfg(feature = "test-navigator-public")]
 fn test_navigator_public() {

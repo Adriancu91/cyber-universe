@@ -1,0 +1,24 @@
+{
+  "manifest_format": 1,
+  "id": "kgb.sheets",
+  "name": "Foi de calcul",
+  "description": "Deschide .xlsx, .xlsm, .xls, .xlsb, .ods și .csv; editează foile cu formule recalculate. Pornești și din modele gata făcute: factură, deviz de lucrări, registru de casă, buget lunar, centralizator de cheltuieli, listă de inventariere. Exportă .xlsx, .csv și PDF. Fiecare salvare devine o versiune nouă, după o previzualizare care arată exact ce s-ar pierde; originalul importat rămâne neatins.",
+  "version": "0.1.0",
+  "core": ">=0.1.0, <0.2.0",
+  "status": "beta",
+  "permissions": [
+    "files.own"
+  ],
+  "services": [
+    "files",
+    "log"
+  ],
+  "data_types": [],
+  "events": {
+    "emits": [],
+    "listens": []
+  },
+  "data_format": 1,
+  "migrations": [],
+  "on_disable": "Foile de calcul și toate versiunile lor rămân în spațiul de lucru și reapar când modulul este activat din nou."
+}

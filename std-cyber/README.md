@@ -27,6 +27,11 @@ construiesc pentru OS. Programele `no_std` de azi (`user/`) rămân neschimbate.
   `tests/disk/pdf-std/doc/factura.typ`; `tools/after-pdf-std.sh` îl citește din Linux (`pdfinfo`, `pdftotext`).
   Singura cutie schimbată: `stacker`, în `vendor/` (două rânduri, `vendor/PATCH.md`).
 
+- `office-std/` — P6-TUF-95 (planul 5.1–5.3, scenariul `office-std`): testele celor patru module K.G.B. de documente
+  (`kgb-sheets`, `kgb-pdf`, `kgb-docs`, `kgb-extract`), toate, pe fișierele de probă K.G.B. puse pe disc; apoi `pastreaza` scrie prin
+  module o factură `.xlsx` cu formule, un model `.docx`, o ofertă PDF și un PDF cu ștampile, iar `verifica` (alt program) și
+  `tools/after-office-std.sh` (din Linux) le recitesc. ~400 de cutii de pe crates.io, neschimbate (în afară de `stacker`, de mai sus).
+
 **De ce depinde:** `rustup` (instalează singur nightly-ul fixat + `rust-src`), `patch`, `user/user.ld`.
 Ce adaugă `std` doar pe acest OS: `std::os::cyber::fs::FileExt` (`read_at` / `write_at`, aceleași nume ca pe Unix).
 `SystemTime` are pas de o milisecundă: ceasul plăcii (pas de o secundă) e citit o dată, apoi crește cu timpul de la pornire.

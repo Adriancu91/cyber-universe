@@ -1,0 +1,32 @@
+[package]
+name = "office-std"
+version = "0.1.0"
+edition = "2024"
+license-file = "../../LICENSE"
+description = "P6-TUF-95 (row 7, plan 5.1-5.3): the tests of Adrian's K.G.B. document modules (sheets, PDF, documents, extraction) run in Cyber Universe OS over the real std; scenario `office-std`"
+
+[dependencies]
+kgb-store = { path = "../../office/kgb/kgb-store" }
+kgb-core = { path = "../../office/kgb/kgb-core" }
+kgb-sheets = { path = "../../office/kgb/modules/kgb-sheets" }
+kgb-pdf = { path = "../../office/kgb/modules/kgb-pdf" }
+kgb-docs = { path = "../../office/kgb/modules/kgb-docs" }
+kgb-extract = { path = "../../office/kgb/modules/kgb-extract" }
+# What the test files use directly, the same versions as in K.G.B., from crates.io unchanged.
+zip = { version = "9.4.1", default-features = false, features = ["deflate"] }
+serde_json = { version = "1.0.154", features = ["raw_value"] }
+base64 = "0.22.1"
+uuid = { version = "1.29.0", features = ["v4", "v5", "v7", "serde"] }
+getrandom = "0.4.4"
+
+# As in pdf-std: stacker = 0.1.25 with `target_os = "cyber"` added to its list (std-cyber/vendor/PATCH.md).
+[patch.crates-io]
+stacker = { path = "../vendor/stacker" }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+strip = true
