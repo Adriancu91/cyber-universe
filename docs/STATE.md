@@ -6,10 +6,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-16 14:35 RO** — sesiune programată, fără Adrian. **P6-502**: a zecea predare Navigator (hub `1da6f8b0b`), `js/` + `pagina/`, teste proprii
-  39 + 41, ținta nucleului construită. **test262 nerulat de noi** (repo-ul lui nu e printre cele permise sesiunii); cifra e a Navigatorului.
-  **`cand-708f` = `39bb476` (P6-501), candidat bun pe TUF** (13 scenarii): pe el merge 2.4 reluată. `e5249f0` verde pe TUF (395 de scenarii).
-  Rularea CI roșie de pe `wip/tuf-editor-cod` = mașina GitHub oprită și rețeaua căzută, nu codul. Rulările CI pe `main` stăteau la coadă la GitHub.
+- **2026-12-16 16:35 RO** — sesiune programată, fără Adrian. **P6-TUF-89 pasul 5 unit** (`wip/tuf-std-kgb` `eb68629`, fără conflicte): testele K.G.B. cu
+  `std` + încuietorile care nu mai lasă firele să aștepte la nesfârșit pe un procesor (defect al pasului 4). QEMU `kgb-std`, `kgb`, `std-fire`, `std-fire-1`,
+  `std-hello`, `fire`, `boot`, `log`, `desktop`. `cyber_std` / `office/vendor` rămân până după pasul 6. **P6-503**: a unsprezecea predare Navigator
+  (hub `53490b2c4`), teste proprii 40 + 46; **test262 nerulat de noi** (repo nepermis sesiunii). Proba 1.6 rula pe placă de la 15:55 (`cand-708e`).
+  CI: rularea oficială (`39bb476`, `schedule`) în lucru, 11 din 42 de joburi verzi la 17:25; cea pentru vârful lui `main` pornește de la push-ul sesiunii acesteia.
+- 2026-12-16 14:35 RO — **P6-502** (a zecea predare Navigator). `cand-708f` = `39bb476` (P6-501), candidat bun pe TUF: pe el merge 2.4 reluată. Detalii: jurnal.
 - **2026-12-16 12:35 RO** — sesiune programată, fără Adrian. După proba 1.6, care n-a pornit (`cand-708a`, 11:23):
   - **P6-498** (`d94c6dc`, `[candidat]`): rezerva de RAM sub 4 GiB ține cont de adunare (6 × 4 = 96 MiB, nu 72). Scenariul nou `ram-513`
     (128 GiB, 1 GiB sub 4 GiB, ca workstation-ul) pică pe rezerva veche. Cererea 1.6 rescrisă în hub pe commit-ul acesta, aceeași listă.
@@ -117,7 +119,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   citește GSP-RM când primește `0xbadfffff`. Reîncercarea P6-413 ocolește, nu repară.
 - **Adrian (P6-429):** „da” pentru paznicul pe nucleu pe placă = cheia `/usb/hub/permite-paznic-nucleu` pe stick + o probă
   de zi cu un test făcut să se blocheze (o pornește centrul). Fără „da” nu se schimbă nimic pe placă.
-- **Laboratorul TUF:** Funnel + releul ca serviciu pe TUF (clientul OS e gata), pagina de telefon 2.6; `std`: nimic (N2 unit, P6-424; `std` pașii 1–2 uniți, P6-440 / P6-454). Pasul 3 unit (P6-486). Pasul 4 (fire) e la laborator: `SYS_FUTEX` e gata (P6-494).
+- **Laboratorul TUF:** Funnel + releul ca serviciu pe TUF (clientul OS e gata), pagina de telefon 2.6; `std` pașii 1–5 uniți; pasul 6 (cutiile mari) e la laborator.
 - **Adrian / centrul (SG-9):** SSD-ul SATA e formatat (C-188 GATA, 17:54). Rămân: proba paznicului (reluată după C-195),
   ecranul la distanță ~30 min (C-189), `cpu proba-rezervare 500` (P6-388). Fusul pe workstation: `ceas placa local` + +2.
 

@@ -25,7 +25,7 @@ Reguli:
   Plan: `docs/plans/P6-503.md`.
 - [x] **P6-TUF-89 pasul 5 unit** (laborator-tuf 16 dec 15:29; PLAN-OS 4.3) testele K.G.B. construite cu `std` (145) + încuietorile cedate corect pe un
   procesor (defect al pasului 4). `wip/tuf-std-kgb` `eb68629` fără conflicte; QEMU `kgb-std`, `kgb`, `std-fire`, `std-fire-1`, `std-hello`, `fire`.
-  `cyber_std` și `office/vendor` rămân (suita office le folosește); se hotărăște după pasul 6. Plan: `docs/plans/P6-TUF-89.md`.
+  `cyber_std` și `office/vendor` rămân (`office/kgb` și `office/kgb-proba` le folosesc); se hotărăște după pasul 6. Plan: `docs/plans/P6-TUF-89.md`.
 - [x] **P6-502** (C-199, a zecea PREDARE Navigator, hub `1da6f8b0b`) `js/` + `pagina/` la zi (ferestrele deschise de o pagină, `Referer` / `SameSite`,
   memoria de pagini); teste proprii 39 + 41. test262 nerulat de noi (repo în afara celor permise sesiunii). Nelegate de `web/`. Plan: `docs/plans/P6-502.md`.
 - [x] **P6-501** (PLAN-OS 2.4, E2) toate nucleele scriu ecranul *write-combining* (registrul PAT al nucleului 0 pe fiecare + `sfence` la predarea
