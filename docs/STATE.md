@@ -5,17 +5,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-17 02:35 RO** — sesiune programată, fără Adrian. Unită **P6-TUF-99** (e-mailul: dosarele și căutarea) + **P6-514**: patru defecte găsite la verificare,
-  reparate (plan: `docs/plans/P6-514.md`). QEMU 5 / 5 scenarii. Împins cu `[skip ci]`, ca să nu anuleze CI 749 (`86e9a1c`, în lucru): codul nou îl verifică
-  rularea de noapte (la 02:50 RO încă nepornită) și bancul TUF. Nimic nou pentru placă; listele E și F rămân pe `cand-739b`.
-- **2026-12-17 00:35 RO** — sesiune programată, fără Adrian. Nota Cyber-GPU despre jurnalul gol de la 1.6 (stick-ul s-a oprit în mijlocul unei scrieri):
-  - **P6-510** (`4712194` = `cand-739b`, bun pe TUF): rândurile unei rulări lungi întâi pe `/disk/raport`, apoi pe stick; ce n-a ajuns pe stick se copiază la
-    lista următoare sau înainte de `trimite`. **P6-512** (`eb5eb9d`, după candidat): un lacăt pe fiecare disc; un stick blocat nu mai oprește discul propriu.
-  - **P6-511**: a paisprezecea predare Navigator (hub `ebab16237`), teste proprii 50 + 66; test262 nerulat de noi.
-  - Unite **P6-TUF-97 / P6-TUF-98** (e-mailul în OS) + **P6-513**: parola lui ascunsă de celelalte programe și din rapoarte.
-  - CI 746 (`cc38aab`) VERDE; 747 / 748 anulate de împingerile noastre. CI-ul ultimului push și rularea de noapte (00:41 UTC) verifică tot ce e nou.
-  - Listele E și F: pe `cand-739b` (în hub, cu predicțiile). Rândul al doilea din F:
-    `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 400 --punct-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
+- **2026-12-17 04:35 RO** — sesiune programată, fără Adrian. **P6-515**: a cincisprezecea predare Navigator (hub `a162568b9`, doar `pagina/`; teste proprii 50 + 73).
+  Unită **P6-TUF-100** (copia scrisorilor trimise) + **P6-516** (`647178e`): două defecte găsite la verificare, reparate. QEMU 5 / 5. **CI 749 (`86e9a1c`) VERDE**;
+  **CI 750** (`647178e`, cu P6-514 … P6-516) pornit la 04:55 RO. Rularea de noapte pornește de obicei târziu (9–19 h după 00:41 UTC), nu e o defecțiune.
+  Nimic nou pentru placă; listele E și F rămân pe `cand-739b`. Rândul al doilea din F:
+  `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 400 --punct-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
+- 2026-12-17 02:35 RO — unită **P6-TUF-99** (dosarele și căutarea din e-mail) + **P6-514**: patru defecte reparate. Detalii: jurnal.
+- **2026-12-17 00:35 RO** — jurnalul gol de la 1.6: **P6-510** (`4712194` = `cand-739b`, bun pe TUF): rândurile rulării lungi întâi pe `/disk/raport`, apoi pe stick;
+  **P6-512** (`eb5eb9d`, după candidat): un lacăt pe fiecare disc. **P6-511**, **P6-TUF-97 / 98** + **P6-513**. Detalii: jurnal.
 - **2026-12-16 22:35 RO** — sesiune programată, fără Adrian. **P6-509**: roșurile bancului TUF `telecomanda-reporneste` (`e598741`) și `inregistrare` (`bbbfde1`) reparate;
   QEMU 5 / 5 scenarii. Împins cu `[skip ci]`, ca să nu anuleze CI 746 (`cc38aab`, în lucru): îl verifică rularea de noapte și bancul TUF.
 - **2026-12-16 20:35 RO** — **P6-506** (raportul nu mai stă după ecran), **P6-507** (`fb965e5` = `cand-739a`), **P6-508**, **P6-TUF-95 / 96** unite,
@@ -58,7 +55,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI 749 (`86e9a1c`) și rularea de noapte pe vârful cu P6-514 (roșu → întâi ele; dacă noaptea n-a pornit, CI la cerere); (2) rezultatele listelor E și F (hub, `cand-739b`) și 2.4 (`cand-708f`), dacă au
+  **Sesiunea următoare:** (1) CI 750 (`647178e`) și rularea de noapte (roșu → întâi ele); (2) rezultatele listelor E și F (hub, `cand-739b`) și 2.4 (`cand-708f`), dacă au
   rulat; jurnalul plăcii de la 1.6; (3) Release-ul de noapte → GATA DE TEST; (4) o predare nouă; (5) hotărârea lui Adrian pe „paznicul și examenele lungi”.
   Altfel „Nimic nou.”.
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
