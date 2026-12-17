@@ -14,7 +14,7 @@
 //! the mark "read" (P6-TUF-103: opening a message sets it, Ctrl+U changes it).
 //! Inspiration (ideas only): the three screens of phone mail apps (list, message, compose). No code from them.
 
-use super::{Config, cut, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, read_message, search, seen_now, send_message, set_seen, short_date, size_text, unread_text, write_new};
+use super::{Config, carried, cut, forward_subject, forward_text, raw_header, reply_all, reply_one, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, read_message, search, seen_now, send_message, set_seen, short_date, size_text, unread_text, write_new};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -80,12 +80,14 @@ struct Draft {
     col: usize,
     top: usize,
     in_reply_to: String,
+    /// P6-TUF-104: the attachments of a forwarded message, sent along with the files of the field.
+    carried: Vec<(String, Vec<u8>)>,
     esc_once: bool,
 }
 
 impl Draft {
     fn new() -> Draft {
-        Draft { fields: [Vec::new(), Vec::new(), Vec::new()], lines: alloc::vec![Vec::new()], focus: 0, row: 0, col: 0, top: 0, in_reply_to: String::new(), esc_once: false }
+        Draft { fields: [Vec::new(), Vec::new(), Vec::new()], lines: alloc::vec![Vec::new()], focus: 0, row: 0, col: 0, top: 0, in_reply_to: String::new(), carried: Vec::new(), esc_once: false }
     }
 
     fn text(&self) -> String {
@@ -168,11 +170,6 @@ fn wrap(text: &str, cols: usize) -> Vec<String> {
         out.push(rest.into_iter().collect());
     }
     out
-}
-
-/// A header of the raw message, as written (e.g. a Message-ID).
-fn raw_header(m: &mail::Message, name: &str) -> String {
-    m.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string()).unwrap_or_default()
 }
 
 impl App {
@@ -473,11 +470,14 @@ impl App {
         self.error = false;
     }
 
-    fn answer(&mut self) {
+    /// Ctrl+R: to the one who wrote; Ctrl+A (`all`): to everyone of the message too (P6-TUF-104).
+    fn answer(&mut self, all: bool) {
         let Some(m) = &self.msg else { return };
         let mut d = Draft::new();
-        let reply_to = raw_header(m, "reply-to");
-        let to = if reply_to.is_empty() { m.from.clone() } else { mail::decode_words(&reply_to) };
+        let to = match &self.conf {
+            Ok(c) if all => reply_all(c, m),
+            _ => reply_one(m),
+        };
         d.fields[0] = to.chars().collect();
         let subject = if m.subject.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("re:")) { m.subject.clone() } else { format!("Re: {}", m.subject) };
         d.fields[1] = subject.chars().collect();
@@ -496,6 +496,21 @@ impl App {
         self.say(format!("raspuns catre {}", to), false);
     }
 
+    /// Ctrl+G: the open message to someone else, with its attachments; the cursor waits in "Catre".
+    fn forward(&mut self) {
+        let Some(m) = &self.msg else { return };
+        let mut d = Draft::new();
+        d.fields[1] = forward_subject(m).chars().collect();
+        d.lines = forward_text(m, "").lines().map(|l| l.chars().collect()).collect();
+        d.carried = carried(m);
+        d.focus = 0;
+        let n = d.carried.len();
+        self.before = self.view;
+        self.draft = d;
+        self.view = View::Write;
+        self.say(format!("redirectionare: scrie destinatarul ({} atasamente din scrisoare merg si ele)", n), false);
+    }
+
     fn send(&mut self) {
         if let Err(e) = &self.conf {
             let e = e.clone();
@@ -511,7 +526,7 @@ impl App {
         }
         let paths: Vec<&str> = files.split(',').map(|f| f.trim()).filter(|f| !f.is_empty()).collect();
         let atts = match read_attachments(&paths) {
-            Ok(a) => a,
+            Ok(a) => self.draft.carried.iter().cloned().chain(a).collect::<Vec<_>>(),
             Err(e) => {
                 self.say(e, true);
                 return;
@@ -552,10 +567,16 @@ impl App {
         }
         let d = &self.draft;
         let text = format!(
-            "Catre: {}\nSubiect: {}\nAtasamente: {}\n\n{}\n",
+            "Catre: {}\nSubiect: {}\nAtasamente: {}\n{}\n{}\n",
             d.fields[0].iter().collect::<String>(),
             d.fields[1].iter().collect::<String>(),
             d.fields[2].iter().collect::<String>(),
+            // P6-526: a forwarded letter's attachments are not in the draft file; it says so.
+            if d.carried.is_empty() {
+                String::new()
+            } else {
+                format!("Ramase doar in scrisoarea redirectionata: {}\n", d.carried.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", "))
+            },
             d.text()
         );
         let r = ensure_dir(&format!("{}/email", root())).and_then(|_| ensure_dir(&dir)).and_then(|_| {
@@ -613,7 +634,9 @@ impl App {
             (View::List | View::Read, TRASH) => self.move_to(None),
             (View::List | View::Read, 'm') => self.start_move(),
             (View::List | View::Read, 'u') => self.toggle_seen(),
-            (View::Read, 'r') => self.answer(),
+            (View::Read, 'r') => self.answer(false),
+            (View::Read, 'a') => self.answer(true),
+            (View::Read, 'g') => self.forward(),
             (View::Read, 's') => self.save_attachments(),
             (View::Read, 'e') => self.save_message(),
             (View::Read, 'b') => {
@@ -858,7 +881,7 @@ impl App {
             View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+D dosare  Ctrl+L reincarca  Delete in cos  Ctrl+M muta  Ctrl+U necitita  Esc inchide",
             View::Folders if self.moving.is_some() => "Sus/Jos  Enter muta scrisoarea aici  Esc renunta",
             View::Folders => "Sus/Jos  Enter deschide dosarul  Esc inapoi",
-            View::Read => "Sus/Jos/Spatiu  Ctrl+R raspunde  Ctrl+S atasamente  Ctrl+E .eml  Delete in cos  Ctrl+M muta  Ctrl+U necitita  Esc inapoi",
+            View::Read => "Sus/Jos/Spatiu  Ctrl+R raspunde  Ctrl+A tuturor  Ctrl+G redirectioneaza  Ctrl+S atasamente  Ctrl+E .eml  Delete in cos  Ctrl+M muta  Ctrl+U necitita  Esc inapoi",
             View::Write => "Tab camp  Ctrl+T trimite  Esc renunta (ciorna ramane)",
         };
         c.text(8, BAR_Y + 3, help, SOFT, 1);
@@ -984,7 +1007,12 @@ impl App {
             let f = &d.fields[i];
             let skip = f.len().saturating_sub(fcols - 1);
             let shown: String = f.iter().skip(skip).collect();
-            if shown.is_empty() && i == 2 && d.focus != 2 {
+            if i == 2 && !d.carried.is_empty() {
+                // P6-TUF-104: what goes along from the forwarded message, right of the field's own files.
+                let names: Vec<&str> = d.carried.iter().map(|(n, _)| n.as_str()).collect();
+                let t = format!("+ din scrisoare: {}", names.join(", "));
+                c.text(LABEL_W + 8, y + FIELD_H - 3, &cut(&t, (W - LABEL_W - 24) / 6), SOFT, 1);
+            } else if shown.is_empty() && i == 2 && d.focus != 2 {
                 c.text(LABEL_W + 8, y + 9, "(cai de fisiere, separate prin virgula)", SOFT, 1);
             }
             let w = c.text(LABEL_W + 8, y + 5, &shown, TEXT, 2);

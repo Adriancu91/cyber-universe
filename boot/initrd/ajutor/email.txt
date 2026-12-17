@@ -24,9 +24,12 @@ Din terminal:
   email sterge <nr>                muta scrisoarea in Cos (de acolo o poti aduce inapoi: email dosar Coș muta <nr> INBOX)
   email muta <nr> <dosar>          muta scrisoarea in alt dosar, de ex.: email muta 3 Arhivă
   email necitita <nr>              pune la loc semnul "necitita" (email citita <nr> il scoate)
+  email redirectioneaza <nr> <catre> [fisier-text]   trimite scrisoarea altcuiva, cu atasamentele ei
 In fereastra: Delete = in Cos, Ctrl+M = muta (alegi dosarul, Enter), pe scrisoarea deschisa sau cea aleasa din lista.
 Scrisorile necitite au un punct albastru si scris ingrosat (in terminal: * inaintea numarului). Cand deschizi o
 scrisoare, devine citita si pe server (o vezi citita si pe telefon); Ctrl+U o face iar necitita, sau citita.
+In scrisoarea deschisa: Ctrl+R raspunde celui care a scris, Ctrl+A raspunde tuturor (fara tine, fara dubluri),
+Ctrl+G o redirectioneaza (scrii destinatarul; atasamentele ei merg si ele, plus ce mai adaugi).
 Contul se scrie pe stick, in /usb/email.conf, cate un rand "nume = valoare":
   imap = imap.gmail.com         smtp = smtp.gmail.com
   utilizator = eu@gmail.com     nume = Numele Meu
