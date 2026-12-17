@@ -23,6 +23,8 @@ Din terminal:
 Contul se scrie pe stick, in /usb/email.conf, cate un rand "nume = valoare":
   imap = imap.gmail.com         smtp = smtp.gmail.com
   utilizator = eu@gmail.com     nume = Numele Meu
+Dupa trimitere, o copie a scrisorii ramane in dosarul de trimise al contului (cel marcat de server; altul cu
+"trimise = <dosar>", niciuna cu "trimise = nu"). La Gmail si Outlook copia o face serverul singur.
 Parola sta in /usb/email.parola (un singur rand). La Gmail, Outlook si Yahoo trebuie o "parola de aplicatie",
 facuta din contul tau de pe site; parola obisnuita nu merge.
 Ce nu face (inca): porturile fara criptare de la inceput (143 / 587); stergerea scrisorilor. Scrisorile nu se marcheaza citite.

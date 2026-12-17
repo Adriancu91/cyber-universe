@@ -1282,6 +1282,15 @@ impl<C: Conn> Imap<C> {
         Ok(out)
     }
 
+    /// Puts `message` at the end of `folder` (APPEND, RFC 3501 6.3.11), marked as read: the copy of a sent message.
+    /// No folder needs to be open.
+    pub fn append(&mut self, folder: &str, message: &[u8]) -> Result<(), String> {
+        let q = imap_quoted(&utf7_encode(folder)).ok_or("numele dosarului nu se poate scrie")?;
+        self.command(&[Ok("APPEND "), Ok(&q), Ok(" (\\Seen) "), Err(message)])
+            .map(|_| ())
+            .map_err(|e| format!("copia in {}: {}", folder, e.trim()))
+    }
+
     fn summaries_set(&mut self, range: &str) -> Result<Vec<Summary>, String> {
         let (_, lines) = self.command(&[Ok("FETCH "), Ok(range), Ok(" (RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])")])?;
         let mut out = Vec::new();

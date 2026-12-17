@@ -10,6 +10,8 @@ RFC822.SIZE + BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)] or BODY.PEEK[], LOGOU
 P6-TUF-99: LIST "" "*" (INBOX, `Arhivă` as `Arhiv&AQM-` with \Archive and 2 messages, an empty `Trimise` with \Sent,
 `[Cyber]` with \Noselect, `Proiect 01` ... `Proiect 14` empty, `Incuiat` which cannot be opened) and SEARCH [CHARSET UTF-8] TEXT <string> (a quoted string or a literal), which looks
 for the text in the decoded headers and texts, without regard to case.
+APPEND <folder> (\Seen) <literal> (the copy of a sent message, P6-TUF-100): the message gets the same checks as SMTP
+and goes at the end of the folder.
 SMTP checks what a real server would: AUTH PLAIN first, the envelope, then the message itself with Python's email
 parser (Date, From, To, Subject, Message-ID, MIME-Version present, no defects, lines <= 998 octets, CRLF only, the
 attachments decodable). A good message is put at the end of the mailbox, so IMAP shows it next; a bad one gets 554 and
@@ -229,6 +231,25 @@ def imap(c):
                 c.send(f'* LIST ({flags}) "/" "{name}"\r\n')
             c.send(f"{t} OK LIST gata\r\n")
             log(f"IMAP LIST ({len(FOLDERS)} dosare)")
+        elif cmd == "APPEND" and auth:
+            a = imap_args(c, rest)
+            name = a[0].decode() if a else ""
+            f = FOLDERS.get(name)
+            if len(a) != 3 or a[1] != b"(\\Seen)":
+                c.send(f"{t} BAD APPEND: doar <dosar> (\\Seen) <scrisoare>\r\n")
+            elif f is None or f[1] is None or "Noselect" in f[0]:
+                log(f"IMAP APPEND {name}: nu exista")
+                c.send(f"{t} NO [TRYCREATE] nu exista dosarul\r\n")
+            else:
+                err = check_message(a[2])
+                if err:
+                    log("IMAP APPEND refuzat: " + err)
+                    c.send(f"{t} NO scrisoare gresita: {err}\r\n")
+                    continue
+                with LOCK:
+                    f[1].append(a[2])
+                log(f"IMAP APPEND {name}: {len(a[2])} octeti, sha {hashlib.sha256(a[2]).hexdigest()[:16]} ({len(f[1])} scrisori)")
+                c.send(f"{t} OK APPEND gata\r\n")
         elif cmd == "SEARCH" and sel:
             a = imap_args(c, rest)
             if len(a) == 4 and a[0].upper() == b"CHARSET" and a[1].upper() == b"UTF-8" and a[2].upper() == b"TEXT":
@@ -353,7 +374,7 @@ def smtp(c):
             else:
                 with LOCK:
                     BOX.append(data)
-                log(f"SMTP primit de la {mail_from} pentru {','.join(rcpt)} ({len(data)} octeti)")
+                log(f"SMTP primit de la {mail_from} pentru {','.join(rcpt)} ({len(data)} octeti, sha {hashlib.sha256(data).hexdigest()[:16]})")
                 c.send(f"250 2.0.0 primit ca {len(BOX)}\r\n")
             mail_from, rcpt = None, []
         elif u == "QUIT":
