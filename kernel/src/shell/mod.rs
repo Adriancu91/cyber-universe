@@ -1923,6 +1923,26 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu ferestre513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N ... --ferestre-pachet)\n");
         }
+        Some("bucati513-sim") => {
+            // P6-519 step 2: test build only: #513's long run on Kronos's patch phase (K = 4; 0 = off). No row of the
+            // stick sets it: on the board the phase needs Adrian's separate "da" (4 new programs).
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "4")) if args.len() == 2 || (v == "4" && args.len() == 3 && args[2] == "cap") => {
+                    crate::drivers::gpu_tur::TRAIN_513_PATCH_K.store(if v == "4" { 4 } else { 0 }, core::sync::atomic::Ordering::SeqCst);
+                    // `cap`: over a `pas-dw-sim nt-plin-q8-…`, the f16 head too, as the board's own chain has it
+                    // (`--pas-q8-v10 --pas-q8-cap`; `pas-dw-sim off` clears it).
+                    if args.len() == 3 {
+                        crate::drivers::gpu_tur::TRAIN_513_Q8_V10_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                        crate::drivers::gpu_tur::TRAIN_513_Q8_CAP_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    }
+                    out!("gpu bucati513-sim: faza pe bucati = {}\n", if v == "0" { "NU" } else if args.len() == 3 { "DA, K 4, cu capul f16" } else { "DA, K 4" });
+                }
+                _ => out!("folosire: gpu bucati513-sim <0|4> [cap]\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu bucati513-sim: exista doar in build-ul de test (pe placa faza pe bucati cere \"da\" separat)\n");
+        }
         Some("norme513-sim") => {
             // P6-410: test build only: the group norms of #513's steps 1-10 for the next `antrenare-mini-sim vram-513…`
             // run (1 = on, 0 = off); on the stick it is `test-placa … --pasi-513 N --norme-grupuri`.

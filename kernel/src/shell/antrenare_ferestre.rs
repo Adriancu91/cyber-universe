@@ -48,6 +48,16 @@ impl Bucati513 {
         Ok(Bucati513 { ix, pos, numar, per_step, window })
     }
 
+    /// How many micro-batches there are in all.
+    pub fn micro_batches(&self) -> usize {
+        self.pos.len() / self.numar.max(1)
+    }
+
+    /// The `k`-th micro-batch of the run (0-based), whatever the step.
+    pub fn batch(&self, k: usize) -> Result<Vec<u32>, String> {
+        self.micro(k / self.per_step.max(1), k % self.per_step.max(1))
+    }
+
     /// The windows of micro-batch `i` of step `step` (both 0-based), one after another: `numar` × (context + K) symbols.
     pub fn micro(&self, step: usize, i: usize) -> Result<Vec<u32>, String> {
         let at = (step * self.per_step + i) * self.numar;

@@ -169,6 +169,9 @@ pub struct Loturi513 {
 enum Sursa513 {
     Ram(Vec<(Vec<u32>, Vec<u32>)>),
     Disc { ix: date_bucati::Index, pos: Vec<u64>, numar: usize, context: u64 },
+    /// P6-519 step 2: the windows of Kronos's patch phase; a batch = (the windows `[lot, (n + 1)·K]`, no targets: the
+    /// patch plan reads inputs and targets from the same windows).
+    Bucati(super::antrenare_ferestre::Bucati513),
 }
 
 /// P6-427: how many recent batches `Loturi513` keeps (the step being prepared and the step running, with margin).
@@ -207,6 +210,20 @@ impl Loturi513 {
         })
     }
 
+    /// P6-519 step 2: the patch windows of `w`, micro-batch after micro-batch (then [`Loturi513::with_micro`], as any list).
+    pub fn bucati(source: String, w: super::antrenare_ferestre::Bucati513) -> Self {
+        Loturi513 {
+            len: w.micro_batches(),
+            per_step: 1,
+            source,
+            synthetic: false,
+            from: Sursa513::Bucati(w),
+            recent: core::cell::RefCell::new(Vec::new()),
+            reads: core::cell::Cell::new((0, 0, 0)),
+            failed: core::cell::RefCell::new(None),
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.len
     }
@@ -236,7 +253,7 @@ impl Loturi513 {
 
     /// True when the batches come from the disk one at a time.
     pub fn pe_disc_rand(&self) -> bool {
-        matches!(self.from, Sursa513::Disc { .. })
+        matches!(self.from, Sursa513::Disc { .. } | Sursa513::Bucati(_))
     }
 
     /// (batches read from the disk, µs in all, the longest read in µs).
@@ -262,7 +279,7 @@ impl Loturi513 {
     fn batch(&self, k: usize) -> Result<(Vec<u32>, Vec<u32>), String> {
         match &self.from {
             Sursa513::Ram(b) => Ok(b[k].clone()),
-            Sursa513::Disc { ix, pos, numar, context } => {
+            from => {
                 if let Some((_, b)) = self.recent.borrow().iter().find(|(s, _)| *s == k) {
                     return Ok(b.clone());
                 }
@@ -274,7 +291,11 @@ impl Loturi513 {
                     }
                     why
                 };
-                let (x, y) = date_bucati::batch(ix, &pos[k * numar..(k + 1) * numar], *context).map_err(fail)?;
+                let (x, y) = match from {
+                    Sursa513::Disc { ix, pos, numar, context } => date_bucati::batch(ix, &pos[k * numar..(k + 1) * numar], *context).map_err(fail)?,
+                    Sursa513::Bucati(w) => (w.batch(k).map_err(fail)?, Vec::new()),
+                    Sursa513::Ram(_) => return Err(fail(String::from("loturile: sursa gresita"))),
+                };
                 if let Some(bad) = x.iter().chain(y.iter()).find(|&&s| s as usize >= VOCAB) {
                     return Err(fail(format!("lotul pasului {}: simbolul {} e in afara vocabularului ({})", k / self.per_step + 1, bad, VOCAB)));
                 }
@@ -1356,6 +1377,42 @@ pub fn sim_package_windows_513(numar: usize, context: usize, per_step: usize, st
     let line = format!(
         "ferestrele din pachetul Kronos (--ferestre-pachet, P6-435 c; SIMULARE: ferestre.bin facut in memorie, samanta 1163, peste datele discului de test): {} pasi x adunare {} x lot {} x context {}, K 1; loturile = ferestrele listei, ACEIASI BITI (altele decat ale semintei 0); refuzate: alta forma, K 4, prea putini pasi, fereastra dupa capat",
         steps, per_step, numar, context
+    );
+    Ok((l, line))
+}
+
+/// P6-519 step 2 (SIMULARE): the patch-phase batches of a window list made in memory as Kronos's (`kfe1::write`, K = `k`,
+/// the starts drawn with seed 1163 over the test disk's data), read through `Bucati513`; checked first that a list
+/// without patches (K = 1) and one with too few steps are refused.
+pub fn sim_package_patches_513(numar: usize, context: usize, per_step: usize, steps: usize, k: usize) -> Result<(Loturi513, String), String> {
+    use super::antrenare_ferestre::Bucati513;
+    use gpu_compute::kfe1;
+    let (ix, what) = windows_data_513(false)?;
+    let window = (context + k) as u64;
+    if ix.total <= window {
+        return Err(format!("datele discului de test ({} simboluri) sunt mai scurte decat o fereastra", ix.total));
+    }
+    let n = steps * per_step * numar;
+    let mut g = Mt19937::new(1163);
+    let starts: Vec<i64> = (0..n).map(|_| g.randint(ix.total - window) as i64).collect();
+    let groups: Vec<u8> = (0..n).map(|i| (i % 2) as u8).collect();
+    let make = |k: u32| -> Result<kfe1::Windows, String> {
+        let f = kfe1::write(steps as u64, per_step as u32, numar as u32, context as u32, k, &["en", "ro"], &starts, &groups).map_err(|e| format!("{:?}", e))?;
+        kfe1::Windows::parse(&f).map_err(|e| format!("{:?}", e))
+    };
+    let w = make(k as u32)?;
+    if Bucati513::new(&make(1)?, ix.clone(), numar, context, per_step, steps).is_ok() || Bucati513::new(&w, ix.clone(), numar, context, per_step, steps + 1).is_ok() {
+        return Err(String::from("faza pe bucati (SIMULARE): o lista gresita a fost primita (K 1 / prea putini pasi)"));
+    }
+    let l = Loturi513::bucati(format!("{}; ferestrele fazei pe bucati (P6-519), K = {}", what, k), Bucati513::new(&w, ix.clone(), numar, context, per_step, steps)?);
+    let last = n - 1;
+    let s = starts[last] as u64;
+    if l.batch(steps * per_step - 1)?.0.get((numar - 1) * window as usize..) != Some(&date_bucati::slice(&ix, s, s + window)?[..]) {
+        return Err(String::from("faza pe bucati (SIMULARE): ultima fereastra nu e cea din lista"));
+    }
+    let line = format!(
+        "faza pe bucati (P6-519 pasul 2; SIMULARE: ferestre.bin facut in memorie, samanta 1163): {} pasi x {} loturi x {} ferestre de {} simboluri ({} pozitii x K {} + bucata tinta); refuzate: K 1, prea putini pasi",
+        steps, per_step, numar, window, context / k, k
     );
     Ok((l, line))
 }

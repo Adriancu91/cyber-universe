@@ -786,6 +786,11 @@ pub static TRAIN_513_SCREEN_AB: core::sync::atomic::AtomicBool = core::sync::ato
 /// and, in the test build, by `gpu ferestre513-sim <0|1>`.
 pub static TRAIN_513_WINDOWS_PACKAGE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-519 step 2 (C-198 step 1.9): the K of Kronos's patch phase for the next #513 run (0 = off: today's step on tokens).
+/// SIMULARE only: set by `gpu bucati513-sim <0|4>` in the test build; on the board the run refuses it (4 programs that
+/// never ran there: Adrian's separate "da").
+pub static TRAIN_513_PATCH_K: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
 /// P6-261 (C-168 p.2): #513's step on Kronos's real data (`test-placa … --antrenare-513 … --date-reale`): #513's own start
 /// weights from the stick (`antrenare_mini::REAL_513_DIR`), the batches drawn with seed 1134 as oracle S141, AdamW lr 5e-5,
 /// judged against S141 on steps 1–10. Without the weights or the data the step does not run (the reason by name). Set

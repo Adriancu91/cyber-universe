@@ -818,6 +818,11 @@ impl SimGpu {
                         _ => 0,
                     };
                 }
+                // P6-519 step 2 (cyber-gpu `e475dbb`): the patch phase's four programs, as in Cyber-GPU's T485f.
+                let _ = cp.register_program(T::EmbFwdK.code(), c::emb_fwd_k_on_cpu);
+                let _ = cp.register_program(T::EmbBackK.code(), c::emb_back_k_on_cpu);
+                let _ = cp.register_program_with_needs(T::XentK.code(), c::xent_k_on_cpu, c::XENT_NEEDS);
+                let _ = cp.register_program_with_needs(nvidia_ga104::xent_ko16::XENT_KO16, c::xent_ko16_on_cpu, c::XENT_NEEDS);
                 let _ = cp.register_program(T::AttnP.code(), c::attn_p_on_cpu);
                 // P6-155 (cyber-gpu note C-160_P7_placi-in-pas, 1b9f79d): `Plan::new_p_only_tiles` rebuilds P with
                 // `attn_p_tile`; the three `attn_*_2` programs of `Plan::new_tiles` are registered with the tile probe.

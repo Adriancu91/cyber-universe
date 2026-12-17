@@ -5,10 +5,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-17 10:35 RO** — sesiune programată, fără Adrian. Unită **P6-TUF-103** (semnul „necitită” la e-mail) + **P6-524** (`29695d5`): șapte defecte găsite la
-  verificare, reparate; QEMU 7 / 7. CI 754 îl verifică. Proba D (`cand-739c`) rula pe placă în timpul sesiunii; verdictul îl scrie centrul. P6-519 pasul 2 neînceput:
-  Cyber-GPU a anunțat (09:12) că face loturile pe bucăți prin RAM; pasul 2 se sprijină pe ele. Rândul 1.7, neschimbat:
+- **2026-12-17 12:35 RO** — sesiune programată, fără Adrian. **P6-525** (`9ed5bee`): reluarea după pană compară semnătura punctului. **Proba D nu a probat 3.2**: rularea a
+  pornit de la pasul 1, fiindcă pe disc era punctul altui rând; raportul spunea greșit `RELUARE`. D2 cerută în hub. Unită **P6-TUF-104** + **P6-526** (`52f27f9`; QEMU 7 / 7).
+  **P6-519 pasul 2** (planul pe bucăți, predarea Cyber-GPU `e475dbb`): gata în SIMULARE, aceiași biți cu două locuri + RAM ca
+  prin fereastră; pe placă refuzat. **P6-527**: a șaptesprezecea predare Navigator. **`os-752`** = GATA DE TEST. CI 754 verde; **CI 756** (cu P6-519) în lucru, conține și CI 755. Rândul 1.7, neschimbat:
   `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 72819 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
+- 2026-12-17 10:35 RO — unită **P6-TUF-103** + **P6-524** (`29695d5`). Detalii: jurnal.
 - 2026-12-17 08:35 RO — unită **P6-TUF-102** + **P6-520**; **P6-521**, **P6-522** (`7edb295` = **`cand-739c`**, bun pe TUF: 384 MiB sub 4 GiB păstrați pentru plăci; jurnalul
   plăcii nu mai crește). 1.7: DA de la noi, **numai pe `cand-739c`**; listele D și 1.7 în starea din hub. **P6-519 pasul 1** gata. **C-202** (P6-523): planul scris, codul așteaptă
   centrul. Detalii: jurnal.
@@ -59,9 +61,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI 754 (`29695d5`) și rularea de noapte 752 (roșu → întâi ele); (2) rezultatele D și 1.7, dacă au rulat; verdictele G1 și E1–E4;
-  (3) Release-ul de noapte → GATA DE TEST; (4) C-202 după răspunsul centrului; (5) **P6-519 pasul 2** (planul pe bucăți în `gpu_i14.rs`): întâi starea Cyber-GPU — dacă au
-  predat loturile pe bucăți prin RAM, se iau cu rev-ul nou; dacă nu le mai fac, le construim noi (cum scrie în plan).
+  **Sesiunea următoare:** (1) CI 756 și rularea de noapte (roșu → întâi ele); (2) rezultatele D2 și 1.7, dacă au rulat; (3) Release-ul de noapte →
+  GATA DE TEST; (4) C-202 după răspunsul centrului; (5) **P6-519 pasul 3** (oprirea fazei după `bucati_secunde`, apoi pasul 4: semnătura și trecerea la
+  simboluri). Pe placă faza rămâne refuzată: 4 programe noi cer „da”. Scenariile ei: `kronos-gpu-antrenare-513-bucati` și `-bucati-fereastra`.
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
   C-198 **4.6 gata** (P6-475;
   „gata când” = folosit de Adrian). Din „Pe sesiuni” e liber doar 1.9 (P6-519): 4.5 cere 3.5, 3.5 cere ca centrul să

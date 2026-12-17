@@ -14175,9 +14175,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // arena takes what fits in the largest free VRAM piece after the driver's start, keeping at least this much free.
     const ARENA_RESERVE: u64 = 256 << 20;
     let board = permit.is_some();
+    // P6-519 step 2 (C-198 step 1.9): Kronos's patch phase, K symbols per position (0 = the token step of today).
+    let patch_k = super::gpu_tur::TRAIN_513_PATCH_K.load(core::sync::atomic::Ordering::SeqCst);
     let rec_cap = ((ctx.rec.size / 16) as usize).saturating_sub(1).min(STRIDE as usize - 1);
     let (a, mut bsz, tl, steps, piece, split) = if board {
         (train::M513, 2usize, 512usize, 10usize, PIECE_513, rec_cap)
+    } else if patch_k > 0 {
+        // P6-519: Cyber-GPU's mini model in shape (T430 / T485f: E 128, 2 heads, 64 positions = windows of 256 + K symbols).
+        (train::Arch { n_emb: 128, heads: 2, ..am::arch(am::VOCAB, 64) }, 2usize, 64usize, 2usize, 1u64 << 20, 32usize.min(rec_cap))
     } else if super::gpu_tur::TRAIN_513_ATTN_FA_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
         // P6-405 (`--pas-atentie-fa`): F7 needs T a multiple of 64 and d = 64 (`Plan::with_flash`), so the small SIMULARE
         // model is Cyber-GPU's T450 mini model in shape (E 128, 2 heads, T = 64); the rest as below.
@@ -14197,6 +14202,29 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let label = if board { "placa" } else { "SIMULARE" };
     let tag = if board { "antrenare #513 pe placa (arena in VRAM)" } else { "antrenare #513 pe placa (arena in VRAM; SIMULARE pe modelul mic)" };
     journal.push(Event::Value { what: KT_513_PASS, value: 0 });
+    // P6-519: refused by name before anything is mapped or sent. On the board always: four programs that never ran there
+    // (`emb_fwd_k`, `xent_k`, `emb_back_k`, `xent_ko16`) need Adrian's separate "da".
+    if patch_k > 0 {
+        use core::sync::atomic::Ordering::SeqCst;
+        let on = |a: &core::sync::atomic::AtomicBool| a.load(SeqCst);
+        let why = if board {
+            Some("pe placa cere \"da\" separat al lui Adrian (4 programe noi)")
+        } else if patch_k != 4 {
+            Some("doar K = 4")
+        } else if !long || !on(&super::gpu_tur::TRAIN_513_WINDOWS_PACKAGE) {
+            Some("cere o rulare lunga (--pasi-513 N) pe ferestrele pachetului (--ferestre-pachet)")
+        } else if !on(&super::gpu_tur::TRAIN_513_TILES3_IN_CYCLE) || !on(&super::gpu_tur::TRAIN_513_Q8_IN_CYCLE) {
+            Some("cere lantul pasului pe 8 biti (--pas-q8)")
+        } else if on(&super::gpu_tur::TRAIN_513_ATTN_FA_IN_CYCLE) || on(&super::gpu_tur::TRAIN_513_MM_CHOICE_IN_CYCLE) || on(&super::gpu_tur::TRAIN_513_REAL_DATA_IN_CYCLE) {
+            Some("nu se amesteca cu --pas-atentie-fa, --mm-alegere sau --date-reale")
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            lines.push(format!("{}: kronos --gpu: {}: faza pe bucati (P6-519) REFUZATA: {}; nimic trimis", p, tag, why));
+            return Ok(false);
+        }
+    }
     // P6-289 (E11, centre notes 30 Nov 02:00-05:15: the first row of a boot with lot 6 and `--date-reale` stopped at "nu
     // am 67424 KiB RAM contigua sub 4 GiB"): the start weights (373 MiB) and the lot-6 arena image are allocated frame by
     // frame before the staging run is asked for, and the frame allocator's next-fit wraps into the RAM below 4 GiB. So the
@@ -14362,7 +14390,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else if pkg_windows {
         // P6-435 c: the package's windows (on the board the file in `PACHET_513_DIR`, the data = W2; in SIMULARE a list
         // made in memory over the test disk's data, with its refusals checked first).
-        let got = if board { am::package_windows_513(bsz, tl, per_step, steps) } else { am::sim_package_windows_513(bsz, tl, per_step, steps) };
+        let got = if patch_k > 0 { am::sim_package_patches_513(bsz, tl * patch_k, per_step, steps, patch_k) } else if board { am::package_windows_513(bsz, tl, per_step, steps) } else { am::sim_package_windows_513(bsz, tl, per_step, steps) };
         match got.and_then(|(d, line)| micro_of(Ok(d)).map(|d| (d, line))) {
             Ok((d, line)) => {
                 lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, line));
@@ -14604,7 +14632,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let v10_cap_dx = v10_cap_on && !super::gpu_tur::TRAIN_513_V10_CAP_DW_ONLY_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-309 (`--pas-v10-cap-x16`, cyber-gpu `52f81ea`, note C-168_V10_F4d_xent-h16): over the head on v10, `eroarea` on
     // `xent_h16` (writes the f16 copy of dY itself), the head's `f16_copy` out of the step.
-    let v10_x16_on = v10_cap_on && (q8_cap_on || super::gpu_tur::TRAIN_513_V10_X16_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst));
+    let v10_x16_on = v10_cap_on && patch_k == 0 && (q8_cap_on || super::gpu_tur::TRAIN_513_V10_X16_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst));
     // P6-310 (`--pas-v10-cap-o16`, cyber-gpu `91ae844`, note C-168_V10_F4e_xent-o16): over F4d with cap-dX on the copy,
     // `eroarea` on `xent_o16` (only the f16 copy; dY f32 stays allocated, unwritten).
     let v10_o16_on = v10_x16_on && v10_cap_dx && (q8_cap_on || super::gpu_tur::TRAIN_513_V10_O16_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst));
@@ -14620,7 +14648,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // (`v10_opt::finish_v2`; the same lists, one byte of the `opt:pas` QMD differs).
     let v10_opt_v2_on = v10_opt_on && super::gpu_tur::TRAIN_513_V10_OPT_V2_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     let build = |base: u64| -> GpuResult<Plan> {
-        let pl = if tiles3 { Plan::new_tiles3(a, bsz, tl, x0, base)? } else { Plan::new(a, bsz, tl, x0, base)? };
+        let pl = if patch_k > 0 {
+            Plan::new_patches_resident_tiles3(a, bsz, tl, patch_k, x0, base)?
+        } else if tiles3 {
+            Plan::new_tiles3(a, bsz, tl, x0, base)?
+        } else {
+            Plan::new(a, bsz, tl, x0, base)?
+        };
         let pl = if fused_tile {
             pl.with_fused_back().with_fused_gelu().with_mm_tile_gelu()
         } else if let Some(c) = choice {
@@ -14689,8 +14723,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let stage_cap = piece / n_slots;
     let stage_off = |slot: usize| slot as u64 * stage_cap;
     let resident = |pl: Plan| -> GpuResult<Plan> {
-        let r = pl.resident()?;
-        let r = if slots_on { r.with_batch_slots()? } else { r };
+        // P6-519: the patch plan is built resident.
+        let r = if patch_k > 0 { pl } else { pl.resident()? };
+        let r = if slots_on { batch_slots_513(r)? } else { r };
         // P6-405 (`--pas-atentie-fa`): F7's arena (lse in place of P, D after dS) over the plan of today, after every
         // other `with_*` (note C-173_Fe point 2); `with_flash` keeps the resident arena and the two batch slots.
         if fa_on { r.with_flash() } else { Ok(r) }
@@ -14701,12 +14736,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // count every step has — no more pass over all the batches (a night's would be read twice). `prepare` checks every
     // step's own count against it (`n_launch_step`) before anything of that step is sent.
     let launches_of = |pr: &Plan| if mixed { pr.launches_per_step_mixed(Recipe::AdamW513) } else { pr.launches_per_step(Recipe::AdamW513) };
-    let n_launch_step = launches_of(&probe0.rebatch(x0)?);
+    let n_launch_step = launches_of(&rebatch_513(&probe0, x0)?);
     let mut n_launch = n_launch_step;
     // P6-216: the 7 copies take a slot each in the zone and a record each.
     let mut stage_need = 0u64;
     if via_ram_on {
-        let v = nvidia_ga104::batch_ram::via_ram(&probe0, x0, y0, 0)?;
+        let v = via_ram_513(&probe0, x0, y0, 0)?;
         n_launch += nvidia_ga104::batch_ram::extra_launches(&v);
         stage_need = v.staging.len() as u64;
         if stage_need > stage_cap {
@@ -14862,7 +14897,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             if picks.is_empty() { String::from("nicio forma schimbata (pasul = --mm-placi)") } else { picks.join("; ") }
         ));
     }
-    for &prog in plan0.programs().iter().chain(plan0.fused_programs()).chain(plan0.mm_tile_programs()).chain(plan0.mm_tile_gelu_programs()).chain(choice_progs.iter()).chain(plan0.colsum_split_programs()) {
+    for &prog in plan0.programs().iter().chain(plan0.fused_programs()).chain(plan0.mm_tile_programs()).chain(plan0.mm_tile_gelu_programs()).chain(choice_progs.iter()).chain(plan0.colsum_split_programs()).chain(plan0.patch_programs()) {
         // `fused_programs` and `mm_tile_programs` never overlap `programs`, but a program loaded twice would only waste VRAM.
         if progs.iter().any(|(q, _)| *q == prog) {
             continue;
@@ -15315,12 +15350,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             return Err(bad("pasul mixt rapid: program v10 F3d / F4d nealiniat"));
         }
         put_bytes(st.mem.writer_mut(), m.pa, code)?;
-        lines.push(format!("{}: kronos --gpu: {}: {} (nota Cyber-GPU {}): {} ({} registre), SHA-256 verificat; {}", p, tag, match name { "xent_h16" => "--pas-v10-cap-x16", "xent_o16" => "--pas-v10-cap-o16", "xent_r" => "--pas-v10-cap-r", "xent_r3" => "--pas-v10-cap-r3", "opt_step_h16_v2" => "--pas-v10-opt2", _ => "--pas-v10-opt" }, note, name, regs, what));
+        lines.push(format!("{}: kronos --gpu: {}: {} (nota Cyber-GPU {}): {} ({} registre), SHA-256 verificat; {}", p, tag, match name { "xent_h16" => "--pas-v10-cap-x16", "xent_o16" => "--pas-v10-cap-o16", "xent_r" => "--pas-v10-cap-r", "xent_r3" => "--pas-v10-cap-r3", "xent_ko16" => "faza pe bucati", "opt_step_h16_v2" => "--pas-v10-opt2", _ => "--pas-v10-opt" }, note, name, regs, what));
         Ok(m)
     };
     let x16_map: Option<Mapping> = if v10_x16_on && cap_maps.is_some() {
         use nvidia_ga104::xent_h16 as xh;
         Some(load_h16(st, lines, "xent_h16", xh::XENT_H16, xh::XENT_H16_SHA256, xh::REGISTERS, "C-168_V10_F4d_xent-h16, v10_xent16::finish dupa v10_head::finish", "eroarea scrie ea copia f16 a lui dY; copia f16_copy a capului iese din pas")?)
+    } else {
+        None
+    };
+    // P6-519 step 2: on the patch plan `eroarea` is `xent_k`; with the f16 head it moves to `xent_ko16` (one program in
+    // place of `xent_h16` + `xent_o16` / `_r3`; never ran on a board).
+    let ko16_map: Option<Mapping> = if patch_k > 0 && v10_cap_on && cap_maps.is_some() {
+        use nvidia_ga104::xent_ko16 as xk;
+        Some(load_h16(st, lines, "xent_ko16", xk::XENT_KO16, xk::XENT_KO16_SHA256, xk::REGISTERS, "C-183_G2 §5.15, v10_xent_ko16::finish dupa v10_head::finish", "eroarea pe K tinte scrie doar copia f16 a lui dY; copia f16_copy a capului iese din pas")?)
     } else {
         None
     };
@@ -16044,7 +16087,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let mut cap_f16_bytes = 0u64;
     let v10_f16: Option<Mapping> = if v10_on && v10_maps.is_some() {
         let adam1 = AdamW { lr, beta1: 0.9, beta2: 0.999, eps: 1e-8, weight_decay: 0.1, t: 0, m: Vec::new(), v: Vec::new() };
-        let pl = if slots_on { plan0.slot(0)? } else { plan0.clone() }.rebatch(x0)?;
+        let pl = rebatch_513(&if slots_on { plan0.slot(0)? } else { plan0.clone() }, x0)?;
         // P6-405: a flash plan has its own list (`step_mixed_flash`: the three attention moves made by it).
         let ml = if fa_on {
             pl.step_mixed_flash(Recipe::AdamW513, &adam1, 1, scale)?
@@ -16136,7 +16179,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let mut q8_pmax2_used = false;
     let (q8_zone, q8_head_f16): (Option<Mapping>, Option<Mapping>) = if q8_maps.is_some() {
         let adam1 = AdamW { lr, beta1: 0.9, beta2: 0.999, eps: 1e-8, weight_decay: 0.1, t: 0, m: Vec::new(), v: Vec::new() };
-        let pl = if slots_on { plan0.slot(0)? } else { plan0.clone() }.rebatch(x0)?;
+        let pl = rebatch_513(&if slots_on { plan0.slot(0)? } else { plan0.clone() }, x0)?;
         // P6-405: a flash plan has its own list (`step_mixed_flash`: the three attention moves made by it).
         let ml = if fa_on {
             pl.step_mixed_flash(Recipe::AdamW513, &adam1, 1, scale)?
@@ -16577,6 +16620,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     maps.extend(cap_f16);
     maps.extend(x16_map);
     maps.extend(o16_map);
+    maps.extend(ko16_map);
     maps.extend(xr_map);
     maps.extend(xr3_map);
     maps.extend(opt_map);
@@ -16702,6 +16746,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     if pkg_windows {
         ckpt_sig.push_str("; ferestre pachet");
     }
+    // P6-519: a checkpoint of the patch phase is not one of the token phase (the change of phase is step 3-4 of the plan).
+    if patch_k > 0 {
+        ckpt_sig.push_str(&format!("; bucati {}", patch_k));
+    }
     let mut resume: Option<Resume513> = None;
     if let Some(why) = ckpt_off_why.filter(|w| !w.is_empty()) {
         lines.push(format!("{}: kronos --gpu: {}: punctele de control (--punct-513, P6-426) NU se fac: {}", p, tag, why));
@@ -16742,7 +16790,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let start = resume.as_ref().map_or(0, |r| r.done);
     let w_vas: Vec<u64> = (0..params0.len()).map(|i| plan0.t(plan0.w, i)).collect();
     let u = |v: &[u32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
-    let mut small = plan0.batch_uploads(x0, y0)?;
+    let mut small = batch_uploads_513(&plan0, x0, y0)?;
     let sp = EmbSegments::positions(bsz, tl).ok_or(bad("antrenare-513: pozitii"))?;
     small.push((plan0.seg_pos.off, u(&sp.off)));
     small.push((plan0.seg_pos.dst, u(&sp.dst)));
@@ -16753,7 +16801,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         None
     } else {
         let mut img = alloc::vec![0u8; arena_bytes as usize];
-        for (va, bytes) in plan0.uploads(&params0, x0, y0)? {
+        for (va, bytes) in if patch_k > 0 { plan0.uploads_patches(&params0, x0)? } else { plan0.uploads(&params0, x0, y0)? } {
             let at = (va - varena.va) as usize;
             img[at..at + bytes.len()].copy_from_slice(&bytes);
         }
@@ -16888,8 +16936,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     if via_ram_on {
         lines.push(format!(
-            "{}: kronos --gpu: {}: lotul si rezultatele prin RAM fixata (--lot-prin-ram, nota Cyber-GPU C-157_P2zg pasul 1): zona de tranzit {} B la inceputul bucatii RAM, la fiecare pas (si la pasul 1) lotul scris acolo si adus in arena de 5 copieri, pierderile + norma duse inapoi de 2 copieri, toate in aceeasi trimitere cu pasul, la treapta {} KiB (pack_mixed_fast_via_ram; programul de copiere din os-397); fereastra VRAM neatinsa in timpul pasilor",
-            p, tag, stage_need, mixed_step >> 10
+            "{}: kronos --gpu: {}: lotul si rezultatele prin RAM fixata (--lot-prin-ram, nota Cyber-GPU C-157_P2zg pasul 1): zona de tranzit {} B la inceputul bucatii RAM, la fiecare pas (si la pasul 1) lotul scris acolo si adus in arena de {} copieri, pierderile + norma duse inapoi de 2 copieri, toate in aceeasi trimitere cu pasul, la treapta {} KiB (pack_mixed_fast_via_ram; programul de copiere din os-397); fereastra VRAM neatinsa in timpul pasilor",
+            p, tag, stage_need, if patch_k > 0 { 4 } else { 5 }, mixed_step >> 10
         ));
     }
     let read_vram_f32s = |st: &mut GpuState, vbar: &mut V, journal: &mut Journal, va: u64, n: usize| -> GpuResult<Vec<f32>> {
@@ -17023,6 +17071,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-309: the first step's F4d counts (copies dropped, eroarea on xent_h16, QMDs sent) and F3d counts (copies moved to
     // start-up, opt:pas on opt_step_h16, QMDs per step).
     let x16_counts: core::cell::Cell<Option<[u32; 3]>> = core::cell::Cell::new(None);
+    // P6-519: the first step's `xent_ko16` counts (eroarea, copies dropped, QMDs sent).
+    let ko16_counts: core::cell::Cell<Option<[u32; 3]>> = core::cell::Cell::new(None);
     // P6-310: the first step's F4e counts (eroarea on xent_o16, QMDs sent).
     let o16_counts: core::cell::Cell<Option<[u32; 2]>> = core::cell::Cell::new(None);
     // P6-315: the first step's F4f counts (eroarea on xent_r, QMDs sent).
@@ -17138,7 +17188,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let ctl = &ctls[slot];
         let t0 = crate::time::since_boot_us();
         let base = if slots_on { plan0.slot(slot)? } else { plan0.clone() };
-        let plan = base.rebatch(x)?;
+        let plan = rebatch_513(&base, x)?;
         if launches_of(&plan) != n_launch_step {
             return Err(bad("antrenare-513: un lot a dat alt numar de lansari pe pas (P6-427)"));
         }
@@ -17146,7 +17196,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             return Err(bad("antrenare-513: adresele planului rezident s-au mutat"));
         }
         // P6-216: through RAM every step (step 1 too, so all steps are alike); otherwise through the VRAM window.
-        let via = if via_ram_on { Some(nvidia_ga104::batch_ram::via_ram(&plan, x, y, stage.va + stage_off(slot))?) } else { None };
+        let via = if via_ram_on { Some(via_ram_513(&plan, x, y, stage.va + stage_off(slot))?) } else { None };
         if let Some(v) = &via {
             if v.staging.len() as u64 > stage_cap {
                 return Err(bad("antrenare-513: zona de tranzit prea mare"));
@@ -17155,7 +17205,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             ram_vram_bytes(host + stage_off(slot), v.staging.len() as u64).copy_from_slice(&v.staging);
         } else if k > 0 {
             let w = st.mem.writer_mut();
-            for (va, bytes) in plan.batch_uploads(x, y)? {
+            for (va, bytes) in batch_uploads_513(&plan, x, y)? {
                 put_bytes(w, varena.pa + (va - varena.va), &bytes)?;
             }
         }
@@ -17167,12 +17217,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             for j in 0..acc_n - 1 {
                 let (xa, ya) = data.micro(k, j).map_err(|_| bad("antrenare-513: lotul A al pasului nu s-a putut citi"))?;
                 let area = areas.get(j * n_slots as usize + slot).ok_or(bad("antrenare-513: lipseste zona lotului A a locului"))?;
-                let pa = micro_plan_513(&base, area).rebatch(&xa)?;
+                let pa = rebatch_513(&micro_plan_513(&base, area), &xa)?;
                 if launches_of(&pa) != n_launch_step {
                     return Err(bad("antrenare-513: lotul A a dat alt numar de lansari pe pas (P6-435 d)"));
                 }
                 let at = (j as u64 + 1) * a_stage;
-                let via_a = if via_ram_on { Some(nvidia_ga104::batch_ram::via_ram(&pa, &xa, &ya, stage.va + stage_off(slot) + at)?) } else { None };
+                let via_a = if via_ram_on { Some(via_ram_513(&pa, &xa, &ya, stage.va + stage_off(slot) + at)?) } else { None };
                 match &via_a {
                     Some(v) => {
                         if at + v.staging.len() as u64 > stage_cap {
@@ -17182,7 +17232,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     }
                     None => {
                         let w = st.mem.writer_mut();
-                        for (va, bytes) in pa.batch_uploads(&xa, &ya)? {
+                        for (va, bytes) in batch_uploads_513(&pa, &xa, &ya)? {
                             put_bytes(w, varena.pa + (va - varena.va), &bytes)?;
                         }
                     }
@@ -17203,6 +17253,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let mut cap_kinds: Option<Vec<nvidia_ga104::v10_head::HeadKind>> = None;
         // P6-309: step 1's F4d / F3d kinds (`StepProfile::with_v10_xent16` / `with_v10_opt`) and the start-up QMDs.
         let mut x16_kinds: Option<Vec<nvidia_ga104::v10_xent16::XentKind>> = None;
+        // P6-519: step 1's kinds of the patch head (`StepProfile::with_v10_xent_ko16`).
+        let mut ko16_kinds: Option<Vec<nvidia_ga104::v10_xent_ko16::KoKind>> = None;
         // P6-310: step 1's F4e kinds (`StepProfile::with_v10_xent_o16`).
         let mut o16_kinds: Option<Vec<nvidia_ga104::v10_xent_o16::O16Kind>> = None;
         // P6-315: step 1's F4f kinds (`StepProfile::with_v10_xent_r`).
@@ -17265,7 +17317,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                             // P6-254: with `--pas-v7`, `mm_tc_v7` first (`pack_mixed_fast_attn7`, v6 / v5 beside it).
                             let v7va = v7_map.as_ref().map_or(0, |m| m.va);
                             // P6-259: with `--pas-v8`, v7 / v8 / v8n picked by shape (`pack_mixed_fast_attn8`); P6-260: the rates measured in os-500.
-                            let v8p = v8_maps.as_ref().map(|(a, b)| ts::V8Programs { v8: a.va, v8n: b.va, sms: nvidia_ga104::wave_model::SMS, rates: nvidia_ga104::mm_tc_v8::RATES_OS500 });
+                            // P6-519 (SIMULARE only): the patch phase's small model counts the waves of one SM, as Cyber-GPU's
+                            // T430 / T485f, so the head's dW goes on the wide `mm_tc_v9_tn` and the f16 head takes it, as at #513.
+                            let rule_sms = if patch_k > 0 && !board { 1 } else { nvidia_ga104::wave_model::SMS };
+                            let v8p = v8_maps.as_ref().map(|(a, b)| ts::V8Programs { v8: a.va, v8n: b.va, sms: rule_sms, rates: nvidia_ga104::mm_tc_v8::RATES_OS500 });
                             // P6-264 / P6-265: the long-sum guard and `attn_fwd_tc` (`pack_mixed_fast_attn9`; both 0 = `attn8`).
                             let fwd_va = fwd_map.as_ref().map_or(0, |m| m.va);
                             let attn9 = long_k != 0 || fwd_va != 0;
@@ -17454,7 +17509,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                                     }
                                                     qx
                                                 }
-                                                None => q3,
+                                                // P6-519: `eroarea` on `xent_ko16`, the copy out of the step.
+                                                None => match &ko16_map {
+                                                    Some(km) => {
+                                                        use nvidia_ga104::v10_xent_ko16 as vko;
+                                                        let (qx, kk) = vko::finish(&mut zb, ctl.va, &ml, &q3, &hk, first, &h, km.va)?;
+                                                        if k == 0 {
+                                                            let n = |want: vko::KoKind| kk.iter().filter(|x| **x == want).count() as u32;
+                                                            ko16_counts.set(Some([n(vko::KoKind::XentKo16), n(vko::KoKind::Dropped), qx.len() as u32]));
+                                                            ko16_kinds = Some(kk);
+                                                        }
+                                                        qx
+                                                    }
+                                                    None => q3,
+                                                },
                                             };
                                             if k == 0 {
                                                 cap_kinds = Some(hk);
@@ -17967,6 +18035,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     if let Some(kinds) = x16_kinds.as_ref() {
                         if let Some(pr) = mprof.take() {
                             mprof = Some(pr.with_v10_xent16(kinds)?);
+                        }
+                    }
+                    if let Some(kinds) = ko16_kinds.as_ref() {
+                        if let Some(pr) = mprof.take() {
+                            mprof = Some(pr.with_v10_xent_ko16(kinds)?);
                         }
                     }
                     // P6-310: with `--pas-v10-cap-o16` `eroarea` is `xent_o16` (after `with_v10_xent16`).
@@ -18616,7 +18689,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         Some((cx, cy)) => Batch { inputs: cx, targets: cy, batch: acc_n * bsz, len: tl },
                         None => Batch { inputs: x, targets: y, batch: bsz, len: tl },
                     };
-                    let (ol, mut og) = train::loss_and_grad(&a, op, &batch)?;
+                    let (ol, mut og) = if patch_k > 0 {
+                        train::loss_and_grad_patches(&a, op, &train::PatchBatch::new(batch.inputs, batch.batch, patch_k)?)?
+                    } else {
+                        train::loss_and_grad(&a, op, &batch)?
+                    };
                     let onorm = train::clip_grad_norm(&mut og, 1.0);
                     // P6-435: the oracle takes the same rate as the board's step (`--rata-kronos`).
                     if lr_clock.is_some() {
@@ -18861,12 +18938,23 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             let flat: Vec<Vec<f32>> = plan0.unflat(&board_w)?;
             worst_w = am::rel_dev(&flat, op);
         }
+        // P6-519 step 2 (SIMULARE): the numbers of a patch run as one SHA-256. The same row with two batch slots and the batch
+        // through RAM, or with one slot written straight into VRAM, must give the same bits: the two scenarios
+        // `kronos-gpu-antrenare-513-bucati` and `-bucati-fereastra` wait for the same sum.
+        if patch_k > 0 && stopped.is_none() {
+            let bits = |v: &[f32]| v.iter().flat_map(|x| x.to_bits().to_le_bytes()).collect::<Vec<u8>>();
+            let sha = sha256_hex(&[bits(&losses), bits(&norms), bits(&board_w)].concat());
+            lines.push(format!(
+                "{}: kronos --gpu: {}: faza pe bucati: {} loc(uri) de lot, lotul {}: pierderile, normele si greutatile SHA-256 {}",
+                p, tag, n_slots, if via_ram_on { "prin RAM" } else { "prin fereastra VRAM" }, &sha[..16]
+            ));
+        }
     }
     let us = median_us(&board_ns);
     let host_med = median_us(&host_us.iter().map(|u| u * 1000).collect::<Vec<u64>>());
     // P6-435 d: with `--adunare-loturi` a step trains on two batches.
-    let tok_s = if us > 0 { (per_step * bsz * tl) as u64 * 1_000_000 / us } else { 0 };
-    let full_tok_s = if host_med > 0 { (per_step * bsz * tl) as u64 * 1_000_000 / host_med } else { 0 };
+    let tok_s = if us > 0 { (per_step * bsz * tl * patch_k.max(1)) as u64 * 1_000_000 / us } else { 0 };
+    let full_tok_s = if host_med > 0 { (per_step * bsz * tl * patch_k.max(1)) as u64 * 1_000_000 / host_med } else { 0 };
     journal.push(Event::Value { what: KT_513_STEPS, value: losses.len() as u32 });
     journal.push(Event::Value { what: KT_513_US, value: us.min(u32::MAX as u64) as u32 });
     journal.push(Event::Value { what: KT_513_HOST_US, value: host_med.min(u32::MAX as u64) as u32 });
@@ -19161,6 +19249,18 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             p, tag, xh, dropped, all
         ));
     }
+    if patch_k > 0 {
+        lines.push(format!(
+            "{}: kronos --gpu: {}: faza pe bucati (P6-519 pasul 2, nota Cyber-GPU C-198_1.9): K = {}, {} pozitii = {} simboluri pe text; emb_fwd_k, xent_k, emb_back_k incarcate; {}; {}; {}",
+            p, tag, patch_k, tl, tl * patch_k,
+            match ko16_counts.get() {
+                Some([x, d, all]) => format!("eroarea pe xent_ko16: {} lansare, {} copie dY scoasa, {} lansari pe pas", x, d, all),
+                None => String::from("eroarea pe xent_k"),
+            },
+            if slots_on { "doua locuri de lot (with_batch_slots_patches)" } else { "un loc de lot" },
+            if via_ram_on { "lotul prin RAM (via_ram_patches)" } else { "lotul prin fereastra VRAM" }
+        ));
+    }
     // P6-310: what F4e did on step 1, against Cyber-GPU's count (note C-168_V10_F4e_xent-o16, written before).
     if let Some([xo, all]) = o16_counts.get() {
         lines.push(format!(
@@ -19178,6 +19278,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 "{}: kronos --gpu: {}: --pas-q8-cap (C-169 F4q, nota Cyber-GPU C-169_F4q_pas-q8-cap-f16) pe pas: {} lansare cap-dW pe mm_tc_v10_tn, {} cap-dX pe mm_tc_v10n_nn_t2, {} eroarea pe xent_o16, inainte de q8_train::finish; {} lansari pe pas cu copiile lotului (Cyber-GPU: aceleasi ca --pas-q8-v10, 821 + copiile lotului); Cyber-GPU (scris inainte): P1 aceleasi pierderi si norme ca martorul --pas-q8 --pas-q8-v2 --pas-q8-v10 (1,0191 ... 1,9514), P2 net -2,3...-3,0 ms pe pas la lot 6 (~81,2 ms, ~37 800 simb/s); in profil 0 mm_tc_v7, 0 mm_tc_v9_tn, 0 xent",
                 p, tag, dw, dx, xo, all
             )),
+            // P6-519: on the patch plan the f16 head runs with `xent_ko16` (its own row above).
+            _ if ko16_counts.get().is_some() => {}
             _ => lines.push(format!("{}: kronos --gpu: {}: --pas-q8-cap: nefolosit, capul inapoi a ramas pe programele P3p (modelul mic; pe #513 capul incape)", p, tag)),
         }
     }
@@ -20295,13 +20397,31 @@ struct Resume513 {
     secs: f64,
 }
 
+/// P6-519 step 2: what a step needs from its batch, on a token plan (x = inputs, y = targets) or on a patch plan (x = the
+/// windows `[lot, (n + 1)·K]`, y empty). The patch side is Cyber-GPU's `_patches` twins (note C-198_1.9, `e475dbb`).
+fn rebatch_513(p: &nvidia_ga104::train_step::Plan, x: &[u32]) -> GpuResult<nvidia_ga104::train_step::Plan> {
+    if p.patch_k() > 0 { p.rebatch_patches(x) } else { p.rebatch(x) }
+}
+
+fn batch_uploads_513(p: &nvidia_ga104::train_step::Plan, x: &[u32], y: &[u32]) -> GpuResult<Vec<(u64, Vec<u8>)>> {
+    if p.patch_k() > 0 { p.batch_uploads_patches(x) } else { p.batch_uploads(x, y) }
+}
+
+fn via_ram_513(p: &nvidia_ga104::train_step::Plan, x: &[u32], y: &[u32], va: u64) -> GpuResult<nvidia_ga104::batch_ram::ViaRam> {
+    if p.patch_k() > 0 { nvidia_ga104::batch_ram::via_ram_patches(p, x, va) } else { nvidia_ga104::batch_ram::via_ram(p, x, y, va) }
+}
+
+fn batch_slots_513(p: nvidia_ga104::train_step::Plan) -> GpuResult<nvidia_ga104::train_step::Plan> {
+    if p.patch_k() > 0 { p.with_batch_slots_patches() } else { p.with_batch_slots() }
+}
+
 /// P6-426: the row a checkpoint belongs to — a checkpoint is taken only by a run of the same model, steps, batch, data
 /// and step kind (the batches of step K+1 are then those of the cut run).
 #[allow(clippy::too_many_arguments)]
 /// P6-435 d: a batch area with the layout of `plan`'s second batch slot (the plan's own when it has two; else the one
 /// `Plan::with_batch_slots` would add): (the area, its lowest address, its bytes rounded to 256).
 fn micro_area_513(plan: &nvidia_ga104::train_step::Plan) -> GpuResult<(nvidia_ga104::train_step::BatchVas, u64, u64)> {
-    let two = if plan.batch_slots() == 2 { plan.slot(1)? } else { plan.clone().with_batch_slots()?.slot(1)? };
+    let two = if plan.batch_slots() == 2 { plan.slot(1)? } else { batch_slots_513(plan.clone())?.slot(1)? };
     let b = two.batch_area();
     let lo = [b.tok, b.tgt, b.seg_tok.off, b.seg_tok.dst, b.seg_tok.rows, b.loss_rows, b.res].into_iter().min().unwrap_or(b.tok);
     let hi = b.res + 64;
