@@ -249,13 +249,10 @@ class Document extends Node {
   hasFocus() { return !!D(this).view; }
   get designMode() { return D(this).design ?? 'off'; }
   set designMode(v) { const t = lower(str(v)); if (t === 'on' || t === 'off') D(this).design = t; }
-  execCommand() { D(this); return false; } queryCommandEnabled() { return false; } queryCommandState() { return false; } queryCommandSupported() { return false; } queryCommandValue() { return ''; }
   get hidden() { return !D(this).view; }
   get visibilityState() { return D(this).view ? 'visible' : 'hidden'; }
   get activeElement() { const s = D(this), a = s.active; return a && connected(a) ? retarget(a.self, this) : this.body ?? this.documentElement; }
   get scrollingElement() { return this.documentElement; }
-  get fullscreenEnabled() { D(this); return false; }
-  get fullscreenElement() { D(this); return null; }
   elementFromPoint(x, y) { if (arguments.length < 2) few(2, arguments.length); return hitsFrom(D(this), x, y)[0] ?? null; }
   elementsFromPoint(x, y) { if (arguments.length < 2) few(2, arguments.length); return hitsFrom(D(this), x, y); }
   getSelection() { return D(this).view ? selection : null; }
@@ -276,7 +273,7 @@ idl(Document, { unscopables: PARENT_NODE });
 // Every document has it as its own, and it cannot be changed ("LegacyUnforgeable").
 const locationOfDocument = { ...oGetDesc(Document.prototype, 'location'), enumerable: true, configurable: false };
 delete Document.prototype.location;
-handlerAccessors(Document.prototype, [...GLOBAL_HANDLERS, 'readystatechange', 'visibilitychange', 'fullscreenchange', 'fullscreenerror']);
+handlerAccessors(Document.prototype, [...GLOBAL_HANDLERS, 'readystatechange', 'visibilitychange', 'fullscreenchange', 'fullscreenerror', 'pointerlockchange', 'pointerlockerror']);
 class XMLDocument extends Document { constructor() { illegal(); } }
 idl(XMLDocument);
 oDefine(win, 'HTMLDocument', { value: Document, writable: true, configurable: true });
@@ -644,9 +641,12 @@ const scriptSource = (s) => (s.ns === HTML ? hAttr(s.id, 'src') : hAttr(s.id, 'h
  *  its turn: 'block' (the parser waits for it), 'defer', 'order', 'async'. Those that wait are given to bridge.rs. */
 function prepareScript(s, parser) {
   if (s.started || (s.ns !== HTML && s.ns !== SVG)) return false;
-  const src = scriptSource(s), text = childText(s), async = hAttr(s.id, 'async') !== null;
+  if (parser && X.trusting && s.trustedText === undefined) s.trustedText = childText(s);
+  const src = scriptSource(s), async = hAttr(s.id, 'async') !== null;
+  let text = childText(s);
   // One that the parser made but that cannot run yet is from now on like one made by a script.
   const later = () => { if (parser && !async) s.forceAsync = true; return false; };
+  if (X.trusting && text !== (s.trustedText ?? '') && connected(s) && docState(s).view) { text = scriptText(s, docState(s), text); if (s.started) return false; if (text === null) return later(); }
   if (src === null && text === '') return later();
   if (!connected(s)) return later();
   const type = hAttr(s.id, 'type'), language = hAttr(s.id, 'language');
@@ -687,7 +687,7 @@ function startScript(s, parser) {
   const doc = docState(s), before = doc.currentScript;
   doc.currentScript = rootState(s).host ? null : s.self;
   if (parser) doc.parserScript = (doc.parserScript ?? 0) + 1;
-  try { S(doc.view).api.run(childText(s), undefined, undefined, scriptTag(s)); } finally { doc.currentScript = before; if (parser && doc.parserScript > 0) doc.parserScript--; }
+  try { S(doc.view).api.run(X.trusting && s.trustedText !== undefined ? s.trustedText : childText(s), undefined, undefined, scriptTag(s)); } finally { doc.currentScript = before; if (parser && doc.parserScript > 0) doc.parserScript--; }
 }
 
 // The old colours of the page, kept on its `<body>`.

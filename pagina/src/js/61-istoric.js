@@ -20,13 +20,14 @@ const entryAtStep = (hist, step) => { let e = null; for (const x of hist) if (x.
 function cutForward(t) {
   const cut = (list) => list.filter((e) => e.step <= t.at).map((e) => { if (e.nested) e.nested = e.nested.map(cut); return e; });
   eachHolder(t, (s) => { s.hist = cut(s.hist); });
+  if (X.navUsed) eachHolder(t, (s) => { const { nav } = S(s.frame); if (nav) addTimer(() => nav.prune(), 0, false, []); });
   if (t.kept?.size) dropUnreachable(t);
 }
 /** A holder shows something new: a step of its own, or in the place of its entry of now. */
 function record(s, replace, url, doc, more) {
   const t = tabOfHolder(s);
   if (!replace) { cutForward(t); t.at++; }
-  const e = newEntry(replace ? s.entry.step : t.at, url, doc, more), i = replace ? s.hist.indexOf(s.entry) : -1;
+  const e = newEntry(replace ? s.entry.step : t.at, url, doc, more); if (replace) e.key = s.entry.key; const i = replace ? s.hist.indexOf(s.entry) : -1;
   if (i >= 0) s.hist[i] = e; else s.hist.push(e);
   s.entry = e;
   if (t.tab) return e;
@@ -38,6 +39,18 @@ function record(s, replace, url, doc, more) {
 function moveBy(t, d) {
   const steps = stepsOf(t), i = steps.findLastIndex((x) => x <= t.at), step = steps[i + d];
   if (step === undefined || d === 0) return false;
+  // The pages that use `navigation` hear of it first; only the first of them can stop it.
+  const turns = new Map(), before = [];
+  let stopped = false;
+  if (X.navUsed) eachHolder(t, (s) => {
+    const w = s.frame, { nav } = S(w), e = entryAtStep(s.hist, step);
+    if (stopped || !nav || e === null || e === s.entry) return;
+    const r = nav.begin({ type: 'traverse', entry: e, url: e.url, same: e.doc === S(S(w).api.document).id, stop: s === t && (e.doc === S(S(w).api.document).id || (userActive() && X.pressedIn === w)) });
+    if (r.how === 'stop') { stopped = true; return; }
+    if (r.t) { r.t.place = S(w).api.placeNow(); turns.set(s, r.t); if (r.before) before.push([nav, r]); }
+  });
+  if (stopped) return true;
+  const go = () => {
   t.at = step;
   const visit = (s) => {
     const e = entryAtStep(s.hist, step), w = s.frame;
@@ -45,12 +58,16 @@ function moveBy(t, d) {
       if (e.doc !== S(S(w).api.document).id) { goEntry(s, e); return; }
       const before = s.entry;
       s.entry = e;
-      S(w).api.moved(e, before);
+      S(w).api.moved(e, before, turns.get(s));
+      if (!S(w).dead) turns.get(s)?.after();
     }
     if (!S(w).dead) for (const c of heldFrames(s)) visit(c);
   };
   visit(t);
   if (!t.tab) hHistoryChanged(2, S(S(t.frame).api.document).url, d);
+  };
+  if (before.length) { const [[nav, r]] = before; nav.whenAll(r.before, () => { if (!r.t.over) go(); }, (x) => { if (!r.t.over) nav.giveUp(x); }); return true; }
+  go();
   return true;
 }
 /** Shows again a page that was left. */

@@ -299,6 +299,31 @@ for (const [name, size] of [['CountQueuingStrategy', () => 1], ['ByteLengthQueui
   idl(C);
 }
 
+// ---- compressed streams (src/comprimare.rs)
+
+const packsLeft = new win.FinalizationRegistry((id) => hPack('drop', id));
+function packStream(me, format, open) {
+  const f = str(format), id = hPack('new', f, open);
+  if (id === null) throw new TypeError(`'${f}' is not a way to compress known here`);
+  const pass = (c, [b, good, more]) => { if (b.byteLength) c.enqueue(new Uint8Array(b)); if (!good) throw new TypeError('The compressed data is not good'); return more; };
+  const t = newTransform({}, {
+    transform(chunk, c) {
+      if (!(ArrayBuffer.isView(chunk) ? Object.prototype.toString.call(chunk.buffer) === '[object ArrayBuffer]' : Object.prototype.toString.call(chunk) === '[object ArrayBuffer]')) throw new TypeError('not an ArrayBuffer or a view of one');
+      let b = bytesOf(chunk);
+      while (pass(c, hPack('add', id, b.buffer))) b = new Uint8Array(0);
+    },
+    flush(c) { pass(c, hPack('end', id)); },
+    cancel() { hPack('drop', id); },
+  });
+  brand(me, { t, packs: open });
+  packsLeft.register(me, id);
+}
+const PS = (o, open) => { const s = S(o); if (s.packs !== open) throw new TypeError('Illegal invocation'); return s; };
+class CompressionStream { constructor(format) { if (arguments.length < 1) few(1, arguments.length); packStream(this, format, false); } get readable() { return partOf.readable(PS(this, false)); } get writable() { return partOf.writable(PS(this, false)); } }
+idl(CompressionStream);
+class DecompressionStream { constructor(format) { if (arguments.length < 1) few(1, arguments.length); packStream(this, format, true); } get readable() { return partOf.readable(PS(this, true)); } get writable() { return partOf.writable(PS(this, true)); } }
+idl(DecompressionStream);
+
 // ---- text streams
 
 const partOf = { readable: (s) => s.t.readableObject, writable: (s) => s.t.writableObject };

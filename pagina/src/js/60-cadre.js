@@ -67,6 +67,7 @@ function holdWindow(s, w) {
   state.outer = s.stands;
   state.api.standsFor(s.stands);
   markSite(w);
+  if (!s.tab) hFrameShows(s.id, S(state.api.document).id);
 }
 /** The name by which `target` finds it. */
 const holderName = (s) => s.targetName ?? (s.tab ? '' : hAttr(s.id, 'name') ?? '');
@@ -181,6 +182,7 @@ function createFrame(s) {
   putSandbox(S(S(w).api.document), sandboxFor(s));
   if (d.csp) setPolicies(S(S(w).api.document), copyPolicies(d));
   if (!S(S(w).api.document).origin.startsWith('null:')) S(S(w).api.document).shares = d;
+  givePermissions(s, S(S(w).api.document), null);
   s.stands = s.targetName = undefined;
   holdWindow(s, w);
   S(w).around = originsAround(s);
@@ -223,7 +225,7 @@ function refreshFrames(d) {
 /** "Process the iframe attributes". */
 function navigateFrame(s, first) {
   const srcdoc = s.local === 'iframe' ? hAttr(s.id, 'srcdoc') : null, src = hAttr(s.id, 'src');
-  const how = { by: docState(s), replace: first || !loadedWhole(s), user: userActive() };
+  const said = lower(hAttr(s.id, 'referrerpolicy') ?? ''), how = { by: docState(s), replace: first || !loadedWhole(s), user: userActive(), policy: REFERRER_POLICIES.has(said) ? said : '' };
   if (srcdoc !== null) { queueFrame(s, 'about:srcdoc', srcdoc, 'text/html', how); return; }
   const url = src === null || src === '' ? 'about:blank' : docResolve(src, docState(s)) ?? 'about:blank';
   goFrame(s, url, first, how);
@@ -241,10 +243,12 @@ function goFrame(s, url, first, how = {}) {
   }
   if (url.startsWith('javascript:')) {
     // The script runs in the frame; a text it gives becomes the document.
-    const code = decodeURIComponent(url.slice(11)), w = s.frame;
+    const w = s.frame;
     if (!reaches(how.by ?? (s.tab ? S(S(caller()).api.document) : docState(s)), S(S(w).api.document)) || !allows(S(S(w).api.document), 'allow-scripts')) return;
     // (Whatever starts after it takes its place.)
     const inside = S(S(w).api.document);
+    if (X.trusting && (url = trustedGoing(how.by ?? inside, url)) === null) return;
+    const code = decodeURIComponent(url.slice(11));
     if (X.policed && (goingStops(how.by, url, false, how.by === (s.tab ? null : docState(s)) ? s : null) || (inside !== how.by && !S(w).initial && goingStops(inside, url)))) return;
     const turn = s.going ?? (s.going = { script: true });
     addTimer(() => { if (s.going !== turn && turn.script) return; if (turn.script) s.going = null; if (S(w).dead) return; const r = S(w).api.evaluate(code); if (typeof r === 'string') queueFrame(s, S(S(w).api.document).url, r, 'text/html', { ...how, replace: true, script: true }); }, 0, false, []);
@@ -252,10 +256,14 @@ function goFrame(s, url, first, how = {}) {
   }
   const shown = S(S(s.frame).api.document).url;
   if (url.includes('#') && !S(S(s.frame).api.document).failed && !how.entry && !how.reload && (how.method ?? 'GET') === 'GET' && url.split('#')[0] === shown.split('#')[0] && !url.startsWith('about:srcdoc')) {
-    S(s.frame).api.toFragment(url, how.replace || url === shown);
+    S(s.frame).api.toFragment(url, (how.replace || url === shown) && !how.push, how);
     // (Another site's page is not told apart from one that was loaded again.)
     if (!s.tab && !reaches(docState(s), S(S(s.frame).api.document))) addTimer(() => dispatch(s, s.self, makeEvent(Event, 'load')), 0, false, []);
     return;
+  }
+  // (The page that is left hears of it first, if who asks is of its own site.)
+  if (!how.told && !how.entry && S(s.frame).nav && !S(s.frame).initial && reaches(how.by ?? S(S(caller()).api.document), S(S(s.frame).api.document))) {
+    if (!S(s.frame).nav.goingTo({ type: how.reload ? 'reload' : (how.replace || (url === shown && !how.form)) && !how.push ? 'replace' : 'push', url, user: how.user && !!X.trustedClick, source: sourceFor(how, S(S(s.frame).api.document)), form: fieldsFor(how) })) return;
   }
   // A page given as text is read again from the same text (not one written by a `javascript:` address).
   if (how.reload && s.entry?.text !== undefined && s.entry.url === url && !s.entry.script) { queueFrame(s, url, s.entry.text, s.entry.type, how); return; }
@@ -305,6 +313,8 @@ function openFrame(token, ok, contentType, url, charset = undefined) {
     f.unloads = [hNow()];
     try { unloadWindow(s.frame, stays); } finally { s.leaving = false; }
     f.unloads.push(hNow());
+    // (Who waits for this navigation goes on waiting: it has not failed.)
+    if (!S(s.frame).dead && S(s.frame).nav) S(s.frame).nav.ongoing = null;
     // (Its last scripts may have taken the frame away.)
     if (!frameWaits(f)) { f.feed?.drop(); return null; }
   }
@@ -328,6 +338,7 @@ function openFrame(token, ok, contentType, url, charset = undefined) {
     if (inherits) { const d = S(S(old).api.document); d.fallbackBase = baseUrl(from); d.origin = originOf(from); }
     putSandbox(S(S(old).api.document), box);
     markSite(old);
+    if (!s.tab) hFrameShows(s.id, doc);
   } else {
     if (stays) keepPage(s); else killWindow(old);
     const w = makeWindow(s, doc, address, type, true, from);
@@ -339,7 +350,9 @@ function openFrame(token, ok, contentType, url, charset = undefined) {
   const d = S(S(s.frame).api.document), first = S(old).initial && !f.entry;
   d.feed = f.feed;
   d.maker = inherits ? from : address.startsWith('data:') ? f.by : undefined;
+  const oldEntry = S(old).initial ? null : s.entry;
   if (d.maker && d.view) S(d.view).api.onlySecure();
+  if (oldEntry) oldEntry.policy = policyOf(old0);
   d.charset = charset ?? f.charset ?? (address.startsWith('about:srcdoc') ? from.charset : 'UTF-8');
   if (f.entry) {
     // Back, Forward or again: the page finds the state it had.
@@ -351,9 +364,13 @@ function openFrame(token, ok, contentType, url, charset = undefined) {
   if (answer) { d.referrer = answer.referrer ?? ''; d.policy = headerPolicy(headerOf(answer.headers, 'referrer-policy')); d.modified = headerOf(answer.headers, 'last-modified'); d.refresh = headerOf(answer.headers, 'refresh'); d.keyed = /^\s*\?1\s*(?:;|$)/.test(headerOf(answer.headers, 'origin-agent-cluster') ?? '') && S(s.frame).api.document.defaultView.isSecureContext; }
   else { d.policy = policyOf(from); d.referrer = referrerText(referrerUrl(f.by), f.policy || policyOf(f.by), hUrlParse(/^https?:/.test(address) ? address : referrerUrl(f.by), null) ?? []) ?? ''; }
   d.cspBox = cspBox;
+  s.entry.origin = originText(d); s.entry.policy = d.policy;
+  if (oldEntry !== null && s.entry !== oldEntry && s.entry.key === oldEntry.key && oldEntry.origin !== s.entry.origin) s.entry.key = undefined;
+  d.activation = { entry: s.entry, from: oldEntry === s.entry ? (f.reload ? oldEntry : null) : oldEntry, type: f.reload ? 'reload' : f.entry ? 'traverse' : oldEntry !== null && !s.hist.includes(oldEntry) ? 'replace' : 'push' };
   if (local) s.entry.policies = policies;
   if (answer) { d.status = answer.status; d.endpoints = endpointsIn(answer.headers, address); d.noStore = /(?:^|,)\s*no-store\s*(?:,|$)/i.test(headerOf(answer.headers, 'cache-control') ?? ''); } else d.endpoints = from.endpoints;
   if (policies.length) setPolicies(d, policies);
+  givePermissions(s, d, answer && !local ? answer.headers : null);
   if (inherits && d.origin !== undefined && !d.origin.startsWith('null:')) d.shares = from;
   if (s.tab) hTabShows(s.tab, doc);
   S(s.frame).initial = false;
@@ -388,7 +405,7 @@ function unloadWindow(w, stays = false) {
   const d = s.api.document, event = (name, type, init, target, ...over) => { if (!s.dead) dispatch(S(target), target, s.api.event(name, type, init), ...over); };
   event('PageTransitionEvent', 'pagehide', { bubbles: true, cancelable: true, persisted: stays }, w, d);
   event('Event', 'visibilitychange', { bubbles: true }, d);
-  if (!stays) event('Event', 'unload', {}, w, d);
+  if (!stays && permits(S(d), 'unload')) event('Event', 'unload', {}, w, d);
   s.api.sendLater?.();
 }
 
@@ -446,6 +463,7 @@ function stopFiles(d) { for (const s of [...X.imagesLoading]) if (docState(s) ==
 function killWindow(w) {
   const s = S(w);
   if (s.dead) return;
+  if (X.openUsed) { const d = S(s.api.document); if (X.lock?.d === d) { X.lock = null; hFull('mouse', false, false); } if (fullElement(d)) leaveFull(d); }
   s.dead = true;
   for (const f of [...s.ending]) f();
   X.windows = X.windows.filter((x) => x !== w);
@@ -576,7 +594,7 @@ function structuredClone(value, stored = false, seen = new Map()) {
       if (s.exception) return keep(new DOMException(s.message, s.name));
       if (canvasParts) { const c = canvasParts.cloneDrawn(s); if (c !== null) return keep(c); }
       if (s.blob) return keep(brand(oCreate(s.name !== undefined ? File.prototype : Blob.prototype), { ...s }));
-      
+      if (s.cryptoKey) return keep(brand(oCreate(win.CryptoKey.prototype), { ...s, shown: undefined, listed: undefined }));
       if (s.items && tag === '[object FileList]') return keep(makeList(FileList.prototype, fileListHandler, { items: s.items.map((f) => copy(f, depth + 1)) }));
       if (s.w !== undefined && s.h !== undefined) return keep(new DOMRect(s.x, s.y, s.w, s.h));
       bad(tag);

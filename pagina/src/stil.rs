@@ -9,6 +9,7 @@ use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use core::cell::RefCell;
 
 type Decl = (String, String, bool);
 struct Rule {
@@ -25,6 +26,10 @@ pub(crate) struct Styles {
     /// `Pagina::forbid_style`
     pub forbidden: Vec<Node>,
 }
+
+/// The sheets of each tree, while nothing changes.
+#[derive(Default)]
+pub(crate) struct Sheets(RefCell<BTreeMap<Node, Rc<Vec<Rc<Vec<Rule>>>>>>);
 
 /// Cuts at `at` outside quotes, brackets and comments; with `blocks`, `{…}` counts as a bracket.
 fn cut(t: &str, at: char) -> Vec<&str> {
@@ -83,6 +88,76 @@ fn declarations(t: &str) -> Vec<Decl> {
                 for (i, side) in ["top", "right", "bottom", "left"].iter().enumerate() {
                     add(&format!("{k}-{side}"), at(i));
                 }
+            }
+            "border" | "border-top" | "border-right" | "border-bottom" | "border-left" => {
+                let (mut width, mut style, mut ink) = ("medium", "none", "currentcolor");
+                for w in cut(v, ' ').into_iter().map(str::trim).filter(|w| !w.is_empty()) {
+                    match w.to_ascii_lowercase().as_str() {
+                        "none" | "hidden" | "dotted" | "dashed" | "solid" | "double" | "groove" | "ridge" | "inset" | "outset" => style = w,
+                        "thin" | "medium" | "thick" => width = w,
+                        _ if w.starts_with(|c: char| c.is_ascii_digit() || c == '.') || w.starts_with("calc(") => width = w,
+                        _ => ink = w,
+                    }
+                }
+                for side in ["top", "right", "bottom", "left"] {
+                    if k == "border" || k.ends_with(side) {
+                        add(&format!("border-{side}-width"), width);
+                        add(&format!("border-{side}-style"), style);
+                        add(&format!("border-{side}-color"), ink);
+                    }
+                }
+            }
+            "border-width" | "border-style" | "border-color" | "inset" | "scroll-margin" | "scroll-padding" => {
+                let p: Vec<&str> = cut(v, ' ').into_iter().map(str::trim).filter(|w| !w.is_empty()).collect();
+                let at = |i: usize| p.get(i).or(if i == 3 { p.get(1) } else { p.get(i.saturating_sub(2)) }).or(p.first()).copied().unwrap_or("0");
+                for (i, side) in ["top", "right", "bottom", "left"].iter().enumerate() {
+                    match k.split_once('-') {
+                        Some(("border", what)) => add(&format!("border-{side}-{what}"), at(i)),
+                        Some(_) => add(&format!("{k}-{side}"), at(i)),
+                        None => add(side, at(i)),
+                    }
+                }
+            }
+            "overflow" | "gap" | "grid-gap" => {
+                let (a, b) = v.split_once(char::is_whitespace).map_or((v, v), |(a, b)| (a, b.trim()));
+                let names = if k == "overflow" { ("overflow-x", "overflow-y") } else { ("row-gap", "column-gap") };
+                add(names.0, a);
+                add(names.1, b);
+            }
+            "flex" => {
+                let (mut grow, mut shrink, mut basis, mut n) = ("1", "1", "0px", 0);
+                for w in v.split_ascii_whitespace() {
+                    match (w, w.parse::<f64>().is_ok(), n) {
+                        ("none", ..) => (grow, shrink, basis) = ("0", "0", "auto"),
+                        ("auto", _, 0) => basis = "auto",
+                        ("initial", ..) => (grow, shrink, basis) = ("0", "1", "auto"),
+                        (w, true, 0) => (grow, n) = (w, 1),
+                        (w, true, _) => (shrink, n) = (w, 2),
+                        (w, ..) => basis = w,
+                    }
+                }
+                add("flex-grow", grow);
+                add("flex-shrink", shrink);
+                add("flex-basis", basis);
+            }
+            "margin-inline" | "margin-block" | "padding-inline" | "padding-block" | "inset-inline" | "inset-block" => {
+                let (a, b) = v.split_once(char::is_whitespace).map_or((v, v), |(a, b)| (a, b.trim()));
+                let (what, axis) = k.split_once('-').unwrap_or((&k, ""));
+                let sides = if axis == "inline" { ["left", "right"] } else { ["top", "bottom"] };
+                for (side, v) in sides.iter().zip([a, b]) {
+                    if what == "inset" { add(side, v) } else { add(&format!("{what}-{side}"), v) }
+                }
+            }
+            "inline-size" => add("width", v),
+            "block-size" => add("height", v),
+            "margin-inline-start" | "padding-inline-start" | "margin-inline-end" | "padding-inline-end" | "margin-block-start" | "padding-block-start" | "margin-block-end" | "padding-block-end" => {
+                let side = match &k[k.find('-').unwrap_or(0)..] {
+                    "-inline-start" => "left",
+                    "-inline-end" => "right",
+                    "-block-start" => "top",
+                    _ => "bottom",
+                };
+                add(&format!("{}-{side}", k.split('-').next().unwrap_or("")), v);
             }
             "font" => {
                 // style weight size/line-height family
@@ -190,6 +265,39 @@ impl Styles {
         texts.iter().map(|t| self.sheet(t)).collect()
     }
 
+    /// Everything that the sheets and the attributes say about an element, without inheritance.
+    pub fn props<P: Pagina>(&mut self, p: &P, el: Node, sheets: &Sheets) -> BTreeMap<String, String> {
+        let mut root = el;
+        while let Some(up) = p.parent(root) {
+            root = up;
+        }
+        let known = sheets.0.borrow().get(&root).cloned();
+        let list = known.unwrap_or_else(|| {
+            let l = Rc::new(self.sheets(p, root));
+            sheets.0.borrow_mut().insert(root, l.clone());
+            l
+        });
+        let cx = Ctx::new(None, None, &Rc::default());
+        let mut best: BTreeMap<&str, ((bool, bool, (u32, u32, u32)), &str)> = BTreeMap::new();
+        for r in list.iter().flat_map(|s| s.iter()) {
+            let Some(weight) = r.on.weight(p, el, &cx) else { continue };
+            for d in &r.decls {
+                let w = (d.2, false, weight);
+                if best.get(d.0.as_str()).is_none_or(|b| w >= b.0) {
+                    best.insert(&d.0, (w, &d.1));
+                }
+            }
+        }
+        let inline = if self.forbidden.contains(&el) { Vec::new() } else { attr(p, el, "style").map(|t| declarations(&without_comments(t))).unwrap_or_default() };
+        for d in &inline {
+            let w = (d.2, true, (0, 0, 0));
+            if best.get(d.0.as_str()).is_none_or(|b| w >= b.0) {
+                best.insert(&d.0, (w, &d.1));
+            }
+        }
+        best.into_iter().map(|(k, v)| (k.to_string(), if v.1.contains("var(") { self.computed(p, el, k).unwrap_or_default() } else if k.starts_with("--") { v.1.to_string() } else { v.1.trim().to_ascii_lowercase() })).collect()
+    }
+
     pub fn computed<P: Pagina>(&mut self, p: &P, el: Node, property: &str) -> Option<String> {
         let mut root = el;
         while let Some(up) = p.parent(root) {
@@ -284,7 +392,7 @@ fn value(property: &str, v: &str) -> String {
 }
 
 /// Without any rule: the first values, and what the browser's own sheet says of `display`.
-fn initial<P: Pagina>(p: &P, el: Node, property: &str) -> Option<String> {
+pub(crate) fn initial<P: Pagina>(p: &P, el: Node, property: &str) -> Option<String> {
     let name = p.local_name(el);
     Some(
         match property {

@@ -46,6 +46,7 @@ function setPolicies(d, list) {
   if (!X.policed) { X.policed = true; hPoliced(); }
   const w = d.view;
   if (w && !S(w).dead) newRealm.guard(w, S(w).api.mayCompile);
+  if (wantsTrust(d)) trustWanted();
 }
 /** A copy, for a page without an address of its own ("clone a policy container"). */
 const copyPolicies = (d) => (d?.csp ? d.csp.slice() : undefined);
@@ -186,7 +187,7 @@ function compileStops(source, wasm = false) {
   for (const x of d.csp) {
     const list = x.dirs['script-src'] ?? x.dirs['default-src'];
     if (list === undefined) continue;
-    if (wasm && keyword(list, "'wasm-unsafe-eval'")) continue;
+    if ((wasm && keyword(list, "'wasm-unsafe-eval'")) || (!wasm && keyword(list, "'trusted-types-eval'") && wantsTrust(d, false))) continue;
     const hashes = wasm ? [] : list.map((y) => /^'eval-sha(256|384|512)-([A-Za-z0-9+/_-]+={0,2})'$/i.exec(y)).filter(Boolean);
     if (hashes.length ? hashes.some((h) => sumOf(source, h[1]) === plainBase64(h[2])) : keyword(list, "'unsafe-eval'")) continue;
     violated(d, x, 'script-src', list, wasm ? 'wasm-eval' : 'eval', null, wasm ? '' : source);
@@ -195,9 +196,12 @@ function compileStops(source, wasm = false) {
   return stop;
 }
 /** The engine asks before `eval` and `new Function` (not for the prelude's own work: `X.compiling`). */
-function mayCompile(source, kind) {
+function mayCompile(source, kind = 'eval', body = undefined, ...given) {
   if (kind === 'wasm') { if (compileStops('', true)) throw new WebAssembly.CompileError('The policy of this page does not let a module of WebAssembly run (wasm-unsafe-eval)'); return; }
-  if (!X.compiling && compileStops(source)) throw new EvalError('The policy of this page does not let a text become a program (unsafe-eval)');
+  if (kind === 'code') return isTrusted(source, 'TrustedScript') ? S(source).data : undefined;
+  if (X.compiling) return;
+  if (X.trusting) compileTrust(source, kind, body, given);
+  if (compileStops(source)) throw new EvalError('The policy of this page does not let a text become a program (unsafe-eval)');
 }
 
 /** May the page go to `u`: for `javascript:` addresses, and for forms (`form`). `d` = the document that asks; `el` = the frame. */
@@ -330,11 +334,11 @@ function reportUrl(u) {
   return p[HREF].replace(/^ws/, 'http').replace(/#.*$/s, '').replace(/^([a-z]+:\/\/)[^/@]*@/, '$1');
 }
 /** Policy `x` of document `d` was broken. `what` = 'inline', 'eval' or an address. */
-function violated(d, x, name, list, what, el = null, source = '') {
+function violated(d, x, name, list, what, el = null, source = '', shown = undefined) {
   const at = newRealm.where(undefined, true) ?? (what === 'inline' && el && el.local === 'script' && el.byParser && name === 'script-src-elem' ? `${hScriptLine(el.id)} 1 ${d.url}` : undefined), [, line, column, file] = /^(\d+) (\d+) (.*)$/s.exec(at ?? '') ?? [null, 0, 0, ''];
   const v = {
-    documentURI: reportUrl(d.url), referrer: d.referrer ?? (d.id === 0 ? hReferrer() : ''), blockedURI: what === 'inline' || what === 'eval' ? what : reportUrl(what), violatedDirective: name, effectiveDirective: name, originalPolicy: x.text,
-    sourceFile: file === '' ? '' : reportUrl(file), sample: keyword(list, "'report-sample'") ? [...source.slice(0, 80)].slice(0, 40).join('') : '', disposition: x.report ? 'report' : 'enforce', statusCode: d.status ?? (/^https?:/.test(d.url) ? 200 : 0), lineNumber: +line, columnNumber: +column,
+    documentURI: reportUrl(d.url), referrer: d.referrer ?? (d.id === 0 ? hReferrer() : ''), blockedURI: what === 'inline' || what === 'eval' || what.startsWith('trusted-types-') ? what : reportUrl(what), violatedDirective: name, effectiveDirective: name, originalPolicy: x.text,
+    sourceFile: file === '' ? '' : reportUrl(file), sample: shown ?? (keyword(list, "'report-sample'") ? [...source.slice(0, 80)].slice(0, 40).join('') : ''), disposition: x.report ? 'report' : 'enforce', statusCode: d.status ?? (/^https?:/.test(d.url) ? 200 : 0), lineNumber: +line, columnNumber: +column,
   };
   hLog(`CSP${x.report ? ' (report only)' : ''}: ${name}: ${v.blockedURI}`);
   const w = d.view;

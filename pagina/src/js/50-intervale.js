@@ -50,10 +50,12 @@ function boundary(node, offset) {
 function setStart(r, n, i) {
   if (hRootOf(n) !== hRootOf(r.sc) || comparePoints(n, i, r.ec, r.eo) === 1) { r.ec = n; r.eo = i; }
   r.sc = n; r.so = i;
+  if (selectionState.now && S(selectionState.now) === r) selectionMoved();
 }
 function setEnd(r, n, i) {
   if (hRootOf(n) !== hRootOf(r.sc) || comparePoints(n, i, r.sc, r.so) === -1) { r.sc = n; r.so = i; }
   r.ec = n; r.eo = i;
+  if (selectionState.now && S(selectionState.now) === r) selectionMoved();
 }
 function parentPoint(node, after) {
   const n = nodeArg(node), p = n.k === ATTRIBUTE ? null : hParent(n.id);
@@ -149,11 +151,9 @@ class Range extends AbstractRange {
     const n = e === null ? null : hName(e);
     if (e === null || (n[0] === HTML && n[2] === 'html' && hIsHtml(hOwner(e)))) e = hCreate(hOwner(r.sc), ELEMENT, HTML, '', 'body');
     const f = parseFragment(S(wrap(e)), t);
-    for (const id of hElements(f.id)) if (hName(id)[2] === 'script') S(wrap(id)).started = false;
+    for (const id of hElements(f.id)) if (hName(id)[2] === 'script') { const x = S(wrap(id)); x.started = false; if (X.trusting) x.trustedText = childText(x); }
     return f.self;
   }
-  getBoundingClientRect() { R(this); return new DOMRect(0, 0, 0, 0); }
-  getClientRects() { R(this); const l = []; l.item = (i) => l[i] ?? null; return l; }
 }
 idl(Range, { constants: { START_TO_START: 0, START_TO_END: 1, END_TO_END: 2, END_TO_START: 3 } });
 
@@ -252,7 +252,16 @@ class Selection {
   setPosition(node, offset = 0) { this.collapse(node, offset); }
   collapseToStart() { const s = S(this); if (!s.range) fail('InvalidStateError', 'Nothing is selected'); this.collapse(s.range.startContainer, s.range.startOffset); }
   collapseToEnd() { const s = S(this); if (!s.range) fail('InvalidStateError', 'Nothing is selected'); this.collapse(s.range.endContainer, s.range.endOffset); }
-  extend(node, offset = 0) { if (arguments.length < 1) few(1, arguments.length); const s = S(this); if (!s.range) fail('InvalidStateError', 'Nothing is selected'); this.setBaseAndExtent(this.anchorNode, this.anchorOffset, node, offset); }
+  extend(node, offset = 0) { if (arguments.length < 1) few(1, arguments.length); const s = S(this), n = nodeArg(node); if (shadowRootState(n).self !== document) return; if (!s.range) fail('InvalidStateError', 'Nothing is selected'); this.setBaseAndExtent(this.anchorNode, this.anchorOffset, node, offset); }
+  /** The ends of the selection, as deep as the shadow trees given allow. */
+  getComposedRanges(options = undefined) {
+    const r = S(this).range, roots = [...(options?.shadowRoots ?? [])];
+    for (const x of roots) if (!branded(x) || !S(x).host) throw new TypeError('not a ShadowRoot');
+    if (!r) return [];
+    const q = R(r), out = (id, i, end) => { for (;;) { const root = S(wrap(hRootOf(id))); if (!root.host || roots.some((x) => includesShadow(root, S(x)) || x === root.self)) return [id, i]; const h = S(root.host).id; id = hParent(h); i = hIndex(h) + (end ? 1 : 0); } };
+    const [a, i] = out(q.sc, q.so, false), [b, j] = out(q.ec, q.eo, true);
+    return [new StaticRange({ startContainer: wrap(a), startOffset: i, endContainer: wrap(b), endOffset: j })];
+  }
   setBaseAndExtent(a, i, b, j) {
     if (arguments.length < 4) few(4, arguments.length);
     const s = S(this), [x, p] = boundary(a, i), [y, q] = boundary(b, j);
@@ -263,7 +272,24 @@ class Selection {
   selectAllChildren(node) { if (arguments.length < 1) few(1, arguments.length); const n = nodeArg(node); if (n.k === DOCTYPE) fail('InvalidNodeTypeError'); this.setBaseAndExtent(node, 0, node, hChildCount(n.id)); }
   deleteFromDocument() { const r = S(this).range; if (r) r.deleteContents(); }
   containsNode(node, partial = false) { if (arguments.length < 1) few(1, arguments.length); const r = S(this).range, n = nodeArg(node); if (!r) return false; return partial ? r.intersectsNode(node) : contained(R(r), n.id); }
-  toString() { const r = S(this).range; return r ? r.toString() : ''; }
+  toString() { const r = S(this).range, f = S(document).active; if (f && connected(f) && (f.local === 'textarea' || f.local === 'input') && f.ns === HTML && selects(f)) { const [a, b] = selectionOf(f); if (a !== b) return f.self.value.slice(a, b); } return r ? r.toString() : ''; }
 }
 idl(Selection);
-const selection = brand(oCreate(Selection.prototype), { range: null, backward: false });
+/** The selection of this page; `selectionchange` comes in a task, once for several changes. */
+const selectionState = {
+  now: null, backward: false, told: false,
+  get range() { return this.now; },
+  set range(r) {
+    const a = this.now && S(this.now), b = r && S(r);
+    this.now = r;
+    if (a === b || (a && b && a.sc === b.sc && a.so === b.so && a.ec === b.ec && a.eo === b.eo)) return;
+    selectionMoved();
+  },
+};
+function selectionMoved() {
+  const s = selectionState;
+  if (s.told) return;
+  s.told = true;
+  addTimer(() => { s.told = false; const d = S(document); if (d.view) dispatch(d, document, makeEvent(Event, 'selectionchange', {})); }, 0, false, []);
+}
+const selection = brand(oCreate(Selection.prototype), selectionState);

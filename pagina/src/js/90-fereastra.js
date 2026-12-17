@@ -61,6 +61,7 @@ const pageTimer = (id) => { timers.get(id).page = true; return id; };
 const handlerArg = (f) => (typeof f === 'function' ? f : str(f));
 /** May this text be run later (`setTimeout('…')`)? */
 const laterStops = (f) => X.policed && typeof f !== 'function' && compileStops(str(f));
+const laterText = (f, k) => (X.trusting && typeof f !== 'function' ? compliant('TrustedScript', f, `${frame?.worker ? 'WorkerGlobalScope' : 'Window'} ${k}`) : f);
 /** Timers belong to the window they are called on, which may be another one than that of the function. */
 const timerWindow = (o) => { if (!X.framed || o === undefined || o === null || o === win || !branded(o)) return null; const w = X.windows.find((x) => x === o || S(x).outer === o); return w && w !== win && reaches(S(document), S(S(w).api.document)) ? w : null; };
 function nextTimer() {
@@ -71,6 +72,11 @@ function nextTimer() {
     unplanTimer();
   }
   return null;
+}
+/** Runs `f` when the next frame is drawn, ahead of the callbacks of `requestAnimationFrame`. */
+function beforeFrame(f) {
+  const now = hNow(), at = Math.round((Math.floor(now / 16) + 1) * 16) - 0.5, id = addTimer(() => { X.early = at - 0.25; try { f(); } finally { X.early = undefined; } }, at - now, false, []), t = timers.get(id);
+  if (t) { t.at = at; planTimer(at, t); }
 }
 function runTimer() {
   const t = nextTimer(), now = hNow();
@@ -170,7 +176,7 @@ function newStorage(kind) {
 const storageOf = (kind) => (kind === 'local' ? (localStore ??= newStorage(kind)) : (sessionStore ??= newStorage(kind)));
 let localStore = null, sessionStore = null;
 const cookieText = () => hCookies(S(document).url, cookieSideOf(S(document)));
-const setCookie = (text) => { hSetCookie(S(document).url, text, cookieSideOf(S(document))); };
+const setCookie = (text) => { hSetCookie(S(document).url, text, cookieSideOf(S(document))); for (const w of X.windows) if (!S(w).dead) S(w).api.cookiesMoved?.(); };
 
 // ---- location, history, navigator, screen
 
@@ -221,7 +227,7 @@ class Location {
   }
   assign(u) { placeOf(this); if (arguments.length < 1) few(1, arguments.length); navigate(str(u), early()); }
   replace(u) { placeOf(this); if (arguments.length < 1) few(1, arguments.length); navigate(str(u), true); }
-  reload() { placeOf(this); if (S(win).dead) return; const f = tabHolder(win); if (f !== X.tab) goFrame(f, S(document).url, false, { by: S(document), reload: true }); else hNavigate(S(document).url.split('#')[0], 'GET', null, '', true, false, userActive(), null); }
+  reload() { placeOf(this); reloadPage(); }
   toString() { placeOf(this); return S(document).url; }
 }
 idl(Location);
@@ -288,12 +294,14 @@ function navigate(v, replace = false, how = undefined) {
   const doc = S(document), old = doc.url;
   let u = docResolve(usv(v), S(S(entryWindow()).api.document));
   if (u === null) fail('SyntaxError', `'${v}' is not a valid address`);
-  if (u.includes('#') && u.split('#')[0] === old.split('#')[0]) { toFragment(u, replace || u === old); return; }
+  if (u.includes('#') && u.split('#')[0] === old.split('#')[0]) { toFragment(u, (replace || u === old) && !how?.push, how); return; }
   if (tabHolder(win) !== X.tab) { goFrame(tabHolder(win), u, false, { by: S(S(caller()).api.document), ...how, replace: replace || how?.replace }); return; }
   const by = how?.by ?? S(S(caller()).api.document);
+  if (X.trusting && u.startsWith('javascript:') && (u = trustedGoing(by, u)) === null) return;
   if (X.policed && goingStops(by, u)) return;
   if (u.startsWith('javascript:')) { runScriptUrl(u); return; }
   // (A page that wants https has it for its own site and for its forms.)
+  if (S(win).nav && !S(win).nav.goingTo({ type: (replace || (u === old && !how?.form)) && !how?.push ? 'replace' : 'push', url: u, user: how?.user && !!X.trustedClick, source: sourceFor(how, doc), form: fieldsFor(how) })) return;
   if (X.policed && u.startsWith('http:') && upgrades(by)) { const p = hUrlParse(u, null); if (how?.form || p[HOSTNAME] === hUrlParse(by.url, null)?.[HOSTNAME]) u = toHttps(p); }
   hNavigate(u, 'GET', null, '', replace || doc.readyState !== 'complete', false, userActive(), null, ...comesFrom(by, how?.policy, u));
 }
@@ -304,12 +312,18 @@ function runScriptUrl(u) {
   try { code = decodeURIComponent(u.slice(11)); } catch { code = u.slice(11); }
   addTimer(() => S(win).api.run(code), 0, false, []);
 }
-function toFragment(u, replace) {
-  const doc = S(document), old = doc.url;
+function toFragment(u, replace, how = undefined) {
+  const doc = S(document), old = doc.url, holder = tabHolder(win), before = holder.entry, { nav } = S(win);
+  if (nav && !nav.goingTo({ type: replace ? 'replace' : 'push', url: u, same: true, state: before.navState, user: how?.user && !!X.trustedClick, source: sourceFor(how, doc) })) return;
+  const from = nav ? nav.objOf(before) : null;
   S(history).state = null;
   doc.url = u;
-  record(tabHolder(win), replace || !!S(win).initial, u, doc.id);
-  findTarget(doc);
+  before.place = placeNow();
+  const e = record(holder, replace || !!S(win).initial, u, doc.id, { navState: before.navState });
+  if (replace) e.key = before.key;
+  if (nav) { nav.entered(replace ? 'replace' : 'push', from); if (S(win).dead || holder.entry !== e) return; }
+  revealFor(doc);
+  showTarget(doc);
   // (An entry that is new for the document is told, even if only the fragment is new; HTML 7.4.6.2.)
   dispatch(S(win), win, makeEvent(win.PopStateEvent, 'popstate', { state: null }));
   if (S(win).dead) return;
@@ -321,8 +335,8 @@ function followLink(a) {
   if (!v || S(v).dead || url === null) return;
   const u = docResolve(url, d), download = hAttr(s.id, 'download');
   if (u === null) return;
-  if (download !== null) { hNavigate(u, 'GET', null, '', false, false, userActive(), download); return; }
-  goTo(v, hAttr(s.id, 'target') ?? '', u, (w) => S(w).api.navigate(u, false, { by: d, policy: linkPolicy(s), user: userActive() }), { linked: linkedBy(s), policy: linkPolicy(s) });
+  if (download !== null) { const n = S(v).nav; if (n && !n.goingTo({ type: 'push', url: u, user: !!X.trustedClick, source: s.self, download })) return; hNavigate(u, 'GET', null, '', false, false, userActive(), download); return; }
+  goTo(v, hAttr(s.id, 'target') ?? '', u, (w) => S(w).api.navigate(u, false, { by: d, policy: linkPolicy(s), user: userActive(), source: s.self }), { linked: linkedBy(s), policy: linkPolicy(s) });
 }
 /** The referrer policy a link asks for. */
 function linkPolicy(s) { if (hTokens(lower(hAttr(s.id, 'rel') ?? '')).includes('noreferrer')) return 'no-referrer'; const p = lower(hAttr(s.id, 'referrerpolicy') ?? ''); return REFERRER_POLICIES.has(p) ? p : ''; }
@@ -414,19 +428,29 @@ function changeEntry(h, state, url, replace) {
     if (p === null || [PROTOCOL, USERNAME, PASSWORD, HOST].some((i) => p[i] !== q[i]) || (!/^(https?|file):$/.test(p[PROTOCOL]) && p[HREF].split('#')[0] !== q[HREF].split('#')[0]) || (p[PROTOCOL] === 'file:' && p[PATHNAME] !== q[PATHNAME])) fail('SecurityError', 'The address belongs to another site');
     u = p[HREF];
   }
+  const s = tabHolder(win), { nav } = S(win), old = s.entry;
+  if (nav && !nav.goingTo({ type: replace ? 'replace' : 'push', url: u, same: true, classic: { state: data }, state: replace ? old.navState : undefined })) return;
+  const from = nav ? nav.objOf(old) : null;
   h.state = data;
+  doc.cookieUrl ??= doc.url;
   doc.url = u;
-  const s = tabHolder(win);
+  old.place = placeNow();
   // (Nothing is added to the first empty page of a window.)
-  record(s, replace || !!S(win).initial, u, doc.id, { state: data, nested: null });
+  replace ||= !!S(win).initial;
+  const e = record(s, replace, u, doc.id, { state: data, nested: null, navState: replace ? old.navState : undefined });
+  if (replace) e.key = old.key;
+  if (nav) nav.entered(replace ? 'replace' : 'push', from);
 }
 function traverse(d) { if (tabHolder(win)?.leaving) return; addTimer(() => { if (S(win).dead || tabHolder(win).going?.entry) return; const t = tabOf(win); if (!moveBy(t, d) && !t.tab) hHistoryGo(d); }, 0, false, []); }
 /** The history has gone from an entry of this document (`from`) to another one. */
-function movedTo(e, from) {
-  const doc = S(document);
+function movedTo(e, from, turn = undefined) {
+  const doc = S(document), { nav } = S(win);
+  from.place = turn?.place ?? placeNow();
   doc.url = e.url;
   const state = S(history).state = structuredClone(e.state);
   findTarget(doc);
+  if (nav) { nav.entered('traverse', nav.objOf(from)); if (S(win).dead) return; }
+  if (!turn || turn.state === 'none') backToPlace(e.place);
   dispatch(S(win), win, makeEvent(win.PopStateEvent, 'popstate', { state }));
   if (!S(win).dead && from.url.split('#')[0] === e.url.split('#')[0] && from.url !== e.url) dispatch(S(win), win, makeEvent(HashChangeEvent, 'hashchange', { oldURL: from.url, newURL: e.url }));
 }
@@ -523,23 +547,25 @@ oSetProto(win, Window.prototype);
 brand(win, {
   listeners: null, self: win, event: undefined, dead: false, frame: frame?.element ?? null, tab: frame ? frame.tab ?? null : (X.tab = { tab: 0, frame: win, targetName: '', group: 0, opener: null }), worker: frame?.worker ?? null, parent: frame?.parent ?? null, ending: new Set(), registry: globalRegistry,
   api: {
+    transfer: (...a) => newTransfer(...a),
     state: pageState, report: (e, at) => reportException(e, win, at), Function, now: performanceNow, timing: (t) => addTiming(t), begins: (t, began, type) => pageBegins(t, began, type), came: (size, waits) => pageCame(size, waits), time: (name, at) => { if (at !== undefined) pageTimes()[name] = Math.max(0, at - startTime); else pageTime(name); },
     /** A script of the page, as text: where it comes from (else this page), its line there. */
     run(text, from = S(document).url, line = 1, tag = 0) { const r = X.running; X.running = win; X.depth++; try { newRealm.script(text, win, from, line, tag); } catch (x) { reportException(x); } finally { X.running = r; } cleanUp(); },
     evaluate(text) { const r = X.running; X.running = win; X.compiling = true; try { return runText(text); } catch (x) { reportException(x); } finally { X.running = r; X.compiling = false; } },
-    mayCompile, violation: tellViolation, painted: paintEntry,
+    mayCompile, byDefault, installTrust, violation: tellViolation, painted: paintEntry, reportOf: newReport, later: (f) => addTimer(f, 0, false, []), beforeFrame, permissionsChanged, viewSize: () => hViewport(), pageKey: () => pageKey(),
     event: (name, type, init) => makeEvent(win[name], type, init),
     get document() { return document; },
     /** A "secure context": brought safely, like all the pages around it. A page without an address of its own is like the one that made it. */
     secure() { const d = S(document); if (d.maker?.view && !S(d.maker.view).dead) return S(d.maker.view).api.secure(); if (frame?.worker && d.url.startsWith('data:')) return frame.secure; const u = /^(?:about|data|blob):/.test(d.url) ? (d.fallbackBase?.startsWith('data:') ? originOf(d) : d.fallbackBase ?? originOf(d)) : d.url; if (d.url.startsWith('about:') && frame?.parent && !S(frame.parent).dead) return S(frame.parent).api.secure(); return /^(?:https|file):|^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)/.test(u) && (!frame?.parent || frame.worker || S(frame.parent).dead || S(frame.parent).api.secure()); },
-    storage: storageOf, sendLater: () => sendLater(win), onlySecure: () => onlySecure(), navigate, moved: movedTo, toFragment, remember: (state) => { S(history).state = structuredClone(state); },
+    storage: storageOf, sendLater: () => sendLater(win), onlySecure: () => onlySecure(), navigate, placeNow: () => placeNow(), moved: movedTo, toFragment, remember: (state) => { S(history).state = structuredClone(state); },
     open(id, url, contentType) { X.makers.set(id, makeWrapper); document = wrap(id); const s = S(document); s.url = url; s.view = win; s.readyState = 'loading'; s.contentType = contentType; S(history).state = null; onlySecure(); return win; },
   },
 });
-if (!frame) { const t = S(win).tab; t.at = 0; t.hist = [(t.entry = newEntry(0, S(document).url, S(document).id))]; } else if (frame.url.startsWith('about:blank')) S(document).whole = true;
+if (!frame) { const t = S(win).tab; t.at = 0; t.hist = [(t.entry = newEntry(0, S(document).url, S(document).id))]; S(document).activation = { from: null, entry: t.entry, type: 'push' }; } else if (frame.url.startsWith('about:blank')) S(document).whole = true;
 /** What is only for pages brought safely. */
 function onlySecure() { if (frame?.worker) return; if (S(win).api.secure()) oDefine(win, 'fetchLater', { value: fetchLater, writable: true, enumerable: true, configurable: true }); else if (S(document).url.startsWith('about:')) oDefine(win, 'fetchLater', { get: () => (S(win).api.secure() ? fetchLater : undefined), enumerable: true, configurable: true }); else delete win.fetchLater; }
 if (!frame?.worker) X.windows.push(win);
+if (frame?.element && !frame.worker) watchOwnSize();
 onlySecure();
 S(win).ending.add(() => { X.resized = X.resized.filter((f) => f !== resized); });
 if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackBase = frame.base; s.origin = frame.origin; s.contentType = frame.contentType; if (frame.loading) s.readyState = 'loading'; }
@@ -553,28 +579,30 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
   const frames = new Map();
   let lastFrame = 0;
   const functions = {
-    setTimeout(f, ms = 0, ...args) { if (arguments.length < 1) few(1, arguments.length); const other = timerWindow(this); if (other) return S(other).api.setTimeout(f, ms, ...args); if (laterStops(f)) return 0; return pageTimer(addTimer(handlerArg(f), ms | 0, false, args, X.nesting)); },
-    setInterval(f, ms = 0, ...args) { if (arguments.length < 1) few(1, arguments.length); const other = timerWindow(this); if (other) return S(other).api.setInterval(f, ms, ...args); if (laterStops(f)) return 0; return pageTimer(addTimer(handlerArg(f), ms | 0, true, args, X.nesting)); },
+    setTimeout(f, ms = 0, ...args) { if (arguments.length < 1) few(1, arguments.length); const other = timerWindow(this); if (other) return S(other).api.setTimeout(f, ms, ...args); f = laterText(f, 'setTimeout'); if (laterStops(f)) return 0; return pageTimer(addTimer(handlerArg(f), ms | 0, false, args, X.nesting)); },
+    setInterval(f, ms = 0, ...args) { if (arguments.length < 1) few(1, arguments.length); const other = timerWindow(this); if (other) return S(other).api.setInterval(f, ms, ...args); f = laterText(f, 'setInterval'); if (laterStops(f)) return 0; return pageTimer(addTimer(handlerArg(f), ms | 0, true, args, X.nesting)); },
     clearTimeout(id = 0) { timers.delete(id | 0); },
     clearInterval(id = 0) { timers.delete(id | 0); },
     requestAnimationFrame(f) { if (arguments.length < 1) few(1, arguments.length); if (typeof f !== 'function') throw new TypeError('not a function'); 
       // The next time the screen is drawn (every 16 ms).
-      const now = hNow(), id = pageTimer(addTimer(f, (Math.floor(now / 16) + 1) * 16 - now, false, [])), t = timers.get(id), n = ++lastFrame;
-      t.at = Math.round(t.at); t.frame = true; planTimer(t.at, t);
+      // (Asked for by the events that come just before a frame: in that one.)
+      const now = hNow(), id = pageTimer(addTimer(f, X.early === undefined ? (Math.floor(now / 16) + 1) * 16 - now : 0, false, [])), t = timers.get(id), n = ++lastFrame;
+      t.at = X.early ?? Math.round(t.at); t.frame = true; planTimer(t.at, t);
       frames.set(n, id);
+      lookSoon();
       if (frames.size > 100) for (const [k, v] of frames) if (!timers.has(v)) frames.delete(k);
       return n;
     },
     cancelAnimationFrame(n) { timers.delete(frames.get(n | 0)); frames.delete(n | 0); },
-    requestIdleCallback(f) { if (arguments.length < 1) few(1, arguments.length); return pageTimer(addTimer(() => f({ didTimeout: false, timeRemaining: () => 10 }), 1, false, [])); },
-    cancelIdleCallback(id) { timers.delete(id | 0); },
+    requestIdleCallback(callback, options = undefined) { if (arguments.length < 1) few(1, arguments.length); if (typeof callback !== 'function') throw new TypeError('not a function'); const { timeout } = dict(options); return S(win).dead ? 0 : askIdle(callback, timeout === undefined ? 0 : timeout >>> 0); },
+    cancelIdleCallback(handle) { if (arguments.length < 1) few(1, arguments.length); quiet_.delete(handle >>> 0); },
     queueMicrotask(f) { if (arguments.length < 1) few(1, arguments.length); if (typeof f !== 'function') throw new TypeError('not a function'); microtask(() => { try { f(); } catch (x) { reportException(x, homeOf(f)); } }); },
     reportError(e) { if (arguments.length < 1) few(1, arguments.length); reportException(e, win, newRealm.where(e, true)); },
     getComputedStyle(el) { if (arguments.length < 1) few(1, arguments.length); const s = E(el); if (!computed.has(s)) computed.set(s, styleObject({ computed: s })); return computed.get(s); },
     getSelection() { return selection; },
     matchMedia,
     alert(t) { hLog(`[alert] ${t === undefined ? '' : str(t)}`); }, confirm() { return false; }, prompt() { return null; },
-    scroll(x, y) { scrollPage(x, y, false); }, scrollTo(x, y) { scrollPage(x, y, false); }, scrollBy(x, y) { scrollPage(x, y, true); },
+    scroll(...a) { return scrollPage(a, false); }, scrollTo(...a) { return scrollPage(a, false); }, scrollBy(...a) { return scrollPage(a, true); },
     focus() {}, blur() {}, close() { const t = S(win).tab; if (t && t.tab) closeTab(t); }, stop() { if (!S(win).dead) stopLoading(win); }, print() {}, moveTo() {}, moveBy() {}, resizeTo() {}, resizeBy() {},
     open(url = '', target = '_blank', features = '') { return openWindow(usv(url), str(target), strNullEmpty(features)); },
     postMessage(message, target, transfer) {
@@ -604,12 +632,7 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
       return out;
     },
   };
-  const scrollPage = (x, y, by) => {
-    const [a, b] = hScroll(null);
-    let [l, t] = typeof x === 'object' && x !== null ? [x.left, x.top] : [x, y];
-    l = l === undefined ? (by ? 0 : a) : +l || 0; t = t === undefined ? (by ? 0 : b) : +t || 0;
-    scrollBox(null, by ? a + l : l, by ? b + t : t);
-  };
+  const scrollPage = (a, by) => promised(() => scrollTo_(pageKey(), scrollArgs(a), by, () => { const r = document.documentElement; return r ? hStyle(S(r).id, 'scroll-behavior') : null; }));
   for (const k in functions) oDefine(win, k, { value: functions[k], writable: true, enumerable: true, configurable: true });
   // What this window is for scripts (`S(win).outer`).
   let me = win;
@@ -623,7 +646,7 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
   const replaceable = {
     self: () => me, parent: () => (frame?.parent ? windowSeenBy(S(document), frame.parent) : me), frames: () => me, length: () => childFrames(S(document)).length, event: () => S(win).event, performance: () => performance, screen: () => screen, visualViewport: () => visualViewport, scheduler: () => scheduler,
     innerWidth: () => size(0), innerHeight: () => size(1), outerWidth: () => size(0), outerHeight: () => size(1), devicePixelRatio: () => 1,
-    scrollX: () => hScroll(null)[0], scrollY: () => hScroll(null)[1], pageXOffset: () => hScroll(null)[0], pageYOffset: () => hScroll(null)[1], screenX: () => place(2), screenY: () => place(3),
+    scrollX: () => hScroll(pageKey())[0], scrollY: () => hScroll(pageKey())[1], pageXOffset: () => hScroll(pageKey())[0], pageYOffset: () => hScroll(pageKey())[1], screenX: () => place(2), screenY: () => place(3),
     screenLeft: () => place(2), screenTop: () => place(3), locationbar: bar('location'), menubar: bar('menu'), personalbar: bar('personal'), scrollbars: bar('scroll'), statusbar: bar('status'), toolbar: bar('tool'), origin: () => originText(S(document)), clientInformation: () => navigator,
   };
   for (const k in replaceable) {
@@ -657,7 +680,7 @@ constructorFor('Option', ([text = '', value, defaultSelected = false, selected =
   if (text !== '') e.appendChild(document.createTextNode(text));
   if (value !== undefined) e.setAttribute('value', value);
   if (defaultSelected) e.setAttribute('selected', '');
-  e.selected = selected;
+  S(e).selected = !!selected;
   return e;
 }, 'option');
 
@@ -706,6 +729,15 @@ function findTarget(d) {
     if (!e) try { e = firstById(d, decodeURIComponent(m[1])); } catch { /* not an encoded name */ }
   }
   hTarget(d.id, e ? S(e).id : null);
+  return e;
+}
+/** "Scroll to the fragment": the place that the address names comes into view. */
+function showTarget(d) {
+  const e = findTarget(d), m = /#(.*)$/.exec(d.url);
+  if (e) d.hadTarget = true;
+  if (!m || !laidOut()) return;
+  if (e) bringIntoView(S(e), { behavior: 'auto', block: 'start', container: 'all', inline: 'nearest' });
+  else if (m[1] === '' || lower(m[1]) === 'top') { const r = d.self.documentElement; scrollTo_(pageKey(), { left: 0, top: 0 }, false, () => (r ? hStyle(S(r).id, 'scroll-behavior') : null)); }
 }
 /** `Refresh: 5; url=…`, as a header or a `<meta>`: the page goes there by itself. */
 function planRefresh(d) {
@@ -727,6 +759,7 @@ function planRefresh(d) {
 /** `window.stop()` */
 function stopLoading(w) {
   const h = tabHolder(w), d = S(S(w).api.document);
+  S(w).nav?.giveUp();
   if (h.going) { X.frames.delete(h.going.id); h.going.stop?.(); h.going = null; }
   // What has come of the page is all of it.
   if (d.feed && !d.feed.over) { d.feed.drop(); hGotEnd(d.feed.id); d.feed = undefined; }
@@ -738,13 +771,14 @@ function pageState(id, state) {
   X.version++;
   if (state === 'interactive') {
     bringFonts(d);
-    findTarget(d);
+    if (d.restored) findTarget(d); else showTarget(d);
     const time = (name) => { if (w && !S(w).dead) S(w).api.time(name); };
     time('domInteractive');
     d.readyState = 'interactive';
     fireOn(d.self, 'readystatechange');
   } else if (state === 'loaded') {
     if (w && !S(w).dead) S(w).api.time('domContentLoadedEventStart');
+    if (hByTags(d.id, 'input select textarea').length) { X.validTold = true; freshFields(d, ':valid'); }
     fireOn(d.self, 'DOMContentLoaded', { bubbles: true });
     if (w && !S(w).dead) S(w).api.time('domContentLoadedEventEnd');
     if (w && !S(w).dead) addTimer(() => firstFocus(d), 0, false, []);
@@ -788,6 +822,8 @@ if (!frame) {
       if (/^https?:/.test(url) && hAttr(id, 'crossorigin') === null && originOf({ url }) !== originOf(d)) X.muted.add(url); else X.muted.delete(url);
     }
     const r = { d, before: d.currentScript, keeps: module || external, parser };
+    // (Those who want the focus are known in the order in which they came, whatever the script does.)
+    if (!X.autoSeen && d.readyState === 'loading' && hQuery(d.id, '[autofocus]', true).length) { X.autoSeen = true; autoArrived([d.id]); }
     d.currentScript = module || rootState(s).host ? null : s.self;
     d.writePoint = null;
     if (r.keeps) d.ignoreWrites = (d.ignoreWrites ?? 0) + 1;
@@ -847,6 +883,7 @@ if (!frame) {
   on('loadSoon', (id) => { addTimer(() => hDue(id), 0, false, []); });
   on('resized', () => { for (const f of [...X.resized]) f(); });
   on('scrolled', (id) => scrolled(id));
+  on('permissions', () => { const tell = (w) => { S(w).api.permissionsChanged(); for (const s of S(w).workers ?? []) if (s.w) tell(s.w); }; X.windows.forEach(tell); });
   on('frameOpen', openFrame);
   on('frameLoaded', frameLoaded);
   on('tabClosed', (id) => { const t = X.tabs.find((x) => x.tab === id); if (t) closeTab(t, true); });
@@ -867,7 +904,7 @@ if (!frame) {
   on('resource', resourceLoaded);
   on('socket', socketEvent);
   on('leave', (now) => {
-    if (now) { dispatch(S(win), win, makeEvent(win.PageTransitionEvent, 'pagehide'), document); dispatch(S(win), win, makeEvent(Event, 'unload'), document); sendLater(win); return true; }
+    if (now) { dispatch(S(win), win, makeEvent(win.PageTransitionEvent, 'pagehide'), document); if (permits(S(document), 'unload')) dispatch(S(win), win, makeEvent(Event, 'unload'), document); sendLater(win); return true; }
     const e = makeEvent(BeforeUnloadEvent, 'beforeunload', { cancelable: true });
     return dispatch(S(win), win, e) && !S(e).answer;
   });

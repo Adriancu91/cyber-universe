@@ -70,7 +70,10 @@ enum Simple {
     PlaceholderShown,
     Defined,
     Focus,
+    FocusVisible,
     FocusWithin,
+    Hover,
+    Active,
     /// One of the words of `Pagina::marks`.
     Mark(String),
     /// `:open`
@@ -81,8 +84,8 @@ enum Simple {
 
 /// Pseudo-classes that depend on the user or the screen: known, not matched from scripts yet.
 const QUIET: &[&str] = &[
-    "hover", "active", "target-within", "visited", "default", "indeterminate",
-    "in-range", "out-of-range", "user-valid", "user-invalid", "autofill", "fullscreen", "picture-in-picture",
+    "target-within", "visited", "default", "indeterminate",
+    "autofill", "picture-in-picture",
     "playing", "paused", "seeking", "buffering", "stalled", "muted", "volume-locked", "current", "past", "future", "host", "before", "after",
     "first-line", "first-letter", "blank", "local-link", "active-view-transition",
 ];
@@ -514,13 +517,16 @@ impl Parser {
             "optional" => Simple::Required(false),
             "placeholder-shown" => Simple::PlaceholderShown,
             "defined" => Simple::Defined,
-            "focus" | "focus-visible" => Simple::Focus,
+            "focus" => Simple::Focus,
+            "focus-visible" => Simple::FocusVisible,
             "focus-within" => Simple::FocusWithin,
+            "hover" => Simple::Hover,
+            "active" => Simple::Active,
             "popover-open" => Simple::Mark("popover-open".into()),
             "modal" => Simple::Mark("modal".into()),
+            "fullscreen" => Simple::Mark("fullscreen".into()),
             "open" => Simple::Open,
-            "valid" => Simple::Mark("valid".into()),
-            "invalid" => Simple::Mark("invalid".into()),
+            "valid" | "invalid" | "in-range" | "out-of-range" | "user-valid" | "user-invalid" => Simple::Mark(n.as_str().into()),
             n if QUIET.contains(&n) || n.starts_with("-webkit-autofill") => Simple::Never,
             _ => return Err(()),
         };
@@ -587,13 +593,18 @@ impl Parser {
 
 // ------------------------------------------------------------------ matching
 
-/// Where the focus is.
+/// Where the focus and the mouse are.
 #[derive(Default)]
 pub struct Focused {
     pub at: Option<Node>,
+    /// It came by the keyboard, or it is written in: `:focus-visible`.
+    pub visible: bool,
     /// The elements whose shadow trees it is in, and whether they hand the focus on (`delegatesFocus`): then they are
     /// `:focus` too.
     pub hosts: Vec<(Node, bool)>,
+    /// The elements under the mouse, and those that were when its button went down.
+    pub over: Vec<Node>,
+    pub pressed: Vec<Node>,
 }
 
 pub struct Ctx {
@@ -966,7 +977,10 @@ impl Simple {
             }
             Simple::Open => p.namespace(el) == HTML_NS && matches!(p.local_name(el), "details" | "dialog") && attr(p, el, "open").is_some(),
             Simple::Defined => !(p.namespace(el) == HTML_NS && (p.local_name(el).contains('-') || attr(p, el, "is").is_some())) || marked(p, el, "defined"),
+            Simple::Hover => cx.focus.over.contains(&el),
+            Simple::Active => cx.focus.pressed.contains(&el),
             Simple::Focus => cx.focus.at == Some(el) || cx.focus.hosts.contains(&(el, true)),
+            Simple::FocusVisible => cx.focus.visible && (cx.focus.at == Some(el) || cx.focus.hosts.contains(&(el, true))),
             Simple::FocusWithin => {
                 cx.focus.at.into_iter().chain(cx.focus.hosts.iter().map(|h| h.0)).any(|x| {
                     let mut n = Some(x);

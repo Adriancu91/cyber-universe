@@ -5873,11 +5873,17 @@ impl Vm {
     /// PerformEval for a direct call: compiles the code in the caller's context and pushes its frame.
     fn direct_eval(&mut self, args: Vec<Value>, flags: u32) -> Res<()> {
         let x = args.into_iter().next().unwrap_or(Value::Undefined);
-        let Value::Str(src) = x else {
-            self.push(x);
-            return Ok(());
+        let (src, given) = match x {
+            Value::Str(s) => (s, Vec::new()),
+            x => match self.code_of(&x)? {
+                Some(s) => (s, alloc::vec![Value::str("eval"), x]),
+                None => {
+                    self.push(x);
+                    return Ok(());
+                }
+            },
         };
-        self.may_compile(&src)?;
+        self.may_compile(&src, &given)?;
         let ctx = crate::parser::EvalCtx {
             strict: flags & 1 != 0,
             new_target: flags & 4 != 0,
@@ -5910,12 +5916,26 @@ impl Vm {
         Ok(())
     }
 
-    /// HostEnsureCanCompileStrings: the prelude may forbid it in this realm (it throws).
-    pub fn may_compile(&mut self, text: &JsStr) -> Res<()> {
+    /// HostEnsureCanCompileStrings: the prelude may forbid it in this realm (it throws). `given` = what it is for ("eval",
+    /// "Function") and the values it was made of, when they are not just the text.
+    pub fn may_compile(&mut self, text: &JsStr, given: &[Value]) -> Res<()> {
         match self.guards.get(&self.global).copied() {
             None => Ok(()),
             Some(None) => self.throw("EvalError", "The page is gone"),
-            Some(Some(f)) => self.call(&Value::Obj(f), Value::Undefined, &[Value::Str(text.clone())]).map(|_| ()),
+            Some(Some(f)) => {
+                let mut args = alloc::vec![Value::Str(text.clone())];
+                args.extend_from_slice(given);
+                self.call(&Value::Obj(f), Value::Undefined, &args).map(|_| ())
+            }
+        }
+    }
+
+    /// HostGetCodeForEval: an object that the host takes for the text of a program (a `TrustedScript`).
+    pub fn code_of(&mut self, x: &Value) -> Res<Option<JsStr>> {
+        let (Value::Obj(_), Some(Some(f))) = (x, self.guards.get(&self.global).copied()) else { return Ok(None) };
+        match self.call(&Value::Obj(f), Value::Undefined, &[x.clone(), Value::str("code")])? {
+            Value::Str(s) => Ok(Some(s)),
+            _ => Ok(None),
         }
     }
 

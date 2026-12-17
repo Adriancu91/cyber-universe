@@ -48,35 +48,61 @@ const VENDOR: &str = r#"
 (function () {
   const I = window.__intrare, d = window.test_driver_internal;
   const tick = () => new Promise((r) => setTimeout(r, 16));
+  // (A real driver is another program: nothing happens inside the call.)
+  const soon = () => new Promise((r) => setTimeout(r, 0));
   const at = (x, y) => document.elementsFromPoint(x, y)[0] || document.documentElement;
+  // Where an element is, in the coordinates of the page's own window: the middle of what is seen of it (WebDriver, "in-view center point").
+  const spot = (el, dx, dy) => {
+    const b = el.getClientRects?.()[0], v = el.ownerDocument.defaultView;
+    if (!b || !v || (b.width === 0 && b.height === 0)) return { x: dx || 1, y: dy || 1, el };
+    const l = Math.max(0, b.left), r = Math.min(v.innerWidth, b.right), t = Math.max(0, b.top), m = Math.min(v.innerHeight, b.bottom);
+    if (r < l || m < t) return { x: dx || 1, y: dy || 1, el };
+    let x = Math.floor((l + r) / 2) + dx, y = Math.floor((t + m) / 2) + dy;
+    const hit = el.ownerDocument.elementFromPoint(x, y), in_ = x >= b.left && x < b.right && y >= b.top && y < b.bottom;
+    const to = hit && (!in_ || el.contains(hit)) ? hit : el;
+    try { for (let w = v; w !== window && w.frameElement; w = w.parent) { const f = w.frameElement, q = f.getBoundingClientRect(); x += q.left + f.clientLeft; y += q.top + f.clientTop; } } catch { /* a frame of another site */ }
+    return { x, y, el: to };
+  };
   const codes = { '\uE007': 'Enter', '\uE006': 'Enter', '\uE004': 'Tab', '\uE003': 'Backspace', '\uE008': 'Shift', '\uE009': 'Control', '\uE00A': 'Alt', '\uE00C': 'Escape', '\uE012': 'ArrowLeft',
     '\uE013': 'ArrowUp', '\uE014': 'ArrowRight', '\uE015': 'ArrowDown', '\uE017': 'Delete', '\uE00D': ' ', '\uE03D': 'Meta' };
   const key = (type, c) => { const k = codes[c] || c; I.key(type, k, k.length === 1 ? (/[a-z]/i.test(k) ? 'Key' + k.toUpperCase() : k === ' ' ? 'Space' : '') : k); };
   d.in_automation = true;
-  d.click = async (el) => { I.mouse('move', el, 1, 1, 0); I.mouse('down', el, 1, 1, 0); I.mouse('up', el, 1, 1, 0); await tick(); };
-  d.send_keys = async (el, keys) => { el.focus(); for (const c of keys) { key('down', c); key('up', c); } await tick(); };
+  d.click = async (el) => { await soon(); const p = spot(el, 0, 0); I.mouse('move', p.el, p.x, p.y, 0); I.mouse('down', p.el, p.x, p.y, 0); I.mouse('up', p.el, p.x, p.y, 0); await tick(); };
+  d.send_keys = async (el, keys) => { await soon(); el.focus(); for (const c of keys) { key('down', c); key('up', c); } await tick(); };
   d.delete_all_cookies = async () => { console.log('@!cookies'); await tick(); };
+  d.set_permission = async (p) => { console.log(`@!permission ${p.descriptor.name} ${p.state}`); await tick(); };
+  // (A part of WebDriver BiDi: the place of the user and what he allows.)
+  d.bidi ??= {};
+  d.bidi.permissions = { set_permission: (p) => d.set_permission(p) };
+  d.bidi.emulation = { set_geolocation_override: async (p) => { const c = p.coordinates; console.log('@!place ' + (c ? [c.latitude, c.longitude, c.accuracy ?? 1, c.altitude, c.altitudeAccuracy, c.heading, c.speed].map((x) => x ?? 'NaN').join(' ') : p.error ? 'nu' : '')); await tick(); } };
   d.get_all_cookies = async () => { console.log('@!jar'); await tick(); return window.__jar; };
   d.get_named_cookie = async (name) => (await d.get_all_cookies()).find((c) => c.name === name) ?? null;
   d.action_sequence = async (sources) => {
+    await soon();
     const n = Math.max(0, ...sources.map((s) => s.actions.length)), state = new Map();
     for (let i = 0; i < n; i++) {
+      let wait = 0;
       for (const s of sources) {
         const a = s.actions[i];
-        if (!a || a.type === 'pause') continue;
+        if (!a || a.type === 'pause') { if (a?.duration > wait) wait = a.duration; continue; }
         if (s.type === 'key') { key(a.type === 'keyDown' ? 'down' : 'up', a.value); continue; }
-        const p = state.get(s.id) || { x: 0, y: 0, el: null, down: false };
+        const p = state.get(s.id) || { x: 0, y: 0, el: null, around: [], down: false };
         state.set(s.id, p);
+        // (What was under it has left the page: what was around it is there now.)
+        if (p.el && !p.el.isConnected) p.el = p.around.find((x) => x.isConnected) || document.documentElement;
         const touch = s.parameters && s.parameters.pointerType === 'touch';
         if (a.type === 'pointerMove' || a.type === 'scroll') {
-          if (a.origin && typeof a.origin === 'object') { p.el = a.origin; p.x = a.x; p.y = a.y; } else if (a.origin === 'pointer') { p.x += a.x; p.y += a.y; } else { p.x = a.x; p.y = a.y; p.el = at(a.x, a.y); }
+          if (a.origin && typeof a.origin === 'object') Object.assign(p, spot(a.origin, a.x, a.y)); else if (a.origin === 'pointer') { p.x += a.x; p.y += a.y; } else { p.x = a.x; p.y = a.y; p.el = at(a.x, a.y); }
+          p.around = []; for (let x = p.el; x; x = x.assignedSlot || x.parentNode || x.host) if (x.nodeType === 1) p.around.push(x);
           if (a.type === 'scroll') I.wheel(p.el, p.x, p.y, a.deltaX, a.deltaY);
           else if (!touch) I.mouse('move', p.el, p.x, p.y, 0);
           else if (p.down) I.touch('move', p.el, p.x, p.y, 0);
         } else if (a.type === 'pointerDown') { p.down = true; if (touch) I.touch('start', p.el, p.x, p.y, 0); else I.mouse('down', p.el, p.x, p.y, a.button); }
         else if (a.type === 'pointerUp') { p.down = false; if (touch) I.touch('end', p.el, p.x, p.y, 0); else I.mouse('up', p.el, p.x, p.y, a.button); }
       }
-      await tick();
+      // A browser looks again at what is under a pointer that stands still.
+      for (const [id, p] of state) if (p.el && !p.el.isConnected && !sources.some((s) => s.id === id && s.parameters?.pointerType === 'touch')) { p.el = p.around.find((x) => x.isConnected) || document.documentElement; I.mouse('stay', p.el, p.x, p.y, 0); }
+      if (wait > 16) await new Promise((r) => setTimeout(r, wait)); else await tick();
     }
   };
   // No layout: the checks of "is it in view" cannot be made.
@@ -508,6 +534,10 @@ fn one(t: &str) {
     tree.world.decode = Some(png::decode);
     tree.world.letters = Some(cyber_pagina::arbore::Letters { add: litere::add, drop: litere::drop, shape: litere::shape });
     tree.world.styled = std::env::var_os("NOSTYLE").is_none();
+    // (The same: `NOLAYOUT=1` measures without it.)
+    // (The window that the WPT programs open.)
+    tree.world.view = Some((800.0, 600.0));
+    tree.world.laid = tree.world.styled && std::env::var_os("NOLAYOUT").is_none();
     tree.world.headers = headers;
     tree.world.encoding = encoding.into();
     tree.world.began = Some(began);
@@ -544,6 +574,22 @@ fn one(t: &str) {
                     let _ = page.run_script(&format!("window.__jar = [{list}];"), "");
                 }
                 None if l == "@!cookies" => with_jar(&mut |j| j.clear()),
+                None if l.starts_with("@!permission ") => {
+                    let mut w = l.split(' ').skip(1);
+                    if let (Some(name), Some(state)) = (w.next(), w.next()) {
+                        page.page_mut().world.permissions.insert(name.into(), ["denied", "prompt", "granted"].iter().position(|x| *x == state).unwrap_or(0) as u8);
+                        page.permissions_changed();
+                    }
+                }
+                None if l.starts_with("@!place") => {
+                    let x: Vec<f64> = l.split(' ').skip(1).filter_map(|x| x.parse().ok()).collect();
+                    page.page_mut().world.place = match x[..] {
+                        [latitude, longitude, accuracy, altitude, altitude_accuracy, heading, speed] => cyber_pagina::Whereabouts::At(cyber_pagina::Place { latitude, longitude, accuracy, altitude, altitude_accuracy, heading, speed, time: f64::NAN }),
+                        _ if l.ends_with("nu") => cyber_pagina::Whereabouts::Unknown,
+                        _ => cyber_pagina::Whereabouts::Later,
+                    };
+                    page.place_changed();
+                }
                 None => println!("{l}"),
             }
         }

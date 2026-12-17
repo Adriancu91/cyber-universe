@@ -5,6 +5,7 @@ const SCRIPT_TYPES = new Set(['application/ecmascript', 'application/javascript'
 
 /** The first arguments of `new Worker` / `new SharedWorker`. */
 function workerOptions(url, options, shared = false) {
+  if (X.trusting) url = compliant('TrustedScriptURL', url, `${shared ? 'SharedWorker' : 'Worker'} constructor`);
   const d = shared && options !== undefined && options !== null && typeof options !== 'object' && typeof options !== 'function' ? { name: options } : dict(options);
   const name = d.name === undefined ? '' : str(d.name), type = d.type === undefined ? 'classic' : oneOf(d.type, ['classic', 'module'], 'type'), credentials = d.credentials === undefined ? 'same-origin' : oneOf(d.credentials, ['omit', 'same-origin', 'include'], 'credentials');
   const u = hUrlParse(usv(url), baseUrl(S(document)));
@@ -198,16 +199,16 @@ if (frame?.worker) {
   for (const k of ['origin', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']) oDefine(WorkerLocation.prototype, k, { ...oGetDesc({ get [k]() { const u = S(this).parts; return u[k === 'origin' ? ORIGIN : URL_PARTS[k]]; } }, k), enumerable: true });
   idl(WorkerLocation);
   class WorkerNavigator { constructor() { illegal(); } }
-  for (const k of ['appCodeName', 'appName', 'appVersion', 'platform', 'product', 'userAgent', 'language', 'languages', 'onLine', 'hardwareConcurrency', 'permissions', 'locks']) { const x = oGetDesc(Navigator.prototype, k); if (x) oDefine(WorkerNavigator.prototype, k, x); }
+  for (const k of ['appCodeName', 'appName', 'appVersion', 'platform', 'product', 'userAgent', 'language', 'languages', 'onLine', 'hardwareConcurrency', 'permissions', 'locks', 'storage']) { const x = oGetDesc(Navigator.prototype, k); if (x) oDefine(WorkerNavigator.prototype, k, x); }
   idl(WorkerNavigator);
 
   // Only what the standards expose in workers stays on the global object.
-  const keep = new Set([...nativeNames, ...(`AbortController AbortSignal Blob BroadcastChannel ByteLengthQueuingStrategy CloseEvent CompressionStream CountQueuingStrategy Crypto CustomEvent DOMException DOMMatrix DOMMatrixReadOnly DOMPoint DOMPointReadOnly DOMQuad
+  const keep = new Set([...nativeNames, ...(`AbortController AbortSignal Blob BroadcastChannel ByteLengthQueuingStrategy CloseEvent CompressionStream CountQueuingStrategy Crypto CryptoKey CustomEvent DOMException DOMMatrix DOMMatrixReadOnly DOMPoint DOMPointReadOnly DOMQuad
     DOMRect DOMRectReadOnly CanvasGradient CanvasPattern ImageBitmap ImageBitmapRenderingContext ImageData OffscreenCanvas OffscreenCanvasRenderingContext2D Path2D TextMetrics createImageBitmap DOMStringList DecompressionStream ErrorEvent Event EventSource EventTarget File FileList FileReader FormData Headers IDBCursor IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBKeyRange IDBObjectStore IDBOpenDBRequest IDBRecord IDBRequest
     IDBTransaction IDBVersionChangeEvent Lock LockManager MessageChannel MessageEvent MessagePort Origin Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming PerformanceServerTiming PerformanceResourceTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent
-    QuotaExceededError SecurityPolicyViolationEvent ReportingObserver Report ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader Request Response Scheduler SubtleCrypto TextDecoder TextDecoderStream TextEncoder TextEncoderStream
-    TransformStream TransformStreamDefaultController URL URLSearchParams WebSocket WorkerGlobalScope WorkerLocation WorkerNavigator WritableStream WritableStreamDefaultController WritableStreamDefaultWriter XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Worker
-    atob btoa clearInterval clearTimeout console crossOriginIsolated crypto fetch indexedDB isSecureContext origin performance queueMicrotask reportError scheduler self setInterval setTimeout structuredClone Intl`).split(/\s+/), Scope.name]);
+    QuotaExceededError SecurityPolicyViolationEvent ReportingObserver Report ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader Request Response Scheduler SubtleCrypto TrustedHTML TrustedScript TrustedScriptURL TrustedTypePolicy TrustedTypePolicyFactory trustedTypes TextDecoder TextDecoderStream TextEncoder TextEncoderStream
+    TransformStream TransformStreamDefaultController URL URLPattern URLSearchParams WebSocket WorkerGlobalScope WorkerLocation WorkerNavigator WritableStream WritableStreamDefaultController WritableStreamDefaultWriter XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Worker
+    atob btoa clearInterval clearTimeout console crossOriginIsolated StorageManager TaskController TaskSignal TaskPriorityChangeEvent crypto fetch indexedDB isSecureContext origin performance queueMicrotask reportError scheduler self setInterval setTimeout structuredClone Intl`).split(/\s+/), Scope.name]);
   if (dedicated) for (const k of ['requestAnimationFrame', 'cancelAnimationFrame']) keep.add(k);
   for (const k of oNames(win)) if (!keep.has(k)) delete win[k];
   oSetProto(win, Scope.prototype);
@@ -229,6 +230,7 @@ if (frame?.worker) {
   const functions = {
     close() { s.close(); },
     importScripts(...urls) {
+      if (X.trusting) urls = urls.map((u) => compliant('TrustedScriptURL', u, 'WorkerGlobalScope importScripts'));
       const list = urls.map((u) => { const p = hUrlParse(usv(u), baseUrl(S(document))); if (p === null) fail('SyntaxError', `'${str(u)}' is not a valid address`); return p[HREF]; });
       if (frame.module) throw new TypeError('A module worker uses import');
       for (const u of list) {

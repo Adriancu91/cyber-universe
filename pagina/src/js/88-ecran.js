@@ -10,21 +10,15 @@ function scrollBox(id, x, y) {
   const after = hScroll(id);
   if (after[0] !== before[0] || after[1] !== before[1]) scrolled(id);
 }
-/** scrollTo / scrollBy: (x, y) or { left, top }. */
-function boxTo(s, x, y, by) {
-  const [a, b] = hScroll(s.id);
-  let [l, t] = typeof x === 'object' && x !== null ? [x.left, x.top] : [x, y];
-  l = l === undefined ? (by ? 0 : a) : +l || 0; t = t === undefined ? (by ? 0 : b) : +t || 0;
-  scrollBox(s.id, by ? a + l : l, by ? b + t : t);
-}
 /** "Run the scroll steps": one `scroll` per frame for each box that moved, `scrollend` when it stops. */
 function scrolled(id) {
+  lookSoon();
   const key = id ?? S(document).id, at = X.scrolling.get(key);
   if (at) { at.again = true; return; }
   const s = { again: false };
   X.scrolling.set(key, s);
   const target = () => wrap(key);
-  const tell = (type) => fireOn(target(), type, { bubbles: id === null });
+  const tell = (type) => fireOn(target(), type, { bubbles: hKind(key) === DOCUMENT });
   const step = () => {
     X.version++;
     s.again = false;
@@ -33,13 +27,6 @@ function scrolled(id) {
   };
   addTimer(step, 16, false, []);
 }
-member(Element, {
-  get scrollTop() { return hScroll(E(this).id)[1]; },
-  set scrollTop(v) { const s = E(this); scrollBox(s.id, hScroll(s.id)[0], +v || 0); },
-  get scrollLeft() { return hScroll(E(this).id)[0]; },
-  set scrollLeft(v) { const s = E(this); scrollBox(s.id, +v || 0, hScroll(s.id)[1]); },
-});
-
 // ---- media queries
 
 const mediaLists = [];
@@ -55,7 +42,7 @@ const MEDIA_RANGES = {
 const MEDIA_WORDS = {
   __proto__: null, orientation: () => (hViewport()[1] >= hViewport()[0] ? 'portrait' : 'landscape'), hover: () => 'hover', 'any-hover': () => 'hover', pointer: () => 'fine', 'any-pointer': () => 'fine',
   'prefers-color-scheme': () => 'light', 'prefers-reduced-motion': () => 'no-preference', 'prefers-reduced-transparency': () => 'no-preference', 'prefers-contrast': () => 'no-preference', 'forced-colors': () => 'none', 'inverted-colors': () => 'none',
-  update: () => 'fast', 'overflow-block': () => 'scroll', 'overflow-inline': () => 'scroll', scripting: () => 'enabled', 'color-gamut': () => 'srgb', 'display-mode': () => 'browser', 'dynamic-range': () => 'standard',
+  update: () => 'fast', 'overflow-block': () => 'scroll', 'overflow-inline': () => 'scroll', scripting: () => 'enabled', 'color-gamut': () => 'srgb', 'display-mode': () => (S(win).dead || fullElement(topDocument(S(document))) === null ? 'browser' : 'fullscreen'), 'dynamic-range': () => 'standard',
 };
 const COMPARE = { '<': (a, b) => a < b, '<=': (a, b) => a <= b, '>': (a, b) => a > b, '>=': (a, b) => a >= b, '=': (a, b) => a === b };
 /** One feature without its parentheses: true, false or null (unknown). */
@@ -160,7 +147,7 @@ function resized() {
 
 class VisualViewport extends EventTarget {
   constructor() { illegal(); }
-  get offsetLeft() { return 0; } get offsetTop() { return 0; } get pageLeft() { return hScroll(null)[0]; } get pageTop() { return hScroll(null)[1]; }
+  get offsetLeft() { return 0; } get offsetTop() { return 0; } get pageLeft() { return hScroll(pageKey())[0]; } get pageTop() { return hScroll(pageKey())[1]; }
   get width() { return hViewport()[0]; } get height() { return hViewport()[1]; } get scale() { return 1; }
 }
 handlerAccessors(VisualViewport.prototype, ['resize', 'scroll', 'scrollend']);
@@ -168,7 +155,7 @@ idl(VisualViewport);
 const visualViewport = brand(oCreate(VisualViewport.prototype), { listeners: null });
 class Screen {
   constructor() { illegal(); }
-  get width() { S(this); return hViewport()[0]; } get height() { return hViewport()[1]; } get availWidth() { return hViewport()[0]; } get availHeight() { return hViewport()[1]; }
+  get width() { S(this); return hPageView()[0]; } get height() { return hPageView()[1]; } get availWidth() { return hPageView()[0]; } get availHeight() { return hPageView()[1]; }
   get colorDepth() { return 24; } get pixelDepth() { return 24; } get availLeft() { return 0; } get availTop() { return 0; }
 }
 idl(Screen);
@@ -186,6 +173,7 @@ member(Element, {
   checkVisibility(options = undefined) {
     const s = E(this), d = dict(options);
     if (!connected(s) || hRects(s.id).length === 0 && getComputedStyleOf(this).display === 'none') return false;
+    for (let x = shownParent(s); x; x = shownParent(x)) if (x.k === ELEMENT && (hStyle(x.id, 'content-visibility') ?? '') === 'hidden') return false;
     const style = getComputedStyleOf(this);
     if ((d.visibilityProperty || d.checkVisibilityCSS) && style.visibility !== '' && style.visibility !== 'visible') return false;
     return !((d.opacityProperty || d.checkOpacity) && style.opacity === '0');
@@ -193,11 +181,43 @@ member(Element, {
 });
 const getComputedStyleOf = (el) => win.getComputedStyle(el);
 
+/** What the user may be asked for. The page engine knows the answers (`Pagina::permission`); frames also need the word of the page around them. */
+const PERMISSIONS = new Set(('accelerometer ambient-light-sensor background-fetch background-sync bluetooth camera clipboard-read clipboard-write display-capture fullscreen geolocation gyroscope keyboard-lock magnetometer microphone midi nfc notifications ' +
+  'persistent-storage pointer-lock push screen-wake-lock speaker-selection storage-access window-management xr-spatial-tracking').split(' '));
+const permissionState = (name) => { const d = S(document); return !S(win).worker && name in FEATURES && !permits(d, name) ? 'denied' : hFull('permission', originText(d), name); };
 class PermissionStatus extends EventTarget { constructor() { illegal(); } get state() { return S(this).state; } get name() { return S(this).name; } }
 handlerAccessors(PermissionStatus.prototype, ['change']);
 idl(PermissionStatus);
-/** Nothing that needs the user's permission exists yet: every answer is "denied". */
-class Permissions { constructor() { illegal(); } async query(d) { const name = str(dict(d).name); return brand(oCreate(PermissionStatus.prototype), { listeners: null, name, state: 'denied' }); } }
+const permissionsSeen = [], permissionsHeard = new Set();
+class Permissions {
+  constructor() { illegal(); }
+  async query(permissionDesc) {
+    if (!branded(this)) illegal();
+    if (arguments.length < 1) few(1, arguments.length);
+    if (typeof permissionDesc !== 'object' || permissionDesc === null) throw new TypeError('not an object');
+    const word = () => { const v = permissionDesc.name; if (v === undefined) throw new TypeError('`name` is missing'); return str(v); }, name = word();
+    if (!S(win).worker && !alive_(S(document))) fail('InvalidStateError', 'The document is not shown');
+    if (!PERMISSIONS.has(name)) throw new TypeError(`'${name}' is not a permission`);
+    // (Read again as the kind of its name.)
+    word();
+    if (name === 'midi') void permissionDesc.sysex; else if (name === 'push') void permissionDesc.userVisibleOnly; else if (name === 'camera') void permissionDesc.panTiltZoom; else if (name === 'fullscreen') void permissionDesc.allowWithoutGesture;
+    const s = { listeners: null, name, state: permissionState(name) }, o = brand(oCreate(PermissionStatus.prototype), s);
+    permissionsSeen.push(new WeakRef(o));
+    if (permissionsSeen.length > 200) permissionsSeen.splice(0, permissionsSeen.length, ...permissionsSeen.filter((r) => r.deref()));
+    // Who listens has to hear, even if nobody holds it.
+    s.onListen = () => permissionsHeard.add(o);
+    return o;
+  }
+}
+/** The user has changed his mind about something. */
+function permissionsChanged() {
+  for (const r of permissionsSeen) {
+    const o = r.deref(), s = o && S(o);
+    if (!s) continue;
+    const now = permissionState(s.name);
+    if (now !== s.state) { s.state = now; addTimer(() => dispatch(s, o, makeEvent(Event, 'change')), 0, false, []); }
+  }
+}
 idl(Permissions);
 const permissions = brand(oCreate(Permissions.prototype), {});
 class UserActivation { constructor() { illegal(); } get isActive() { return userActive(); } get hasBeenActive() { return !!X.everByUser || !!X.byUser; } }

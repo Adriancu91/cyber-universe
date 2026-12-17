@@ -39,8 +39,10 @@ function makeWrapper(id) {
   }
   const o = oCreate(proto);
   if (k === DOCUMENT) oDefine(o, 'location', locationOfDocument);
-  return adoptWrapper(id, o, s);
+  return s.ns === HTML && (s.local === 'form' || s.local === 'select') ? askedWrapper(id, o, s, s.local === 'form' ? formHandler : selectHandler) : adoptWrapper(id, o, s);
 }
+/** A form answers for the names of its fields before anything else, a list for the numbers of its lines. */
+function askedWrapper(id, o, s, handler) { const p = new Proxy(brand(o, s), handler); adoptWrapper(id, p, s); return p; }
 X.mainMaker ??= makeWrapper;
 function keepWrapper(id, o) {
   const n = wrappers.length;
@@ -50,7 +52,7 @@ function keepWrapper(id, o) {
 }
 /** The wrapper of an element just made: its name is known. */
 function wrapNew(id, ns, prefix, local) {
-  if (X.framed) return wrap(id);
+  if (X.framed || local === 'form' || local === 'select') return wrap(id);
   const o = oCreate((ns === HTML && htmlClasses[local] || elementClass(ns, local)).prototype);
   keepWrapper(id, o);
   return brand(o, { k: ELEMENT, id, self: o, ns, prefix, local, listeners: null });
@@ -226,8 +228,10 @@ function textsIn(id) {
 const inclusiveDescendants = (id) => { const l = hElements(id); if (hKind(id) === ELEMENT) l.unshift(id); return l; };
 
 /** May nodes of `s` (itself too, with `self`) go away without telling anyone? Then the page does it in one step. */
-const quiet = (s, self) => X.observing === 0 && !X.animates && !X.openUsed && (!X.shadowsUsed || hLight(s.id)) && liveRanges.length === 0 && liveIterators.length === 0 && (!X.customElementsUsed || noCustom(s)) && (!X.mediaUsed || !mediaNear(s))
+const quiet = (s, self) => X.observing === 0 && !X.animates && !X.openUsed && !(X.pointedAt.length !== 0 && pointed(s.id)) && (!X.shadowsUsed || hLight(s.id)) && liveRanges.length === 0 && liveIterators.length === 0 && (!X.customElementsUsed || noCustom(s)) && (!X.mediaUsed || !mediaNear(s))
   && (!X.framed || ((!self || !['iframe', 'frame', 'object', 'embed'].includes(s.local)) && hByTags(s.id, 'iframe frame object embed').length === 0));
+/** Is a pointer over something in here? */
+const pointed = (id) => X.pointedAt.some((x) => hContains(id, x));
 const noCustom = (s) => faces.size === 0 && customIn(s.id).length === 0;
 /** A style or a script got other children. */
 const oddParent = (s) => { if (s.local === 'style' || s.local === 'script') elementChildrenChanged(s); };
@@ -263,6 +267,8 @@ function insertNode(node, parent, before, silent) {
 /** What happens after nodes got a new parent: custom elements, scripts. */
 function inserted(ids, parent) {
   childrenChanged(parent);
+  if (X.choices) choicesArrived(ids);
+  if (X.autoSeen) autoArrived(ids.filter((id) => hKind(id) === ELEMENT));
   if (ALL && (X.mediaUsed || isMedia(parent))) mediaInserted(ids, parent);
   if (!X.customElementsUsed && !X.shadowsUsed && ids.length === 1 && hFirst(ids[0]) === null) {
     // One node alone, the usual case: only a script or a frame has something to do.
@@ -296,7 +302,7 @@ function inserted(ids, parent) {
 }
 
 /** What had the focus went away: nothing has it now. */
-function focusGone() { const d = X.focused, a = d?.active; if (a && !connected(a)) { d.active = null; hFocus(null); } }
+function focusGone() { const d = X.focused, a = d?.active; if (a && !connected(a)) { d.active = null; hFocus(null, false); } }
 /** "Remove" a node (state) from its parent. */
 function removeNode(node, silent) {
   const { id } = node;
@@ -336,18 +342,19 @@ function removeNode(node, silent) {
   if (X.framed) framesRemoved(id);
   if (X.mediaUsed) mediaRemoved(id, S(wrap(parent)), next);
   if (X.openUsed) openRemoved(id, hOwner(parent));
+  if (X.pointedAt.length !== 0 && pointed(id)) X.pointedGone();
   if (wasConnected) { reactDisconnected(id); if (X.backup.length) settleReactions(); }
   childrenChanged(S(wrap(parent)), true);
 }
 
 function preInsert(node, parent, child) {
-  if ((!X.shadowsUsed || (hLight(parent.id) && (hParent(node.id) === null || hLight(node.id)))) && (child === null || liveRanges.length === 0)) {
+  if ((!X.shadowsUsed || (hLight(parent.id) && (hParent(node.id) === null || hLight(node.id)))) && (child === null || liveRanges.length === 0) && !((X.openUsed || (X.pointedAt.length !== 0 && pointed(node.id))) && hParent(node.id) !== null)) {
     const custom = X.customElementsUsed, free = !X.framed && X.observing === 0 && liveRanges.length === 0 && liveIterators.length === 0;
     const done = hPlace(parent.id, node.id, child === null ? null : child.id, free && (!custom || noCustom(node)), custom);
     if (done !== 0) {
       X.version++;
       if (X.observing) queueTree(parent, [node.self], [], wrap(hPrev(node.id)), child === null ? null : child.self);
-      if (done === 2 || (custom && (node.is ?? null) !== null)) { inserted([node.id], parent); if (X.backup.length) settleReactions(); } else { oddParent(parent); if (ALL && isMedia(parent)) mediaInserted([node.id], parent); }
+      if (done === 2 || (custom && (node.is ?? null) !== null)) { inserted([node.id], parent); if (X.backup.length) settleReactions(); } else { oddParent(parent); if (X.choices) choicesArrived([node.id]); if (X.autoSeen && node.k === ELEMENT) autoArrived([node.id]); if (ALL && isMedia(parent)) mediaInserted([node.id], parent); }
       return node.self;
     }
   }
@@ -378,7 +385,7 @@ function replaceAll(node, parent) {
   if ((node === null || node.k === FRAGMENT) && parent.k !== DOCUMENT && quiet(parent, false) && (node === null || !X.customElementsUsed || customIn(node.id).length === 0)) {
     // (Nothing to run inside: the parser's scripts never do, and there are no frames.)
     const odd = node !== null && (hByTags(node.id, ALL ? 'script iframe frame link meta object embed audio video source track' : 'script iframe frame meta').length !== 0 || (X.policed && hUnderPolicy(node.id).length !== 0));
-    if (!odd && hPour(node === null ? null : node.id, parent.id)) { X.version++; oddParent(parent); return; }
+    if (!odd && hPour(node === null ? null : node.id, parent.id)) { X.version++; oddParent(parent); if (X.autoSeen && node !== null) autoArrived([parent.id]); return; }
   }
   const removed = hChildren(parent.id);
   const added = node === null ? [] : node.k === FRAGMENT ? wrapAll(hChildren(node.id)) : [node.self];
@@ -1039,13 +1046,13 @@ const parentMixin = {
   moveBefore(node, child) { if (arguments.length < 2) few(2, arguments.length); moveBefore(N(this), nodeArg(node), nodeOrNull(child)); },
   querySelector(selectors) {
     if (arguments.length < 1) few(1, arguments.length);
-    const s = N(this), r = hQuery(s.id, str(selectors), true);
+    const s = N(this), t = str(selectors); if (t.includes(':')) freshFields(s, t); const r = hQuery(s.id, t, true);
     if (r === null) badSelector(selectors);
     return r.length ? wrap(r[0]) : null;
   },
   querySelectorAll(selectors) {
     if (arguments.length < 1) few(1, arguments.length);
-    const s = N(this), r = hQuery(s.id, str(selectors), false);
+    const s = N(this), t = str(selectors); if (t.includes(':')) freshFields(s, t); const r = hQuery(s.id, t, false);
     if (r === null) badSelector(selectors);
     return staticList(wrapAll(r));
   },

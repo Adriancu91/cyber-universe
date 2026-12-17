@@ -60,14 +60,14 @@ function attrDone(el, ns, local, old, value) {
   if (ns === null && !X.customElementsUsed) {
     const m = knownAttrs.get(local) ?? attrMatters(local);
     if (m === 0) { if (!X.animates || el.ns !== SVG) return; }
-    else if (m === 2) { if (faces.size) X.facesDirty = true; return; }
+    else if (m === 2) { if (faces.size) X.facesDirty = true; if (local !== 'id' && el.local === 'input' && el.ns === HTML) fieldAttribute(el, local, old, value); if (local === 'disabled' && X.focused?.active) focusMayGo(); return; }
     else if (m === 3) { if (X.policed) styleChanged(el, value); if (el.style && !el.styleWriting) el.style.map = null; return; }
   }
   attributeChanged(el, ns, local, old, value);
 }
 /** Attributes that something else depends on; the others are only kept. */
 const MATTERS = { __proto__: null };
-for (const k of ['slot', 'name', 'selected', 'src', 'srcdoc', 'srcset', 'href', 'rel', 'async', 'open', 'type', 'popover', 'popovertarget', 'commandfor', 'inert', 'nonce', 'blocking', 'media', 'width', 'height', 'data', 'classid']) MATTERS[k] = 1;
+for (const k of ['slot', 'name', 'selected', 'src', 'srcdoc', 'srcset', 'href', 'rel', 'async', 'open', 'type', 'popover', 'popovertarget', 'commandfor', 'inert', 'nonce', 'blocking', 'media', 'width', 'height', 'data', 'classid', 'checked', 'value', 'multiple', 'min', 'max', 'step', 'alpha', 'colorspace', 'size', 'required', 'pattern', 'readonly', 'tabindex', 'contenteditable', 'hidden', 'autofocus']) MATTERS[k] = 1;
 // (Only for form-associated custom elements; only for `style` objects.)
 for (const k of ['disabled', 'form', 'id']) MATTERS[k] = 2;
 MATTERS.style = 3;
@@ -101,6 +101,8 @@ function attributeChanged(el, ns, local, old, value) {
   if (local.length > 2 && local.startsWith('on')) handlerAttribute(el, local.slice(2), value);
   if (local === 'style') { if (X.policed) styleChanged(el, value); if (el.style && !el.styleWriting) el.style.map = null; }
   if (local === 'nonce') el.nonce = value ?? '';
+  if (X.focused?.active && (local === 'tabindex' || local === 'contenteditable' || local === 'hidden' || local === 'disabled')) focusMayGo();
+  if (local === 'autofocus' && value !== null && el.ns === HTML) { X.autoSeen = true; if (connected(el)) autoArrived([el.id]); }
   formAttribute(el, local, old, value);
 }
 const isHandlerName = new Set([...GLOBAL_HANDLERS, ...WINDOW_HANDLERS]);
@@ -336,12 +338,14 @@ class Element extends Node {
   get assignedSlot() { const slot = assignedSlot(E(this)); return slot && rootState(S(slot)).mode === 'open' ? slot : null; }
   closest(selectors) {
     if (arguments.length < 1) few(1, arguments.length);
-    const t = str(selectors), id = hClosest(E(this).id, t);
+    const s = E(this), t = str(selectors);
+    if (t.includes(':')) freshFields(s, t);
+    const id = hClosest(s.id, t);
     if (id === false) badSelector(t);
     return wrap(id);
   }
-  matches(selectors) { if (arguments.length < 1) few(1, arguments.length); const m = hMatches(E(this).id, str(selectors)); if (m === null) badSelector(selectors); return m; }
-  webkitMatchesSelector(selectors) { if (arguments.length < 1) few(1, arguments.length); const m = hMatches(E(this).id, str(selectors)); if (m === null) badSelector(selectors); return m; }
+  matches(selectors) { if (arguments.length < 1) few(1, arguments.length); const s = E(this), t = str(selectors); if (t.includes(':')) freshFields(s, t); const m = hMatches(s.id, t); if (m === null) badSelector(t); return m; }
+  webkitMatchesSelector(selectors) { if (arguments.length < 1) few(1, arguments.length); const s = E(this), t = str(selectors); if (t.includes(':')) freshFields(s, t); const m = hMatches(s.id, t); if (m === null) badSelector(t); return m; }
   getElementsByTagName(name) { if (arguments.length < 1) few(1, arguments.length); return byTagName(E(this), str(name)); }
   getElementsByTagNameNS(ns, local) { if (arguments.length < 2) few(2, arguments.length); return byTagNameNS(E(this), nsArg(ns), str(local)); }
   getElementsByClassName(names) { if (arguments.length < 1) few(1, arguments.length); return byClassName(E(this), str(names)); }
@@ -384,21 +388,12 @@ class Element extends Node {
   getHTML(options = undefined) { return htmlWithShadows(E(this), options); }
   setHTMLUnsafe(v) { if (arguments.length < 1) few(1, arguments.length); const s = E(this); setUnsafe(s, s.ns === HTML && s.local === 'template' ? S(wrap(hContent(s.id))) : s, str(v)); }
   getBoundingClientRect() {
-    const r = hRects(E(this).id);
+    const r = rectsOf(E(this));
     if (r.length === 0) return new DOMRect(0, 0, 0, 0);
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let i = 0; i < r.length; i += 4) { x0 = Math.min(x0, r[i]); y0 = Math.min(y0, r[i + 1]); x1 = Math.max(x1, r[i] + r[i + 2]); y1 = Math.max(y1, r[i + 1] + r[i + 3]); }
     return new DOMRect(x0, y0, x1 - x0, y1 - y0);
   }
-  getClientRects() { const r = hRects(E(this).id), out = []; for (let i = 0; i < r.length; i += 4) out.push(new DOMRect(r[i], r[i + 1], r[i + 2], r[i + 3])); out.item = (i) => out[i] ?? null; return out; }
-  scrollIntoView() { E(this); }
-  scroll(x, y) { boxTo(E(this), x, y, false); } scrollTo(x, y) { boxTo(E(this), x, y, false); } scrollBy(x, y) { boxTo(E(this), x, y, true); }
-  get scrollWidth() { return this.clientWidth; }
-  get scrollHeight() { return this.clientHeight; }
-  get clientWidth() { const r = hRects(E(this).id); return r.length ? Math.round(r[2]) : 0; }
-  get clientHeight() { const r = hRects(E(this).id); return r.length ? Math.round(r[3]) : 0; }
-  get clientTop() { E(this); return 0; }
-  get clientLeft() { E(this); return 0; }
   get nextElementSibling() { let c = hNext(E(this).id); while (c !== null && hKind(c) !== ELEMENT) c = hNext(c); return wrap(c); }
   get previousElementSibling() { let c = hPrev(E(this).id); while (c !== null && hKind(c) !== ELEMENT) c = hPrev(c); return wrap(c); }
   before(...nodes) { childBefore(E(this), nodes); }
@@ -417,6 +412,7 @@ const htmlText = (id, outer) => (X.scopedUsed ? markedText(id, outer, () => hHtm
 const xmlText = (id, outer) => { const t = X.scopedUsed ? markedText(id, outer, () => hXml(id, outer)) : hXml(id, outer); if (t === null) fail('InvalidStateError', 'The tree is too deep'); return t; };
 /** `place` = where the new nodes will be, when that is not `context` (states): it says which registry they have. */
 function parseFragment(context, text, place = context) {
+  if (!X.autoSeen && text.includes('autofocus')) X.autoSeen = true;
   const f = isHtmlDoc(context) ? hParseFragment(context.id, text) : parseXmlFragment(context, text);
   X.version++;
   markParsed(f, true);
@@ -470,10 +466,10 @@ const byClassName = (s, names) => cached(s, `c${names}`, () => collection(() => 
 const SHADOW_HOSTS = new Set(['article', 'aside', 'blockquote', 'body', 'div', 'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'main', 'nav', 'p', 'section', 'span']);
 /** The elements at a point, as the tree of `root` sees them: those inside other shadow trees are shown by their hosts. */
 function hitsFrom(root, x, y) {
-  const out = [], [w, h] = hViewport();
   x = finite(x); y = finite(y);
+  const out = [], [w, h] = viewOfState(root);
   if (x < 0 || y < 0 || x > w || y > h) return out;
-  for (const id of hHit(x, y)) { const n = X.shadowsUsed ? retarget(wrap(id), root.self) : wrap(id); if (n !== null && branded(n) && S(n).k === ELEMENT && !out.includes(n)) out.push(n); }
+  for (const id of hHitIn(docState(root).id, x, y)) { const n = X.shadowsUsed ? retarget(wrap(id), root.self) : wrap(id); if (n !== null && branded(n) && S(n).k === ELEMENT && !out.includes(n)) out.push(n); }
   return out;
 }
 class ShadowRoot extends DocumentFragment {
@@ -776,9 +772,15 @@ const commonElement = {
   set nonce(v) { E(this).nonce = str(v); },
   get autofocus() { return hAttr(E(this).id, 'autofocus') !== null; },
   set autofocus(v) { v ? changeAttr(E(this), null, null, 'autofocus', '') : dropAttr(E(this), null, 'autofocus'); },
-  get tabIndex() { const s = E(this), v = parseInt(hAttr(s.id, 'tabindex'), 10); return Number.isNaN(v) ? (focusable(s) ? 0 : -1) : v | 0; },
+  get tabIndex() { const s = E(this), v = tabPlace(s); return v ?? (TABBED.has(s.local) || (s.local === 'summary' && s.ns === HTML && mainSummary(s)) ? 0 : -1); },
   set tabIndex(v) { changeAttr(E(this), null, null, 'tabindex', `${v | 0}`); },
-  focus() { focusElement(E(this)); },
+  focus(options = undefined) {
+    const s = E(this), o = options === undefined || options === null ? {} : options, stay = !!o.preventScroll, seen = o.focusVisible;
+    if (X.framed && !mayFocus(caller())) return;
+    X.ring = seen === undefined ? undefined : !!seen;
+    try { focusElement(s); } finally { X.ring = undefined; }
+    if (!stay && docState(s).active === s) s.self.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  },
   blur() { const s = E(this), a = docState(s).active; if (a && (a === s || (s.shadow && S(s.shadow).delegatesFocus && includesShadow(S(s.shadow), a)))) focusElement(null, docState(s)); },
 };
 
@@ -900,20 +902,6 @@ class HTMLElement extends Element {
   set contentEditable(v) { const s = E(this), t = lower(str(v)); if (t === 'inherit') dropAttr(s, null, 'contenteditable'); else if (t === 'true' || t === 'false' || t === 'plaintext-only') changeAttr(s, null, null, 'contenteditable', t); else fail('SyntaxError', 'Bad value'); }
   get isContentEditable() { for (let x = this; x instanceof Element; x = x.parentElement) { const v = hAttr(S(x).id, 'contenteditable'); if (v !== null) return lower(v) !== 'false'; } return false; }
   click() { clickElement(E(this)); }
-  get offsetParent() {
-    const s = E(this), doc = docState(s), { body } = doc.self;
-    if (!connected(s) || this === body || this === doc.self.documentElement || hStyle(s.id, "position") === "fixed") return null;
-    for (let x = this.parentElement; x !== null; x = x.parentElement) {
-      if (x === body) return x;
-      const p = hStyle(S(x).id, "position");
-      if ((p !== null && p !== "" && p !== "static") || (S(x).ns === HTML && ["td", "th", "table"].includes(S(x).local))) return x;
-    }
-    return null;
-  }
-  get offsetWidth() { const r = hRects(E(this).id); return r.length ? Math.round(r[2]) : 0; }
-  get offsetHeight() { const r = hRects(E(this).id); return r.length ? Math.round(r[3]) : 0; }
-  get offsetTop() { const r = hRects(E(this).id); return r.length ? Math.round(r[1] + hScroll(null)[1]) : 0; }
-  get offsetLeft() { const r = hRects(E(this).id); return r.length ? Math.round(r[0] + hScroll(null)[0]) : 0; }
   attachInternals() { return attachInternals(E(this)); }
 }
 mixin([HTMLElement], commonElement);
@@ -1247,17 +1235,18 @@ for (const n of ['Input', 'Button', 'Select', 'TextArea', 'Output', 'FieldSet', 
     get validity() { const s = E(this); return (s.validity ??= brand(oCreate(ValidityState.prototype), { el: s })); },
     get validationMessage() { const s = E(this), p = willValidate(s) ? problems(s) : []; return p.length === 0 ? '' : p.includes('customError') ? s.customError : MESSAGES[p[0]]; },
     checkValidity() { return checkField(E(this)); },
-    reportValidity() { const s = E(this), ok = checkField(s); if (!ok) focusElement(s); return ok; }, setCustomValidity(m) { E(this).customError = str(m); },
+    reportValidity() { const s = E(this), ok = checkField(s); if (!ok) focusElement(s); return ok; }, setCustomValidity(m) { const s = E(this); s.customError = str(m).replace(/\r\n?/g, '\n'); if (s.local === 'input' || s.local === 'textarea') showField(s); },
   });
 }
 for (const n of ['Input', 'Button', 'Select', 'TextArea', 'Output', 'Progress', 'Meter']) {
-  member(G[`HTML${n}Element`], { get labels() { const s = E(this); return cached(s, 'labels', () => liveList(() => hByTag(hOwner(s.id), 'label').filter((l) => wrap(l).control === this))); } });
+  member(G[`HTML${n}Element`], { get labels() { const s = E(this); if (s.local === 'input' && inputType(s) === 'hidden') return null; return cached(s, 'labels', () => liveList(() => { const r = rootState(s), l = hByTag(r.id, 'label'); return (r.local === 'label' ? [r.id, ...l] : l).filter((x) => wrap(x).control === this); })); } });
 }
 const LABELABLE = new Set(['button', 'input', 'meter', 'output', 'progress', 'select', 'textarea']);
 member(G.HTMLLabelElement, {
   get control() {
     const s = E(this), f = hAttr(s.id, 'for');
     const ok = (x) => S(x).ns === HTML && ((LABELABLE.has(S(x).local) && !(S(x).local === 'input' && x.type === 'hidden')) || isFace(S(x)));
+    if (f === '') return null;
     if (f !== null) { const x = firstById(rootState(s), f); return x && ok(x) ? x : null; }
     for (const id of hElements(s.id)) if (ok(wrap(id))) return wrap(id);
     return null;
@@ -1268,76 +1257,83 @@ const INPUT_TYPES = new Set(['hidden', 'text', 'search', 'tel', 'url', 'email', 
 const inputType = (s) => { const t = lower(hAttr(s.id, 'type') ?? ''); return INPUT_TYPES.has(t) ? t : 'text'; };
 member(G.HTMLInputElement, {
   get type() { return inputType(E(this)); }, set type(v) { changeAttr(E(this), null, null, 'type', str(v)); },
-  get value() {
-    const s = E(this), t = inputType(s);
-    if (['hidden', 'submit', 'image', 'reset', 'button'].includes(t)) return hAttr(s.id, 'value') ?? '';
-    if (t === 'checkbox' || t === 'radio') return hAttr(s.id, 'value') ?? 'on';
-    if (t === 'file') return '';
-    return s.value ?? (hAttr(s.id, 'value') ?? '').replace(/[\r\n]/g, '');
-  },
-  set value(v) {
-    const s = E(this), t = inputType(s), x = strNullEmpty(v);
-    if (['hidden', 'submit', 'image', 'reset', 'button', 'checkbox', 'radio'].includes(t)) changeAttr(s, null, null, 'value', x);
-    else if (t === 'file') { if (x !== '') fail('InvalidStateError', 'The file name cannot be set'); } else { s.value = x.replace(/[\r\n]/g, ''); s.selection = [s.value.length, s.value.length]; showField(s); }
-  },
   get checked() { return isChecked(E(this)); }, set checked(v) { setChecked(E(this), !!v); },
-  get indeterminate() { return !!E(this).indeterminate; }, set indeterminate(v) { const s = E(this); s.indeterminate = !!v; showField(s); },
   get files() { E(this); return null; }, get list() { const s = E(this), l = hAttr(s.id, 'list'), x = l && firstById(rootState(s), l); return x && S(x).local === 'datalist' ? x : null; },
-  get valueAsNumber() { const n = parseFloat(this.value); return n; }, set valueAsNumber(v) { this.value = `${v}`; },
   get size() { return upTo(hAttr(E(this).id, 'size'), 1, 20); }, set size(v) { const n = v >>> 0; if (n === 0) fail('IndexSizeError', 'The size cannot be 0'); changeAttr(E(this), null, null, 'size', `${n > MOST ? 20 : n}`); },
   get width() { const s = E(this), r = hRects(s.id); return inputType(s) !== 'image' ? 0 : r.length ? Math.round(r[2]) : upTo(hAttr(s.id, 'width'), 0, 0); }, set width(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'width', `${n > MOST ? 0 : n}`); },
   get height() { const s = E(this), r = hRects(s.id); return inputType(s) !== 'image' ? 0 : r.length ? Math.round(r[3]) : upTo(hAttr(s.id, 'height'), 0, 0); }, set height(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'height', `${n > MOST ? 0 : n}`); },
 });
-const isChecked = (s) => s.checked ?? hAttr(s.id, 'checked') !== null;
+/** Of several buttons of a group that the text of the page marks, only the last one is. */
+function isChecked(s) {
+  if (s.checked !== undefined) return s.checked;
+  if (hAttr(s.id, 'checked') === null) return false;
+  if (inputType(s) !== 'radio') return true;
+  const g = radioGroup(s);
+  return g[g.length - 1] === s || !g.slice(g.indexOf(s) + 1).some((o) => o.checked === undefined && hAttr(o.id, 'checked') !== null) && !g.some((o) => o.checked === true);
+}
 function setChecked(s, v) {
-  s.checked = v;
-  if (v && inputType(s) === 'radio') for (const o of radioGroup(s)) if (o !== s) { o.checked = false; showField(o); }
+  s.checked = v; s.dirtyChecked = true; X.choices = true;
+  if (v && inputType(s) === 'radio') for (const o of radioGroup(s)) if (o !== s && isChecked(o)) { o.checked = false; showField(o); }
   showField(s);
 }
 /** Tells the page engine what a field holds, when that is not what its attributes say. */
 function showField(s) {
+  if (s.picked) S(s.picked).version = -1;
   if (s.local === 'select') { const on = selectedIds(s); for (const id of optionsOf(s)) hField(id, null, on.includes(id), false); return; }
-  hField(s.id, s.value ?? null, s.local === 'input' ? s.checked ?? null : s.local === 'option' ? s.selected ?? null : null, !!s.indeterminate);
+  if (X.validTold) tellValid(s);
+  hField(s.id, s.raw ?? s.value ?? null, s.local === 'input' ? s.checked ?? null : s.local === 'option' ? s.selected ?? null : null, !!s.indeterminate);
 }
 function radioGroup(s) {
   const name = hAttr(s.id, 'name');
   if (!name) return [s];
   const form = formOf(s);
-  return hByTag(rootState(s).id, 'input').map((id) => S(wrap(id))).filter((o) => inputType(o) === 'radio' && hAttr(o.id, 'name') === name && formOf(o) === form);
+  const g = hByTag(rootState(s).id, 'input').map((id) => S(wrap(id))).filter((o) => inputType(o) === 'radio' && hAttr(o.id, 'name') === name && formOf(o) === form);
+  if (!g.includes(s)) g.unshift(s);
+  return g;
 }
-const selectionMembers = {
-  get selectionStart() { return (E(this).selection ?? [0, 0])[0]; }, set selectionStart(v) { const s = E(this); s.selection = [v >>> 0, Math.max(v >>> 0, (s.selection ?? [0, 0])[1])]; },
-  get selectionEnd() { return (E(this).selection ?? [0, 0])[1]; }, set selectionEnd(v) { const s = E(this); s.selection = [Math.min((s.selection ?? [0, 0])[0], v >>> 0), v >>> 0]; },
-  get selectionDirection() { return E(this).selection?.[2] ?? 'none'; }, set selectionDirection(v) { const s = E(this); s.selection = [...(s.selection ?? [0, 0]).slice(0, 2), str(v)]; },
-  setSelectionRange(a, b, dir = 'none') { if (arguments.length < 2) few(2, arguments.length); const n = this.value.length, e = Math.min(b >>> 0, n); E(this).selection = [Math.min(a >>> 0, e), e, str(dir)]; },
-  select() { E(this).selection = [0, this.value.length, 'none']; },
-  setRangeText(t) { const s = E(this), [a, b] = s.selection ?? [0, 0], v = this.value, x = str(t); this.value = v.slice(0, a) + x + v.slice(b); s.selection = [a, a + x.length]; },
-};
-member(G.HTMLInputElement, selectionMembers);
 member(G.HTMLTextAreaElement, {
   ...Object.getOwnPropertyDescriptors({}),
   get type() { E(this); return 'textarea'; },
   get defaultValue() { return childText(E(this)); }, set defaultValue(v) { setTextContent(E(this), str(v)); },
-  get value() { const s = E(this); return (s.value ?? childText(s)).replace(/\r\n?/g, '\n'); },
-  set value(v) { const s = E(this); s.value = strNullEmpty(v); const n = s.value.length; s.selection = [n, n]; showField(s); },
   get textLength() { return this.value.length; },
 });
-member(G.HTMLTextAreaElement, selectionMembers);
-member(G.HTMLButtonElement, { get type() { const s = E(this), t = lower(hAttr(s.id, 'type') ?? ''); return t === 'reset' || t === 'button' || t === 'submit' ? t : hAttr(s.id, 'command') !== null || hAttr(s.id, 'commandfor') !== null ? 'button' : 'submit'; }, set type(v) { changeAttr(E(this), null, null, 'type', str(v)); } });
-const optionsOf = (s) => hByTag(s.id, 'option').filter((id) => { const p = hParent(id); return p === s.id || (hName(p)[2] === 'optgroup' && hParent(p) === s.id); });
+member(G.HTMLButtonElement, { get type() { const s = E(this), t = lower(hAttr(s.id, 'type') ?? ''); return t === 'reset' || t === 'button' || t === 'submit' ? t : hAttr(s.id, 'command') !== null || hAttr(s.id, 'commandfor') !== null || hMatches(s.id, 'select > button') ? 'button' : 'submit'; }, set type(v) { changeAttr(E(this), null, null, 'type', str(v)); } });
+const NOT_BELOW = new Set(['select', 'hr', 'option', 'datalist']);
+/** "List of options": not those inside another option, list or line, nor in a group of a group. */
+const optionsOf = (s) => hByTag(s.id, 'option').filter((id) => {
+  let groups = 0;
+  for (let p = hParent(id); p !== null; p = hParent(p)) {
+    if (p === s.id) return true;
+    const n = hName(p)[2];
+    if (NOT_BELOW.has(n) || (n === 'optgroup' && ++groups > 1)) return false;
+  }
+  return false;
+});
 const isSelected = (s) => s.selected ?? hAttr(s.id, 'selected') !== null;
-const selectOf = (s) => { let p = hParent(s.id); if (p !== null && hKind(p) === ELEMENT && hName(p)[2] === 'optgroup') p = hParent(p); return p !== null && hKind(p) === ELEMENT && hName(p)[2] === 'select' ? S(wrap(p)) : null; };
+function selectOf(s) {
+  let groups = 0;
+  for (let p = hParent(s.id); p !== null && hKind(p) === ELEMENT; p = hParent(p)) {
+    const [ns, , n] = hName(p);
+    if (ns === HTML && n === 'select') return S(wrap(p));
+    if (NOT_BELOW.has(n) || (n === 'optgroup' && ++groups > 1)) return null;
+  }
+  return null;
+}
+/** How many lines of a list are seen at once. */
+const displaySize = (s) => { const n = wholeNumber(hAttr(s.id, 'size')); return n !== null && n > 0 ? n : hAttr(s.id, 'multiple') !== null ? 4 : 1; };
+const optionOff = (id) => { if (hAttr(id, 'disabled') !== null) return true; const p = hParent(id); return hName(p)[2] === 'optgroup' && hAttr(p, 'disabled') !== null; };
 function selectedIds(s) {
   const all = optionsOf(s), on = all.filter((id) => isSelected(S(wrap(id))));
   if (hAttr(s.id, 'multiple') !== null) return on;
   if (on.length) return [on[on.length - 1]];
-  if (s.noneSelected) return [];
-  const first = all.find((id) => hAttr(id, 'disabled') === null);
+  if (s.noneSelected) { if (s.noneSelected === all.join()) return []; s.noneSelected = undefined; }
+  if (displaySize(s) !== 1) return [];
+  const first = all.find((id) => !optionOff(id));
   return first === undefined ? [] : [first];
 }
 class HTMLOptionsCollection extends HTMLCollection {
   get length() { return listSize(S(this)); }
-  set length(v) { const l = listItems(S(this)).slice(), n = v >>> 0; for (let i = l.length - 1; i >= n; i--) l[i].remove(); for (let i = l.length; i < n; i++) S(this).select.appendChild(htmlElementLike(S(this).select, 'option')); }
+  set length(v) { const l = listItems(S(this)).slice(), n = v >>> 0; if (n > 100000 && n > l.length) return; for (let i = l.length - 1; i >= n; i--) l[i].remove(); for (let i = l.length; i < n; i++) S(this).select.appendChild(htmlElementLike(S(this).select, 'option')); }
   add(o, before = null) { S(this).select.add(o, before); }
   remove(i) { const x = listItems(S(this))[i | 0]; if (x) x.remove(); }
   get selectedIndex() { return S(this).select.selectedIndex; } set selectedIndex(v) { S(this).select.selectedIndex = v; }
@@ -1345,38 +1341,52 @@ class HTMLOptionsCollection extends HTMLCollection {
 idl(HTMLOptionsCollection);
 member(G.HTMLSelectElement, {
   get type() { return hAttr(E(this).id, 'multiple') !== null ? 'select-multiple' : 'select-one'; },
-  get options() { const s = E(this); if (!s.options) { s.options = collection(() => optionsOf(s), HTMLOptionsCollection.prototype); S(s.options).select = this; } return s.options; },
-  get selectedOptions() { const s = E(this); return collection(() => selectedIds(s)); },
+  get options() { const s = E(this); if (!s.options) { s.options = makeList(HTMLOptionsCollection.prototype, optionsHandler, { items: null, ids: [], compute: () => optionsOf(s), version: -1, tree: false }); S(s.options).select = this; } return s.options; },
+  get selectedOptions() { const s = E(this); return (s.picked ??= collection(() => selectedIds(s))); },
   get length() { return optionsOf(E(this)).length; }, set length(v) { this.options.length = v; },
   item(i) { return this.options.item(i); }, namedItem(n) { return this.options.namedItem(n); },
-  add(o, before = null) { const b = typeof before === 'number' ? this.options[before] ?? null : before; (b ? b.parentNode : this).insertBefore(o, b); },
+  add(o, before = null) {
+    const s = E(this);
+    if (arguments.length < 1) few(1, arguments.length);
+    if (!branded(o) || !['option', 'optgroup'].includes(S(o).local)) throw new TypeError('not an <option> or <optgroup>');
+    let b = before;
+    if (b !== null && b !== undefined && !(branded(b) && S(b).k === ELEMENT)) b = wrap(optionsOf(s)[b | 0] ?? null);
+    if (hContains(S(o).id, s.id)) fail('HierarchyRequestError');
+    if (b && !hContains(s.id, S(b).id)) fail('NotFoundError', 'That is not in the list');
+    if (b === o) return;
+    (b ? b.parentNode : this).insertBefore(o, b ?? null);
+  },
   remove(i) { const s = E(this); if (arguments.length === 0) removeNode(s); else this.options.remove(i); },
   get selectedIndex() { const s = E(this), x = selectedIds(s)[0]; return x === undefined ? -1 : optionsOf(s).indexOf(x); },
-  set selectedIndex(v) { const s = E(this), all = optionsOf(s); all.forEach((id, i) => { S(wrap(id)).selected = i === (v | 0); }); s.noneSelected = !(all[v | 0] !== undefined); showField(s); },
+  set selectedIndex(v) { const s = E(this), all = optionsOf(s); const i = v | 0; X.choices = true; for (const id of all) S(wrap(id)).selected = false; if (all[i] !== undefined) { const o = S(wrap(all[i])); o.selected = o.dirtySelected = true; } s.noneSelected = all[i] === undefined ? all.join() : undefined; showField(s); },
   get value() { const x = selectedIds(E(this))[0]; return x === undefined ? '' : wrap(x).value; },
   set value(v) { const t = str(v), all = optionsOf(E(this)); this.selectedIndex = all.findIndex((id) => wrap(id).value === t); },
 });
 member(G.HTMLOptionElement, {
-  get text() { return hText(E(this).id).replace(/[\t\n\f\r ]+/g, ' ').trim(); }, set text(v) { setTextContent(E(this), str(v)); },
+  get text() { return optionText(E(this).id).replace(/[\t\n\f\r ]+/g, ' ').replace(/^ | $/g, ''); }, set text(v) { setTextContent(E(this), str(v)); },
   get value() { return hAttr(E(this).id, 'value') ?? this.text; }, set value(v) { changeAttr(E(this), null, null, 'value', str(v)); },
-  get label() { return hAttr(E(this).id, 'label') || this.text; }, set label(v) { changeAttr(E(this), null, null, 'label', str(v)); },
-  get selected() { const s = E(this), p = selectOf(s); return p ? selectedIds(p).includes(s.id) : isSelected(s); },
-  set selected(v) { const s = E(this), p = selectOf(s); if (v && p && hAttr(p.id, 'multiple') === null) for (const id of optionsOf(p)) S(wrap(id)).selected = false; s.selected = !!v; showField(p ?? s); },
+  get label() { return hAttr(E(this).id, 'label') ?? this.text; }, set label(v) { changeAttr(E(this), null, null, 'label', str(v)); },
+  get selected() { const s = E(this), p = selectOf(s); return p && hAttr(p.id, 'multiple') === null ? selectedIds(p).includes(s.id) : isSelected(s); },
+  set selected(v) { const s = E(this), p = selectOf(s); if (v && p && hAttr(p.id, 'multiple') === null) for (const id of optionsOf(p)) S(wrap(id)).selected = false; s.selected = !!v; s.dirtySelected = true; X.choices = true; if (p) p.noneSelected = undefined; showField(p ?? s); },
   get index() { const s = E(this), p = selectOf(s); return p ? optionsOf(p).indexOf(s.id) : 0; },
   get form() { const p = selectOf(E(this)); return p ? formOf(p) : null; },
 });
 const LISTED = new Set(['button', 'fieldset', 'input', 'object', 'output', 'select', 'textarea']);
-const formControls = (s, all) => hElements(rootState(s).id).filter((id) => { const n = hName(id); return n[0] === HTML && (LISTED.has(n[2]) || isFaceId(id)) && (all || !(n[2] === 'input' && inputType({ id }) === 'image')) && formOf(S(wrap(id))) === s.self; });
-class HTMLFormControlsCollection extends HTMLCollection {}
+const FIELD_NAMES = [...LISTED].join(' ');
+const formControls = (s, all) => (X.customElementsUsed ? hElements(rootState(s).id) : hByTags(rootState(s).id, FIELD_NAMES)).filter((id) => { const n = hName(id); return n[0] === HTML && (LISTED.has(n[2]) || isFaceId(id)) && (all || !(n[2] === 'input' && inputType({ id }) === 'image')) && formOf(S(wrap(id))) === s.self; });
+class HTMLFormControlsCollection extends HTMLCollection {
+  /** Several fields with the name come as a list. */
+  namedItem(name) { if (arguments.length < 1) few(1, arguments.length); return fieldsNamed(S(this), str(name)) ?? null; }
+}
 idl(HTMLFormControlsCollection);
 member(G.HTMLFormElement, {
-  get elements() { const s = E(this); return cached(s, 'elements', () => collection(() => formControls(s), HTMLFormControlsCollection.prototype)); },
+  get elements() { const s = E(this); return cached(s, 'elements', () => makeList(HTMLFormControlsCollection.prototype, controlsHandler, { items: null, ids: [], compute: () => formControls(s), version: -1, tree: false })); },
   get length() { return formControls(E(this)).length; },
   get action() { const s = E(this), v = hAttr(s.id, 'action'); return v ? docResolve(v, docState(s)) ?? v : docState(s).url; }, set action(v) { changeAttr(E(this), null, null, 'action', str(v)); },
   get method() { const t = lower(hAttr(E(this).id, 'method') ?? ''); return t === 'post' || t === 'dialog' ? t : 'get'; }, set method(v) { changeAttr(E(this), null, null, 'method', str(v)); },
   get autocomplete() { return lower(hAttr(E(this).id, 'autocomplete') ?? '') === 'off' ? 'off' : 'on'; }, set autocomplete(v) { changeAttr(E(this), null, null, 'autocomplete', str(v)); },
   checkValidity() { return formControls(E(this)).map((id) => checkField(S(wrap(id)))).every((ok) => ok); },
-  reportValidity() { const bad = formControls(E(this)).map((id) => S(wrap(id))).filter((s) => !checkField(s)); if (bad.length) focusElement(bad[0]); return bad.length === 0; },
+  reportValidity() { return reportForm(E(this)); },
   submit() { submitForm(E(this), null, false); },
   requestSubmit(submitter = null) { submitForm(E(this), submitter, true); },
   reset() { resetForm(E(this)); },
@@ -1410,15 +1420,19 @@ function cloneFormState(from, to) {
   // What was allowed (or not) there stays so here.
   if (from.styleSeen !== undefined) { to.styleSeen = from.styleSeen; if (from.attrStopped) { to.attrStopped = true; hForbidStyle(to.id, true); } }
   if (from.ns !== HTML) return;
-  if (from.local === 'input') { to.checked = from.checked; to.value = from.value; } else if (from.local === 'textarea') to.value = from.value;
+  if (from.local === 'input') { to.checked = from.checked; to.dirtyChecked = from.dirtyChecked; to.value = from.value; to.indeterminate = from.indeterminate; if (from.files) to.files = from.files; showField(to); } else if (from.local === 'textarea') { to.value = from.value; showField(to); }
   else if (from.local === 'script') to.started = from.started;
 }
 function formAttribute(el, local, old, value) {
   if (local === 'open' && el.local === 'details' && el.ns === HTML && (old === null) !== (value === null)) detailsChanged(el, value !== null);
   if (el.ns !== HTML) return;
+  if (el.local === 'input') fieldAttribute(el, local, old, value);
+  if (X.validTold && CHECKED_FIELDS.has(el.local)) tellValid(el);
   if (X.policed && el.local === 'base' && local === 'href' && connected(el)) baseUrl(docState(el));
   if (local === 'popover' || local === 'popovertarget' || local === 'commandfor' || local === 'inert' || local === 'open') windowAttribute(el, local, old, value);
-  if (local === 'selected' && el.local === 'option' && el.selected === undefined && value !== null) { const p = selectOf(el); if (p && hAttr(p.id, 'multiple') === null) for (const id of optionsOf(p)) if (id !== el.id) S(wrap(id)).selected = false; }
+  if (local === 'selected' && el.local === 'option' && !el.dirtySelected) { el.selected = value !== null; X.choices = true; if (value !== null) onlyOption(el); const p = selectOf(el); if (p) { p.noneSelected = undefined; showField(p); } }
+  if (el.local === 'select' && local === 'multiple' && value === null) { const on = optionsOf(el).filter((id) => isSelected(S(wrap(id)))); for (const id of on.slice(1)) S(wrap(id)).selected = false; }
+  if (el.local === 'select' && (local === 'multiple' || local === 'size')) { el.noneSelected = undefined; if (el.picked) S(el.picked).version = -1; }
   if ((local === 'src' || local === 'srcdoc') && (el.local === 'iframe' || el.local === 'frame') && el.frame && !el.inserting && !(local === 'src' && hAttr(el.id, 'srcdoc') !== null)) navigateFrame(el, false);
   if (local === 'name' && el.frame && !isPlug(el)) el.targetName = undefined;
   if ((local === 'type' || local === (el.local === 'object' ? 'data' : 'src')) && isPlug(el) && connected(el)) plugChanged(el);
@@ -1456,7 +1470,15 @@ function elementChildrenChanged(el) {
 }
 function resetForm(s) {
   if (!dispatch(s, s.self, makeEvent(Event, 'reset', { bubbles: true, cancelable: true }))) return;
-  for (const id of formControls(s, true)) { const c = S(wrap(id)); if (isFace(c)) { callReaction(c, 'formResetCallback', []); continue; } c.value = undefined; c.checked = undefined; if (c.local === 'select') for (const o of optionsOf(c)) S(wrap(o)).selected = undefined; showField(c); }
+  for (const id of formControls(s, true)) { const c = S(wrap(id)); if (isFace(c)) { callReaction(c, 'formResetCallback', []); continue; } c.value = undefined; c.raw = undefined; c.checked = undefined; c.dirtyChecked = false; c.typed = false; c.badInput = false; c.used = false; if (c.files && c.local === 'input') c.files = undefined; if (c.local === 'output') { const t = c.defaultText; c.defaultText = undefined; if (t !== undefined) setTextContent(c, t); continue; } if (c.local === 'select') { c.noneSelected = undefined; for (const id of optionsOf(c)) { const o = S(wrap(id)); o.selected = undefined; o.dirtySelected = false; } } showField(c); }
+}
+/** Tells the page about every wrong field; the first one gets the focus. */
+function reportForm(f) {
+  const all = formControls(f).map((id) => S(wrap(id)));
+  for (const c of all) c.used = true;
+  const bad = all.filter((c) => !checkField(c));
+  if (bad.length) focusElement(bad[0]);
+  return bad.length === 0;
 }
 /** The encoding in which the answers of a form are written. */
 function formCharset(s, d) {
@@ -1476,7 +1498,7 @@ function submitForm(s, submitter, events) {
     if (s.submitting) return;
     s.submitting = true;
     try {
-      if (hAttr(s.id, 'novalidate') === null && !(sub && hAttr(sub.id, 'formnovalidate') !== null) && !s.self.reportValidity()) return;
+      if (hAttr(s.id, 'novalidate') === null && !(sub && hAttr(sub.id, 'formnovalidate') !== null) && !reportForm(s)) return;
       if (!dispatch(s, s.self, makeEvent(win.SubmitEvent, 'submit', { bubbles: true, cancelable: true, submitter: sub ? submitter : null }))) return;
     } finally { s.submitting = false; }
   }
@@ -1487,8 +1509,8 @@ function submitForm(s, submitter, events) {
   let method = u.startsWith('javascript:') && lower(own('method') ?? '') !== 'dialog' ? 'get' : lower(own('method') ?? 'get');
   if (method === 'dialog') { const dialog = s.self.closest('dialog'); if (dialog) dialog.close(sub ? hAttr(sub.id, 'value') ?? undefined : undefined); return; }
   if (X.policed && goingStops(d, u, true)) return;
-  const how = { form: true, by: d, policy: linkPolicy(s), user: userActive(), replace: d.whole !== true && !userActive() && (own('target') ?? '') === '' };
-  const target = own('target') ?? '', linked = linkedBy(s, target), text = list.map(([k, v]) => [k, typeof v === 'string' ? v : S(v).name]);
+  const how = { form: true, by: d, policy: linkPolicy(s), user: userActive(), source: sub ? submitter : s.self, replace: d.whole !== true && !userActive() && (own('target') ?? '') === '' };
+  const target = own('target') ?? '', linked = linkedBy(s, target), text = list.map(([k, v]) => [crlf(k), crlf(typeof v === 'string' ? v : S(v).name)]);
   if (method !== 'post') {
     const to = /^(https?|file|data):/.test(u) ? hUrlSet(u, SEARCH, `?${formText(text, charset)}`)[HREF] : u;
     goTo(d.view, target, to, (w) => S(w).api.navigate(to, false, how), { linked, policy: how.policy });
@@ -1496,10 +1518,12 @@ function submitForm(s, submitter, events) {
   }
   const type = lower(own('enctype') ?? '');
   let bytes, mime;
+  how.fields = list;
   if (type === 'multipart/form-data') [bytes, mime] = multipart(list, charset);
   else if (type === 'text/plain') { mime = type; bytes = new Uint8Array(hEncodeText(charset, text.map(([k, v]) => `${k}=${v}\r\n`).join(''))); } else { mime = 'application/x-www-form-urlencoded'; bytes = utf8(formText(text, charset)); }
   goTo(d.view, target, u, (w) => {
     const f = tabHolder(w);
+    if (f === X.tab && S(w).nav && !S(w).nav.goingTo({ type: how.replace ? 'replace' : 'push', url: u, user: how.user && !!X.trustedClick, source: sourceFor(how, S(S(w).api.document)), form: fieldsFor(how) })) return;
     if (f === X.tab) hNavigate(u, 'POST', bytes.slice().buffer, mime, false, false, userActive(), null, ...comesFrom(d, how.policy, u, 'POST'));
     else if (ALL) goFrame(f, u, false, { ...how, method: 'POST', bytes, type: mime });
     else exchange({ method: 'POST', url: u, headers: [['Content-Type', mime], ['Accept', 'text/html,*/*']], bytes, cookies: true }, (a) => { if (a.error === undefined) queueFrame(f, u, utf8Text(a.bytes), (headerOf(a.headers, 'content-type') ?? 'text/html').split(';')[0].trim()); });
@@ -1516,10 +1540,18 @@ class ValidityState {
 for (const f of FLAGS) oDefine(ValidityState.prototype, f, { ...oGetDesc({ get [f]() { return problems(S(this).el).includes(f); } }, f), enumerable: true, configurable: true });
 idl(ValidityState);
 const EMAIL = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
+/** A `required` list where nothing is chosen, or only its first line that says what to choose. */
+function nothingChosen(s) {
+  const on = selectedIds(s);
+  if (on.length === 0) return true;
+  if (hAttr(s.id, 'multiple') !== null || (wholeNumber(hAttr(s.id, 'size')) ?? 1) > 1) return false;
+  const first = optionsOf(s)[0];
+  return on[0] === first && hParent(first) === s.id && wrap(first).value === '';
+}
 const willValidate = (s) => {
   if (isFace(s)) return !faceDisabled(s) && hAttr(s.id, 'readonly') === null && !hMatches(s.id, 'datalist *');
   if (s.ns !== HTML || !['input', 'button', 'select', 'textarea'].includes(s.local) || hMatches(s.id, ':disabled') || hMatches(s.id, 'datalist *')) return false;
-  if (s.local === 'input') return !['hidden', 'reset', 'button'].includes(inputType(s)) && !(hAttr(s.id, 'readonly') !== null && TEXT_TYPES.has(inputType(s)));
+  if (s.local === 'input') return !['hidden', 'reset', 'button'].includes(inputType(s)) && !(hAttr(s.id, 'readonly') !== null);
   return s.local === 'textarea' ? hAttr(s.id, 'readonly') === null : s.local !== 'button' || s.self.type === 'submit';
 };
 /** What is wrong with the value of a field (names of the ValidityState flags). */
@@ -1530,10 +1562,11 @@ function problems(s) {
   if (s.ns !== HTML || !['input', 'select', 'textarea'].includes(s.local)) return out;
   const type = s.local === 'input' ? inputType(s) : s.local, v = s.self.value, required = hAttr(s.id, 'required') !== null;
   const changeable = !hMatches(s.id, ':disabled') && hAttr(s.id, 'readonly') === null;
-  if (type === 'radio') { const g = radioGroup(s); if (g.some((o) => hAttr(o.id, 'required') !== null) && !g.some(isChecked)) out.push('valueMissing'); return out; }
+  if (type === 'radio') { if (!hAttr(s.id, 'name')) return out; const g = radioGroup(s); if (g.some((o) => hAttr(o.id, 'required') !== null) && !g.some(isChecked)) out.push('valueMissing'); return out; }
   if (type === 'checkbox') { if (required && !isChecked(s)) out.push('valueMissing'); return out; }
-  if (required && v === '' && (changeable || type === 'select') && !['hidden', 'range', 'color', 'submit', 'image', 'reset', 'button'].includes(type)) out.push('valueMissing');
-  if (v === '') return out;
+  if (type === 'select') { if (required && nothingChosen(s)) out.push('valueMissing'); return out; }
+  if (required && v === '' && (changeable || type === 'file') && !['hidden', 'range', 'color', 'submit', 'image', 'reset', 'button'].includes(type)) out.push('valueMissing');
+  if (v === '') { if (s.badInput) out.push('badInput'); return out; }
   const many = type === 'email' && hAttr(s.id, 'multiple') !== null, list = many ? v.split(',').map((x) => x.trim()) : [v];
   if (type === 'email' && !list.every((x) => EMAIL.test(x))) out.push('typeMismatch');
   if (type === 'url' && hUrlParse(v, null) === null) out.push('typeMismatch');
@@ -1548,18 +1581,7 @@ function problems(s) {
     if (max >= 0 && v.length > max) out.push('tooLong');
     if (min >= 0 && v.length < min) out.push('tooShort');
   }
-  if (type === 'number' || type === 'range') {
-    const n = Number(v), low = parseFloat(hAttr(s.id, 'min')), high = parseFloat(hAttr(s.id, 'max')), step = hAttr(s.id, 'step');
-    if (Number.isNaN(n)) out.push('badInput');
-    if (n < low) out.push('rangeUnderflow');
-    if (n > high) out.push('rangeOverflow');
-    const by = parseFloat(step) > 0 ? parseFloat(step) : 1, from = Number.isNaN(low) ? parseFloat(hAttr(s.id, 'value')) || 0 : low;
-    if (lower(step ?? '') !== 'any') { const k = (n - from) / by; if (Math.abs(k - Math.round(k)) > 1e-9 * Math.max(1, Math.abs(k))) out.push('stepMismatch'); }
-  } else if (['date', 'month', 'week', 'time', 'datetime-local'].includes(type)) {
-    const low = hAttr(s.id, 'min'), high = hAttr(s.id, 'max');
-    if (low && v < low) out.push('rangeUnderflow');
-    if (high && v > high) out.push('rangeOverflow');
-  }
+  if (type !== 'textarea' && type !== 'select') numberProblems(s, out);
   return out;
 }
 const MESSAGES = {
@@ -1577,10 +1599,11 @@ function checkField(s) {
 const isDisabled = (s) => (isFace(s) ? faceDisabled(s) : s.ns === HTML && ['button', 'input', 'select', 'textarea'].includes(s.local) && hMatches(s.id, ':disabled'));
 function hasActivation(s) {
   if (s.k !== ELEMENT) return false;
-  if (s.ns !== HTML) return s.ns === SVG && s.local === 'a' && svgAttr(s, 'href') !== null;
+  if (s.ns !== HTML) return s.local === 'a' && (s.ns === SVG ? svgAttr(s, 'href') !== null : s.ns === MATHML && hAttr(s.id, 'href') !== null);
   switch (s.local) {
     case 'a': case 'area': return hAttr(s.id, 'href') !== null;
-    case 'button': case 'input': case 'summary': return true;
+    case 'button': case 'summary': return true;
+    case 'input': return inputType(s) !== 'hidden';
     case 'label': return s.self.control !== null;
     default: return false;
   }
@@ -1591,28 +1614,32 @@ function preActivation(s) {
   const t = inputType(s);
   if (t === 'checkbox') {
     const checked = s.checked, now = isChecked(s), ind = s.indeterminate;
-    s.checked = !now; s.indeterminate = false;
+    s.flipped = true; s.dirtyChecked = true; s.checked = !now; s.indeterminate = false;
     showField(s);
     return () => { s.checked = checked; s.indeterminate = ind; showField(s); };
   }
   if (t === 'radio') {
     const old = radioGroup(s).map((o) => [o, o.checked]);
+    s.flipped = !isChecked(s);
     setChecked(s, true);
     return () => { for (const [o, c] of old) { o.checked = c; showField(o); } };
   }
   return null;
 }
-function runActivation(s, self, event) {
+/** `X.trustedClick`: the user has clicked, not a script. */
+function runActivation(s, self, event) { const was = X.trustedClick; X.trustedClick = S(event).trusted === true; try { return activateNow(s, self, event); } finally { X.trustedClick = was; } }
+function activateNow(s, self, event) {
   if (isDisabled(s)) return;
   switch (s.local) {
     case 'input': {
       const t = inputType(s);
       if (t === 'checkbox' || t === 'radio') {
-        if (!connected(s)) return;
+        if (!connected(s) || s.flipped === false) return;
         dispatch(s, self, makeEvent(Event, 'input', { bubbles: true, composed: true }));
         dispatch(s, self, makeEvent(Event, 'change', { bubbles: true }));
       } else {
         const f = formOf(s);
+        if (PICKED.has(t) && userActive()) usedUp();
         if (f && (t === 'submit' || t === 'image')) submitForm(S(f), self, true); else if (f && t === 'reset') resetForm(S(f)); else runCommand(s, S(event).target);
       }
       return;
@@ -1622,26 +1649,45 @@ function runActivation(s, self, event) {
       const c = self.control;
       // A click on the control itself, or on something interactive inside the label, is not repeated.
       const t = S(event).labelTarget ?? null;
-      if (c && !(t && (t === c || hContains(S(c).id, S(t).id)))) clickElement(S(c), event);
+      if (!c || (t && (t === c || hContains(S(c).id, S(t).id)))) return;
+      for (let x = t; x && x !== self; x = x.parentElement) if (interactive(S(x))) return;
+      clickElement(S(c), event);
       return;
     }
     case 'summary': { const d = self.parentElement; if (d && d.localName === 'details' && firstSummary(d) === self) { S(d).togglesFor = null; d.open = !d.open; } return; }
     case 'a': case 'area': followLink(self);
   }
 }
+/** "Interactive content": a click there is for it, not for the label around it. */
+function interactive(s) {
+  if (s.ns !== HTML) return false;
+  switch (s.local) {
+    case 'a': return hAttr(s.id, 'href') !== null;
+    case 'audio': case 'video': return hAttr(s.id, 'controls') !== null;
+    case 'img': return hAttr(s.id, 'usemap') !== null;
+    case 'input': return inputType(s) !== 'hidden';
+    case 'button': case 'details': case 'embed': case 'iframe': case 'label': case 'select': case 'textarea': return true;
+    default: return false;
+  }
+}
 const firstSummary = (d) => { for (const c of hChildren(S(d).id)) if (hKind(c) === ELEMENT) { const x = S(wrap(c)); if (x.local === 'summary' && x.ns === HTML) return x.self; } return null; };
+const COPIED = ['clientX', 'clientY', 'screenX', 'screenY', 'ctrlKey', 'shiftKey', 'altKey', 'metaKey', 'button', 'buttons', 'detail', 'pointerId', 'pointerType', 'isPrimary', 'width', 'height', 'pressure'];
 function clickElement(s, from) {
   if (isDisabled(s) || s.clicking) return;
   s.clicking = true;
   try {
-    const e = makeEvent(PointerEvent, 'click', { bubbles: true, cancelable: true, composed: true, view: docState(s).view });
-    S(e).trusted = false;
+    const o = from ? S(from) : null, e = makeEvent(PointerEvent, 'click', { bubbles: true, cancelable: true, composed: true, view: docState(s).view, pointerId: -1 });
+    if (o && o.trusted) for (const k of COPIED) if (o[k] !== undefined) S(e)[k] = o[k];
+    S(e).trusted = !!(o && o.trusted);
     S(e).labelTarget = s.self;
     dispatch(s, s.self, e);
   } finally { s.clicking = false; }
 }
-const FOCUSABLE = new Set(['button', 'input', 'select', 'textarea', 'iframe', 'summary']);
-const focusable = (s) => (s.ns === SVG && s.local === 'a' && svgAttr(s, 'href') !== null) || s.ns === HTML && ((FOCUSABLE.has(s.local) && !isDisabled(s)) || ((s.local === 'a' || s.local === 'area') && hAttr(s.id, 'href') !== null));
+const FOCUSABLE = new Set(['button', 'input', 'select', 'textarea', 'iframe', 'summary']), TABBED = new Set(['a', 'area', 'button', 'frame', 'iframe', 'input', 'object', 'select', 'textarea']);
+/** The number in `tabindex`, or null. */
+const tabPlace = (s) => { const t = hAttr(s.id, 'tabindex'), m = t === null ? null : /^[\t\n\f\r ]*([-+]?\d+)/.exec(t); return m && Math.abs(+m[1]) <= 2147483648 ? m[1] | 0 : null; };
+const mainSummary = (s) => { const p = s.self.parentElement; return p !== null && p.localName === 'details' && firstSummary(p) === s.self; };
+const focusable = (s) => (s.ns === SVG && s.local === 'a' && svgAttr(s, 'href') !== null) || (s.ns === MATHML && s.local === 'a' && hAttr(s.id, 'href') !== null) || s.ns === HTML && ((FOCUSABLE.has(s.local) && !isDisabled(s) && !(s.local === 'input' && inputType(s) === 'hidden') && !(s.local === 'summary' && !mainSummary(s))) || ((s.local === 'a' || s.local === 'area') && hAttr(s.id, 'href') !== null));
 /** The first thing inside the shadow tree of `s` that can have the focus (`delegatesFocus`). */
 function focusInside(s) {
   let first = null;
@@ -1653,7 +1699,7 @@ function focusInside(s) {
   }
   return first;
 }
-const canFocus = (s) => (focusable(s) || hAttr(s.id, 'tabindex') !== null || hAttr(s.id, 'contenteditable') !== null) && (s.ns !== SVG || !svgHidden(s));
+const canFocus = (s) => (focusable(s) || (tabPlace(s) !== null && !isDisabled(s)) || (s.ns === HTML && hAttr(s.id, 'contenteditable') !== null && editWord(s.id) !== 'false' && editWord(s.id) !== null)) && (s.ns !== SVG || !svgHidden(s));
 function focusElement(s, doc = docState(s)) {
   if (s && s.shadow && S(s.shadow).delegatesFocus) {
     const a = doc.active;
@@ -1665,14 +1711,39 @@ function focusElement(s, doc = docState(s)) {
   if (here) s.focusHere = false;
   if (s && (!connected(s) || !(here || canFocus(s)) || maybeInert(s))) return;
   const old = doc.active ?? null;
-  if (old === s) return;
+  const was = s && X.framed && X.focused && X.focused !== doc && X.focused.view && !S(X.focused.view).dead ? X.focused : null;
+  if (old === s && !was) return;
+  const tell = (d, x, type, bubbles, other) => dispatch(x, x.self, makeEvent(FocusEvent, type, { bubbles, composed: true, view: d.view ?? null, relatedTarget: other ? other.self : null }));
+  if (X.spaceOn && X.spaceOn === old) { X.spaceOn = undefined; hFull('pressed'); }
+  const around = new Set();
+  if (s) for (let f = frameOf(doc); f; f = frameOf(docState(f))) around.add(f);
+  if (was) {
+    // From one document to another: what had the focus there loses it, but stays the active element of its document.
+    const a = was.active;
+    if (a) commitChange(a);
+    if (a && connected(a) && !around.has(a)) { tell(was, a, 'blur', false); tell(was, a, 'focusout', true); }
+    if (was.view) dispatch(S(was.view), was.view, S(was.view).api.event('FocusEvent', 'blur', { view: was.view, composed: true }));
+  }
+  if (old && old !== s) {
+    commitChange(old);
+    // While `blur` is told nothing has the focus; a listener may give it to something else.
+    doc.active = null; X.focused = doc;
+    hFocus(null, false);
+    if (connected(old)) { tell(doc, old, 'blur', false, s); tell(doc, old, 'focusout', true, s); }
+    if (doc.active !== null || (s && (!connected(s) || !(here || canFocus(s))))) return;
+  }
   doc.active = s;
+  X.focusCount = (X.focusCount ?? 0) + 1;
   const hosts = [];
   if (s && X.shadowsUsed) for (let r = rootState(s); r.host; r = rootState(S(r.host))) hosts.push(S(r.host).id, true);
-  hFocus(s ? s.id : null, ...hosts);
+  // The ring around it is for who uses the keys, and for what is written in.
+  if (s) X.ringOn = X.ring ?? (isEditable(s) || (hAttr(s.id, 'contenteditable') !== null) || (X.byKeys ?? true));
+  hFocus(s ? s.id : null, s ? X.ringOn : false, ...hosts);
+  doc.lastAt = undefined;
   X.focused = doc;
-  const fire = (x, type, bubbles, other) => dispatch(x, x.self, makeEvent(FocusEvent, type, { bubbles, composed: true, relatedTarget: other ? other.self : null }));
-  if (old) commitChange(old);
-  if (old && connected(old)) { fire(old, 'blur', false, s); fire(old, 'focusout', true, s); }
-  if (s && doc.active === s) { fire(s, 'focus', false, old); fire(s, 'focusin', true, old); }
+  // The frames around this document have the focus in theirs.
+  for (const f of around) { const p = docState(f), b = p.active; p.active = f; if (b && b !== f && b !== was?.active && connected(b)) tell(p, b, 'blur', false); }
+  if (was && doc.view) dispatch(S(doc.view), doc.view, S(doc.view).api.event('FocusEvent', 'focus', { view: doc.view, composed: true }));
+  if (s && s.ns === HTML && doc.active === s && hAttr(s.id, 'contenteditable') !== null) caretInside(s, doc);
+  if (s && doc.active === s) { tell(doc, s, 'focus', false, old === s ? null : old); tell(doc, s, 'focusin', true, old === s ? null : old); }
 }

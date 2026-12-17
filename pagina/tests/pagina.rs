@@ -1172,3 +1172,198 @@ fn strange_pictures() {
         s.pauseAnimations(); for (const t of [0, 1, 1e9, 0.5, 3e38, 2]) s.setCurrentTime(t); console.log('gata'); s.remove();</script>");
     assert_eq!(lines(&mut p), ["gata"]);
 }
+
+/// What fields hold: cleaned values, steps, limits, groups of radio buttons, lists, names on the form, the selection in a text.
+#[test]
+fn form_fields() {
+    let mut p = open("<form id=f><input id=n type=number min=2 max=9 step=3 value=5><input id=d type=date value=2026-12-17><input id=w type=week value=2026-W51><input id=c type=color value=Red>\
+        <input id=r type=range min=0 max=10 step=4 value=7><input type=radio name=g id=a checked><input type=radio name=g id=b><select name=s id=s><option>unu<option value=2 selected>doi</select>\
+        <input id=e type=email value=' x@y.ro ' required><input id=t value=salut></form><script>\
+        const out = (...a) => console.log(a.join(' ')); n.stepUp(); out(n.value, n.validity.valid, n.valueAsNumber); n.stepUp(); out(n.value); n.value = '7'; out(n.validity.stepMismatch, n.matches(':invalid')); n.value = 'abc'; out(n.value === '');\
+        out(d.valueAsNumber, d.valueAsDate.toISOString()); d.stepDown(17); out(d.value); d.value = '2026-02-30'; out(d.value === ''); out(w.valueAsDate.toISOString().slice(0, 10)); out(c.value); out(r.value); r.value = 99; out(r.value);\
+        b.checked = true; out(a.checked, f.g.value, f.g.length); s.selectedIndex = -1; out(s.value === '', s.selectedOptions.length); s[0].selected = true; out(f.s.value, f[0] === n, f.elements.e === e, 'e' in f);\
+        out(e.value, f.checkValidity()); e.value = 'nu'; out(e.validationMessage !== '', f.checkValidity(), f.matches(':invalid')); t.setSelectionRange(1, 3, 'backward'); t.setRangeText('XYZ'); out(t.value, t.selectionStart, t.selectionEnd, t.selectionDirection);\
+        try { n.selectionStart = 1; } catch (x) { out(x.name, n.selectionStart); } t.type = 'number'; out(t.value === ''); f.reset(); out(a.checked, b.checked, s.value); try { w.stepUp(); n.type = 'text'; n.stepUp(); } catch (x) { out(w.value, x.name); }</script>");
+    assert_eq!(
+        lines(&mut p),
+        [
+            "8 true 8", "8", "true true", "true", "1797465600000 2026-12-17T00:00:00.000Z", "2026-11-30", "true", "2026-12-14", "#ff0000", "8", "8", "false on 2", "true 0", "unu true true true", "x@y.ro true", "true false true",
+            "sXYZut 1 4 none", "InvalidStateError ", "true", "true false 2", "2026-W52 InvalidStateError"
+        ]
+    );
+}
+
+/// Writing straight into the page: keys, Enter, Backspace, commands, undo; `beforeinput` can stop it.
+#[test]
+fn writing_in_the_page() {
+    let mut p = open("<div id=h contenteditable><p>ab</p></div><input id=i><script>let no = false; h.addEventListener('beforeinput', (e) => { if (no) e.preventDefault(); console.log(e.inputType, e.data, e.getTargetRanges().length); });\
+        h.addEventListener('input', () => console.log(h.innerHTML)); h.focus(); getSelection().setPosition(h.firstChild.firstChild, 2);</script>");
+    for k in ["c", "Enter", "d", "Backspace", "Backspace"] {
+        p.key(true, k, "");
+        p.key(false, k, "");
+    }
+    p.run_script("no = true", "t").unwrap();
+    p.key(true, "x", "");
+    p.run_script("no = false; getSelection().setBaseAndExtent(h.firstChild.firstChild, 0, h.firstChild.firstChild, 1); console.log(document.execCommand('bold'), document.queryCommandState('bold')); document.execCommand('insertUnorderedList'); document.execCommand('undo'); console.log(h.isContentEditable, document.execCommand('nimic'))", "t").unwrap();
+    assert_eq!(
+        lines(&mut p),
+        [
+            "insertText c 1", "<p>abc</p>", "insertParagraph null 1", "<p>abc</p><p><br></p>", "insertText d 1", "<p>abc</p><p>d</p>", "deleteContentBackward null 1", "<p>abc</p><p><br></p>", "deleteContentBackward null 1", "<p>abc</p>",
+            "insertText x 1", "<p><b>a</b>bc</p>", "true true", "<ul><li><b>a</b>bc</li></ul>", "<p><b>a</b>bc</p>", "true false"
+        ]
+    );
+}
+
+/// Copy, cut and paste by key, with the events; what a page may read of the clipboard by itself.
+#[test]
+fn the_clipboard() {
+    let mut p = open("<input id=a value='unu doi'><input id=b><div id=h contenteditable><b>gros</b></div><script>a.focus(); a.setSelectionRange(0, 3);\
+        for (const k of ['copy', 'cut', 'paste']) document.addEventListener(k, (e) => console.log(k, e.target.id, e.clipboardData.types.join()));\
+        b.addEventListener('input', (e) => console.log(b.value, e.inputType, e.data)); h.addEventListener('input', () => console.log(h.innerHTML));</script>");
+    let ctrl = |p: &mut Page<Arbore>, k: &str| {
+        p.key(true, "Control", "");
+        p.key(true, k, "");
+        p.key(false, k, "");
+        p.key(false, "Control", "");
+    };
+    ctrl(&mut p, "x");
+    p.run_script("console.log(a.value); b.focus()", "t").unwrap();
+    ctrl(&mut p, "v");
+    p.run_script("h.focus(); getSelection().selectAllChildren(h)", "t").unwrap();
+    ctrl(&mut p, "c");
+    p.run_script("getSelection().collapseToEnd()", "t").unwrap();
+    ctrl(&mut p, "v");
+    p.run_script("onpaste = (e) => e.preventDefault(); oncopy = (e) => { e.clipboardData.setData('text/plain', 'al meu'); e.preventDefault(); }", "t").unwrap();
+    ctrl(&mut p, "c");
+    p.run_script("b.value = ''; b.focus(); document.addEventListener('paste', (e) => console.log(e.clipboardData.getData('text')))", "t").unwrap();
+    ctrl(&mut p, "v");
+    assert_eq!(
+        lines(&mut p),
+        ["cut a ", " doi", "paste b text/plain", "unu insertFromPaste unu", "copy h ", "paste h text/plain,text/html", "<b>gros</b><b>gros</b>", "copy h ", "paste b text/plain", "al meu"]
+    );
+}
+
+/// A thing dragged with the mouse from one place to another, with the data that goes along; Escape stops it.
+#[test]
+fn dragging() {
+    let mut p = open("<div id=a draggable=true>A</div><div id=b>B</div><script>for (const t of ['dragstart', 'dragenter', 'dragover', 'dragleave', 'drop', 'dragend', 'pointercancel', 'mouseup']) document.addEventListener(t, (e) => { console.log(t, e.target.id, e.dataTransfer?.dropEffect ?? '');\
+        if (t === 'dragstart') { e.dataTransfer.setData('text/plain', 'ceva'); e.dataTransfer.effectAllowed = 'move'; } if (t === 'dragover' && e.target === b) e.preventDefault(); if (t === 'drop') { e.preventDefault(); console.log(e.dataTransfer.getData('text/plain')); } else if (t === 'dragover') console.log(e.dataTransfer.getData('text/plain') === ''); });</script>");
+    let (a, b) = (by_id(&p, "a"), by_id(&p, "b"));
+    p.mouse("move", Some(a), 5.0, 5.0, 0);
+    p.mouse("down", Some(a), 5.0, 5.0, 0);
+    p.mouse("move", Some(b), 5.0, 50.0, 0);
+    p.mouse("up", Some(b), 5.0, 50.0, 0);
+    assert_eq!(
+        lines(&mut p),
+        ["dragstart a none", "pointercancel a ", "dragenter b move", "dragover b move", "true", "dragover b move", "true", "drop b move", "ceva", "dragend a move"]
+    );
+    p.mouse("down", Some(a), 5.0, 5.0, 0);
+    p.mouse("move", Some(b), 5.0, 50.0, 0);
+    p.key(true, "Escape", "");
+    assert_eq!(lines(&mut p), ["dragstart a none", "pointercancel a ", "dragenter b move", "dragover b move", "true", "dragleave b none", "dragend a none"]);
+}
+
+/// Several frames go by.
+fn later(p: &mut Page<Arbore>) {
+    for _ in 0..4 {
+        pass(50);
+        while p.run_timer() {}
+    }
+}
+
+/// The whole screen and the caught mouse only after the user did something; a captured pointer keeps its events; `autofocus`; who loses the focus.
+#[test]
+fn screen_mouse_and_focus() {
+    let mut p = open("<button id=a>x</button><div id=b>y</div><input id=i autofocus><script>document.onfullscreenchange = () => console.log('ecran', document.fullscreenElement?.id); document.onpointerlockchange = () => console.log('mouse', document.pointerLockElement?.id);\
+        b.requestFullscreen().catch((e) => console.log(e.name)); b.onpointerdown = (e) => { b.setPointerCapture(e.pointerId); }; b.onpointermove = (e) => console.log('mișcare', e.target.id); b.onlostpointercapture = () => console.log('lăsat');\
+        a.onclick = () => { b.requestFullscreen(); }; navigator.permissions.query({ name: 'geolocation' }).then((s) => console.log(s.state));</script>");
+    let (a, b) = (by_id(&p, "a"), by_id(&p, "b"));
+    later(&mut p);
+    let first = lines(&mut p);
+    assert!(first.contains(&"TypeError".to_string()) || first.contains(&"NotAllowedError".to_string()), "{first:?}");
+    p.run_script("console.log(document.activeElement.id, i.matches(':focus-visible'))", "t").unwrap();
+    p.mouse("down", Some(b), 5.0, 5.0, 0);
+    p.mouse("move", Some(a), 50.0, 5.0, 0);
+    p.mouse("up", Some(a), 50.0, 5.0, 0);
+    p.mouse("move", Some(a), 51.0, 5.0, 0);
+    p.mouse("down", Some(a), 51.0, 5.0, 0);
+    p.mouse("up", Some(a), 51.0, 5.0, 0);
+    later(&mut p);
+    p.run_script("console.log(a.matches(':focus'), a.matches(':focus-visible'), document.fullscreenElement?.id)", "t").unwrap();
+    p.leave_fullscreen();
+    later(&mut p);
+    p.run_script("console.log(document.fullscreenElement); a.disabled = true", "t").unwrap();
+    later(&mut p);
+    p.run_script("console.log(document.activeElement.localName)", "t").unwrap();
+    assert_eq!(lines(&mut p), ["i true", "mișcare b", "lăsat", "ecran b", "true false b", "ecran undefined", "null", "body"]);
+}
+
+/// `crypto.subtle`: what is sealed opens again, only with the right key; keys go out and come back; they are copied with other values.
+#[test]
+fn keys_and_signatures() {
+    let mut p = open("<script>(async () => { const s = crypto.subtle, t = (x) => new TextEncoder().encode(x), back = (b) => new TextDecoder().decode(b);\
+        const k = await s.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']), iv = new Uint8Array(12), c = await s.encrypt({ name: 'AES-GCM', iv }, k, t('salut, lume'));\
+        console.log(c.byteLength, back(await s.decrypt({ name: 'AES-GCM', iv }, structuredClone(k), c)));\
+        new Uint8Array(c)[0] ^= 1; await s.decrypt({ name: 'AES-GCM', iv }, k, c).catch((e) => console.log(e.name)); await s.exportKey('raw', k).catch((e) => console.log(e.name));\
+        const h = await s.importKey('raw', t('cheie'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']), m = await s.sign('HMAC', h, t('abc'));\
+        console.log(new Uint8Array(m).toHex().slice(0, 16), await s.verify('HMAC', h, m, t('abc')), await s.verify('HMAC', h, m, t('abd')));\
+        for (const n of ['P-256', 'P-521']) { const e = await s.generateKey({ name: 'ECDSA', namedCurve: n }, true, ['sign', 'verify']), a = { name: 'ECDSA', hash: 'SHA-256' }, j = await s.exportKey('jwk', e.publicKey), q = await s.importKey('jwk', j, { name: 'ECDSA', namedCurve: n }, true, ['verify']);\
+          console.log(j.kty, j.crv, await s.verify(a, q, await s.sign(a, e.privateKey, t('x')), t('x'))); }\
+        const p = await s.importKey('raw', t('parola'), 'PBKDF2', false, ['deriveBits']); console.log(new Uint8Array(await s.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: t('sare'), iterations: 10 }, p, 128)).toHex());\
+        console.log(new Uint8Array(await s.digest('SHA-1', t('abc'))).toHex()); await s.importKey('pkcs8', t('0'), 'Ed25519', true, ['sign']).catch((e) => console.log(e.name)); })()</script>");
+    later(&mut p);
+    assert_eq!(lines(&mut p), ["27 salut, lume", "OperationError", "InvalidAccessError", "759beff0a135dabf true false", "EC P-256 true", "EC P-521 true", "0bf79272c2841d2f22f99aa18aed572f", "a9993e364706816aba3e25717850c26c9cd0d89d", "DataError"]);
+}
+
+/// Trusted Types: a page that asks for them takes HTML, programs and addresses of programs only from its own functions.
+#[test]
+fn only_trusted_texts() {
+    let mut p = open("<meta http-equiv=Content-Security-Policy content=\"require-trusted-types-for 'script'; trusted-types curat default\"><div id=a></div><script>\
+        document.addEventListener('securitypolicyviolation', (e) => console.log(e.violatedDirective, e.sample));\
+        const t = (n, f) => { try { console.log(n, f()); } catch (e) { console.log(n, e.name); } }, p = trustedTypes.createPolicy('curat', { createHTML: (s) => s.replace('<i>', '<b>'), createScript: (s) => s });\
+        t('text', () => { a.innerHTML = '<i>x'; }); t('bun', () => { a.innerHTML = p.createHTML('<i>x'); return a.innerHTML; }); t('onclick', () => a.setAttribute('onclick', 'x')); t('src', () => { document.createElement('script').src = 'x.js'; });\
+        t('eval', () => eval('1 + 1')); t('eval bun', () => eval(p.createScript('1 + 1'))); t('alt nume', () => trustedTypes.createPolicy('altul', {}));\
+        trustedTypes.createPolicy('default', { createHTML: (s, type, sink) => `[${type} ${sink}]` }); t('implicit', () => { a.innerHTML = 'x'; return a.textContent; });</script>");
+    later(&mut p);
+    let l = lines(&mut p);
+    let own: Vec<&str> = l.iter().map(String::as_str).filter(|x| !x.starts_with("require") && !x.starts_with("trusted-types") && !x.starts_with("CSP")).collect();
+    assert_eq!(own, ["text TypeError", "bun <b>x</b>", "onclick TypeError", "src TypeError", "eval EvalError", "eval bun 2", "alt nume TypeError", "implicit [TrustedHTML Element innerHTML]"]);
+    assert!(l.contains(&"require-trusted-types-for Element innerHTML|<i>x".to_string()), "{l:?}");
+}
+
+/// `navigation`: a script takes over a navigation; its entries, Back, what is given up.
+#[test]
+fn a_page_that_navigates_by_itself() {
+    let mut p = open("<script>onload = () => setTimeout(async () => { const log = (...a) => console.log(...a), n = navigation;\
+        n.onnavigate = (e) => { if (!e.canIntercept || e.info === 'nu') return e.preventDefault(); e.intercept({ handler: async () => { log(e.navigationType, new URL(e.destination.url).pathname, location.pathname); if (e.info === 'rău') throw new Error('rău'); } }); };\
+        n.onnavigatesuccess = () => log('gata'); n.onnavigateerror = (e) => log('eroare', e.message);\
+        const k = n.currentEntry.key; await n.navigate('/a', { state: { x: 1 } }).finished; log(n.entries().length, n.currentEntry.index, n.currentEntry.getState().x, history.length);\
+        await n.navigate('/b', { info: 'nu' }).committed.catch((e) => log(e.name)); log(location.pathname);\
+        history.pushState(null, '', '/c'); await 0; await 0; log(n.currentEntry.url, n.canGoBack); await n.navigate('/d', { info: 'rău' }).finished.catch((e) => log(e.message));\
+        await n.traverseTo(k).finished; log(location.pathname, n.canGoForward, n.currentEntry.key === k); n.traverseTo('x').committed.catch((e) => log(e.name)); }, 0)</script>");
+    later(&mut p);
+    later(&mut p);
+    assert_eq!(lines(&mut p), ["push /a /a", "gata", "2 1 1 2", "eroare AbortError: The navigation was given up", "AbortError", "/a", "push /c /c", "gata", "https://exemplu.ro/c true", "push /d /d", "eroare Error: rău", "rău", "traverse /pagina.html /pagina.html", "gata", "/pagina.html true true", "InvalidStateError"]);
+}
+
+/// Cookies by name, tasks by priority, compressed streams, Escape for what the page has drawn, the place of the user, coloured text.
+#[test]
+fn small_things_sites_look_for() {
+    let mut p = open("<p id=a>unu doi</p><script>const log = (...a) => console.log(...a); (async () => {\
+        cookieStore.onchange = (e) => log('schimbat', e.changed.map((c) => `${c.name}=${c.value}`) + '', e.deleted.map((c) => c.name) + '');\
+        await cookieStore.set('x', '1'); log((await cookieStore.get('x'))?.value, document.cookie, await cookieStore.get('nu')); await cookieStore.set({ name: 'y', value: 'a;b' }).catch((e) => log(e.name));\
+        const order = []; await Promise.all([['c', 'background'], ['b', 'user-visible'], ['a', 'user-blocking']].map(([n, priority]) => scheduler.postTask(() => order.push(n), { priority }))); log(order + '');\
+        const t = 'ăîșț '.repeat(999); for (const f of ['gzip', 'deflate', 'deflate-raw']) { const z = await new Response(new Blob([t]).stream().pipeThrough(new CompressionStream(f))).blob(); log(z.size < 200, await new Response(z.stream().pipeThrough(new DecompressionStream(f))).text() === t); }\
+        await new Response(new Blob(['nu e gzip']).stream().pipeThrough(new DecompressionStream('gzip'))).text().catch((e) => log(e.name));\
+        const w = new CloseWatcher(); w.onclose = () => log('închis');\
+        navigator.geolocation.getCurrentPosition(() => log('?'), (e) => log('loc', e.code), { timeout: 20 });\
+        const r = new Range(); r.setStart(a.firstChild, 0); r.setEnd(a.firstChild, 3); CSS.highlights.set('cuvânt', new Highlight(r)); log(CSS.highlights.size, [...CSS.highlights.get('cuvânt')][0] + ''); })()</script>");
+    for _ in 0..3 {
+        later(&mut p);
+    }
+    p.key(true, "Escape", "Escape");
+    later(&mut p);
+    let mut l = lines(&mut p);
+    l.retain(|x| !x.starts_with("schimbat"));
+    assert_eq!(l, ["1 x=1 null", "TypeError", "a,b,c", "true true", "true true", "true true", "TypeError", "1 unu", "loc 3", "închis"]);
+}

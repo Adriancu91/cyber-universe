@@ -32,6 +32,7 @@ function buildEvent(spec, target, type, init) {
     for (let i = 0; i < keys.length; i++) { const k = keys[i], v = d[k]; if (v !== undefined) s[k] = convert[k](v); }
   }
   if (spec.needs !== undefined && s[spec.needs] === undefined) throw new TypeError(`The event needs '${spec.needs}'`);
+  if (spec.after !== undefined && !trustedEvent) spec.after(s, init ?? {});
   const p = target.prototype;
   const e = oCreate((typeof p === 'object' && p !== null) || typeof p === 'function' ? p : spec.proto);
   newRealm.mix(e, eventSpec.trustMark);
@@ -108,6 +109,7 @@ function makeEvent(C, type, init) {
 
 /** Event classes that only add read-only members: [name, type of value, default]. */
 const CONVERT = {
+  pointers: (v) => Array.from(v, (e) => { if (!branded(e) || S(e).pointerId === undefined) throw new TypeError('not a PointerEvent'); return e; }),
   any: (v) => v, bool: (v) => !!v, str, double: (v) => { const n = +v; if (!Number.isFinite(n)) throw new TypeError('The value is not finite'); return n; },
   long: (v) => v | 0, ulong: (v) => v >>> 0, ushort: (v) => (v >>> 0) & 0xffff, short: (v) => (v << 16) >> 16,
   target: (v) => { if (v === null || v === undefined) return null; if (!branded(v) || !('listeners' in S(v))) throw new TypeError('not an EventTarget'); return v; },
@@ -122,10 +124,12 @@ function eventClass(name, Parent, members, extra = {}, options = {}) {
   const C = { [name]: class extends Parent {
     constructor(type, init = undefined) {
       if (arguments.length < 1) few(1, arguments.length);
+      if (spec.required !== undefined && !trustedEvent) { if (arguments.length < 2) few(2, arguments.length); const d = dict(init); for (const k of spec.required) if (d[k] === undefined) throw new TypeError(`'${k}' is missing`); }
       return buildEvent(spec, new.target, type, init);
     }
   } }[name];
   spec.proto = C.prototype;
+  spec.required = options.required;
   eventSpecs.set(C, spec);
   for (const [key] of members) {
     oDefine(C.prototype, key, { ...oGetDesc(key === 'view' ? { get view() { return seenAs(S(this).view); } } : { get [key]() { return S(this)[key]; } }, key), enumerable: true, configurable: true });
@@ -160,14 +164,21 @@ const modifierState = {
     return own ? s[own] : !!(s.mods && s.mods[k]);
   },
 };
+/** `offsetX` / `offsetY`: from the inner edge of the box of what got the event (CSSOM View 10). */
+function insideTarget(e, i) {
+  const s = S(e), t = s.target, v = i === 0 ? s.clientX : s.clientY;
+  if (!t || S(t).k !== ELEMENT) return i === 0 ? e.pageX : e.pageY;
+  const r = hRects(S(t).id);
+  return r.length === 0 ? (i === 0 ? e.pageX : e.pageY) : v - r[i] - (S(t).ns === HTML ? (i === 0 ? t.clientLeft : t.clientTop) : 0);
+}
 const MouseEvent = eventClass('MouseEvent', UIEvent, [
   ['screenX', 'double', 0], ['screenY', 'double', 0], ['clientX', 'double', 0], ['clientY', 'double', 0], ...MODIFIERS, ['button', 'short', 0],
   ['buttons', 'ushort', 0], ['relatedTarget', 'target', null], ['movementX', 'double', 0], ['movementY', 'double', 0],
 ], {
   ...modifierState,
   get x() { return S(this).clientX; }, get y() { return S(this).clientY; },
-  get pageX() { return S(this).clientX + hScroll(null)[0]; }, get pageY() { return S(this).clientY + hScroll(null)[1]; },
-  get offsetX() { return S(this).clientX; }, get offsetY() { return S(this).clientY; },
+  get pageX() { return S(this).clientX + hScroll(pageKey())[0]; }, get pageY() { return S(this).clientY + hScroll(pageKey())[1]; },
+  get offsetX() { return insideTarget(this, 0); }, get offsetY() { return insideTarget(this, 1); }, get layerX() { return this.pageX; }, get layerY() { return this.pageY; },
   initMouseEvent(type, bubbles = false, cancelable = false, view = null, detail = 0, screenX = 0, screenY = 0, clientX = 0, clientY = 0, ctrlKey = false,
     altKey = false, shiftKey = false, metaKey = false, button = 0, relatedTarget = null) {
     if (arguments.length < 1) few(1, arguments.length);
@@ -181,8 +192,39 @@ oDefine(MouseEvent.prototype, 'initMouseEvent', { enumerable: true });
 const PointerEvent = eventClass('PointerEvent', MouseEvent, [
   ['pointerId', 'long', 0], ['width', 'double', 1], ['height', 'double', 1], ['pressure', 'double', 0], ['tangentialPressure', 'double', 0],
   ['tiltX', 'long', 0], ['tiltY', 'long', 0], ['twist', 'long', 0], ['altitudeAngle', 'double', Math.PI / 2], ['azimuthAngle', 'double', 0],
-  ['pointerType', 'str', ''], ['isPrimary', 'bool', false], ['persistentDeviceId', 'long', 0],
-], { getCoalescedEvents() { S(this); return []; }, getPredictedEvents() { S(this); return []; } });
+  ['pointerType', 'str', ''], ['isPrimary', 'bool', false], ['persistentDeviceId', 'long', 0], ['coalescedEvents', 'pointers', null], ['predictedEvents', 'pointers', null],
+], {
+  getCoalescedEvents() {
+    const s = S(this);
+    if (s.coalescedEvents) return s.coalescedEvents.slice();
+    // (The page engine gives every movement by itself: each event is made of one.)
+    if (!s.trusted || (s.type !== 'pointermove' && s.type !== 'pointerrawupdate')) return [];
+    const one = makeEvent(PointerEvent, s.type, { ...s, bubbles: false, cancelable: false, coalescedEvents: undefined, predictedEvents: undefined, view: s.view, relatedTarget: null });
+    S(one).target = s.target;
+    return (s.coalescedEvents = [one]).slice();
+  },
+  getPredictedEvents() { const s = S(this); return s.predictedEvents?.slice() ?? []; },
+});
+delete PointerEvent.prototype.coalescedEvents;
+delete PointerEvent.prototype.predictedEvents;
+/** The two ways to say how a pen is held: who gives one gets the other too (Pointer Events 3, 11.4). */
+eventSpecs.get(PointerEvent).after = (s, init) => {
+  const tilt = init.tiltX !== undefined || init.tiltY !== undefined, angles = init.azimuthAngle !== undefined || init.altitudeAngle !== undefined, half = Math.PI / 2;
+  if (tilt === angles) return;
+  if (tilt) {
+    const x = s.tiltX * Math.PI / 180, y = s.tiltY * Math.PI / 180, flat = Math.abs(s.tiltX) === 90 || Math.abs(s.tiltY) === 90;
+    if (s.tiltX === 0) s.azimuthAngle = s.tiltY > 0 ? half : s.tiltY < 0 ? 3 * half : 0;
+    else if (s.tiltY === 0) s.azimuthAngle = s.tiltX < 0 ? Math.PI : 0;
+    else if (flat) s.azimuthAngle = 0;
+    else { const a = Math.atan2(Math.tan(y), Math.tan(x)); s.azimuthAngle = a < 0 ? a + 2 * Math.PI : a; }
+    s.altitudeAngle = flat ? 0 : s.tiltX === 0 ? half - Math.abs(y) : s.tiltY === 0 ? half - Math.abs(x) : Math.atan(1 / Math.sqrt(Math.tan(x) ** 2 + Math.tan(y) ** 2));
+    return;
+  }
+  const a = s.azimuthAngle, h = s.altitudeAngle, deg = (v) => Math.round(v * 180 / Math.PI) + 0;
+  if (h === 0) { const c = Math.cos(a), n = Math.sin(a), side = (v) => (Math.abs(v) < 1e-9 ? 0 : v > 0 ? 90 : -90); s.tiltX = side(c); s.tiltY = side(n); } else { s.tiltX = deg(Math.atan(Math.cos(a) / Math.tan(h))); s.tiltY = deg(Math.atan(Math.sin(a) / Math.tan(h))); }
+};
+/** Pointer capture (Pointer Events 3, 10). */
+const pointerOf = (id) => X.pointers.get(id) ?? fail('NotFoundError', 'There is no such pointer');
 eventClass('WheelEvent', MouseEvent, [['deltaX', 'double', 0], ['deltaY', 'double', 0], ['deltaZ', 'double', 0], ['deltaMode', 'ulong', 0]], {},
   { constants: { DOM_DELTA_PIXEL: 0, DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 } });
 eventClass('DragEvent', MouseEvent, [['dataTransfer', 'any', null]]);
@@ -200,7 +242,14 @@ const KeyboardEvent = eventClass('KeyboardEvent', UIEvent, [
   },
 }, { constants: { DOM_KEY_LOCATION_STANDARD: 0, DOM_KEY_LOCATION_LEFT: 1, DOM_KEY_LOCATION_RIGHT: 2, DOM_KEY_LOCATION_NUMPAD: 3 } });
 const InputEvent = eventClass('InputEvent', UIEvent, [['data', 'strOrNull', null], ['isComposing', 'bool', false], ['inputType', 'str', ''], ['dataTransfer', 'any', null]],
-  { getTargetRanges() { S(this); return []; } });
+  { getTargetRanges() { const s = S(this); return (s.ranges ?? s.targetRanges ?? []).slice(); } });
+{
+  // (`targetRanges` is only for the constructor: it has no property of its own.)
+  const spec = eventSpecs.get(InputEvent);
+  spec.keys.push('targetRanges');
+  spec.state.ranges = null;
+  spec.convert.targetRanges = (v) => { const l = [...v]; for (const r of l) if (!(r instanceof StaticRange)) throw new TypeError('not a StaticRange'); return l; };
+}
 const CompositionEvent = eventClass('CompositionEvent', UIEvent, [['data', 'str', '']], {
   initCompositionEvent(type, bubbles = false, cancelable = false, view = null, data = '') {
     if (arguments.length < 1) few(1, arguments.length);
@@ -234,11 +283,15 @@ eventClass('PopStateEvent', Event, [['state', 'any', null], ['hasUAVisualTransit
 eventClass('PageTransitionEvent', Event, [['persisted', 'bool', false]]);
 eventClass('ProgressEvent', Event, [['lengthComputable', 'bool', false], ['loaded', 'double', 0], ['total', 'double', 0]]);
 eventSpecs.get(eventClass('PromiseRejectionEvent', Event, [['promise', 'any', undefined], ['reason', 'any', undefined]])).needs = 'promise';
-eventClass('SubmitEvent', Event, [['submitter', 'any', null]]);
+eventSpecs.get(eventClass('SubmitEvent', Event, [['submitter', 'any', null]])).convert.submitter = (v) => { if (v !== null && !(v instanceof win.HTMLElement)) throw new TypeError('not an HTMLElement'); return v; };
 eventClass('CloseEvent', Event, [['wasClean', 'bool', false], ['code', 'ushort', 0], ['reason', 'str', '']]);
 eventClass('AnimationEvent', Event, [['animationName', 'str', ''], ['elapsedTime', 'double', 0], ['pseudoElement', 'str', '']]);
 eventClass('TransitionEvent', Event, [['propertyName', 'str', ''], ['elapsedTime', 'double', 0], ['pseudoElement', 'str', '']]);
-eventClass('FormDataEvent', Event, [['formData', 'any', null]]);
+{
+  const spec = eventSpecs.get(eventClass('FormDataEvent', Event, [['formData', 'any', undefined]]));
+  spec.needs = 'formData';
+  spec.convert.formData = (v) => { if (!(v instanceof FormData)) throw new TypeError('not a FormData'); return v; };
+}
 eventClass('ToggleEvent', Event, [['oldState', 'str', ''], ['newState', 'str', ''], ['source', 'element', null]]);
 const BeforeUnloadEvent = eventClass('BeforeUnloadEvent', Event, []);
 oDefine(BeforeUnloadEvent.prototype, 'returnValue', {

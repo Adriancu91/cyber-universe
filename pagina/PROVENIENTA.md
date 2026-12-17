@@ -64,3 +64,26 @@ Aceleași reguli ca la motor (`navigator/CLAUDE.md` §3): scriem după standarde
 | 2026-12-17 | `src/js/87-sursa-media.js` | W3C Media Source Extensions 2 și formatele de bucăți (MP4, WebM, MPEG audio) | W3C Document License | algoritmii |
 | 2026-12-17 | `src/media.rs` | ISO 14496-12 (MP4), RFC 9559 (Matroska), RFC 3533 (Ogg), RFC 9639 (FLAC), antetele MP3 și ADTS | specificații publice | formatele |
 | 2026-12-17 | probele cu three.js, Babylon.js, PixiJS, hls.js, Shaka Player, video.js, Howler | pachetele publice npm | MIT; Apache-2.0 | doar rulate, ca pagini de probă; nimic copiat în hub |
+| 2026-12-17 | `src/js/63-permisiuni.js` (ce are voie un cadru, ecranul întreg, mouse-ul prins) | W3C Permissions Policy, Permissions, Pointer Lock 2; WHATWG Fullscreen; RFC 8941 (forma antetului) | W3C; CC BY 4.0; RFC | algoritmii |
+| 2026-12-17 | `src/js/95-intrare.js`, `10-evenimente.js` (mouse, degete, stilou) | W3C Pointer Events 3, UI Events; CSS Selectors 4 (`:hover`, `:active`, `:focus-visible`) | W3C | regulile; formula înclinării stiloului e din standard |
+| 2026-12-17 | `src/js/88-casete.js` (măsuri, derulare, observatori) | W3C CSSOM View 1, Intersection Observer, Resize Observer | W3C | algoritmii |
+| 2026-12-17 | `src/asezare.rs` (așezare simplă, doar în arborele de probă) | CSS 2.2, Flexbox 1 (pe scurt) | W3C | idee; nu intră în navigator |
+| 2026-12-17 | `src/js/31-campuri.js` (câmpurile formularelor) | WHATWG HTML 4.10; CSS Color 4 (trecerea la Display P3) | CC BY 4.0; W3C | algoritmii și matricea de culoare |
+| 2026-12-17 | calendarul din `31-campuri.js` (zile ↔ an, lună, zi) | H. Hinnant, „chrono-Compatible Low-Level Date Algorithms” | articol public | algoritmul |
+| 2026-12-17 | `src/js/81-transfer.js` (DataTransfer, clipboardul) | WHATWG HTML 6.11; W3C Clipboard API and events | CC BY 4.0; W3C | algoritmii |
+| 2026-12-17 | `src/js/94-scris.js` (scrisul în pagină) | W3C Input Events 2, Selection API, CSSOM View (locul cursorului); ciorna „execCommand” | W3C | numele, evenimentele și regulile; pașii de editare sunt ai noștri |
+| 2026-12-17 | `src/js/94-tras.js`; `autofocus`, focusul (`33-ferestre.js`, `30-elemente.js`) | WHATWG HTML 6.1, 6.6, 6.8, 6.11.5 | CC BY 4.0 | algoritmii |
+| 2026-12-17 | probele cu Quill, CodeMirror 5 și 6, ProseMirror, Lexical, Slate, Trix, MediumEditor, SortableJS, flatpickr, Cleave | pachetele publice npm | MIT; BSD | doar rulate, ca pagini de probă; nimic copiat în hub |
+| 2026-12-17 | `src/cripto/hash.rs` (SHA-1, SHA-2, HMAC, HKDF, PBKDF2) | FIPS 180-4; RFC 2104, 5869, 8018 | publice (NIST, RFC) | algoritmii; constantele SHA-2 se calculează din rădăcinile numerelor prime, nu sunt copiate |
+| 2026-12-17 | `src/cripto/aes.rs` (AES și modurile lui) | FIPS 197; NIST SP 800-38A, 800-38D; RFC 3394 | publice | algoritmii; tabela de substituție se calculează, nu e copiată |
+| 2026-12-17 | `src/cripto/numar.rs` (numere mari) | P. Montgomery, „Modular multiplication without trial division”, 1985 | articol public | algoritmul |
+| 2026-12-17 | `src/cripto/rsa.rs` | RFC 8017 (PKCS #1 v2.2); FIPS 186-5 (numerele prime, Miller–Rabin) | publice | algoritmii |
+| 2026-12-17 | `src/cripto/curbe.rs` (P-256, P-384, P-521, X25519, Ed25519) | NIST SP 800-186 (constantele curbelor, verificate cu `openssl ecparam`), SP 800-56A, FIPS 186-5; RFC 6979, 7748, 8032; J. Renes, C. Costello, L. Batina, 2016 și H. Hisil și alții, 2008 (formulele de adunare) | publice; articole | algoritmi, formule, constante |
+| 2026-12-17 | `src/cripto/probe.txt` (răspunsuri de verificat) | făcute cu biblioteca Python `cryptography` 50 (peste OpenSSL), pe date inventate de noi | Apache-2.0 / BSD | doar cifrele de la ieșire, ca probă; niciun cod |
+| 2026-12-17 | `src/js/79-chei.js` | W3C Web Cryptography Level 2, Secure Curves; RFC 7517, 7518, 8037 (JWK); X.690, RFC 5280, 5208, 5915 (formele cheilor) | W3C; RFC | algoritmii și formatele |
+| 2026-12-17 | `src/js/64-incredere.js` | W3C Trusted Types; WHATWG HTML și DOM | W3C; CC BY 4.0 | algoritmii |
+| 2026-12-17 | `src/js/92-navigare.js` | WHATWG HTML 7.2.6 („The navigation API”) | CC BY 4.0 | algoritmii |
+| 2026-12-17 | `src/js/93-marunte.js`, `93-omul.js` | WHATWG HTML (close watchers), Storage, Notifications, Cookie Store; WICG Prioritized Task Scheduling; W3C Screen Orientation, Media Session, Media Capabilities, Geolocation, Screen Wake Lock, Web Share, requestIdleCallback, CSS Custom Highlight API | CC BY 4.0; W3C | algoritmii |
+| 2026-12-17 | `src/comprimare.rs` (`CompressionStream`, `DecompressionStream`) | RFC 1950, 1951, 1952; W3C Compression Streams | RFC; W3C | formatele; căutarea repetărilor și lungimile codurilor sunt scrise de noi (D. Huffman, 1952) |
+| 2026-12-17 | probele cu Vue 3, Vue Router 4, React 18, DOMPurify 3 | pachetele publice npm | MIT; MPL-2.0 sau Apache-2.0 (DOMPurify) | doar rulate, ca pagini de probă; nimic copiat în hub |
+| 2026-12-17 | `src/js/93-tipar.js` (`URLPattern`) | WHATWG URL Pattern | CC BY 4.0 | algoritmii |

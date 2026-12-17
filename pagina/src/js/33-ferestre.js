@@ -5,12 +5,12 @@
 function topLayer(s, add) {
   const d = docState(s), l = (d.topLayer ??= []), i = l.indexOf(s);
   if (i >= 0) l.splice(i, 1);
-  if (add) { X.openUsed = true; l.push(s); }
+  if (add) { X.openUsed = true; l.push(s); } else if (s.unwatch) { s.unwatch(); s.unwatch = null; }
   hTopLayer(d.id, ...l.map((x) => x.id));
 }
 /** What selectors ask about an element that may be open (`:popover-open`, `:modal`). */
-function tellOpen(s) { if (s.custom) markCustom(s); else hMarks(s.id, openWords(s).join(' ')); }
-const openWords = (s) => { const out = []; if (s.pop) out.push('popover-open'); if (s.modal) out.push('modal'); return out; };
+function tellOpen(s) { if (s.custom) markCustom(s); else { s.validWords = [...openWords(s), ...(X.validTold ? validWords(s) : [])].join(' '); hMarks(s.id, s.validWords); } }
+const openWords = (s) => { const out = []; if (s.pop) out.push('popover-open'); if (s.modal) out.push('modal'); if (s.full || s.fullHost) out.push('fullscreen'); return out; };
 /** The parent in the tree as it is shown: slots and shadow hosts count. */
 const shownParent = (s) => { if (s.host) return S(s.host); const slot = X.shadowsUsed ? assignedSlot(s) : null; if (slot) return S(slot); const p = hParent(s.id); return p === null ? null : S(wrap(p)); };
 /** Is `x` shown inside `s` (slots count)? */
@@ -88,6 +88,7 @@ function showPopover(s, loud, source) {
     const before = d.active ?? null;
     s.pop = { mode: type, under, focus: null };
     topLayer(s, true);
+    if (type !== 'manual' && docState(s).view) s.unwatch = S(docState(s).view).api.watchElement(s, false, () => hidePopover(s, true, true), () => !!s.pop);
     tellOpen(s);
     focusInto(s);
     if (restore && s.pop && popoverType(s) !== null) s.pop.focus = before;
@@ -214,7 +215,7 @@ function openDialog(s, modal, source) {
   s.byMethod = false;
   X.openUsed = true;
   (docState(s).dialogs ??= []).push(s);
-  if (modal) { s.modal = true; topLayer(s, true); tellOpen(s); }
+  if (modal) { s.modal = true; topLayer(s, true); tellOpen(s); if (docState(s).view) s.unwatch = S(docState(s).view).api.watchElement(s, true, () => closeDialog(s, undefined, null), () => s.modal && closedBy(s) !== 'none'); }
   s.focusBefore = d.active ?? null;
   const auto = popoverAncestor(s, openPopovers(d, 'auto'), source), hint = popoverAncestor(s, openPopovers(d, 'hint'), source);
   dismissUntil(hint ?? auto ?? d, false, true);
@@ -251,6 +252,7 @@ function requestClose(s, result, source) {
 }
 /** The Esc key closes what was opened last; false = there is nothing to close. */
 function closeTop(d) {
+  if (d.view && S(d.view).closers && S(d.view).api.closeByKey()) return true;
   const all = d.topLayer ?? [], dialogs = openDialogs(d).filter((x) => closedBy(x) !== 'none');
   const top = [...all].reverse().find((x) => (x.pop ? x.pop.mode !== 'manual' : dialogs.includes(x))) ?? dialogs.at(-1);
   if (!top) return false;
@@ -286,10 +288,51 @@ function focusInto(s) {
   d.autofocused = true;
 }
 
-/** HTML 6.6.7, the `autofocus` attribute: the first element that wants it gets the focus when the page is read, unless something has it. */
-function firstFocus(d) {
-  if (d.autofocused || d.active || d.view === null || S(d.view).dead || /#./.test(d.url)) return;
-  for (const id of hQuery(d.id, '[autofocus]', false)) { const s = S(wrap(id)); if (canFocus(s) && !hiddenNow(s) && !maybeInert(s)) { focusElement(s); return; } }
+/** HTML 6.6.7, the `autofocus` attribute: those who want it wait in the order in which they came; before the next frame is drawn the first
+ *  that can have the focus gets it, unless something has it already. Once for a page. */
+function firstFocus(d) { autoArrived([d.id]); }
+function autoArrived(ids) {
+  for (const top of ids) {
+    const d = S(wrap(hOwner(top)));
+    if (!d.view || S(d.view).dead) continue;
+    const t = topDocument(d);
+    if (t.autofocused) continue;
+    const list = hKind(top) === ELEMENT && hAttr(top, 'autofocus') !== null ? [top] : [];
+    if (hFirst(top) !== null) list.push(...hQuery(top, '[autofocus]', false));
+    if (list.length === 0 || !autoAllowed(d, t)) continue;
+    t.auto ??= [];
+    for (const id of list) { const s = S(wrap(id)), i = t.auto.indexOf(s); if (s.ns !== HTML || (i >= 0 && hKind(top) !== ELEMENT)) continue; if (i >= 0) t.auto.splice(i, 1); t.auto.push(s); }
+    if (!t.autoPlanned) { t.autoPlanned = true; S(t.view).api.beforeFrame(() => { t.autoPlanned = false; flushAuto(t); }); }
+  }
+}
+/** Only pages of the same site as the one of the tab, all the way up. */
+function autoAllowed(d, t) { for (let x = d; x !== t;) { if (originOf(x) !== originOf(t)) return false; const f = frameOf(x); if (!f) return false; x = docState(f); } return true; }
+function flushAuto(t) {
+  if (t.autofocused || !t.view || S(t.view).dead) return;
+  if (t.active || (X.focused && X.focused !== t && X.focused.active && topDocument(X.focused) === t)) { t.autofocused = true; t.auto = []; return; }
+  while (t.auto.length) {
+    const s = t.auto[0], d = docState(s);
+    if (!connected(s) || !d.view || S(d.view).dead) { t.auto.shift(); continue; }
+    if (renderBlocked(d)) { t.autoPlanned = true; S(t.view).api.beforeFrame(() => { t.autoPlanned = false; flushAuto(t); }); return; }
+    t.auto.shift();
+    if (topDocument(d) !== t || d.hadTarget || findTarget(d) !== null || (X.framed && !mayFocus(d.view))) continue;
+    if ((s.shadow && S(s.shadow).delegatesFocus ? focusInside(s) === null : !canFocus(s)) || hiddenNow(s) || maybeInert(s)) continue;
+    t.autofocused = true; t.auto = [];
+    focusElement(s);
+    return;
+  }
+}
+/** Something that had the focus may have lost the right to it: looked at after the next frame, without `blur` (HTML "focus fixup"). */
+function focusMayGo() {
+  if (X.fixing) return;
+  X.fixing = true;
+  beforeFrame(() => addTimer(() => {
+    X.fixing = false;
+    const d = X.focused, a = d?.active;
+    if (!a || !connected(a) || (a.focusHere !== true && canFocus(a) && !hiddenNow(a))) return;
+    d.active = null; d.lastAt = a;
+    hFocus(null, false);
+  }, 4, false, []));
 }
 /** Not shown because of a closed dialog or popover, or of `hidden`. */
 function hiddenNow(s) {
@@ -313,9 +356,10 @@ const maybeInert = (s) => (docState(s).topLayer?.length > 0 || X.inertUsed) && i
 
 /** A popover or a dialog left the page (with everything around it). */
 function openRemoved(id, doc) {
-  const d = S(wrap(doc));
+  const d = S(wrap(doc)), gone = (x) => !connected(x) || docState(x) !== d;
+  if (X.lock && X.lock.d === d && gone(X.lock.s)) freeMouse();
   if (!d.topLayer?.length && !d.dialogs?.length) return;
-  const gone = (x) => !connected(x) || docState(x) !== d;
+  fullRemoved(d, gone);
   for (const x of [...(d.topLayer ?? [])]) if (x.pop && gone(x)) { x.popDoc = d; hidePopover(x, false, false, false, true); x.popDoc = undefined; const i = d.topLayer.indexOf(x); if (i >= 0) d.topLayer.splice(i, 1); }
   for (const x of [...(d.dialogs ?? [])]) if (gone(x)) { d.dialogs = d.dialogs.filter((y) => y !== x); if (x.modal) { x.modal = false; const i = d.topLayer.indexOf(x); if (i >= 0) d.topLayer.splice(i, 1); tellOpen(x); } x.focusBefore = null; }
   hTopLayer(d.id, ...(d.topLayer ?? []).map((x) => x.id));

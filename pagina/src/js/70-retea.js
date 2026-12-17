@@ -56,6 +56,7 @@ const formEncode = (t, charset = 'UTF-8') => {
 };
 const formDecode = (t) => (/[%+]/.test(t) ? hPercentDecode(t.replace(/\+/g, ' ')) : t);
 const parseForm = (t) => { const out = []; for (const p of t.split('&')) { if (p === '') continue; const i = p.indexOf('='); out.push(i < 0 ? [formDecode(p), ''] : [formDecode(p.slice(0, i)), formDecode(p.slice(i + 1))]); } return out; };
+const crlf = (t) => t.replace(/\r\n?|\n/g, '\r\n');
 const formText = (list, charset) => list.map(([k, v]) => `${formEncode(k, charset)}=${formEncode(v, charset)}`).join('&');
 function refreshParams(s) { if (s.params) S(s.params).list = parseForm(s.parts[SEARCH].replace(/^\?/, '')); }
 function writeParams(s) { if (s.url) { const t = formText(s.list); s.url.parts = hUrlSet(s.url.parts[HREF], SEARCH, t); } }
@@ -303,6 +304,7 @@ class FormData {
 }
 pairIterable(FormData, 'FormData', (s) => s.list);
 idl(FormData);
+const DIRECTED = new Set(['hidden', 'text', 'search', 'tel', 'url', 'email', 'password', 'submit', 'reset', 'button']);
 /** "Constructing the entry list" of a form. */
 function formEntries(form, submitter, charset = 'UTF-8') {
   const out = [];
@@ -323,7 +325,9 @@ function formEntries(form, submitter, charset = 'UTF-8') {
       if (type === 'file') { const l = s.files ? S(s.files).items : []; if (l.length) for (const f of l) out.push([usv(name), f]); else out.push([usv(name), new File([], '', { type: 'application/octet-stream' })]); continue; }
       if (s.local === 'object' || s.local === 'output' || s.local === 'fieldset') continue;
       if (type === 'hidden' && lower(name) === '_charset_') { out.push([name, charset]); continue; }
-      out.push([usv(name), usv(el.value).replace(/\r\n?|\n/g, '\r\n')]);
+      out.push([usv(name), usv(s.local === 'textarea' ? wrappedText(s) : el.value)]);
+      const dir = hAttr(id, 'dirname');
+      if (dir && (s.local === 'textarea' || DIRECTED.has(type))) out.push([usv(dir), hMatches(id, ':dir(rtl)') ? 'rtl' : 'ltr']);
     }
     const fd = brand(oCreate(FormData.prototype), { form: true, list: out });
     dispatch(form, form.self, makeEvent(win.FormDataEvent, 'formdata', { bubbles: true, formData: fd }));
@@ -1314,7 +1318,7 @@ class XMLHttpRequest extends XMLHttpRequestEventTarget {
     }
     const up = s.upload, hasUpload = (S(up).listeners?.length ?? 0) > 0, n = bytes ? bytes.length : 0, turn = s.turn;
     s.failed = false; s.answer = null; s.cache = undefined; s.startedAt = hNow();
-    if (!s.async) { syncFetch(s, bytes); return; }
+    if (!s.async) { if (!S(win).worker && !useFeature(S(document), 'sync-xhr')) fail('NetworkError', 'The page may not wait for answers'); syncFetch(s, bytes); return; }
     s.sending = true;
     fire(this, 'loadstart', 0, 0);
     s.uploading = n > 0;

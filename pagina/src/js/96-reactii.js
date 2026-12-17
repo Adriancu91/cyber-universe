@@ -42,3 +42,7 @@ function installReactions() {
   for (const C of new Set([...Object.values(htmlClasses), win.HTMLMediaElement])) if (C !== HTMLElement) react(C, METHODS, true);
   for (const h of [datasetHandler, styleHandler]) for (const k of ['set', 'deleteProperty', 'defineProperty']) if (h[k]) h[k] = wrapOne(h[k], 'call', k);
 }
+
+// (The last step of 64-incredere.js: by now all the places are there.)
+placesReady = true;
+if (X.trusting) installTrust();

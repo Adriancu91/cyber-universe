@@ -186,6 +186,40 @@ pub(crate) fn guess_text(font: &str, text: &str, letter: f64, word: f64) -> Text
     TextShape { width, ascent: size * 0.9, descent: size * 0.25, outline: Vec::new() }
 }
 
+/// Where the user is, as far as the system knows. What is not known is NaN.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    /// Degrees (WGS 84).
+    pub latitude: f64,
+    pub longitude: f64,
+    /// Metres.
+    pub accuracy: f64,
+    pub altitude: f64,
+    pub altitude_accuracy: f64,
+    /// Degrees from north, and metres a second.
+    pub heading: f64,
+    pub speed: f64,
+    /// Milliseconds since 1970; NaN = now.
+    pub time: f64,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Whereabouts {
+    At(Place),
+    Unknown,
+    #[default]
+    Later,
+}
+
+/// A named piece of text with a colour of its own: ranges as (node, offset, node, offset).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextHighlight {
+    pub name: String,
+    /// "highlight", "spelling-error", "grammar-error".
+    pub kind: String,
+    pub priority: i32,
+    pub ranges: Vec<(Node, u32, Node, u32)>,
+}
+
 pub trait Pagina {
     // ---- reading the tree
     /// The document shown in this page.
@@ -233,7 +267,7 @@ pub trait Pagina {
     fn set_attr(&mut self, el: Node, ns: &str, prefix: &str, local: &str, value: &str);
     fn remove_attr(&mut self, el: Node, ns: &str, local: &str);
     /// What the pseudo-classes need to know about a custom element, as words: "defined", "enabled", "disabled",
-    /// "valid", "invalid", "popover-open" and "modal" (any element), "state:x" (`:state(x)`, percent-encoded). An element with a `-` in its name and without
+    /// "valid", "invalid", "popover-open", "modal" and "fullscreen" (any element), "state:x" (`:state(x)`, percent-encoded). An element with a `-` in its name and without
     /// "defined" is not `:defined` yet: many sites hide it until then.
     fn set_marks(&mut self, _el: Node, _words: &str) {}
     fn marks(&self, _el: Node) -> &str {
@@ -333,6 +367,22 @@ pub trait Pagina {
     fn hit_test(&mut self, _x: f64, _y: f64) -> Vec<Node> {
         Vec::new()
     }
+    /// The same in one document (of a frame), at a point counted from the corner of its own window; only its elements.
+    fn hit_test_in(&mut self, _doc: Node, x: f64, y: f64) -> Vec<Node> {
+        self.hit_test(x, y)
+    }
+    /// The places of the letters `from..to` (UTF-16 units) of a text, a rectangle for each line; with `from` = `to`, where a
+    /// caret would stand there, 0 wide.
+    fn text_rects(&mut self, _text: Node, _from: usize, _to: usize) -> Vec<Rect> {
+        Vec::new()
+    }
+    /// Width and height of everything that can be scrolled to in an element, from its padding edge ("scrolling area"); for a
+    /// document, of its whole page. `None` = no layout.
+    fn scroll_size(&mut self, _n: Node) -> Option<(f64, f64)> {
+        None
+    }
+    /// From now on this `<iframe>` (or `<frame>`, `<object>`, `<embed>`) shows this document.
+    fn frame_shows(&mut self, _frame: Node, _doc: Node) {}
     /// Computed value of a CSS property, as text.
     fn computed_style(&mut self, _el: Node, _property: &str) -> Option<String> {
         None
@@ -348,10 +398,59 @@ pub trait Pagina {
     /// The elements of `doc` shown over all the others, the last one on top: open popovers and modal dialogs (those whose
     /// `marks` have "modal" also get a `::backdrop`, and what is behind them gets no clicks).
     fn set_top_layer(&mut self, _doc: Node, _els: &[Node]) {}
-    /// Scroll position of an element (`None` = the page).
+    /// Can a page have the whole screen (`requestFullscreen`)? `false` = scripts are told that it cannot be had.
+    fn can_fullscreen(&self) -> bool {
+        false
+    }
+    /// This element of the page that is shown now has the whole screen, without the browser's bars: it stands over everything, as
+    /// large as the screen (its `marks` have "fullscreen", for `:fullscreen`; what is behind it is not seen). `None` = back
+    /// to the window. After the size has changed: `Page::resized`. The browser has to say how to get out: the Escape key
+    /// does it, or (`escape` = `false`: the page wants that key for itself) holding it down.
+    fn set_fullscreen(&mut self, _el: Option<Node>, _escape: bool) {}
+    /// A game catches the mouse (`true`): the pointer is hidden and stays where it is, and its movements come through
+    /// `Page::mouse_by`; clicks and the wheel come as always, and what scrolls is the element that has it. `raw` = without the
+    /// acceleration of the system. The answer says if it can be done (`false` when it is let go does not matter).
+    fn catch_mouse(&mut self, _on: bool, _raw: bool) -> bool {
+        false
+    }
+    /// What the user has said about a permission ("geolocation", "notifications", "camera" …) for a site: 0 = no, 1 = he is to be
+    /// asked, 2 = yes. When it changes: `Page::permissions_changed`.
+    fn permission(&self, _origin: &str, _name: &str) -> u8 {
+        0
+    }
+    /// A notice for the user (`new Notification`), from a site that he has allowed: (origin, title, text, address of the picture,
+    /// tag: a new notice with the same tag takes the place of the old one). `false` = it cannot be shown.
+    fn notify(&mut self, _origin: &str, _title: &str, _body: &str, _icon: &str, _tag: &str) -> bool {
+        false
+    }
+    /// Where the user is (`navigator.geolocation`; asked only when he has allowed the site). `precise` = with the best
+    /// means. `Later` = not known yet: call `Page::place_changed` when it is, and whenever it changes.
+    fn place(&mut self, _precise: bool) -> Whereabouts {
+        Whereabouts::Unknown
+    }
+    /// The screen has to stay lit (`true`), or may go dark again.
+    fn keep_awake(&mut self, _on: bool) {}
+    /// The page gives something to another program (`navigator.share`): title, text, address, how many files. `false` = the
+    /// user has given it up, or there is nobody to give it to.
+    fn share(&mut self, _title: &str, _text: &str, _url: &str, _files: u32) -> bool {
+        false
+    }
+    /// The pieces of text of a document that are coloured by name (`CSS.highlights`, styled by `::highlight(name)`), all of
+    /// them, each time something has changed; those with a higher priority (then the later ones) lie above.
+    fn set_highlights(&mut self, _doc: Node, _all: &[TextHighlight]) {}
+    /// What the clipboard of the system holds: (MIME type, bytes), the best form first. `None` = the host has none of its own
+    /// (the pages of this engine then share one between them). Types: `text/plain` (UTF-8), `text/html`, `image/png`,
+    /// `image/svg+xml`, `web …` (kept between pages only).
+    fn clipboard(&self) -> Option<Vec<(String, Vec<u8>)>> {
+        None
+    }
+    /// The user copied, or a page that may wrote something.
+    fn set_clipboard(&mut self, _parts: Vec<(String, Vec<u8>)>) {}
+    /// Scroll position of an element (`None` = the page; the document of a frame = that frame's page).
     fn scroll(&self, _el: Option<Node>) -> (f64, f64) {
         (0.0, 0.0)
     }
+    /// The page engine keeps it between the ends of what can be scrolled.
     fn set_scroll(&mut self, _el: Option<Node>, _x: f64, _y: f64) {}
     /// Something a script changed has to be drawn.
     fn redraw(&mut self) {}

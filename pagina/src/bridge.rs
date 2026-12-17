@@ -12,7 +12,7 @@ use crate::desen::{self, Drawings, Edge, Paint, Picture};
 use crate::sunet::{self, Audio, Event, Sound, Stop, Wave};
 use crate::webgl;
 use crate::importmap::ImportMap;
-use crate::sha2;
+use crate::{comprimare, cripto, sha2};
 use crate::url::{self, Url};
 use crate::loading::{How, Loader, News};
 use alloc::boxed::Box;
@@ -30,6 +30,7 @@ const PRELUDE: &[&str] = &[
     include_str!("js/10-evenimente.js"),
     include_str!("js/20-noduri.js"),
     include_str!("js/30-elemente.js"),
+    include_str!("js/31-campuri.js"),
     include_str!("js/32-proprii.js"),
     include_str!("js/34-svg.js"),
     include_str!("js/35-svg-text.js"),
@@ -41,16 +42,22 @@ const PRELUDE: &[&str] = &[
     include_str!("js/60-cadre.js"),
     include_str!("js/61-istoric.js"),
     include_str!("js/62-politica.js"),
+    include_str!("js/63-permisiuni.js"),
+    include_str!("js/64-incredere.js"),
     include_str!("js/70-retea.js"),
     include_str!("js/71-fluxuri.js"),
     include_str!("js/88-ecran.js"),
+    include_str!("js/88-casete.js"),
     include_str!("js/88-fonturi.js"),
     include_str!("js/89-timpi.js"),
     include_str!("js/90-fereastra.js"),
+    include_str!("js/92-navigare.js"),
     include_str!("js/72-socket.js"),
     include_str!("js/73-sursa.js"),
     include_str!("js/74-incarcare.js"),
     include_str!("js/75-stiluri.js"),
+    include_str!("js/81-transfer.js"),
+    include_str!("js/79-chei.js"),
     include_str!("js/80-diverse.js"),
     include_str!("js/85-intl.js"),
     include_str!("js/86-baze.js"),
@@ -62,7 +69,12 @@ const PRELUDE: &[&str] = &[
     include_str!("js/87-media.js"),
     include_str!("js/87-vtt.js"),
     include_str!("js/87-sursa-media.js"),
+    include_str!("js/93-marunte.js"),
+    include_str!("js/93-omul.js"),
+    include_str!("js/93-tipar.js"),
     include_str!("js/94-nefolosite.js"),
+    include_str!("js/94-scris.js"),
+    include_str!("js/94-tras.js"),
     include_str!("js/95-intrare.js"),
     include_str!("js/96-reactii.js"),
     include_str!("js/97-lucratori.js"),
@@ -81,8 +93,8 @@ macro_rules! ops {
 ops!(
     kind, parent, first, last, next, prev, owner, name, data, setData, ids, create, newDoc, insert, remove, adopt, attr, attrNs, attrs, setAttr,
     removeAttr, query, matches, byTag, byClass, byAttr, contains, order, text, content, shadow, parseFragment, parseDoc, children, kids, firstByAttr, named, childCount, log, now,
-    url, resolve, index, on, isHtml, quirks, html, xml, validName, rects, style, viewport, scroll, setScroll, redraw, forget, loadText, rootOf, elements, hit, byTags, watch, target, urlParse, urlSet, utf8, decode, began, pageEncoding, decodePart, encodeText, encoding, percentDecode, percentBytes, hash, request, cancel, requestNow, stored, store, cookies, setCookie, navigate, historyChanged, historyGo, historyOthers, random, sheet, sheetText, image, socketOpen, socketSend, socketClose, getAttr, inHtml, leaf, blobKeep, blobDrop, importRule, importHash, animated, loadsFonts, addFont, dropFont, localFont, cNew, cDrop, cReset, cEmpty, cShow, cSave, cRestore, cMatrix, cPaint, cSet, cDash, cShadow, cFilter, cPath, cFill, cStroke, cClip, cRect, cHit, cDraw, cRead, cWrite, cSnap, cPicture, cNode, cDecode, cColor, cPng, cText, gl, glNames, glNew, glWork, glExtensions, glPicture, sound, media, trace, animatedAttr, expectedHash, like, looseNodes, dropNodes, nowLoose, marks, field, focus, loadScript, database, setDatabase, dropDatabase,
-    place, pour, setText, putAttr, up, active, clone, size, custom, light, htmlShadow, write, openDoc, closeDoc, closest, tokens, script, frame, worker, stopDoc, endDoc, told, marked, topLayer, site, openTab, tabShows, closeTab, all, got, gotHead, gotBytes, gotEnd, hold, letGo, due, showImage, referrer, headers, policed, forbidStyle, underPolicy, scriptLine, withHandlers, sheetWaits, nodesIn,
+    url, resolve, index, on, isHtml, quirks, html, xml, validName, rects, style, viewport, scroll, setScroll, redraw, forget, loadText, rootOf, elements, hit, byTags, watch, target, urlParse, urlSet, utf8, decode, began, pageEncoding, decodePart, encodeText, encoding, percentDecode, percentBytes, hash, crypto, pack, request, cancel, requestNow, stored, store, cookies, setCookie, navigate, historyChanged, historyGo, historyOthers, random, sheet, sheetText, image, socketOpen, socketSend, socketClose, getAttr, inHtml, leaf, blobKeep, blobDrop, importRule, importHash, animated, loadsFonts, addFont, dropFont, localFont, cNew, cDrop, cReset, cEmpty, cShow, cSave, cRestore, cMatrix, cPaint, cSet, cDash, cShadow, cFilter, cPath, cFill, cStroke, cClip, cRect, cHit, cDraw, cRead, cWrite, cSnap, cPicture, cNode, cDecode, cColor, cPng, cText, gl, glNames, glNew, glWork, glExtensions, glPicture, sound, media, trace, animatedAttr, expectedHash, like, looseNodes, dropNodes, nowLoose, marks, field, focus, loadScript, database, setDatabase, dropDatabase,
+    place, pour, setText, putAttr, up, active, clone, size, custom, light, htmlShadow, write, openDoc, closeDoc, closest, tokens, script, frame, worker, stopDoc, endDoc, told, marked, topLayer, full, hitIn, textRects, scrollSize, frameShows, clip, setClip, site, openTab, tabShows, closeTab, all, got, gotHead, gotBytes, gotEnd, hold, letGo, due, showImage, referrer, headers, policed, forbidStyle, underPolicy, scriptLine, withHandlers, sheetWaits, nodesIn,
 );
 
 /// The parent of a document that is in a tab of its own.
@@ -90,6 +102,12 @@ pub(crate) const NO_PARENT: Node = Node::MAX;
 
 /// How many nodes may gather before we ask which of them nobody needs.
 const LOOSE: usize = 4000;
+
+/// One stream that compresses or the other way.
+enum Pack {
+    In(comprimare::Deflate),
+    Out(comprimare::Inflate),
+}
 
 /// The engine's host: the page, plus the functions the prelude has registered.
 pub struct Bridge<P: Pagina> {
@@ -120,6 +138,8 @@ pub struct Bridge<P: Pagina> {
     sounds: Sounds,
     /// The readers of films that come in pieces (87-sursa-media.js), and the last number given.
     feeds: (BTreeMap<u32, crate::media::Feed>, u32),
+    /// `CompressionStream` and `DecompressionStream` at work, and the last number given.
+    packs: (BTreeMap<u32, Pack>, u32),
     /// The import maps, by the global object of their window.
     pub(crate) maps: BTreeMap<u32, ImportMap>,
     /// The window the engine asks for now.
@@ -436,6 +456,37 @@ impl<P: Pagina + 'static> Bridge<P> {
     }
 
     /// Films and sounds (`87-media.js`): (what, element, …).
+    /// ("new", format, open) → a number, or null; ("add", number, bytes), ("end", number) → [bytes, good, more]; ("drop", number).
+    #[inline(never)]
+    fn packed(&mut self, a: &[V]) -> V {
+        let id = num(a, 1) as u32;
+        let end = match text(a, 0) {
+            "new" => {
+                let Some(f) = comprimare::Form::of(text(a, 1)) else { return V::Null };
+                self.packs.1 += 1;
+                self.packs.0.insert(self.packs.1, if flag(a, 2) { Pack::Out(comprimare::Inflate::new(f)) } else { Pack::In(comprimare::Deflate::new(f)) });
+                return V::Number(self.packs.1 as f64);
+            }
+            "drop" => {
+                self.packs.0.remove(&id);
+                return V::Null;
+            }
+            w => w == "end",
+        };
+        let (out, good, more) = match self.packs.0.get_mut(&id) {
+            None => return V::Null,
+            Some(Pack::In(d)) => (if end { d.end() } else { d.add(bytes(a, 2)) }, true, false),
+            Some(Pack::Out(i)) if end => (Vec::new(), i.ended(), false),
+            Some(Pack::Out(i)) => {
+                let (out, good) = i.add(bytes(a, 2));
+                (out, good, i.more)
+            }
+        };
+        if end || !good {
+            self.packs.0.remove(&id);
+        }
+        V::List(alloc::vec![V::Bytes(out), V::Bool(good), V::Bool(more)])
+    }
     #[inline(never)]
     fn media(&mut self, a: &[V]) -> V {
         match text(a, 0) {
@@ -734,7 +785,7 @@ impl<P: Pagina + 'static> Bridge<P> {
                         "button" | "input" | "label" | "summary" => true,
                         _ => false,
                     };
-                    let link = p.local_name(y) == "a" && p.namespace(y) == SVG_NS;
+                    let link = p.local_name(y) == "a" && (p.namespace(y) == SVG_NS || p.namespace(y) == "http://www.w3.org/1998/Math/MathML" && does);
                     if link || does && p.kind(y) == Some(NodeKind::Element) && p.namespace(y) == HTML_NS {
                         break;
                     }
@@ -1061,6 +1112,53 @@ impl<P: Pagina + 'static> Bridge<P> {
                 p.set_top_layer(n, &els);
                 V::Undefined
             }
+            Op::full => match text(a, 0) {
+                "can" => V::Bool(p.can_fullscreen()),
+                "show" => {
+                    p.set_fullscreen(node(a, 1), !flag(a, 2));
+                    V::Undefined
+                }
+                kind @ ("over" | "pressed") => {
+                    let (l, f) = ((1..a.len()).filter_map(|i| node(a, i)).collect(), &self.focus);
+                    let (over, pressed) = if kind == "over" { (l, f.pressed.clone()) } else { (f.over.clone(), l) };
+                    self.focus = Rc::new(selectors::Focused { at: f.at, visible: f.visible, hosts: f.hosts.clone(), over, pressed });
+                    V::Undefined
+                }
+                "permission" => s(match p.permission(text(a, 1), text(a, 2)) {
+                    0 => "denied",
+                    1 => "prompt",
+                    _ => "granted",
+                }),
+                "place" => match p.place(flag(a, 1)) {
+                    Whereabouts::Later => V::Undefined,
+                    Whereabouts::Unknown => V::Null,
+                    Whereabouts::At(x) => V::List([x.latitude, x.longitude, x.accuracy, x.altitude, x.altitude_accuracy, x.heading, x.speed, x.time].into_iter().map(V::Number).collect()),
+                },
+                "awake" => {
+                    p.keep_awake(flag(a, 1));
+                    V::Undefined
+                }
+                "share" => V::Bool(p.share(text(a, 1), text(a, 2), text(a, 3), num(a, 4) as u32)),
+                "highlights" => {
+                    let (mut out, mut i) = (Vec::new(), 2);
+                    while i + 4 < a.len() {
+                        let n = num(a, i + 4) as usize;
+                        let mut h = TextHighlight { name: text(a, i).into(), kind: text(a, i + 1).into(), priority: num(a, i + 2) as i32, ranges: Vec::new() };
+                        i += 5;
+                        for _ in 0..n {
+                            if let (Some(x), Some(y)) = (node(a, i), node(a, i + 2)) {
+                                h.ranges.push((x, num(a, i + 1) as u32, y, num(a, i + 3) as u32));
+                            }
+                            i += 4;
+                        }
+                        out.push(h);
+                    }
+                    p.set_highlights(node(a, 1).unwrap_or(0), &out);
+                    V::Undefined
+                }
+                "notify" => V::Bool(p.notify(text(a, 1), text(a, 2), text(a, 3), text(a, 4), text(a, 5))),
+                _ => V::Bool(p.catch_mouse(flag(a, 1), flag(a, 2))),
+            },
             Op::marked => {
                 self.marked = (0..a.len()).filter_map(|i| node(a, i)).collect();
                 self.marked.sort_unstable();
@@ -1164,6 +1262,23 @@ impl<P: Pagina + 'static> Bridge<P> {
             Op::percentDecode => V::String(String::from_utf8_lossy(&url::percent_decode(text(a, 0))).into_owned()),
             Op::percentBytes => V::Bytes(url::percent_decode(text(a, 0))),
             Op::hash => V::Bytes(sha2::hash(num(a, 0) as u32, bytes(a, 1))),
+            Op::pack => return Ok(self.packed(a)),
+            Op::crypto => {
+                let (mut n, mut b): (Vec<f64>, Vec<&[u8]>) = (Vec::new(), Vec::new());
+                for v in a.iter().skip(1) {
+                    match v {
+                        V::Number(x) => n.push(*x),
+                        V::Bytes(x) => b.push(x),
+                        _ => {}
+                    }
+                }
+                match cripto::work(text(a, 0), &n, &b, &mut || p.random_u64()) {
+                    cripto::Answer::Bytes(x) => V::Bytes(x),
+                    cripto::Answer::Many(x) => V::List(x.into_iter().map(V::Bytes).collect()),
+                    cripto::Answer::Is(x) => V::Bool(x),
+                    cripto::Answer::No => V::Null,
+                }
+            }
             Op::request => {
                 p.request(request(a, num(a, 0) as u32, 1));
                 V::Undefined
@@ -1365,6 +1480,24 @@ impl<P: Pagina + 'static> Bridge<P> {
                 };
                 V::Undefined
             }
+            Op::clip => p.clipboard().map_or(V::Null, |l| V::List(l.into_iter().flat_map(|(t, b)| [V::String(t), V::Bytes(b)]).collect())),
+            Op::setClip => {
+                let parts = a.chunks(2).filter_map(|c| match c {
+                    [V::String(t), V::Bytes(b)] => Some((t.clone(), b.clone())),
+                    _ => None,
+                });
+                p.set_clipboard(parts.collect());
+                V::Undefined
+            }
+            Op::hitIn => list(p.hit_test_in(n, num(a, 1), num(a, 2))),
+            Op::textRects => V::List(p.text_rects(n, num(a, 1) as usize, num(a, 2) as usize).into_iter().flat_map(|r| [r.x, r.y, r.w, r.h]).map(V::Number).collect()),
+            Op::scrollSize => p.scroll_size(n).map_or(V::Null, |(w, h)| V::List(alloc::vec![V::Number(w), V::Number(h)])),
+            Op::frameShows => {
+                if let Some(doc) = node(a, 1) {
+                    p.frame_shows(n, doc);
+                }
+                V::Undefined
+            }
             Op::hit => list(p.hit_test(num(a, 0), num(a, 1))),
             Op::style => p.computed_style(n, text(a, 1)).map_or(V::Null, V::String),
             Op::viewport => {
@@ -1401,10 +1534,10 @@ impl<P: Pagina + 'static> Bridge<P> {
                 V::Undefined
             }
             Op::focus => {
-                // (node or null, then each host: its number, does it delegate)
+                // (node or null, is it shown with a ring, then each host: its number, does it delegate)
                 let at = node(a, 0);
-                let hosts = (1..a.len()).step_by(2).filter_map(|i| Some((node(a, i)?, flag(a, i + 1)))).collect();
-                self.focus = Rc::new(selectors::Focused { at, hosts });
+                let hosts = (2..a.len()).step_by(2).filter_map(|i| Some((node(a, i)?, flag(a, i + 1)))).collect();
+                self.focus = Rc::new(selectors::Focused { at, visible: flag(a, 1), hosts, over: self.focus.over.clone(), pressed: self.focus.pressed.clone() });
                 p.focused(at);
                 V::Undefined
             }
@@ -1992,7 +2125,7 @@ impl<P: Pagina + 'static> Page<P> {
     /// The same, with the prelude kept in `cache` (first `None`) for the next pages: they start twice as fast.
     pub fn with_prelude(page: P, limits: Limits, cache: &mut Option<Prelude>) -> Result<Self, JsError> {
         let mut engine = Engine::new(Bridge { page, hooks: BTreeMap::new(), selectors: Vec::new(), watch: 0, targets: BTreeMap::new(), loose: Vec::new(), loose_mark: LOOSE, closed: 0, loose_groups: Vec::new(), hosts: BTreeMap::new(), shadows: BTreeMap::new(), focus: Rc::default(), maps: BTreeMap::new(), map_of: 0, drawings: Drawings::default(), shown: BTreeMap::new(),
-            sounds: Sounds::default(), feeds: Default::default(), local: Local::default(), news: VecDeque::new(), marked: Vec::new(), policed: false }, limits);
+            sounds: Sounds::default(), feeds: Default::default(), packs: Default::default(), local: Local::default(), news: VecDeque::new(), marked: Vec::new(), policed: false }, limits);
         let compiled = match cache {
             Some(p) => p.clone(),
             None => cache.insert(engine.compile_prelude(&prelude())?).clone(),
@@ -2245,6 +2378,41 @@ impl<P: Pagina + 'static> Page<P> {
     pub fn mouse(&mut self, kind: &str, target: Option<Node>, x: f64, y: f64, button: u8) {
         self.engine.new_task();
         self.hook("mouse", &[s(kind), some(target), V::Number(x), V::Number(y), V::Number(button as f64)]);
+        self.settle();
+    }
+
+    /// The mouse has moved by so much while it is caught (`Pagina::catch_mouse`).
+    pub fn mouse_by(&mut self, dx: f64, dy: f64) {
+        self.engine.new_task();
+        self.hook("mouseBy", &[V::Number(dx), V::Number(dy)]);
+        self.settle();
+    }
+
+    /// `Pagina::place` has something (else) to say.
+    pub fn place_changed(&mut self) {
+        self.engine.new_task();
+        self.hook("placeChanged", &[]);
+        self.settle();
+    }
+
+    /// The answers of `Pagina::permission` are others now.
+    pub fn permissions_changed(&mut self) {
+        self.engine.new_task();
+        self.hook("permissions", &[]);
+        self.settle();
+    }
+
+    /// The browser has taken the mouse back (another window, a message of the system).
+    pub fn mouse_lost(&mut self) {
+        self.engine.new_task();
+        self.hook("giveBack", &[s("mouse")]);
+        self.settle();
+    }
+
+    /// The user left the whole screen by something else than the Escape key (which is given to `key` as always).
+    pub fn leave_fullscreen(&mut self) {
+        self.engine.new_task();
+        self.hook("giveBack", &[s("screen")]);
         self.settle();
     }
 

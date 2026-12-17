@@ -842,10 +842,16 @@ fn global_parse_int(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -
 fn global_eval(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     match arg(args, 0) {
         Value::Str(s) => {
-            vm.may_compile(&s)?;
+            vm.may_compile(&s, &[])?;
             vm.eval_global(s.units(), false)
         }
-        other => Ok(other),
+        other => match vm.code_of(&other)? {
+            Some(s) => {
+                vm.may_compile(&s, &[Value::str("eval"), other])?;
+                vm.eval_global(s.units(), false)
+            }
+            None => Ok(other),
+        },
     }
 }
 
@@ -1364,16 +1370,29 @@ fn dynamic_function(vm: &mut Vm, args: &[Value], new_target: Option<ObjId>, kw: 
         if i > 0 {
             params.push(b',' as u16);
         }
-        params.extend_from_slice(vm.to_string(a)?.units());
+        let text = match vm.code_of(a)? {
+            Some(s) => s,
+            None => vm.to_string(a)?,
+        };
+        params.extend_from_slice(text.units());
     }
-    let body = if n == 0 { JsStr::from_str("") } else { vm.to_string(&args[n - 1])? };
+    let body = match args.last() {
+        None => JsStr::from_str(""),
+        Some(a) => match vm.code_of(a)? {
+            Some(s) => s,
+            None => vm.to_string(a)?,
+        },
+    };
     let assemble = |parts: &[&[u16]]| -> Vec<u16> { parts.concat() };
     let u = |s: &str| -> Vec<u16> { s.encode_utf16().collect() };
     let head = u(&alloc::format!("({kw} anonymous("));
     if !vm.guards.is_empty() {
         // (What the host sees is the text of the standard: without our brackets around it.)
         let whole = assemble(&[&u(&alloc::format!("{kw} anonymous(")), &params, &u("\n) {\n"), body.units(), &u("\n}")]);
-        vm.may_compile(&JsStr::from_units(whole))?;
+        // (The values that were given go with it, the body first: the host may have looked at them already.)
+        let mut given = alloc::vec![Value::str("Function"), args.last().cloned().unwrap_or(Value::str(""))];
+        given.extend(args.iter().take(n.saturating_sub(1)).cloned());
+        vm.may_compile(&JsStr::from_units(whole), &given)?;
     }
     // The parameters and the body must each be valid on their own (no `*/)` tricks across them).
     let check_params = assemble(&[&head, &params, &u("\n) {})")]);

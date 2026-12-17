@@ -1,9 +1,30 @@
-//! Pictures for the test runner: PNG (PNG 1.2) and the first frame of a GIF (GIF89a). The browser has its own.
+//! Pictures for the test runner: PNG (PNG 1.2) and the first frame of a GIF (GIF89a), plain BMP of 24 and 32 bits. The browser has its own.
 
 use super::inflate::unpack;
 
 pub fn decode(_kind: &str, b: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    if b.starts_with(b"GIF8") { gif(b) } else { png(b) }
+    if b.starts_with(b"GIF8") { gif(b) } else if b.starts_with(b"BM") { bmp(b) } else { png(b) }
+}
+
+/// Rows from the bottom up, blue first, each filled up to four bytes.
+fn bmp(b: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let n = |i: usize| Some(i32::from_le_bytes(b.get(i..i + 4)?.try_into().ok()?));
+    let (from, w, h) = (n(10)? as usize, n(18)?, n(22)?);
+    let bits = *b.get(28)? as usize;
+    if w <= 0 || h == 0 || w > 1 << 14 || h.unsigned_abs() > 1 << 14 || !matches!(bits, 24 | 32) || n(30)? != 0 {
+        return None;
+    }
+    let (wide, high) = (w as usize, h.unsigned_abs() as usize);
+    let row = (wide * bits / 8).next_multiple_of(4);
+    let mut out = Vec::with_capacity(wide * high * 4);
+    for y in 0..high {
+        let y = if h > 0 { high - 1 - y } else { y };
+        for x in 0..wide {
+            let p = b.get(from + y * row + x * bits / 8..)?.get(..3)?;
+            out.extend([p[2], p[1], p[0], 255]);
+        }
+    }
+    Some((wide as u32, high as u32, out))
 }
 
 fn png(b: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
