@@ -45,6 +45,8 @@ struct Config {
     name: String,
     address: Option<String>,
     folder: String,
+    /// `trimise = <folder>` / `trimise = nu`; unset = the folder the server marks \Sent.
+    sent: Option<String>,
     password_file: String,
     file: &'static str,
 }
@@ -104,6 +106,7 @@ fn config() -> Result<Config, String> {
         name: String::new(),
         address: None,
         folder: "INBOX".to_string(),
+        sent: None,
         password_file: "/usb/email.parola".to_string(),
         file: "/usb/email.conf",
     };
@@ -134,6 +137,7 @@ fn config() -> Result<Config, String> {
             "nume" => c.name = v,
             "adresa" => c.address = Some(v),
             "dosar" => c.folder = mail::utf7_decode(&v), // either form: `Arhivă`, or as the server writes it (`Arhiv&AQM-`)
+            "trimise" => c.sent = Some(mail::utf7_decode(&v)),
             "parola" => c.password_file = v,
             _ => println!("email: {}: nume necunoscut: {}", c.file, k),
         }
@@ -342,7 +346,49 @@ fn send_message(c: &Config, to: &str, subject: &str, text: &str, atts: &[(String
     let r = smtp.send(&c.me, &to, &msg);
     smtp.quit();
     r?;
-    Ok(format!("trimis catre {} ({} atasamente, {})", to.join(", "), atts.len(), size_text(msg.len() as u64)))
+    let mut done = format!("trimis catre {} ({} atasamente, {})", to.join(", "), atts.len(), size_text(msg.len() as u64));
+    if let Some(note) = keep_sent(c, &msg) {
+        done.push_str("; ");
+        done.push_str(&note);
+    }
+    Ok(done)
+}
+
+/// Mail providers whose SMTP server itself keeps a copy in the sent folder (a second copy would be a double).
+const KEEPS_SENT: [&str; 6] = ["gmail.com", "googlemail.com", "outlook.com", "office365.com", "hotmail.com", "live.com"];
+
+/// After a message went out: a copy (marked as read) in the account's sent folder, as other mail programs keep it.
+/// Says what happened; None when the account has no IMAP. A failed copy does not undo the sending.
+fn keep_sent(c: &Config, msg: &[u8]) -> Option<String> {
+    if c.imap.is_empty() {
+        return None;
+    }
+    let host = c.imap.to_ascii_lowercase();
+    let named = match c.sent.as_deref() {
+        Some(f) if f.eq_ignore_ascii_case("nu") => return Some("fara copie (trimise = nu)".to_string()),
+        Some(f) => Some(f.to_string()),
+        None if KEEPS_SENT.iter().any(|d| host == *d || host.ends_with(&format!(".{}", d))) => {
+            return Some("copia o pastreaza serverul".to_string());
+        }
+        None => None,
+    };
+    // One IMAP session: the folder list (when the account names none), then the copy.
+    let r = imap_login(c, |imap| {
+        let folder = match named {
+            Some(f) => f,
+            None => match imap.folders()?.into_iter().find(|f| folder_kind(&f.flags) == "trimise") {
+                Some(f) => f.name,
+                None => return Ok(None),
+            },
+        };
+        imap.append(&folder, msg)?;
+        Ok(Some(folder))
+    });
+    Some(match r {
+        Ok(Some(folder)) => format!("copie in {}", folder),
+        Ok(None) => "fara copie: contul nu are dosar de trimise (vezi: trimise = <dosar>)".to_string(),
+        Err(e) => format!("copia nu a mers: {}", e),
+    })
 }
 
 fn send(c: &Config, to: &str, subject: &str, text_file: &str, files: &[&str]) -> Result<(), String> {
@@ -442,6 +488,7 @@ fn main() -> i64 {
             println!("email: contul din {}", c.file);
             println!("  IMAP {}:{} (dosar {}), SMTP {}:{}", c.imap, c.imap_port, c.folder, c.smtp, c.smtp_port);
             println!("  utilizator {}, adresa mea {}", c.user, if c.me.is_empty() { "-" } else { &c.me });
+            println!("  copia trimiselor: {}", c.sent.as_deref().unwrap_or("dosarul de trimise al serverului"));
             let _ = cyber_user::rights::ask_secret(&c.password_file); // P6-513: hidden otherwise
             let found = cyber_user::stat(&c.password_file) != cyber_user::E_NOT_FOUND;
             println!("  parola: {} ({})", if found { "gasita" } else { "lipseste" }, c.password_file);

@@ -6116,6 +6116,20 @@ parola = /etc/email.parola\n",
     key(Key::Escape, 200);
     key(Key::Escape, 200);
     assert!(proc::wait(app) == 0, "test email-dosare: fereastra nu iese cu 0");
+
+    // P6-TUF-100: a sent message leaves a copy in the folder the server marks \Sent (APPEND); `trimise = nu` keeps
+    // none; a folder that does not exist fails the copy but not the sending.
+    put("/etc/scrisoare.txt", "Copia ramane \u{219}i la noi.\n".as_bytes());
+    let send = || run(&["email", "trimite", "ana@exemplu.ro", "Copie de prob\u{103}", "/etc/scrisoare.txt"]);
+    assert!(send() == 0, "test email-dosare: trimite cu copie");
+    assert!(run(&["email", "dosar", "Trimise", "lista"]) == 0, "test email-dosare: Trimise dupa copie");
+    put("/etc/email.conf", &[&conf[..], b"trimise = nu\n"].concat());
+    assert!(send() == 0, "test email-dosare: trimite fara copie");
+    put("/etc/email.conf", &[&conf[..], b"trimise = Nu-exista\n"].concat());
+    assert!(send() == 0, "test email-dosare: copia refuzata nu opreste trimiterea");
+    put("/etc/email.conf", &conf);
+    assert!(run(&["email", "dosar", "Trimise", "lista"]) == 0, "test email-dosare: Trimise tot cu una");
+    serial_println!("test: email-dosare: copia trimiselor OK");
     fs::flush("/disk").expect("test: golirea discului");
     serial_println!("test: email-dosare OK");
 }
