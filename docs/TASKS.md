@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-519**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-520**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -20,6 +20,8 @@ Reguli:
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
+- [ ] **P6-519** (C-198 pasul 1.9, partea OS) faza „pe bucăți” în rularea #513: **LIBER**, planul e scris: `docs/plans/P6-519.md`. Doar cod oprit implicit,
+  SIMULARE și QEMU; pe placă cere „da” (4 programe noi).
 - [x] **P6-518** CI 750 roșu la `teste-24`: un refuz de moment al GitHub la citirea lui `cyber-gpu`, nu un test picat. Accesul se încearcă acum de 4 ori.
   Plan: `docs/plans/P6-518.md`.
 - [x] **P6-TUF-101 unită, P6-517** (cererea laborator-tuf 17 dec 06:21; PLAN-OS 5.6) e-mailul: vestea scrisorilor noi pe bara de jos. La verificare, șase
@@ -188,7 +190,7 @@ Reguli:
     = româna (3 texte), `examen_bpb` (primele 100 000 de caractere, netăiate), martorii cod / numere / fabule (tăiați ca
     româna), rândul `NOTE KRONOS: …` + suma fiecărei bucăți; textul `numere` generat cu codul Kronos (= suma S155).
     QEMU `kronos-kgr`, `kronos-kgr-1`. Prima probă (15 dec) a căzut din memorie → P6-481; textele sunt pe stick, rămâne proba nouă. Plan: `docs/plans/P6-450.md`.
-  - [ ] **1.9** partea „pe bucăți” în OS — după 1.6 (K1 la 2 h) și descrierea Kronos (S187).
+  - [ ] **1.9 = P6-519** partea „pe bucăți” în OS — **LIBER** din 17 dec 06:37 (1.6 TRECE la română); rândul din capul Cozii.
   - [x] **2.2 = P6-455** partea OS a planului telecomenzii, D1 = A1 (Adrian, 13 dec): OS-ul sună el spre releul TUF
     (DNS → TCP 443 → TLS 1.3 cu clientul nostru `tls/`, adus în nucleu → `GET /os` + `Upgrade` → `ASTEPT` / `ping` / `PERECHE`
     → sesiunea CYBER-ECRAN de azi), o singură cheie de la un capăt la altul (`telecomanda.cheie`; releul nu o are),

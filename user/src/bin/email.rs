@@ -503,7 +503,7 @@ fn write_seen<C: mail::Conn>(c: &Config, imap: &mail::Imap<C>) {
 
 /// INBOX was shown now (the list, in the terminal or the window): what came so far is no longer new, the bar's
 /// notice goes.
-pub fn seen_now<C: mail::Conn>(c: &Config, imap: &mail::Imap<C>) {
+fn seen_now<C: mail::Conn>(c: &Config, imap: &mail::Imap<C>) {
     if c.folder.eq_ignore_ascii_case("INBOX") {
         write_seen(c, imap);
         let _ = cyber_user::remove(&at_root(NOTICE_FILE));

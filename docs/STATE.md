@@ -5,11 +5,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-17 04:35 RO** — sesiune programată, fără Adrian. **P6-515**: a cincisprezecea predare Navigator (hub `a162568b9`, doar `pagina/`; teste proprii 50 + 73).
-  Unită **P6-TUF-100** (copia scrisorilor trimise) + **P6-516** (`647178e`): două defecte găsite la verificare, reparate. QEMU 5 / 5. **CI 749 (`86e9a1c`) VERDE**;
-  **CI 750** (`647178e`, cu P6-514 … P6-516) pornit la 04:55 RO. Rularea de noapte pornește de obicei târziu (9–19 h după 00:41 UTC), nu e o defecțiune.
-  Nimic nou pentru placă; listele E și F rămân pe `cand-739b`. Rândul al doilea din F:
+- **2026-12-17 06:35 RO** — sesiune programată, fără Adrian. Unită **P6-TUF-101** (vestea scrisorilor noi pe bara de jos) + **P6-517** (`e15af97`): șase defecte
+  găsite la verificare, reparate. QEMU 7 / 7. **CI 750 a fost roșu** la `teste-24` fără niciun test picat (GitHub a refuzat o dată citirea lui `cyber-gpu`) →
+  **P6-518** (`f4e638d`), 4 încercări. **CI 751** (`f4e638d`) pornit la 07:00 RO. Planul pasului 1.9 scris: **P6-519**, LIBER.
+  Nimic nou pentru placă. Rezultatul lui E (centrul, 06:37): **1.6 TRECE la română** (`bpb 1.3311` ≤ 1,3503); F a pornit la 06:38 pe `cand-739b`. Al doilea rând din F:
   `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 400 --punct-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
+- 2026-12-17 04:35 RO — **P6-515** (a cincisprezecea predare Navigator, hub `a162568b9`), unită **P6-TUF-100** + **P6-516** (`647178e`). Detalii: jurnal.
 - 2026-12-17 02:35 RO — unită **P6-TUF-99** (dosarele și căutarea din e-mail) + **P6-514**: patru defecte reparate. Detalii: jurnal.
 - **2026-12-17 00:35 RO** — jurnalul gol de la 1.6: **P6-510** (`4712194` = `cand-739b`, bun pe TUF): rândurile rulării lungi întâi pe `/disk/raport`, apoi pe stick;
   **P6-512** (`eb5eb9d`, după candidat): un lacăt pe fiecare disc. **P6-511**, **P6-TUF-97 / 98** + **P6-513**. Detalii: jurnal.
@@ -55,13 +56,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI 750 (`647178e`) și rularea de noapte (roșu → întâi ele); (2) rezultatele listelor E și F (hub, `cand-739b`) și 2.4 (`cand-708f`), dacă au
-  rulat; jurnalul plăcii de la 1.6; (3) Release-ul de noapte → GATA DE TEST; (4) o predare nouă; (5) hotărârea lui Adrian pe „paznicul și examenele lungi”.
-  Altfel „Nimic nou.”.
+  **Sesiunea următoare:** (1) CI 751 (`f4e638d`) și rularea de noapte (roșu → întâi ele); (2) rezultatele probelor F, 2.4 (`cand-708f`) și D, dacă au rulat;
+  (3) Release-ul de noapte → GATA DE TEST; (4) o predare nouă; (5) **P6-519** (C-198 pasul 1.9, faza „pe bucăți”): planul e gata, începe cu pasul 1 (datele).
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
   C-198 **4.6 gata** (P6-475;
-  „gata când” = folosit de Adrian). Din „Pe sesiuni” nu mai e niciun pas OS liber: 4.5 cere 3.5, 3.5 cere ca centrul să
-  închidă 3.1, 1.9 cere 1.6, proba 2.3 cere Funnel și un candidat, 5.4 modelul imprimantei (D4). Fără predare / comandă nouă = „Nimic nou.”.
+  „gata când” = folosit de Adrian). Din „Pe sesiuni” e liber doar 1.9 (P6-519): 4.5 cere 3.5, 3.5 cere ca centrul să
+  închidă 3.1, proba 2.3 cere Funnel și un candidat, 5.4 modelul imprimantei (D4). Fără predare / comandă nouă = „Nimic nou.”.
   C-201 (punctele OS) gata. Noaptea lungă în OS:
   după proba P6-470 (CERERE DE PROBĂ în hub), decizia centrului. C-198 următorul: **4.5** (construiește și testează din OS; depinde și de 3.5) sau
   **4.6** (hub-ul din OS: stările, deciziile, o notă scrisă din OS — după 4.1, deci liber); **3.5** după 3.1 (centrul). P6-465 (scurgerea #513) gata în cod. **C-200 gata în cod** (P6-463 / P6-464;
@@ -71,7 +71,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   2.7 a + b gata. **2.3 c și d** gata (P6-491 / P6-492); partea OS din 2.6 gata (P6-496). Următorul din „Pe sesiuni”:
   **3.5** (actualizarea din OS semnată: partea OS, cheia reală e a lui Adrian) sau **4.1** (Git cu rețea: clone / pull /
   push pe ramuri; `user/src/git.rs` are partea locală, P6-TUF-62 pașii 1–3) — 3.6 cere „da”, 3.7 așteaptă 1.7.
-  1.9 așteaptă 1.6.
   **P6-435 gata în cod (a–h)**: rândul K1 așteaptă pachetul S181 pe `CYBERDATE` („da”-ul lui Adrian) și proba de memorie la lot 12.
   Cu Coada fără rând liber de cod: P6-432 / punctele vii din „Deschise” (`TASKS.md`), sau „Nimic nou.”.
   Treapta 3A (stabilitate pe `os-658`) o pornește centrul; `os-665` (paznicul pe nucleu) e GATA DE TEST.
