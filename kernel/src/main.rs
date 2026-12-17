@@ -6432,14 +6432,15 @@ nume = Proba Cyber\nadresa = 10.0.2.2\nparola = /etc/email.parola\n",
         sched::sleep_ms(50);
     }
     sched::sleep_ms(300);
-    // The keys wait in the window's queue while it talks to the server.
-    key(Key::Enter, 100); // 4, to several people
-    key(Key::Ctrl('a'), 100);
-    key(Key::Ctrl('t'), 100); // the reply goes; the list again, 5 = the reply
+    // The keys would wait in the window's queue while it talks to the server, but the screenshot must not come before
+    // the forward is shown (it did, once, on a busy TUF): each trip to the server gets its own pause.
+    key(Key::Enter, 3000); // 4, to several people
+    key(Key::Ctrl('a'), 300);
+    key(Key::Ctrl('t'), 6000); // the reply goes; the list again, 5 = the reply
     key(Key::Down, 100);
     key(Key::Down, 100);
-    key(Key::Enter, 100); // 3, Factură, with the PNG
-    key(Key::Ctrl('g'), 3000);
+    key(Key::Enter, 3000); // 3, Factură, with the PNG
+    key(Key::Ctrl('g'), 500);
     for ch in "ana@exemplu.ro".chars() {
         key(Key::Char(ch), 30);
     }
