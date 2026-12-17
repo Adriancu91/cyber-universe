@@ -1007,6 +1007,8 @@ pub struct Summary {
     pub from: String,
     pub subject: String,
     pub date: String,
+    /// Read already (the `\Seen` flag, P6-TUF-103); true when the server did not send the flags.
+    pub seen: bool,
 }
 
 pub struct Imap<C: Conn> {
@@ -1265,6 +1267,13 @@ impl<C: Conn> Imap<C> {
         Ok(lines.iter().map(|l| l.text.as_str()).chain([done.as_str()]).find_map(copy_uid))
     }
 
+    /// Marks the message with UID `uid` of the selected folder as read or unread (UID STORE +/-FLAGS.SILENT (\Seen),
+    /// RFC 3501 6.4.6 / 6.4.8); only after SELECT.
+    pub fn store_seen(&mut self, uid: u32, seen: bool) -> Result<(), String> {
+        let q = format!("UID STORE {} {}FLAGS.SILENT (\\Seen)", uid, if seen { '+' } else { '-' });
+        self.command(&[Ok(&q)]).map(|_| ()).map_err(|e| format!("semnul citita: {}", e.trim()))
+    }
+
     fn open(&mut self, folder: &str, verb: &str) -> Result<u32, String> {
         let q = imap_quoted(&utf7_encode(folder)).ok_or("numele dosarului nu se poate scrie")?;
         let (_, lines) = self.command(&[Ok(verb), Ok(&q)]).map_err(|e| format!("dosarul {}: {}", folder, e.trim()))?;
@@ -1371,7 +1380,7 @@ impl<C: Conn> Imap<C> {
     }
 
     fn summaries_set(&mut self, range: &str) -> Result<Vec<Summary>, String> {
-        let (_, lines) = self.command(&[Ok("FETCH "), Ok(range), Ok(" (UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])")])?;
+        let (_, lines) = self.command(&[Ok("FETCH "), Ok(range), Ok(" (UID FLAGS RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])")])?;
         let mut out = Vec::new();
         for l in &lines {
             let Some(number) = fetch_number(&l.text) else { continue };
@@ -1386,7 +1395,8 @@ impl<C: Conn> Imap<C> {
             let (h, _) = split_head(head);
             let get = |n: &str| header(&h, n).map(decode_words).unwrap_or_default();
             let uid = fetch_item(&l.text, "UID").unwrap_or(0);
-            out.push(Summary { number, uid, size: size.unwrap_or(0), from: get("From"), subject: get("Subject"), date: get("Date") });
+            let seen = fetch_flags(&l.text).is_none_or(|f| f.split_ascii_whitespace().any(|w| w.eq_ignore_ascii_case("\\Seen")));
+            out.push(Summary { number, uid, size: size.unwrap_or(0), from: get("From"), subject: get("Subject"), date: get("Date"), seen });
         }
         out.sort_by_key(|s| s.number);
         Ok(out)
@@ -1439,6 +1449,15 @@ fn fetch_item(line: &str, name: &str) -> Option<u32> {
         }
     }
     None
+}
+
+/// The flags of a FETCH line: `\Seen \Answered` in `* 3 FETCH (UID 12 FLAGS (\Seen \Answered) RFC822.SIZE ...`.
+/// Anywhere on the line: the server chooses the order of the items (P6-524), and the headers are not in it (they come
+/// as a literal).
+fn fetch_flags(line: &str) -> Option<&str> {
+    let p = line.to_ascii_uppercase().find("FLAGS (")?;
+    let rest = &line[p + 7..];
+    Some(&rest[..rest.find(')')?])
 }
 
 /// The sequence number in "* N FETCH (".

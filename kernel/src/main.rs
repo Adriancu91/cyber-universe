@@ -502,6 +502,8 @@ fn run_tests() -> ! {
     test_email_new(); // P6-TUF-101
     #[cfg(feature = "test-email-mutare")]
     test_email_move(); // P6-TUF-102
+    #[cfg(feature = "test-email-necitite")]
+    test_email_unread(); // P6-TUF-103
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
@@ -4596,7 +4598,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6310,6 +6312,83 @@ parola = /etc/email.parola\n",
     assert!(run(&["email", "sterge", "1"]) == 0, "test email-mutare: sterge din terminal");
     assert!(run(&["email", "lista"]) == 0, "test email-mutare: INBOX la sfarsit");
     serial_println!("test: email-mutare OK");
+}
+
+/// P6-TUF-103, scenario `email-necitite`: the messages not read yet. At the start (the test server) INBOX has 3 messages,
+/// 2 and 3 not read. The window: the list with the marks (screenshot), Enter = read, Ctrl+U back and forth; then the
+/// terminal: the `*` of `email lista`, `citeste` marks, `necitita` / `citita` by hand, a message that does not exist.
+#[cfg(feature = "test-email-necitite")]
+fn test_email_unread() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test email: fisier");
+        fs::write(path, 0, data).expect("test email: scriere");
+    };
+    put(
+        "/etc/email.conf",
+        b"# test: the test mail server (an invented account)\nimap = test.cyber.local\nimap_port = 18453\n\
+smtp = test.cyber.local\nsmtp_port = 18454\nutilizator = proba@cyber.local\nnume = Proba Cyber\nadresa = 10.0.2.2\n\
+parola = /etc/email.parola\n",
+    );
+    put("/etc/email.parola", b"parola-de-proba\n");
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/email", args).expect("test: /bin/email");
+        let code = proc::wait(app);
+        serial_println!("test: email {} -> {}", args[1..].join(" "), code);
+        code
+    };
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let app = proc::spawn_path("/bin/email", &["email"]).expect("test: /bin/email");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test email-necitite: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(3000); // the list from the server
+    serial_println!("EMAIL-NECITITE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Enter, 100); // 3 (Factură) read
+    key(Key::Escape, 100);
+    key(Key::Ctrl('u'), 8000); // 3 unread again
+    // P6-524: read elsewhere meanwhile (the phone); opened here, its dot goes too, so Ctrl+U makes it unread. Held down
+    // (the key repeats), Ctrl+U changes the mark once.
+    assert!(run(&["email", "citita", "3"]) == 0, "test email-necitite: citita in alta parte");
+    key(Key::Enter, 4000);
+    key(Key::Escape, 100);
+    for _ in 0..4 {
+        key(Key::Ctrl('u'), 50);
+    }
+    key(Key::Down, 100);
+    // In the search box Ctrl+U touches no message.
+    key(Key::Ctrl('f'), 100);
+    key(Key::Ctrl('u'), 100);
+    key(Key::Escape, 100);
+    key(Key::Ctrl('u'), 100); // 2 read without opening it
+    key(Key::Escape, 3000);
+    assert!(proc::wait(app) == 0, "test email-necitite: fereastra nu iese cu 0");
+    serial_println!("test: email-necitite: fereastra OK");
+
+    assert!(run(&["email", "lista"]) == 0, "test email-necitite: lista");
+    assert!(run(&["email", "lista", "2"]) == 0, "test email-necitite: ultimele 2");
+    assert!(run(&["email", "citeste", "3"]) == 0, "test email-necitite: citeste");
+    assert!(run(&["email", "necitita", "1"]) == 0, "test email-necitite: necitita");
+    assert!(run(&["email", "citita", "9"]) == 1, "test email-necitite: scrisoare care nu exista");
+    assert!(run(&["email", "dosar", "Arhiv\u{103}", "lista"]) == 0, "test email-necitite: Arhiva");
+    assert!(run(&["email", "lista"]) == 0, "test email-necitite: lista la sfarsit");
+    // P6-524: what was read before the look is not announced as new; what was not, is.
+    put("/etc/scrisoare.txt", "Text de probă.\n".as_bytes());
+    for (n, subject, read) in [("4", "Citită pe telefon", true), ("5", "Chiar nouă", false)] {
+        assert!(run(&["email", "trimite", "proba@cyber.local", subject, "/etc/scrisoare.txt"]) == 0, "test email-necitite: trimite");
+        assert!(!read || run(&["email", "citita", n]) == 0, "test email-necitite: citita");
+        assert!(run(&["email", "noi"]) == 0, "test email-necitite: noi");
+    }
+    serial_println!("test: email-necitite OK");
 }
 
 /// P6-TUF-63 (coada #61), scenario `diferente` (the program; the kernel shell has its own small `compara`): two text files as a unified diff (the same text `diff -u` writes for

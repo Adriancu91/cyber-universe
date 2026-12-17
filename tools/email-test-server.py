@@ -14,6 +14,9 @@ APPEND <folder> (\Seen) <literal> (the copy of a sent message, P6-TUF-100): the 
 and goes at the end of the folder.
 P6-TUF-102: CAPABILITY (MOVE), SELECT, UID MOVE; FETCH may ask the UID too; `--cos` adds the trash `Coș` (\Trash).
 P6-520: after SELECT, a FETCH answer also holds the flags of the last message, which nobody asked for.
+P6-TUF-103: FETCH may ask the FLAGS too (\Seen: message 1 of INBOX and the archive at the start, what APPEND puts); UID
+STORE <uid> +FLAGS.SILENT / -FLAGS.SILENT (\Seen) after SELECT. P6-524: for the even messages the FLAGS come after the
+headers (RFC 3501 lets a server answer the items in any order).
 P6-TUF-101: EXAMINE also says UIDNEXT; SEARCH UID <a>:<b> (the new mail). P6-517: a message sent with "Stearsa" at the
 start of its subject takes a UID but is gone at once, as one deleted from the phone before the next look.
 SMTP checks what a real server would: AUTH PLAIN first, the envelope, then the message itself with Python's email
@@ -81,6 +84,9 @@ BOX = mailbox()
 UIDS = list(range(1, len(BOX) + 1))  # of BOX; the other folders: UID = position
 NEXT_UID = [len(BOX) + 1]
 LOCK = threading.Lock()
+# P6-TUF-103: the messages read (\Seen), by the identity of their bytes (the same object goes along when moved).
+# At the start message 1 of INBOX and the archive are read; messages 2 and 3 and all that SMTP brings are not.
+SEEN = {id(BOX[0])}
 
 
 def archive():
@@ -102,7 +108,9 @@ def archive():
 
 
 # Name on the wire (modified UTF-7) -> (flags, messages). INBOX is BOX itself (SMTP adds to it).
-FOLDERS = {"INBOX": ("\\HasNoChildren", None), "Arhiv&AQM-": ("\\HasNoChildren \\Archive", archive()),
+ARCHIVE = archive()
+SEEN.update(id(m) for m in ARCHIVE)
+FOLDERS = {"INBOX": ("\\HasNoChildren", None), "Arhiv&AQM-": ("\\HasNoChildren \\Archive", ARCHIVE),
            "Trimise": ("\\HasNoChildren \\Sent", []), "[Cyber]": ("\\Noselect \\HasChildren", None)}
 # P6-514: more folders than the window shows at once; the last one is listed, but the server refuses to open it.
 FOLDERS.update({f"Proiect {i:02}": ("\\HasNoChildren", []) for i in range(1, 15)})
@@ -306,6 +314,7 @@ def imap(c):
                     continue
                 with LOCK:
                     f[1].append(a[2])
+                    SEEN.add(id(a[2]))
                 log(f"IMAP APPEND {name}: {len(a[2])} octeti, sha {hashlib.sha256(a[2]).hexdigest()[:16]} ({len(f[1])} scrisori)")
                 c.send(f"{t} OK APPEND gata\r\n")
         elif cmd == "SEARCH" and sel:
@@ -333,7 +342,8 @@ def imap(c):
             s, _, items = rest.decode().partition(" ")
             box = folder_box(sel)
             nums = sorted({i for part in s.split(",") for i in seqset(part, len(box)) if 1 <= i <= len(box)})
-            with_uid = items == "(UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])"
+            with_uid = items in ("(UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])", "(UID FLAGS RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])")
+            with_flags = "FLAGS" in items
             if with_uid or items == "(RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])":
                 uids = folder_uids(sel)[0]
                 for i in nums:
@@ -350,7 +360,11 @@ def imap(c):
                             keep.append(h)
                     hb = b"\r\n".join(keep) + b"\r\n\r\n"
                     u = f"UID {uids[i - 1]} " if with_uid else ""
-                    c.send(f"* {i} FETCH ({u}RFC822.SIZE {len(m)} BODY[HEADER.FIELDS (DATE FROM SUBJECT)] {{{len(hb)}}}\r\n".encode() + hb + b")\r\n")
+                    flags = ("FLAGS (\\Seen)" if id(m) in SEEN else "FLAGS ()") if with_flags else ""
+                    late = " " + flags if flags and i % 2 == 0 else ""
+                    if flags and not late:
+                        u += flags + " "
+                    c.send(f"* {i} FETCH ({u}RFC822.SIZE {len(m)} BODY[HEADER.FIELDS (DATE FROM SUBJECT)] {{{len(hb)}}}\r\n".encode() + hb + late.encode() + b")\r\n")
                 if writable and box:  # P6-520: a server may speak of another message at any time (RFC 3501 7)
                     c.send(f"* {len(box)} FETCH (UID {uids[-1]} FLAGS (\\Seen))\r\n")
                 c.send(f"{t} OK FETCH gata\r\n")
@@ -365,6 +379,22 @@ def imap(c):
                 c.send(f"{t} BAD FETCH necunoscut: {items}\r\n")
         elif cmd == "CAPABILITY":
             c.send(f"* CAPABILITY IMAP4rev1 IMAP4rev2 MOVE UIDPLUS\r\n{t} OK CAPABILITY gata\r\n")
+        elif cmd == "UID" and sel and rest.upper().startswith(b"STORE "):
+            # P6-TUF-103: UID STORE <uid> +FLAGS.SILENT (\Seen) / -FLAGS.SILENT (\Seen), one message, after SELECT.
+            uid_s, _, how = rest[6:].decode().partition(" ")
+            uids = folder_uids(sel)[0]
+            if not writable:
+                c.send(f"{t} NO [READ-ONLY] dosarul e deschis doar pentru citire (EXAMINE)\r\n")
+            elif how not in ("+FLAGS.SILENT (\\Seen)", "-FLAGS.SILENT (\\Seen)"):
+                c.send(f"{t} BAD STORE: doar +FLAGS.SILENT / -FLAGS.SILENT (\\Seen)\r\n")
+            elif not uid_s.isdigit() or int(uid_s) not in uids:
+                c.send(f"{t} OK nicio scrisoare cu acest UID\r\n")  # as RFC 3501: a set with no message is no error
+            else:
+                m = folder_box(sel)[uids.index(int(uid_s))]
+                with LOCK:
+                    (SEEN.add if how[0] == "+" else SEEN.discard)(id(m))
+                c.send(f"{t} OK STORE gata\r\n")
+                log(f"IMAP UID STORE {uid_s} in {sel}: {'citita' if how[0] == '+' else 'necitita'}")
         elif cmd == "UID" and sel and rest.upper().startswith(b"MOVE "):
             # P6-TUF-102: UID MOVE <uid> <folder> (RFC 6851), one message at a time, only after SELECT.
             uid_s, _, r3 = rest[5:].partition(b" ")

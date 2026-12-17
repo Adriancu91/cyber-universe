@@ -25,6 +25,9 @@ Reguli:
 - [~] **P6-519** (C-198 pasul 1.9, partea OS) faza „pe bucăți” în rularea #513: **pasul 1 din 5 gata** (datele; `antrenare ferestre-bucati`, QEMU
   `antrenare-ferestre`). **LIBER: pasul 2** (planul pe bucăți). Doar cod oprit implicit, SIMULARE și QEMU; pe placă cere „da” (4 programe noi).
   Plan: `docs/plans/P6-519.md`.
+- [x] **P6-TUF-103 unită, P6-524** (cererea laborator-tuf 17 dec 09:31; PLAN-OS 5.6) e-mailul: semnul „necitită”. La verificare, șapte defecte reparate,
+  între care: o scrisoare citită pe telefon rămânea cu punct și era anunțată ca nouă; Ctrl+U ținut apăsat schimba semnul de multe ori.
+  QEMU 7 / 7. Neprobat pe un cont adevărat. Plan: `docs/plans/P6-524.md`.
 - [x] **P6-522** (PREDARE Cyber-GPU 17 dec 09:12, prioritară înainte de 1.7) jurnalul plăcii creștea cu 11 KiB pe pas la 6 × 4 (361 MB la capătul lui 1.6), iar
   copia lui pe stick oprea OS-ul. Acum nu mai crește, iar pe stick merg doar capetele unuia mare. QEMU `disc-propriu`, `jurnal-panica`. Pe placă neprobat.
   Plan: `docs/plans/P6-522.md`.
