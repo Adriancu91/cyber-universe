@@ -28,11 +28,16 @@ Din terminal:
   email conturi                    conturile puse pe stick
   email contul <nume> <comanda>    o comanda cu alt cont, de ex.: email contul birou lista
   email contul <nume>              fereastra, direct pe contul acela
+  email adrese [text]              agenda de adrese (toate, sau cele care se potrivesc cu textul)
+  email adrese adauga <adresa>     pune o adresa in agenda, de ex.: email adrese adauga "Ana Pop <ana@exemplu.ro>"
 In fereastra: Delete = in Cos, Ctrl+M = muta (alegi dosarul, Enter), pe scrisoarea deschisa sau cea aleasa din lista.
 Scrisorile necitite au un punct albastru si scris ingrosat (in terminal: * inaintea numarului). Cand deschizi o
 scrisoare, devine citita si pe server (o vezi citita si pe telefon); Ctrl+U o face iar necitita, sau citita.
 In scrisoarea deschisa: Ctrl+R raspunde celui care a scris, Ctrl+A raspunde tuturor (fara tine, fara dubluri),
 Ctrl+G o redirectioneaza (scrii destinatarul; atasamentele ei merg si ele, plus ce mai adaugi).
+Agenda de adrese: fiecare om caruia ii scrii intra singur in agenda (in email/adrese.txt, pe stick). Cand scrii la
+"Catre" primele litere ale numelui sau ale adresei, apare lista celor potriviti: Jos / Sus alegi, Tab sau Enter il
+pune, Esc ascunde lista. Diacriticele nu conteaza ("s" gaseste si "Stefan" scris cu S-virgula).
 Contul se scrie pe stick, in /usb/email.conf, cate un rand "nume = valoare":
   imap = imap.gmail.com         smtp = smtp.gmail.com
   utilizator = eu@gmail.com     nume = Numele Meu

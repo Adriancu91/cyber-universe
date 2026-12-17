@@ -508,6 +508,8 @@ fn run_tests() -> ! {
     test_email_forward(); // P6-TUF-104
     #[cfg(feature = "test-email-conturi")]
     test_email_accounts(); // P6-TUF-105
+    #[cfg(feature = "test-email-agenda")]
+    test_email_book(); // P6-TUF-106
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
@@ -4602,7 +4604,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6585,6 +6587,89 @@ utilizator = proba@cyber.local\nadresa = 10.0.2.2\nparola = /etc/email.parola\n"
     proc::kill(watch);
     proc::wait(watch);
     serial_println!("test: email-conturi OK");
+}
+
+/// P6-TUF-106, scenario `email-agenda`: the address book. The terminal: an empty book, letters that fill it (a name that
+/// comes later is kept, my own address is left out), `adrese adauga` (a bad address refused), the list, a search without
+/// the Romanian marks. The window: Ctrl+N, "s" in "Catre" drops down three people (screenshot), Down + Tab takes the
+/// second, "an" + Enter one more, the letter goes; the book has them first.
+#[cfg(feature = "test-email-agenda")]
+fn test_email_book() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test email: fisier");
+        fs::write(path, 0, data).expect("test email: scriere");
+    };
+    put(
+        "/etc/email.conf",
+        b"# test: the test mail server (an invented account)\nimap = test.cyber.local\nimap_port = 18453\n\
+smtp = test.cyber.local\nsmtp_port = 18454\nutilizator = proba@cyber.local\nadresa_mea = proba@cyber.local\n\
+nume = Proba Cyber\nadresa = 10.0.2.2\nparola = /etc/email.parola\n",
+    );
+    put("/etc/email.parola", b"parola-de-proba\n");
+    put("/etc/email-text.txt", b"Text de proba.\n");
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/email", args).expect("test: /bin/email");
+        let code = proc::wait(app);
+        serial_println!("test: email {} -> {}", args[1..].join(" "), code);
+        code
+    };
+    let book = || alloc::string::String::from_utf8_lossy(&fs::read_all("/disk/email/adrese.txt").unwrap_or_default()).into_owned();
+    assert!(run(&["email", "adrese"]) == 0, "test email-agenda: agenda goala");
+    assert!(run(&["email", "trimite", "Ana Pop <ana@exemplu.ro>, ion@exemplu.ro, proba@cyber.local", "Prima", "/etc/email-text.txt"]) == 0, "test email-agenda: trimite");
+    assert!(book() == "Ana Pop <ana@exemplu.ro>\nion@exemplu.ro\n", "test email-agenda: dupa prima: {}", book());
+    assert!(run(&["email", "trimite", "Ion Ionescu <ion@exemplu.ro>", "A doua", "/etc/email-text.txt"]) == 0, "test email-agenda: trimite 2");
+    assert!(run(&["email", "trimite", "ana@exemplu.ro", "A treia", "/etc/email-text.txt"]) == 0, "test email-agenda: trimite 3");
+    assert!(book() == "Ana Pop <ana@exemplu.ro>\nIon Ionescu <ion@exemplu.ro>\n", "test email-agenda: numele: {}", book());
+    assert!(run(&["email", "adrese", "adauga", "\u{218}tefan \u{21a}\u{103}ran <stefan@exemplu.ro>, Simona Stan <simona@exemplu.ro>, Sorin <sorin@exemplu.ro>"]) == 0, "test email-agenda: adauga");
+    assert!(run(&["email", "adrese", "adauga", "nu-e-adresa"]) == 1, "test email-agenda: adresa gresita");
+    assert!(run(&["email", "adrese"]) == 0, "test email-agenda: lista");
+    assert!(run(&["email", "adrese", "taran"]) == 0, "test email-agenda: cautare fara diacritice");
+    assert!(run(&["email", "adrese", "zzz"]) == 1, "test email-agenda: nimic gasit");
+    serial_println!("test: email-agenda: terminal OK");
+
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let typed = |s: &str| {
+        for ch in s.chars() {
+            push_key(Key::Char(ch));
+            sched::sleep_ms(40);
+        }
+        sched::sleep_ms(200);
+    };
+    let app = proc::spawn_path("/bin/email", &["email"]).expect("test: /bin/email");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test email-agenda: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(3000); // the list
+    key(Key::Ctrl('n'), 300);
+    typed("s"); // Ștefan Țăran, Simona Stan, Sorin
+    key(Key::Down, 200);
+    serial_println!("EMAIL-AGENDA: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Tab, 200); // Simona Stan
+    typed("an");
+    key(Key::Enter, 200); // Ana Pop
+    typed("i");
+    key(Key::Escape, 200); // hides the list: not a give-up
+    key(Key::Backspace, 200);
+    key(Key::Tab, 100);
+    typed("Din agenda");
+    key(Key::Tab, 100);
+    key(Key::Tab, 100);
+    typed("Salut");
+    key(Key::Ctrl('t'), 6000);
+    key(Key::Escape, 500);
+    assert!(proc::wait(app) == 0, "test email-agenda: fereastra nu iese cu 0");
+    assert!(book().starts_with("Simona Stan <simona@exemplu.ro>\nAna Pop <ana@exemplu.ro>\n"), "test email-agenda: dupa fereastra: {}", book());
+    serial_println!("test: email-agenda OK");
 }
 
 /// P6-TUF-63 (coada #61), scenario `diferente` (the program; the kernel shell has its own small `compara`): two text files as a unified diff (the same text `diff -u` writes for
