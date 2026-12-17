@@ -5,11 +5,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-17 06:35 RO** — sesiune programată, fără Adrian. Unită **P6-TUF-101** (vestea scrisorilor noi pe bara de jos) + **P6-517** (`e15af97`): șase defecte
-  găsite la verificare, reparate. QEMU 7 / 7. **CI 750 a fost roșu** la `teste-24` fără niciun test picat (GitHub a refuzat o dată citirea lui `cyber-gpu`) →
-  **P6-518** (`f4e638d`), 4 încercări. **CI 751** (`f4e638d`) pornit la 07:00 RO. Planul pasului 1.9 scris: **P6-519**, LIBER.
-  Nimic nou pentru placă. Rezultatul lui E (centrul, 06:37): **1.6 TRECE la română** (`bpb 1.3311` ≤ 1,3503); F a pornit la 06:38 pe `cand-739b`. Al doilea rând din F:
-  `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 400 --punct-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
+- **2026-12-17 08:35 RO** — sesiune programată, fără Adrian. Unită **P6-TUF-102** (ștergerea în Coș și mutarea scrisorilor) + **P6-520**: șapte defecte găsite la
+  verificare, reparate; QEMU 6 / 6. **P6-521** (candidat): proba D pe `cand-708a` n-a pornit fiindcă `antrenare model-513`, pus înaintea ei, ocupase toată memoria
+  de sub 4 GiB; **ar fi picat la fel și pe `cand-739b`**. Acum 384 MiB de acolo sunt păstrați pentru plăci; contraproba pică exact ca placa. **P6-519 pasul 1** gata
+  (ferestrele fazei pe bucăți, `antrenare ferestre-bucati`); pe placă K ≠ 1 rămâne refuzat. Pe placă azi: 1.6 TRECE la română, **F TRECE**, 2.4 cu un cadru în 7,3 ms.
+  **P6-522** (candidat, PREDARE Cyber-GPU): cauza foarte probabilă a blocajului de la 1.6 = jurnalul de 361 MB copiat pe stick; reparat. „1.7 în noaptea 17→18?”: DA de la
+  noi, **numai pe candidatul cu P6-522**; pe `cand-739b` NU. Listele D și 1.7 sunt în starea din hub. Rândul 1.7:
+  `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 72819 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
+- 2026-12-17 06:35 RO — unită **P6-TUF-101** + **P6-517** (`e15af97`); **P6-518** (`f4e638d`, accesul CI la `cyber-gpu` de 4 ori); planul **P6-519**. Detalii: jurnal.
 - 2026-12-17 04:35 RO — **P6-515** (a cincisprezecea predare Navigator, hub `a162568b9`), unită **P6-TUF-100** + **P6-516** (`647178e`). Detalii: jurnal.
 - 2026-12-17 02:35 RO — unită **P6-TUF-99** (dosarele și căutarea din e-mail) + **P6-514**: patru defecte reparate. Detalii: jurnal.
 - **2026-12-17 00:35 RO** — jurnalul gol de la 1.6: **P6-510** (`4712194` = `cand-739b`, bun pe TUF): rândurile rulării lungi întâi pe `/disk/raport`, apoi pe stick;
@@ -56,8 +59,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI 751 (`f4e638d`) și rularea de noapte (roșu → întâi ele); (2) rezultatele probelor F, 2.4 (`cand-708f`) și D, dacă au rulat;
-  (3) Release-ul de noapte → GATA DE TEST; (4) o predare nouă; (5) **P6-519** (C-198 pasul 1.9, faza „pe bucăți”): planul e gata, începe cu pasul 1 (datele).
+  **Sesiunea următoare:** (1) CI-ul ultimului commit și rularea de noapte 752 (roșu → întâi ele); (2) rezultatele D și 1.7, dacă au rulat; verdictele G1 și E1–E4;
+  (3) Release-ul de noapte → GATA DE TEST; (4) o predare nouă; (5) **P6-519 pasul 2** (planul pe bucăți în `gpu_i14.rs`; ce am aflat din codul Cyber-GPU e în plan).
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
   C-198 **4.6 gata** (P6-475;
   „gata când” = folosit de Adrian). Din „Pe sesiuni” e liber doar 1.9 (P6-519): 4.5 cere 3.5, 3.5 cere ca centrul să

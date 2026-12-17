@@ -253,7 +253,7 @@ const KT_WORST_BITS: &str = "kt abaterea maxima a logit-urilor (f32, biti)";
 const KT_PRINT: &str = "kt amprenta logit-urilor (FNV-1a, toate pozitiile)";
 /// P6-97 (C-145): the notes the OS repeats with the routine writes of a generation (the permit's reason, the doorbell's
 /// note) — exactly the texts of `gpu_tur.rs`.
-const GEN_NOTES: [&str; 2] = ["C-55 gpu lant: fereastra cu Adrian (P6-42)", "soneria canalului de lucru (I10): scriere fara recitire"];
+pub(super) const GEN_NOTES: [&str; 2] = ["C-55 gpu lant: fereastra cu Adrian (P6-42)", "soneria canalului de lucru (I10): scriere fara recitire"];
 
 const UP_FIRST: u32 = 0xc000;
 const TOKEN_FIRST: u32 = 0x1_0000;
@@ -3535,6 +3535,14 @@ fn kronos_job<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
     }
     Ok(all.pop().unwrap_or_default())
+}
+
+/// P6-522 (Cyber-GPU `C-201_jurnalul_de_361_MB`): the routine of a training step with `micro` micro-batches. `gen_routine`
+/// holds 64 rows; a step of 4 micro-batches has 142, so at every step the 65th row went out at once and the OS wrote all it
+/// held: 11 KiB a step, 361 MB at the end of 1.6. The limit grows with the micro-batches, up to what the OS ring holds.
+pub(super) fn step_routine_513(micro: usize) -> gpu_core::diag::Routine {
+    let max = kf::GEN_MAX_PENDING.saturating_mul(micro as u32).clamp(kf::GEN_MAX_PENDING, super::gpu_i6::HELD_MAX as u32);
+    gpu_core::diag::Routine { max_pending: max, ..kf::gen_routine(&GEN_NOTES) }
 }
 
 /// P6-161: the host RAM of the RAM ↔ VRAM probe (A = `M` bytes, then B = `2M`): one contiguous run below 4 GiB, pinned
@@ -16974,7 +16982,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let mut outside: [Vec<u64>; 4] = Default::default();
     journal.flush_live();
     let hold = super::gpu_i6::GenHold::start();
-    journal.set_routine(Some(kf::gen_routine(&GEN_NOTES)));
+    journal.set_routine(Some(step_routine_513(acc_n)));
     // P6-249 (Cyber-GPU P2zzj, os-481): the dashboard values after each step are held with the routine's writes
     // (Flush::Later, same max_pending) instead of one stick write each; flush_live / leaving the routine writes them.
     // The thermal watch decides on the values read, not on the ones written, so it is unchanged.

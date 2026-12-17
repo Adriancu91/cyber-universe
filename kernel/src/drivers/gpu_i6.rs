@@ -77,7 +77,7 @@ struct Live {
 /// panic (`panic_flush`). More than `HELD_MAX` held rows are written at once (memory bound).
 pub(super) const FLUSH_TOKENS: usize = 16;
 pub(super) const FLUSH_US: u64 = 1_000_000;
-const HELD_MAX: usize = 1024;
+pub(super) const HELD_MAX: usize = 1024;
 
 /// P6-98: how many times held rows went to the stick (writes + syncs) since boot (for the `kronos --gpu` summary).
 pub(super) static HELD_WRITES: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
@@ -150,6 +150,44 @@ fn destinations() -> Vec<&'static str> {
     out
 }
 
+/// P6-522: a journal longer than `COPY_WHOLE` goes to the stick only with its first `COPY_HEAD` and last `COPY_TAIL` bytes.
+/// At the end of 1.6 a journal of 361 MB was read whole and written to the stick in one piece, and the safety clock
+/// restarted the computer before it ended. The whole journal stays on the computer's own disk.
+const COPY_WHOLE: u64 = 2 << 20;
+const COPY_HEAD: usize = 256 << 10;
+const COPY_TAIL: usize = 1 << 20;
+
+/// `len` bytes of `path` from `at`.
+fn read_piece(path: &str, at: u64, len: usize) -> Result<Vec<u8>, FsError> {
+    let mut b = alloc::vec![0u8; len];
+    let mut got = 0;
+    while got < len {
+        match fs::read(path, at + got as u64, &mut b[got..])? {
+            0 => break,
+            n => got += n,
+        }
+    }
+    b.truncate(got);
+    Ok(b)
+}
+
+/// What goes to the stick of the journal `path`: (the bytes, the size of the whole journal). A long one is cut at row
+/// ends, with a `#` row (skipped by the readers) that says how much is missing and where it is.
+fn journal_for_stick(path: &str) -> Result<(Vec<u8>, u64), FsError> {
+    let size = fs::size(path)?;
+    if size <= COPY_WHOLE {
+        return Ok((fs::read_all(path)?, size));
+    }
+    let mut out = read_piece(path, 0, COPY_HEAD)?;
+    out.truncate(out.iter().rposition(|&b| b == b'\n').map_or(0, |p| p + 1));
+    let tail = read_piece(path, size - COPY_TAIL as u64, COPY_TAIL)?;
+    let tail = &tail[tail.iter().position(|&b| b == b'\n').map_or(0, |p| p + 1)..];
+    let missing = size - (out.len() + tail.len()) as u64;
+    out.extend_from_slice(format!("# aici lipsesc {} octeti din cei {}; jurnalul intreg e pe discul propriu: {}\n", missing, size, path).as_bytes());
+    out.extend_from_slice(tail);
+    Ok((out, size))
+}
+
 /// P6-100: a journal written on the computer's own disk is copied, once it is closed, to `/usb/raport/` under a free
 /// `gpu-jurnal-NNN.txt` name (`trimite` sends from the stick). `None` when there is nothing to copy (journal not on
 /// the own disk, or no writable stick); otherwise the row for the summary.
@@ -162,7 +200,7 @@ fn copy_to_stick(path: &str) -> Option<String> {
         Ok(()) | Err(FsError::AlreadyExists) => {}
         Err(e) => return Some(format!("copia pe stick: {}: {}", dir, e.message())),
     }
-    let data = match fs::read_all(path) {
+    let (data, size) = match journal_for_stick(path) {
         Ok(d) => d,
         Err(e) => return Some(format!("copia pe stick: nu pot citi {}: {}", path, e.message())),
     };
@@ -173,7 +211,8 @@ fn copy_to_stick(path: &str) -> Option<String> {
     let copy = format!("{}/{}", dir, name);
     let done = fs::create(&copy, Kind::File).and_then(|_| fs::write(&copy, 0, &data)).and_then(|_| fs::flush(&copy));
     Some(match done {
-        Ok(()) => format!("copiat pe stick pentru trimite: {} ({} octeti)", copy, data.len()),
+        Ok(()) if size <= COPY_WHOLE => format!("copiat pe stick pentru trimite: {} ({} octeti)", copy, data.len()),
+        Ok(()) => format!("copiat pe stick pentru trimite: {} ({} octeti; doar inceputul si sfarsitul, intreg are {} octeti: {})", copy, data.len(), size, path),
         Err(e) => format!("copia pe stick: {}: {}", copy, e.message()),
     })
 }
@@ -393,6 +432,7 @@ pub fn self_test_own_disk() {
     let path = live_open("test disc-propriu").expect("test: jurnalul pe loc nu se deschide");
     assert!(path.starts_with("/disk/raport/gpu-jurnal-"), "test: jurnalul nu e pe discul propriu: {}", path);
     live_line(&Event::Note("test disc-propriu: un rand"), Flush::Now);
+    self_test_long_run(&path);
     let mut lines = Vec::new();
     close_and_check("gpu", false, &mut lines);
     for l in &lines {
@@ -403,6 +443,45 @@ pub fn self_test_own_disk() {
     assert!(copy.starts_with("/usb/raport/gpu-jurnal-"), "test: copia nu e pe stick: {}", copy);
     assert!(fs::read_all(copy).ok() == fs::read_all(&path).ok(), "test: copia de pe stick difera de jurnal");
     crate::info!("test: discul propriu: jurnalul gpu pe {}, copiat identic pe {}", path, copy);
+}
+
+/// P6-522: 60 steps of 142 routine rows (what a step of 4 micro-batches writes) do not make the journal of the training
+/// longer, while with the limit of one token they did; then a journal of 8 MiB: only its ends go to the stick.
+#[cfg(feature = "test-disc-propriu")]
+fn self_test_long_run(path: &str) {
+    let grown = |r: gpu_core::diag::Routine| -> u64 {
+        let _hold = GenHold::start();
+        let mut j = journal(true);
+        j.set_routine(Some(r));
+        let before = fs::size(path).expect("test: jurnalul");
+        for _ in 0..60 {
+            (0..142).for_each(|i| j.push(Event::Note(super::gpu_i14::GEN_NOTES[i % 2])));
+            j.flush_live();
+        }
+        fs::size(path).expect("test: jurnalul") - before
+    };
+    let new = grown(super::gpu_i14::step_routine_513(4));
+    let old = grown(nvidia_ga104::kronos_fast::gen_routine(&super::gpu_i14::GEN_NOTES));
+    crate::info!("test: jurnalul la 6 x 4, 60 de pasi: creste cu {} octeti (cu limita veche {} KiB)", new, old >> 10);
+    assert!(new == 0 && old > 100 << 10, "test: jurnalul creste la fiecare pas");
+
+    let long = "/disk/raport/jurnal-lung.txt";
+    let mut text = String::from("# jurnal gpu de proba: primul rand\n");
+    while text.len() < 8 << 20 {
+        text.push_str(&format!("[rand {:08}] gpu: nota: un rand ca oricare altul\n", text.len()));
+    }
+    text.push_str("ultimul rand\n");
+    fs::create(long, Kind::File).and_then(|_| fs::write(long, 0, text.as_bytes())).expect("test: jurnalul lung");
+    let row = copy_to_stick(long).expect("test: jurnalul lung nu se copiaza");
+    let copy = row.strip_prefix("copiat pe stick pentru trimite: ").and_then(|r| r.split(' ').next()).expect("test: randul copiei");
+    let got = fs::read_all(copy).expect("test: copia jurnalului lung");
+    let got = core::str::from_utf8(&got).expect("test: copia nu e text");
+    let cut = got.lines().filter(|l| l.starts_with("# aici lipsesc ")).count();
+    let whole_rows = got.lines().all(|l| l.starts_with('#') || l.starts_with("[rand ") && l.ends_with("altul") || l == "ultimul rand");
+    assert!(got.len() < 3 << 19 && got.starts_with("# jurnal gpu de proba") && got.ends_with("ultimul rand\n") && cut == 1 && whole_rows, "test: copia jurnalului lung: {} octeti, {} randuri de taiere, randuri intregi {}", got.len(), cut, whole_rows);
+    crate::info!("test: jurnal de {} octeti: {}", text.len(), row);
+    let _ = fs::remove(long);
+    let _ = fs::remove(copy);
 }
 
 /// The journal of one command: live on the stick when `path` is set, in memory only otherwise.
