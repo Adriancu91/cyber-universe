@@ -172,14 +172,14 @@ if (!frame) hOn('bring', (id, kind, url, a, b, el, tag) => {
       inner: true, redirect: 'follow', credentials: 'include',
       cache: f.reload ? 'no-cache' : 'default',
       url, mode: 'navigate', dest: s.tab ? 'document' : s.local, method: f.method, headers: f.type ? [['Content-Type', f.type]] : [], bytes: f.bytes, doc: f.by, top: !!s.tab, inside: s.tab ? undefined : docState(s),
-      referrerPolicy: f.policy, user: f.user, origin: originText(f.by), form: f.form,
+      referrerPolicy: f.policy, user: f.user, origin: originText(f.by), form: f.form, reload: f.reload, box: f.box,
     }, (x) => {
       // (No content, or a file to keep: the old page stays.)
       const { feed } = x;
       if (notShown(x)) { X.frames.delete(a); if (s.going === f) s.going = null; feed?.drop(); give(false); return; }
       if (x.error === undefined && !s.tab && !frameAllowed(x, s)) x = { error: 'the page does not let itself be shown in a frame' };
       if (x.error !== undefined) feed?.drop();
-      if (x.error === undefined) f.answer = { headers: x.headers, referrer: x.referrer, status: x.status, times: x.times }; else hLog(`${url}: ${x.error}`);
+      if (x.error === undefined) f.answer = { headers: x.headers, referrer: x.referrer, status: x.status, times: x.times, service: x.service, next: x.times.r.next }; else hLog(`${url}: ${x.error}`);
       const up = s.tab ? null : docState(s), of = x.error === undefined ? typeOf(x.headers)?.essence ?? 'text/html' : '';
       const or = !of.startsWith('text/') || XML_TYPE.test(of) ? '' : up && originOfUrl(x.url) === originOf(up) && !up.charset.startsWith('UTF-16') ? up.charset : 'windows-1252';
       if (x.error !== undefined) { give(false); return; }
@@ -201,6 +201,7 @@ if (!frame) hOn('bring', (id, kind, url, a, b, el, tag) => {
   }
   // What a module worker imports is asked for by the page that made it.
   const outer = el === true ? S(a).worker : null;
+  let keep = null;
   if (outer !== null) el = null;
   const s = el === null || el === undefined ? null : S(wrap(el)), cors = s ? hAttr(s.id, 'crossorigin') : null, policy = s ? lower(hAttr(s.id, 'referrerpolicy') ?? '') : '';
   const r = { url, doc: outer !== null ? S(S(S(a).parent).api.document) : kind === 'module' ? S(S(a).api.document) : docState(s), referrerPolicy: REFERRER_POLICIES.has(policy) ? policy : '', ...(s ? scriptFacts(s) : X.facts[tag] ?? {}) };
@@ -210,7 +211,16 @@ if (!frame) hOn('bring', (id, kind, url, a, b, el, tag) => {
   if (outer !== null) {
     const j = X.modulesOfWorkers?.get(a), d = S(S(a).api.document);
     if (b === 0) r.dest = outer === 'shared' ? 'sharedworker' : 'worker';
-    Object.assign(r, { credentials: j?.credentials ?? 'same-origin', referrer: d.url, referrerPolicy: d.policy });
+    Object.assign(r, { credentials: j?.credentials ?? 'same-origin', referrer: d.url, referrerPolicy: d.policy, forWorker: a });
+    // A service worker keeps all that it has imported, and starts again from that.
+    const sw = j?.service;
+    if (sw) {
+      if (sw.scripts.has(url) && url !== sw.url) { const bytes = utf8(sw.scripts.get(url)); addTimer(() => give(true, { url, headers: [['Content-Type', 'text/javascript']], bytes }), 0, false, []); return; }
+      r.credentials = 'omit';
+      if (b === 0) r.dest = 'serviceworker';
+      if (sw.reg.via === 'none') r.cache = 'no-cache';
+      keep = (x) => sw.scripts.set(url, utf8Text(x.bytes));
+    }
   }
   r.origin = originText(r.doc);
   bringFile(r, (x) => {
@@ -218,6 +228,7 @@ if (!frame) hOn('bring', (id, kind, url, a, b, el, tag) => {
     if (x.error === undefined && (x.status < 200 || x.status > 299)) x = { error: `status ${x.status}` };
     if (x.error === undefined && kind !== 'module' && nosniff(x.headers) && !SCRIPT_TYPES.has(type)) x = { error: `not a script (${type})` };
     if (x.error === undefined && kind === 'module' && type === '') x = { error: 'a module without a type' };
+    if (keep && x.error === undefined) keep(x);
     give(x.error === undefined, x, kind !== 'module' && s ? hEncoding(lower((hAttr(s.id, 'charset') ?? '').trim())) ?? r.doc.charset : '');
   });
 });
@@ -274,7 +285,7 @@ if (!frame) hOn('painted', (content) => {
 });
 
 /** What the policy wants to know of the element that asks for a file. */
-const scriptFacts = (s) => (X.policed ? { nonce: nonceOf(s), integrity: hAttr(s.id, 'integrity') ?? '', byParser: !!s.byParser } : {});
+const scriptFacts = (s) => ({ ...(X.services ? { wants: hAttr(s.id, 'integrity') ?? '' } : {}), ...(X.policed ? { nonce: nonceOf(s), integrity: hAttr(s.id, 'integrity') ?? '', byParser: !!s.byParser } : {}) });
 /** A script or a module at an address that does not go over the network (`data:`, `blob:`). */
 if (!frame) hOn('mayBring', (kind, url, a, b, el, tag) => {
   if (!X.policed || kind === 'frame') return true;
@@ -295,7 +306,7 @@ function lateReports(a, p, name, s) {
 S(win).api.send = (d, u, v) => sendReport(d, u, 'application/csp-report', { 'csp-report': v }, 'no-cors');
 
 /** A script that a worker waits for (`importScripts`): { url, text }, or null. */
-function scriptNow(url) {
+function scriptNow(url, cache = 'default') {
   const d = S(document), urls = [], r = { doc: d, dest: 'script', mode: 'no-cors', method: 'GET' };
   let policy = policyOf(d);
   for (let i = 0; i < 20; i++) {
@@ -306,7 +317,7 @@ function scriptNow(url) {
     const sent = [['Accept', '*/*']];
     const ref = contextHeaders(sent, r, { p, urls, origin: originText(d), method: 'GET', cors: false, policy });
     r.referrer = ref ?? '';
-    const a = hRequestNow('GET', url.replace(/#.*$/s, ''), sent.map(([k, v]) => `${k}: ${v}`).join('\n'), null, true, cookieSide(r, urls), 'default', partitionOf(d));
+    const a = hRequestNow('GET', url.replace(/#.*$/s, ''), sent.map(([k, v]) => `${k}: ${v}`).join('\n'), null, true, cookieSide(r, urls), cache, partitionOf(d));
     if (a === null) return null;
     const headers = headerList(a[2]), to = REDIRECTS.has(a[0]) ? placeIn(headers) : null;
     if (to !== null) { const n = hUrlParse(to, url); if (n === null) return null; url = n[HREF]; policy = headerPolicy(headerOf(headers, 'referrer-policy')) || policy; continue; }
@@ -536,7 +547,7 @@ function linkChanged(s, byParser = false) {
   if (sheet && (byParser || blocksRender(s)) && !rel.includes('alternate') && (hAttr(s.id, 'media') === null || asciiTrim(hAttr(s.id, 'media')) === '' || S(d.view).api.media(hAttr(s.id, 'media')))) blockRender(s, d, byParser, byParser);
   const go = () => { letGo(); unblockRender(s, d); if (blocks) hSheetWaits(d.id, false); };
   const stop = bringFile({
-    ...(X.policed ? { nonce: nonceOf(s), integrity: as === 'script' || rel.includes('modulepreload') ? hAttr(s.id, 'integrity') ?? '' : '', early: later } : {}),
+    ...(X.policed ? { nonce: nonceOf(s), integrity: as === 'script' || rel.includes('modulepreload') ? hAttr(s.id, 'integrity') ?? '' : '', early: later } : {}), ...(X.services ? { wants: hAttr(s.id, 'integrity') ?? '' } : {}),
     blocking: isBlocking(s, d), url, mode: cors === null ? 'no-cors' : 'cors', dest: sheet ? 'style' : '', by: 'link', credentials: credentialsOf(s, cors), doc: d, origin: originText(d),
     referrerPolicy: REFERRER_POLICIES.has(policy) ? policy : '', headers: later ? [['Sec-Purpose', 'prefetch'], ...(as === 'document' ? [['Accept', ACCEPT.document]] : [])] : [],
   }, (x) => {

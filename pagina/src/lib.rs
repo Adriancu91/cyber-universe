@@ -23,6 +23,7 @@ mod encoding_tables;
 mod asezare;
 mod entity_table;
 mod importmap;
+pub mod curat;
 pub mod html;
 mod loading;
 mod local;

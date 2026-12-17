@@ -778,7 +778,7 @@ class Request {
     if (arguments.length < 1) few(1, arguments.length);
     const d = dict(init);
     let s, from = null;
-    if (branded(input) && S(input).method !== undefined && S(input).headers) { from = S(input); s = { ...from, headers: null, body: from.body, bodyStream: undefined, used: false }; } else {
+    if (branded(input) && S(input).method !== undefined && S(input).headers) { from = S(input); s = { ...from, headers: null, body: from.body, bodyStream: undefined, used: false, dest: '', reload: false, inWorker: undefined }; } else {
       const u = hUrlParse(usv(input), baseUrl(S(document)));
       if (u === null) throw new TypeError(`'${str(input)}' is not a valid address`);
       if (u[USERNAME] !== '' || u[PASSWORD] !== '') throw new TypeError('The address has a user name or a password');
@@ -787,6 +787,7 @@ class Request {
     if (d.window !== undefined && d.window !== null) throw new TypeError('window can only be null');
     const changed = Object.keys(d).length > 0;
     if (changed && s.mode === 'navigate') s.mode = 'same-origin';
+    if (changed) s.first = undefined;
     if (from && changed) { s.referrer = 'about:client'; s.referrerPolicy = ''; }
     if (d.referrer !== undefined) { const r = usv(d.referrer); if (r === '') s.referrer = ''; else { const u = hUrlParse(r, baseUrl(S(document))); if (u === null) throw new TypeError('Bad referrer'); s.referrer = u[HREF] === 'about:client' || u[ORIGIN] !== originText(S(document)) ? 'about:client' : u[HREF]; } }
     if (d.referrerPolicy !== undefined) s.referrerPolicy = oneOf(d.referrerPolicy, POLICIES, 'referrerPolicy');
@@ -822,10 +823,10 @@ class Request {
     s.signal = signal === null ? newSignal() : AbortSignal.any([signal]);
     brand(this, s);
   }
-  get method() { return S(this).method; } get url() { return S(this).url; } get headers() { return S(this).headers; } get destination() { S(this); return ''; }
+  get method() { return S(this).method; } get url() { return S(this).url; } get headers() { return S(this).headers; } get destination() { return S(this).dest ?? ''; }
   get referrer() { return S(this).referrer; } get referrerPolicy() { return S(this).referrerPolicy; } get mode() { return S(this).mode; } get credentials() { return S(this).credentials; }
   get cache() { return S(this).cache; } get redirect() { return S(this).redirect; } get integrity() { return S(this).integrity; } get keepalive() { return S(this).keepalive; }
-  get isReloadNavigation() { S(this); return false; } get isHistoryNavigation() { S(this); return false; } get signal() { return S(this).signal; } get duplex() { S(this); return 'half'; }
+  get isReloadNavigation() { return !!S(this).reload; } get isHistoryNavigation() { S(this); return false; } get signal() { return S(this).signal; } get duplex() { S(this); return 'half'; }
   clone() {
     const s = S(this);
     if (bodyUsed(s) || (s.bodyStream && S(s.bodyStream).reader)) throw new TypeError('The body was already read');
@@ -1037,10 +1038,11 @@ function doFetch(r, end) {
   let open = true, moved = 0;
   const nav = r.mode === 'navigate', urls = [];
   let policy = r.referrerPolicy || (r.doc ? policyOf(r.doc) : '');
-  let stop = () => {}, stopped = false, hops = 0;
+  let stop = () => {}, stopped = false, hops = 0, service = null, noService = false;
   const fin = (x) => {
     if (stopped) return;
     stopped = true;
+    if (service) x.service = service;
     x.times = { r, x, url: urls[0] ?? url, begun, moved, hops, came: hNow(), open, size: 0 };
     if (!x.early && !(nav && notShown(x)) && r.doc?.view && !r.top && r.dest !== 'report' && /^http/.test(urls[0] ?? '')) {
       const t = { r, x, url: urls[0], begun, moved, hops, came: hNow(), open }, w = r.doc.view;
@@ -1088,6 +1090,7 @@ function doFetch(r, end) {
     if (scheme !== 'http:' && scheme !== 'https:' && scheme !== 'file:') { later({ error: `'${scheme}' cannot be loaded` }); return; }
     // (Asked for already: what the page lets it bring was looked at again just now.)
     if (hops === 0 && r.doc?.early?.size && !r.fresh) { const s = takeEarly(r, fin); if (s !== null) { stop = s; return; } }
+    const rest = () => {
     if (mixed(r, url)) { later({ error: 'a page brought safely does not use plain http' }); return; }
     const same = nav || (!tainted && (p[ORIGIN] === origin || (scheme === 'file:' && origin === 'null')));
     if (!same && r.mode === 'same-origin') { later({ error: 'another site' }); return; }
@@ -1099,7 +1102,9 @@ function doFetch(r, end) {
     const unsafe = headers.filter(([k, v]) => much || !safelisted(k, v)).map((h) => lower(h[0])).sort();
     const preflight = cors && (!['GET', 'HEAD', 'POST'].includes(method) || (unsafe.length > 0 && !r.simple) || r.forcePreflight);
     const sent = headers.slice();
-    const ref = contextHeaders(sent, r, { p, urls, origin, method, cors, policy });
+    // A navigation that a service worker sends on is still of the page that has asked for it: its site, its cookies.
+    const by = r.first ? { ...r, ...r.first } : r, trail = r.first ? [...r.first.trail, ...urls] : urls;
+    const ref = contextHeaders(sent, by, { p, urls: trail, origin: r.first && origin !== 'null' ? r.first.origin : origin, method, cors, policy });
     // (After a redirect, what was said before is what can still be said.)
     r = { ...r, referrer: ref ?? '' };
     if (headerOf(sent, 'accept') === null) sent.push(['Accept', acceptFor(r)]);
@@ -1107,7 +1112,7 @@ function doFetch(r, end) {
     /** Does the answer let our origin read it? */
     const allowed = (h) => { const o = headerOf(h, 'access-control-allow-origin'); if (o === '*' && !credentials) return true; return o === origin && (!credentials || headerOf(h, 'access-control-allow-credentials') === 'true'); };
     const main = () => {
-      stop = exchange({ view: r.doc?.view, method, url: url.replace(/#.*$/s, ''), headers: sent, bytes, cookies: credentials, side: cookieSide({ ...r, method }, urls), cache: r.cache, part: partitionOf(r.doc) }, (a) => {
+      stop = exchange({ view: r.doc?.view, method, url: url.replace(/#.*$/s, ''), headers: sent, bytes, cookies: credentials, side: cookieSide({ ...by, method }, trail), cache: r.cache, part: partitionOf(r.doc) }, (a) => {
         if (stopped) return;
         if (a.error !== undefined) { if (!same) open = false; fin(a); return; }
         if (!same || tainted || (nav && r.doc && p[ORIGIN] !== originOf(r.doc))) { const v = headerOf(a.headers, 'timing-allow-origin'), o = r.doc ? originText(r.doc) : origin; if (v === null || !v.split(',').some((t) => t.trim() === '*' || t.trim() === o)) open = false; }
@@ -1117,7 +1122,7 @@ function doFetch(r, end) {
         const to = REDIRECTS.has(a.status) ? placeIn(a.headers) : null;
         if (REDIRECTS.has(a.status) && r.redirect !== 'follow') {
           if (r.redirect === 'error') { refuse({ error: 'a redirect' }); return; }
-          refuse({ status: 0, text: '', headers: [], bytes: null, url, redirected: false, type: 'opaqueredirect' });
+          refuse({ status: 0, text: '', headers: [], bytes: null, url, redirected: false, type: 'opaqueredirect', hidden: r.whole ? { status: a.status, text: a.text, headers: a.headers, bytes: null, url } : undefined });
           return;
         }
         if (to !== null) {
@@ -1139,7 +1144,7 @@ function doFetch(r, end) {
           return;
         }
         const type = same ? 'basic' : cors ? 'cors' : 'opaque';
-        if (type === 'opaque' && !r.inner) { refuse({ status: 0, text: '', headers: [], bytes: null, url: '', redirected: false, type }); return; }
+        if (type === 'opaque' && !r.inner) { if (r.whole) { fin({ status: 0, text: '', headers: [], bytes: null, url: '', redirected: false, type, hidden: { status: a.status, text: a.text, headers: a.headers, bytes: a.bytes, feed: a.feed, url } }); return; } refuse({ status: 0, text: '', headers: [], bytes: null, url: '', redirected: false, type }); return; }
         let h = a.headers.filter((x) => !['set-cookie', 'set-cookie2'].includes(lower(x[0])));
         if (type === 'cors' && !r.inner) h = exposed(h, credentials);
         const empty = method === 'HEAD' || NULL_BODY.has(a.status);
@@ -1163,6 +1168,33 @@ function doFetch(r, end) {
       if (!ok) { fin({ error: 'the other site does not allow it (CORS)' }); return; }
       main();
     });
+    };
+    // A service worker of the site may answer instead of the network.
+    const reg = X.services && !noService && !r.direct ? serviceFor(r, nav, url) : null;
+    if (nav) service = reg;
+    if (reg === null) { rest(); return; }
+    if (r.dest === 'worker' || r.dest === 'sharedworker') service = reg;
+    stop = askService(reg, r, { nav, method, url, headers, bytes, origin, urls }, (a) => {
+      if (stopped) return;
+      if (a === null) { if (!nav) noService = true; rest(); return; }
+      const bad = (why) => { a.feed?.drop(); fin({ error: why }); };
+      if (a.error !== undefined) { bad(a.error); return; }
+      if ((a.type === 'opaque' && r.mode !== 'no-cors') || (a.type === 'opaqueredirect' && !nav && r.redirect !== 'manual') || (a.redirected && (nav || r.redirect !== 'follow'))) { bad('an answer of the service worker that does not fit the request'); return; }
+      if (a.type === 'cors' && r.mode === 'same-origin') { bad('an answer of another site'); return; }
+      const inside = a.type === 'opaqueredirect' ? a.hidden : a, to = inside && REDIRECTS.has(inside.status) ? placeIn(inside.headers) : null;
+      if (to !== null && (nav || (r.redirect === 'follow' && a.type !== 'opaqueredirect'))) {
+        a.feed?.drop();
+        const n = hUrlParse(to, a.url || url);
+        if (n === null || ++hops > 20 || !/^https?:$/.test(n[PROTOCOL])) { fin({ error: 'a bad redirect' }); return; }
+        url = n[HASH] === '' && url.includes('#') ? n[HREF] + url.slice(url.indexOf('#')) : n[HREF];
+        step();
+        return;
+      }
+      if (a.type === 'opaque' && r.inner) { if (!a.hidden) { bad('nothing inside the answer'); return; } fin({ ...a.hidden, redirected: false, type: 'opaque', url: a.hidden.url, byService: true }); return; }
+      const empty = method === 'HEAD' || NULL_BODY.has(a.status);
+      if (empty) a.feed?.drop();
+      fin({ status: a.status, text: a.text, headers: a.headers, bytes: a.type === 'opaque' || empty || a.feed ? null : a.bytes ?? new Uint8Array(0), feed: empty ? undefined : a.feed, url: a.url || url, redirected: a.redirected, type: a.type === 'default' ? 'default' : a.type, hidden: a.hidden, referrer: r.doc ? referrerText(referrerUrl(r.doc), policy, p) : '', noBody: NULL_BODY.has(a.status), byService: true });
+    });
   };
   step();
   return () => { stopped = true; stop(); };
@@ -1182,7 +1214,7 @@ function fetch(input, init = undefined) {
   const go = (bytes) => {
     if (signal.aborted) return;
     stop = doFetch({
-      method: s.method, url: s.url, blob: s.blob, headers: S(s.headers).list, bytes, streamed: !!s.body?.stream, mode: s.mode, credentials: s.credentials, redirect: s.redirect, origin: originText(S(document)), referrer: s.referrer, referrerPolicy: s.referrerPolicy, cache: s.cache,
+      method: s.method, url: s.url, blob: s.blob, headers: S(s.headers).list, bytes, streamed: !!s.body?.stream, mode: s.mode, credentials: s.credentials, redirect: s.redirect, origin: originText(S(document)), referrer: s.referrer, referrerPolicy: s.referrerPolicy, cache: s.cache, wants: s.integrity, whole: S(win).whole, kept: s.keepalive, first: s.first, navigates: s.mode === 'navigate',
     }, answer);
   };
   const answer = (a) => {
@@ -1190,7 +1222,7 @@ function fetch(input, init = undefined) {
       const wants = s.integrity.trim();
       if (a.feed && wants !== '') { gather(a.feed, (bytes, error) => (error === null ? answer({ ...a, feed: undefined, bytes }) : p.reject(networkError(error)))); return; }
       if (wants !== '' && !checkIntegrity(wants, a.bytes)) { p.reject(networkError('the content is not the expected one (integrity)')); return; }
-      response = { type: a.type, url: a.url, redirected: a.redirected, status: a.status, statusText: a.text, headers: newHeaders('immutable', a.headers), body: a.feed ? { stream: feedStream(a.feed) } : a.bytes === null ? null : { bytes: a.bytes }, used: false };
+      response = { hidden: a.hidden, type: a.type, url: a.url, redirected: a.redirected, status: a.status, statusText: a.text, headers: newHeaders('immutable', a.headers), body: a.feed ? { stream: feedStream(a.feed) } : a.bytes === null ? null : { bytes: a.bytes }, used: false };
       p.resolve(brand(oCreate(Response.prototype), response));
   };
   if (s.body?.stream || s.bodyStream) readAll(s.bodyStream ?? s.body.stream).then(go, (e) => p.reject(e)); else go(s.body ? s.body.bytes : null);

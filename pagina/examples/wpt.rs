@@ -530,6 +530,7 @@ fn one(t: &str) {
     tree.world.jar = Some(with_jar);
     tree.world.tabs = Some(Vec::new());
     tree.world.all = server();
+    tree.world.services = server();
     // (`PROGRES.md` says how many tests pass only because of this.)
     tree.world.decode = Some(png::decode);
     tree.world.letters = Some(cyber_pagina::arbore::Letters { add: litere::add, drop: litere::drop, shape: litere::shape });

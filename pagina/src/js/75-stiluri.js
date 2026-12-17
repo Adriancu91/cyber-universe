@@ -164,7 +164,7 @@ function adoptedChanged(root) { hSheet(root.id, root.adopted.map((x) => S(x)).fi
 
 /** The sheet of a `<style>` or `<link rel=stylesheet>`, or null. */
 function sheetOf(s) {
-  if (!connected(s) || !docState(s).view || s.styleStopped) return null;
+  if (!connected(s) || (!docState(s).view && s.local !== 'style') || s.styleStopped) return null;
   if (s.sheet) return s.sheet;
   if (s.local === 'style' ? !['', 'text/css'].includes(lower(hAttr(s.id, 'type') ?? '')) : !s.loaded) return null;
   const o = oCreate(CSSStyleSheet.prototype), st = { owner: s, href: s.local === 'link' ? s.self.href : null, disabled: false, rules: [], made: null, users: new Set(), self: o };
@@ -203,7 +203,7 @@ mixin([Document, ShadowRoot], sheetMembers);
 idl(Document); idl(ShadowRoot);
 for (const X of [win.HTMLStyleElement, win.HTMLLinkElement]) {
   mixin([X], {
-    get sheet() { return sheetOf(E(this)); },
+    get sheet() { return E(this).half ? null : sheetOf(E(this)); },
     get disabled() { const s = E(this), x = sheetOf(s); return x ? x.disabled : s.local === 'link' && hAttr(s.id, 'disabled') !== null; },
     set disabled(v) { const s = E(this), x = sheetOf(s); if (s.local === 'link') { if (v) changeAttr(s, null, null, 'disabled', ''); else dropAttr(s, null, 'disabled'); } if (x) x.disabled = v; },
   });

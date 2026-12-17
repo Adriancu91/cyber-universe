@@ -26,7 +26,7 @@ function connectSource(s) {
   const headers = [['Accept', 'text/event-stream'], ['Cache-Control', 'no-cache']];
   // The id was read as UTF-8 and goes back the same way.
   if (s.lastId !== '') headers.push(['Last-Event-ID', latin1(utf8(s.lastId))]);
-  s.stop = doFetch({ method: 'GET', url: s.url, headers, bytes: null, mode: 'cors', credentials: s.with ? 'include' : 'same-origin', redirect: 'follow', origin: originText(S(document)), simple: true }, (a) => {
+  s.stop = doFetch({ method: 'GET', url: s.url, headers, bytes: null, mode: 'cors', credentials: s.with ? 'include' : 'same-origin', redirect: 'follow', cache: 'no-store', origin: originText(S(document)), simple: true }, (a) => {
     if (s.ready === 2) return;
     if (a.error !== undefined) { if (a.policy) { S(win).ending.delete(s.ending); S(win).talks--; s.ready = 2; dispatch(s, s.self, makeEvent(Event, 'error')); } else reconnect(s); return; }
     const mime = typeOf(a.headers);

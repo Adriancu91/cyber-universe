@@ -24,6 +24,8 @@ function startWorker(job) {
   if (ALL && /^https?:/.test(job.url)) {
     const go = holdLoad(S(document));
     bringFile({ url: job.url, mode: 'same-origin', dest: job.kind === 'shared' ? 'sharedworker' : 'worker', credentials: job.credentials, doc: S(document), origin: originText(S(document)) }, (x) => {
+      job.service_ = x.service;
+      job.next = x.times?.r.next;
       job.file = x.error === undefined && x.status >= 200 && x.status <= 299 ? [x.url, typeOf(x.headers)?.essence ?? 'unknown/unknown', utf8Text(x.bytes)] : [job.url, '', null];
       job.policy = x.error === undefined ? headerPolicy(headerOf(x.headers, 'referrer-policy')) : '';
       if (x.error === undefined) { job.csp = policiesFrom(x.headers, x.url); job.endpoints = endpointsIn(x.headers, x.url); }
@@ -97,6 +99,7 @@ S(win).api.openWorker = (j, url) => {
   if (/^https?:/.test(j.url)) d.endpoints = j.endpoints;
   else { d.endpoints = S(document).endpoints; j.csp = copyPolicies(j.url.startsWith('blob:') ? blobAt(j.url)?.by ?? S(document) : S(document)); }
   setPolicies(d, j.csp);
+  if (X.services && j.kind !== 'service') { (X.workerWindows ??= new Set()).add(w); S(w).ending.add(() => X.workerWindows.delete(w)); S(w).api.controlledBy(j.service_, address.startsWith('blob:') ? win : null); if (j.next) S(w).client.id = j.next; }
   return w;
 };
 
@@ -185,10 +188,10 @@ idl(SharedWorker);
 // ---- inside a worker
 
 if (frame?.worker) {
-  const dedicated = frame.worker === 'dedicated', s = S(win);
+  const dedicated = frame.worker === 'dedicated', service = frame.worker === 'service', s = S(win);
   class WorkerGlobalScope extends EventTarget { constructor() { illegal(); } }
   idl(WorkerGlobalScope);
-  const Scope = dedicated ? class DedicatedWorkerGlobalScope extends WorkerGlobalScope { constructor() { illegal(); } } : class SharedWorkerGlobalScope extends WorkerGlobalScope { constructor() { illegal(); } };
+  const Scope = dedicated ? class DedicatedWorkerGlobalScope extends WorkerGlobalScope { constructor() { illegal(); } } : service ? class ServiceWorkerGlobalScope extends WorkerGlobalScope { constructor() { illegal(); } } : class SharedWorkerGlobalScope extends WorkerGlobalScope { constructor() { illegal(); } };
   idl(Scope, { constants: undefined });
 
   class WorkerLocation {
@@ -199,20 +202,21 @@ if (frame?.worker) {
   for (const k of ['origin', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']) oDefine(WorkerLocation.prototype, k, { ...oGetDesc({ get [k]() { const u = S(this).parts; return u[k === 'origin' ? ORIGIN : URL_PARTS[k]]; } }, k), enumerable: true });
   idl(WorkerLocation);
   class WorkerNavigator { constructor() { illegal(); } }
-  for (const k of ['appCodeName', 'appName', 'appVersion', 'platform', 'product', 'userAgent', 'language', 'languages', 'onLine', 'hardwareConcurrency', 'permissions', 'locks', 'storage']) { const x = oGetDesc(Navigator.prototype, k); if (x) oDefine(WorkerNavigator.prototype, k, x); }
+  for (const k of ['appCodeName', 'appName', 'appVersion', 'platform', 'product', 'userAgent', 'language', 'languages', 'onLine', 'hardwareConcurrency', 'permissions', 'locks', 'storage', 'serviceWorker']) { const x = oGetDesc(Navigator.prototype, k); if (x) oDefine(WorkerNavigator.prototype, k, x); }
   idl(WorkerNavigator);
 
   // Only what the standards expose in workers stays on the global object.
   const keep = new Set([...nativeNames, ...(`AbortController AbortSignal Blob BroadcastChannel ByteLengthQueuingStrategy CloseEvent CompressionStream CountQueuingStrategy Crypto CryptoKey CustomEvent DOMException DOMMatrix DOMMatrixReadOnly DOMPoint DOMPointReadOnly DOMQuad
     DOMRect DOMRectReadOnly CanvasGradient CanvasPattern ImageBitmap ImageBitmapRenderingContext ImageData OffscreenCanvas OffscreenCanvasRenderingContext2D Path2D TextMetrics createImageBitmap DOMStringList DecompressionStream ErrorEvent Event EventSource EventTarget File FileList FileReader FormData Headers IDBCursor IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBKeyRange IDBObjectStore IDBOpenDBRequest IDBRecord IDBRequest
     IDBTransaction IDBVersionChangeEvent Lock LockManager MessageChannel MessageEvent MessagePort Origin Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming PerformanceServerTiming PerformanceResourceTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent
-    QuotaExceededError SecurityPolicyViolationEvent ReportingObserver Report ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader Request Response Scheduler SubtleCrypto TrustedHTML TrustedScript TrustedScriptURL TrustedTypePolicy TrustedTypePolicyFactory trustedTypes TextDecoder TextDecoderStream TextEncoder TextEncoderStream
+    Cache CacheStorage caches ServiceWorker ServiceWorkerRegistration ServiceWorkerContainer NavigationPreloadManager QuotaExceededError SecurityPolicyViolationEvent ReportingObserver Report ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader Request Response Scheduler SubtleCrypto TrustedHTML TrustedScript TrustedScriptURL TrustedTypePolicy TrustedTypePolicyFactory trustedTypes TextDecoder TextDecoderStream TextEncoder TextEncoderStream
     TransformStream TransformStreamDefaultController URL URLPattern URLSearchParams WebSocket WorkerGlobalScope WorkerLocation WorkerNavigator WritableStream WritableStreamDefaultController WritableStreamDefaultWriter XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Worker
     atob btoa clearInterval clearTimeout console crossOriginIsolated StorageManager TaskController TaskSignal TaskPriorityChangeEvent crypto fetch indexedDB isSecureContext origin performance queueMicrotask reportError scheduler self setInterval setTimeout structuredClone Intl`).split(/\s+/), Scope.name]);
+  if (service) { for (const k of ['ExtendableEvent', 'InstallEvent', 'FetchEvent', 'ExtendableMessageEvent', 'Client', 'WindowClient', 'Clients', 'clients', 'registration', 'serviceWorker', 'skipWaiting', 'cookieStore', 'CookieStore', 'CookieChangeEvent']) keep.add(k); for (const k of ['XMLHttpRequest', 'XMLHttpRequestEventTarget', 'XMLHttpRequestUpload', 'Worker']) keep.delete(k); s.whole = true; }
   if (dedicated) for (const k of ['requestAnimationFrame', 'cancelAnimationFrame']) keep.add(k);
   for (const k of oNames(win)) if (!keep.has(k)) delete win[k];
   oSetProto(win, Scope.prototype);
-  delete XMLHttpRequest.prototype.responseXML;
+  if (!service) delete XMLHttpRequest.prototype.responseXML;
 
   const url = hUrlParse(frame.url, null), location = brand(oCreate(WorkerLocation.prototype), { parts: url ?? Array(11).fill('') }), navigator = brand(oCreate(WorkerNavigator.prototype), { languages: Object.freeze(['ro-RO', 'ro', 'en']) });
   const { name } = frame;
@@ -227,17 +231,21 @@ if (frame?.worker) {
     S(frame.parent).api.task(() => { if (s.outside) { s.outside.over = true; s.outside.w = null; } if (!s.dead) killWindow(win); });
   };
   s.ending.add(() => s.gone?.());
+  const mine = service ? X.workerJob.service : null;
   const functions = {
-    close() { s.close(); },
+    close() { if (!service) s.close(); },
     importScripts(...urls) {
       if (X.trusting) urls = urls.map((u) => compliant('TrustedScriptURL', u, 'WorkerGlobalScope importScripts'));
       const list = urls.map((u) => { const p = hUrlParse(usv(u), baseUrl(S(document))); if (p === null) fail('SyntaxError', `'${str(u)}' is not a valid address`); return p[HREF]; });
       if (frame.module) throw new TypeError('A module worker uses import');
       for (const u of list) {
+        if (mine?.scripts.has(u) && u !== mine.url) { newRealm.script(mine.scripts.get(u), win, u); continue; }
+        if (mine && mine.state !== 'parsed' && mine.state !== 'installing') fail('NetworkError', `'${u}' was not imported before the worker was installed`);
         if (ALL && /^https?:/.test(u)) {
-          const f = scriptNow(u);
+          const f = scriptNow(u, mine?.reg.via === 'none' ? 'no-cache' : 'default');
           if (f === null) fail('NetworkError', `'${u}' could not be loaded`);
           if (originOfUrl(f.url) !== originText(S(document))) X.muted.add(f.url);
+          mine?.scripts.set(u, f.text);
           newRealm.script(f.text, win, f.url);
           continue;
         }
@@ -262,5 +270,5 @@ if (frame?.worker) {
     message(m) { const { data, ports, failed } = receiveMessage(m); dispatch(s, win, messageEvent(failed ? 'messageerror' : 'message', { data, ports })); },
     connect(p) { const port = movePort(p); const e = messageEvent('connect', { data: '', ports: [port] }); S(e).source = port; dispatch(s, win, e); },
   });
-  handlerAccessors(win, ['error', 'languagechange', 'offline', 'online', 'rejectionhandled', 'securitypolicyviolation', 'unhandledrejection', ...(dedicated ? ['message', 'messageerror'] : ['connect'])]);
+  handlerAccessors(win, ['error', 'languagechange', 'offline', 'online', 'rejectionhandled', 'securitypolicyviolation', 'unhandledrejection', ...(dedicated ? ['message', 'messageerror'] : service ? ['install', 'activate', 'fetch', 'message', 'messageerror'] : ['connect'])]);
 }

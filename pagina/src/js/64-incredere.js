@@ -48,7 +48,7 @@ class TrustedTypePolicyFactory {
   createPolicy(policyName, policyOptions = undefined) {
     if (arguments.length < 1) few(1, arguments.length);
     const s = S(this), name = str(policyName), d = dict(policyOptions), options = {};
-    for (const k of ['createHTML', 'createScript', 'createScriptURL']) { const f = d[k]; if (f === undefined) continue; if (typeof f !== 'function') throw new TypeError(`'${k}' is not a function`); options[k] = f; }
+    for (const k of ['createHTML', 'createScript', 'createScriptURL', 'createParserOptions']) { const f = d[k]; if (f === undefined) continue; if (typeof f !== 'function') throw new TypeError(`'${k}' is not a function`); options[k] = f; }
     if (policyCreationStops(S(document), name, s.names)) throw new TypeError(`The policy of this page (CSP) does not allow the name '${name}'`);
     if (name === 'default' && s.main) throw new TypeError('There is already a default policy');
     const p = brand(oCreate(TrustedTypePolicy.prototype), { name, options });
@@ -80,6 +80,8 @@ class TrustedTypePolicyFactory {
   get defaultPolicy() { return S(this).main ?? null; }
 }
 idl(TrustedTypePolicyFactory);
+/** What the default policy says about the HTML being read now (`installTrust`). */
+let givenOptions = null;
 const isTrusted = (v, type) => branded(v) && S(v).trusted === type;
 const trustedTypes = brand(oCreate(TrustedTypePolicyFactory.prototype), { names: new Set(), main: null });
 oDefine(win, 'trustedTypes', { ...oGetDesc({ get trustedTypes() { return trustedTypes; } }, 'trustedTypes'), enumerable: true });
@@ -167,16 +169,29 @@ function installTrust() {
     d.value = named(was, k, { [k](...a) { if (a.length > i) a[i] = compliant(type, a[i], place, docFor(this)); return rApply(was, this, a); } }[k]);
     oDefine(o, k, d);
   };
+  // Places that take HTML: the default policy may give options too (65-curat.js), and the parser reads by them.
+  const html = (f, context, v, rest, place, self, runs) => {
+    const s = branded(self) ? S(self) : null, d = docFor(self), xml = s !== null && (s.k !== undefined ? !isHtmlDoc(s) : s.sc !== undefined && !hIsHtml(hOwner(s.sc))), o = compliantInput(v, undefined, place, d, { scripts: false, runs, xml });
+    if (o.trusted && !xml) givenOptions = o;
+    try { return rApply(f, self, rest(o.text)); } finally { givenOptions = null; }
+  };
+  const htmlSetter = (C, k, place) => {
+    const p = C.prototype, d = oGetDesc(p, k), was = d.set;
+    d.set = named(was, k, { set(v) { return html(was, null, v === null ? '' : v, (t) => [t], place, this, false); } }.set);
+    oDefine(p, k, d);
+  };
+  const htmlMethod = (o, k, i, place, runs) => {
+    const d = oGetDesc(o, k), was = d.value;
+    d.value = named(was, k, { [k](...a) { return a.length > i ? html(was, null, a[i], (t) => a.with(i, t), place, this, runs) : rApply(was, this, a); } }[k]);
+    oDefine(o, k, d);
+  };
   const HTMLS = 'TrustedHTML', isScript = (o) => branded(o) && S(o).k === ELEMENT && S(o).local === 'script' && (S(o).ns === HTML || S(o).ns === SVG);
-  setter(Element, 'innerHTML', () => [HTMLS, 'Element innerHTML']);
-  setter(Element, 'outerHTML', () => [HTMLS, 'Element outerHTML']);
-  method(Element.prototype, 'insertAdjacentHTML', 1, HTMLS, 'Element insertAdjacentHTML');
-  method(Element.prototype, 'setHTMLUnsafe', 0, HTMLS, 'Element setHTMLUnsafe');
-  setter(ShadowRoot, 'innerHTML', () => [HTMLS, 'ShadowRoot innerHTML']);
-  method(ShadowRoot.prototype, 'setHTMLUnsafe', 0, HTMLS, 'ShadowRoot setHTMLUnsafe');
-  method(Document, 'parseHTMLUnsafe', 0, HTMLS, 'Document parseHTMLUnsafe');
+  htmlSetter(Element, 'innerHTML', 'Element innerHTML');
+  htmlSetter(Element, 'outerHTML', 'Element outerHTML');
+  htmlMethod(Element.prototype, 'insertAdjacentHTML', 1, 'Element insertAdjacentHTML', false);
+  htmlSetter(ShadowRoot, 'innerHTML', 'ShadowRoot innerHTML');
   method(DOMParser.prototype, 'parseFromString', 0, HTMLS, 'DOMParser parseFromString');
-  method(Range.prototype, 'createContextualFragment', 0, HTMLS, 'Range createContextualFragment');
+  htmlMethod(Range.prototype, 'createContextualFragment', 0, 'Range createContextualFragment', true);
   for (const k of ['write', 'writeln']) {
     const d = oGetDesc(Document.prototype, k), was = d.value;
     // (One text out of all of them; trusted if each of them is.)

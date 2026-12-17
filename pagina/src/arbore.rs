@@ -73,6 +73,8 @@ pub struct World {
     pub caught: bool,
     /// What the user has said about the permissions asked for (the others: to be asked).
     pub permissions: alloc::collections::BTreeMap<String, u8>,
+    /// Sites may have service workers.
+    pub services: bool,
     /// Where the user is (`navigator.geolocation`).
     pub place: Whereabouts,
     /// Exchanges that wait for their answer (the test gives it with `Page::response`).
@@ -494,6 +496,9 @@ impl Pagina for Arbore {
     fn permission(&self, _origin: &str, name: &str) -> u8 {
         self.world.permissions.get(name).copied().unwrap_or(1)
     }
+    fn service_workers(&self) -> bool {
+        self.world.services
+    }
     fn notify(&mut self, _origin: &str, _title: &str, _body: &str, _icon: &str, _tag: &str) -> bool {
         true
     }
@@ -825,15 +830,14 @@ impl Pagina for Arbore {
     fn parse_fragment(&mut self, context: Node, html: &str) -> Node {
         let doc = self.owner_document(context);
         let frag = self.new_node(doc, NewNode::Fragment);
-        let ctx = (self.namespace(context).to_string(), self.local_name(context).to_string());
-        let mut p = html::Parser::new(html, doc, Some((frag, ctx)));
+        let mut p = html::fragment(self, html, context, frag);
         while let ParserStop::Script(_) = p.run(self) {}
         frag
     }
 
     fn parse_document(&mut self, doc: Node, text: &str) -> Result<(), String> {
         if self.is_html_document(doc) {
-            let mut p = html::Parser::new(text, doc, None);
+            let mut p = html::Parser::new(text, doc, None).without_scripts();
             while let ParserStop::Script(_) = p.run(self) {}
             Ok(())
         } else {

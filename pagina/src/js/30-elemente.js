@@ -84,6 +84,7 @@ function dropAttr(el, ns, local) {
   const a = el.attrNodes?.get(attrKey(ns, local));
   if (a) { const s = S(a); s.value = old; s.doc = wrap(hOwner(el.id)); s.el = null; el.attrNodes.delete(attrKey(ns, local)); }
   hRemoveAttr(el.id, ns ?? '', local);
+  if (ns === null && local === 'is' && el.custom && el.custom.local !== el.custom.name) { el.is = el.custom.name; X.hiddenIs = true; }
   X.version++; X.attrs++;
   attributeChanged(el, ns, local, old, null);
 }
@@ -386,7 +387,6 @@ class Element extends Node {
     replaceChild(S(wrap(p)), parseFragment(context, t, holderOf(p)), s);
   }
   getHTML(options = undefined) { return htmlWithShadows(E(this), options); }
-  setHTMLUnsafe(v) { if (arguments.length < 1) few(1, arguments.length); const s = E(this); setUnsafe(s, s.ns === HTML && s.local === 'template' ? S(wrap(hContent(s.id))) : s, str(v)); }
   getBoundingClientRect() {
     const r = rectsOf(E(this));
     if (r.length === 0) return new DOMRect(0, 0, 0, 0);
@@ -412,10 +412,16 @@ const htmlText = (id, outer) => (X.scopedUsed ? markedText(id, outer, () => hHtm
 const xmlText = (id, outer) => { const t = X.scopedUsed ? markedText(id, outer, () => hXml(id, outer)) : hXml(id, outer); if (t === null) fail('InvalidStateError', 'The tree is too deep'); return t; };
 /** `place` = where the new nodes will be, when that is not `context` (states): it says which registry they have. */
 function parseFragment(context, text, place = context) {
+  if (givenOptions !== null && isHtmlDoc(context)) { const { c, runScripts } = givenOptions; return cleanFragment(context, place, { c, runScripts, text }, false); }
   if (!X.autoSeen && text.includes('autofocus')) X.autoSeen = true;
   const f = isHtmlDoc(context) ? hParseFragment(context.id, text) : parseXmlFragment(context, text);
   X.version++;
-  markParsed(f, true);
+  return parsedFragment(f, place, text, false);
+}
+/** The end of it, whoever the parser was. */
+function parsedFragment(f, place, text, runScripts) {
+  markParsed(f, !runScripts);
+  if (runScripts) for (const id of hByTag(f, 'script', null, true)) { const x = S(wrap(id)); x.forceAsync = true; if (X.trusting) x.trustedText = childText(x); }
   if (ALL) filesIn(f);
   const marks = text.includes('customelementregistry');
   if (X.scopedUsed || marks) parsedRegistries(S(wrap(f)), place, marks);
@@ -492,7 +498,6 @@ class ShadowRoot extends DocumentFragment {
   elementFromPoint(x, y) { if (arguments.length < 2) few(2, arguments.length); return hitsFrom(N(this), x, y)[0] ?? null; }
   elementsFromPoint(x, y) { if (arguments.length < 2) few(2, arguments.length); return hitsFrom(N(this), x, y); }
   getHTML(options = undefined) { return htmlWithShadows(N(this), options); }
-  setHTMLUnsafe(v) { if (arguments.length < 1) few(1, arguments.length); const s = N(this); setUnsafe(S(s.host), s, str(v)); }
 }
 handlerAccessors(ShadowRoot.prototype, ['slotchange']);
 idl(ShadowRoot);
@@ -535,6 +540,7 @@ function parsedSubtree(s, above) {
 }
 /** The template `id` becomes the shadow root of its parent; false = it stays a template. */
 function declareShadow(id, filled = false) {
+  if (wrappers[id] !== undefined && S(wrappers[id]).plain) return false;
   const p = hParent(id), mode = lower(hAttr(id, 'shadowrootmode') ?? '');
   if ((mode !== 'open' && mode !== 'closed') || p === null || hKind(p) !== ELEMENT) return false;
   const host = S(wrap(p)), def = X.customElementsUsed ? registryOf(host)?.names.get(host.is ?? host.local) : undefined;
@@ -555,11 +561,6 @@ function declareAll(id) {
     const c = hContent(t);
     if (c !== null) declareAll(c);
   }
-}
-function setUnsafe(context, target, text) {
-  const f = parseFragment(context, text, target.host ? target : context);
-  declareAll(f.id);
-  replaceAll(f, target);
 }
 /** Does a shadow root have to say that its registry is not that of the document? */
 const otherRegistry = (r) => { const mine = registryOf(r); return mine === null ? registryOf(docState(r)) !== null : mine.scoped; };
@@ -1419,9 +1420,9 @@ function cloneFormState(from, to) {
   if (from.nonce) to.nonce = from.nonce;
   // What was allowed (or not) there stays so here.
   if (from.styleSeen !== undefined) { to.styleSeen = from.styleSeen; if (from.attrStopped) { to.attrStopped = true; hForbidStyle(to.id, true); } }
+  if (from.local === 'script') to.started = from.started;
   if (from.ns !== HTML) return;
   if (from.local === 'input') { to.checked = from.checked; to.dirtyChecked = from.dirtyChecked; to.value = from.value; to.indeterminate = from.indeterminate; if (from.files) to.files = from.files; showField(to); } else if (from.local === 'textarea') { to.value = from.value; showField(to); }
-  else if (from.local === 'script') to.started = from.started;
 }
 function formAttribute(el, local, old, value) {
   if (local === 'open' && el.local === 'details' && el.ns === HTML && (old === null) !== (value === null)) detailsChanged(el, value !== null);
@@ -1465,6 +1466,7 @@ function detailsArrived(el, byParser) {
   if (sameDetails(el).length > 0) dropAttr(el, null, 'open');
 }
 function elementChildrenChanged(el) {
+  if (el.half) return;
   if (el.local === 'style') { el.sheet = null; if (X.policed) styleArrived(el); }
   if (el.local === 'script' && !el.started && connected(el)) runInsertedScript(el);
 }

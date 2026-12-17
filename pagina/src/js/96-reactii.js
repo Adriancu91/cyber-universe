@@ -25,10 +25,11 @@ function installReactions() {
   };
   const PARENT = ['prepend', 'append', 'replaceChildren', 'moveBefore'], CHILD = ['before', 'after', 'replaceWith', 'remove'];
   react(Node, ['nodeValue', 'textContent', 'normalize', 'cloneNode', 'insertBefore', 'appendChild', 'replaceChild', 'removeChild']);
-  for (const C of [CharacterData, DocumentType]) react(C, CHILD);
-  react(Element, [...PARENT, ...CHILD, 'setAttribute', 'setAttributeNS', 'removeAttribute', 'removeAttributeNS', 'toggleAttribute', 'setAttributeNode', 'setAttributeNodeNS', 'removeAttributeNode', 'insertAdjacentElement', 'insertAdjacentHTML', 'insertAdjacentText', 'setHTMLUnsafe'], true);
+  react(CharacterData, [...CHILD, ...CLEAN_NAMES]);
+  react(DocumentType, CHILD);
+  react(Element, [...PARENT, ...CHILD, 'setAttribute', 'setAttributeNS', 'removeAttribute', 'removeAttributeNS', 'toggleAttribute', 'setAttributeNode', 'setAttributeNodeNS', 'removeAttributeNode', 'insertAdjacentElement', 'insertAdjacentHTML', 'insertAdjacentText', ...CLEAN_NAMES], true);
   react(win.DocumentFragment, PARENT);
-  react(ShadowRoot, ['innerHTML', 'setHTMLUnsafe']);
+  react(ShadowRoot, ['innerHTML', ...CLEAN_NAMES]);
   react(Document, [...PARENT, 'importNode', 'adoptNode', 'open', 'close', 'write', 'writeln', 'execCommand'], true);
   react(Attr, ['value', 'nodeValue', 'textContent']);
   react(NamedNodeMap, ['setNamedItem', 'setNamedItemNS', 'removeNamedItem', 'removeNamedItemNS']);

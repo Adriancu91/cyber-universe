@@ -375,6 +375,7 @@ function openFrame(token, ok, contentType, url, charset = undefined) {
   if (s.tab) hTabShows(s.tab, doc);
   S(s.frame).initial = false;
   S(s.frame).around = f.around;
+  if (X.services) { const w = s.frame; S(w).client = undefined; S(w).api.controlledBy(answer?.service, inherits || address.startsWith('blob:') ? from.view ?? f.by.view : null); if (answer?.next) S(w).client.id = answer.next; if (answer?.service) softUpdate(answer.service, d); }
   if (answer) linkHeader(d, headerOf(answer.headers, 'link'));
   const { api } = S(s.frame);
   api.begins(answer?.times ?? null, f.began, f.reload ? 'reload' : f.entry ? 'back_forward' : 'navigate');

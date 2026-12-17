@@ -418,6 +418,11 @@ pub trait Pagina {
     fn permission(&self, _origin: &str, _name: &str) -> u8 {
         0
     }
+    /// May sites have service workers (`navigator.serviceWorker`)? Their registrations are kept with `set_database`. Until the page
+    /// itself can be brought by one (a page opened by the user always comes from the network), it is better to say no.
+    fn service_workers(&self) -> bool {
+        false
+    }
     /// A notice for the user (`new Notification`), from a site that he has allowed: (origin, title, text, address of the picture,
     /// tag: a new notice with the same tag takes the place of the old one). `false` = it cannot be shown.
     fn notify(&mut self, _origin: &str, _title: &str, _body: &str, _icon: &str, _tag: &str) -> bool {

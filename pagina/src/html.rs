@@ -1,11 +1,15 @@
-//! The HTML reader of the test page (`arbore.rs`). It follows the HTML Standard's parsing section for ordinary
-//! pages (implied tags, tables, raw text, SVG / MathML) but not its full error recovery: the browser's real
-//! parser lives in `web/` and passes html5lib-tests. It works on any `Pagina`, only through the trait.
+//! The HTML parser (HTML Standard, 13.2): the tokens, then the construction of the tree with its error recovery (formatting
+//! elements, foster parenting, templates, foreign content). It works on any `Pagina`, only through the trait. The test page
+//! (`arbore.rs`) reads everything with it; the bridge itself uses it where the standard cleans or streams HTML while it is
+//! being read (`setHTML`, `streamHTML`): the parser of the browser (`web/`) needs to know nothing about those.
 
+use crate::curat::{Fate, Rules};
 use crate::{encoding, entity_table};
 use crate::tree::*;
 use alloc::borrow::ToOwned;
+use alloc::collections::BTreeMap;
 use alloc::format;
+use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -13,13 +17,21 @@ pub struct Parser {
     src: Vec<char>,
     pos: usize,
     doc: Node,
-    /// A fragment that goes inside the body: no head, no body of its own.
-    part: bool,
-    /// Fragment mode: the fragment under construction and the (namespace, local name) of the context element.
-    frag: Option<(Node, (String, String))>,
+    /// Fragment mode: the context element (its `node` is 0).
+    ctx: Option<Open>,
     stack: Vec<Open>,
+    /// The list of active formatting elements.
+    active: Vec<Active>,
     mode: Mode,
-    head: Option<Node>,
+    /// The stack of template insertion modes.
+    templates: Vec<Mode>,
+    head: Option<Open>,
+    form: Option<Node>,
+    frameset_ok: bool,
+    /// Foster parenting is on.
+    foster: bool,
+    /// `<noscript>` is text: the page runs scripts.
+    scripting: bool,
     done: bool,
     /// More of the text will come (`feed`).
     open: bool,
@@ -27,36 +39,135 @@ pub struct Parser {
     cr: bool,
     /// After `<plaintext>`: all the rest is text.
     plain: bool,
+    /// The text of a fragment whose context takes only text: `Some(true)` = with character references.
+    raw: Option<bool>,
+    /// A LF that comes next is dropped (after `<pre>`, `<textarea>`).
+    skip_lf: bool,
     text: String,
-    last_closed: Closed,
+    /// A script that has just ended.
+    script: Option<Node>,
     /// (place, line) of the text of the last script.
     script_at: (usize, u32),
     /// Where `document.write` puts its text, counted from the end; one for each script that runs inside another's writing.
     points: Vec<usize>,
     /// A written script waits: nothing more is read.
     blocked: bool,
-    /// Depth limit of the stack of open elements: deeper elements become siblings.
-    max_depth: usize,
+    /// The cleaning rules, and the elements that they keep out of the tree.
+    rules: Option<Rc<Rules>>,
+    ghosts: BTreeMap<Node, Ghost>,
+    /// The root of a fragment is a place in a living tree: new children go before this node.
+    before: Option<Node>,
+    /// In a living tree: the nodes put there, and the texts that grew, with what they were.
+    log: Option<Vec<Node>>,
+    grown: Vec<(Node, String)>,
+    /// In a living tree: an element whose text has not ended yet.
+    half: Option<Half>,
+    /// The place in the living tree is gone: something was dropped.
+    lost: bool,
+    /// `<template shadowrootmode>` that stay templates: the element around them is the root, or is not in the tree.
+    plain_templates: Vec<Node>,
+    /// Scripts without an end tag: they never run.
+    unfinished: Vec<Node>,
 }
+
+/// An element that has only text, read in part.
+struct Half {
+    name: Rc<str>,
+    decode: bool,
+    /// Where its text begins, and how far it is already in the tree.
+    from: usize,
+    done: usize,
+}
+
+/// What has changed in a living tree since the last time (`Parser::changes`).
+pub struct Changes {
+    /// The texts that grew, with what they were.
+    pub grown: Vec<(Node, String)>,
+    pub new: Vec<Node>,
+    pub lost: bool,
+    /// The element whose text has not ended yet.
+    pub half: Option<Node>,
+}
+
+/// An element that was read but is not in the tree.
+#[derive(Clone, Copy)]
+enum Ghost {
+    /// Removed: it has its children, and none of them is seen.
+    Gone,
+    /// Replaced by its children: they go where it would be.
+    Open(Option<Place>),
+}
+
+/// A parent, and the child before which something goes.
+type Place = (Node, Option<Node>);
 
 #[derive(Clone)]
 struct Open {
     node: Node,
-    /// Where children go (the content of a `template`).
-    inner: Node,
-    html: bool,
     ns: &'static str,
-    name: String,
+    name: Rc<str>,
+    /// `<annotation-xml>` that holds HTML.
+    holds_html: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+impl Open {
+    fn is(&self, name: &str) -> bool {
+        self.ns == HTML_NS && &*self.name == name
+    }
+    fn any(&self, names: &[&str]) -> bool {
+        self.ns == HTML_NS && names.contains(&&*self.name)
+    }
+    /// "MathML text integration point"
+    fn math_text(&self) -> bool {
+        self.ns == MATHML_NS && matches!(&*self.name, "mi" | "mo" | "mn" | "ms" | "mtext")
+    }
+    /// "HTML integration point"
+    fn html_point(&self) -> bool {
+        self.holds_html || self.ns == SVG_NS && matches!(&*self.name, "foreignObject" | "desc" | "title")
+    }
+    fn special(&self) -> bool {
+        match self.ns {
+            HTML_NS => SPECIAL.contains(&&*self.name),
+            MATHML_NS => self.math_text() || &*self.name == "annotation-xml",
+            SVG_NS => matches!(&*self.name, "foreignObject" | "desc" | "title"),
+            _ => false,
+        }
+    }
+    /// Stops the search for an open element ("in scope").
+    fn stops(&self) -> bool {
+        match self.ns {
+            HTML_NS => matches!(&*self.name, "applet" | "caption" | "html" | "table" | "td" | "th" | "marquee" | "object" | "select" | "template"),
+            _ => self.special(),
+        }
+    }
+}
+
+enum Active {
+    Marker,
+    El(Open, Rc<Vec<(String, String)>>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Initial,
     BeforeHtml,
     BeforeHead,
     InHead,
+    InHeadNoscript,
     AfterHead,
     InBody,
+    InTable,
+    InCaption,
+    InColumnGroup,
+    InTableBody,
+    InRow,
+    InCell,
+    InTemplate,
+    AfterBody,
+    InFrameset,
+    AfterFrameset,
+    AfterAfterBody,
+    AfterAfterFrameset,
 }
 
 struct Tag {
@@ -69,27 +180,42 @@ enum Token {
     Start(Tag),
     End(String),
     Comment(String),
-    Doctype(String, Option<String>, Option<String>),
+    Instruction(String, String),
+    Doctype { name: Option<String>, public: Option<String>, system: Option<String>, quirks: bool },
+    Text(String),
+    Eof,
 }
 
-const VOID: &[&str] = &[
-    "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link", "meta", "param", "source", "track",
-    "wbr",
+/// What a mode has done with a token.
+enum Flow {
+    Done,
+    /// The mode has changed: the same token again.
+    Again,
+}
+use Flow::{Again, Done};
+
+const SPECIAL: &[&str] = &[
+    "address", "applet", "area", "article", "aside", "base", "basefont", "bgsound", "blockquote", "body", "br", "button", "caption", "center", "col",
+    "colgroup", "dd", "details", "dir", "div", "dl", "dt", "embed", "fieldset", "figcaption", "figure", "footer", "form", "frame", "frameset", "h1",
+    "h2", "h3", "h4", "h5", "h6", "head", "header", "hgroup", "hr", "html", "iframe", "img", "input", "keygen", "li", "link", "listing", "main",
+    "marquee", "menu", "meta", "nav", "noembed", "noframes", "noscript", "object", "ol", "p", "param", "plaintext", "pre", "script", "search",
+    "section", "select", "source", "style", "summary", "table", "tbody", "td", "template", "textarea", "tfoot", "th", "thead", "title", "tr",
+    "track", "ul", "wbr", "xmp",
 ];
-const CLOSES_P: &[&str] = &[
-    "address", "article", "aside", "blockquote", "center", "details", "dialog", "dir", "div", "dl", "fieldset", "figcaption", "figure", "footer",
-    "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "main", "menu", "nav", "ol", "p", "pre", "listing", "search", "section",
-    "summary", "table", "ul", "plaintext", "xmp", "li", "dd", "dt",
-];
-const HEAD_TAGS: &[&str] = &["base", "basefont", "bgsound", "link", "meta", "title", "noscript", "noframes", "style", "script", "template"];
-const TABLE_PARTS: &[&str] = &["caption", "col", "colgroup", "tbody", "td", "tfoot", "th", "thead", "tr"];
+const FORMATTING: &[&str] = &["a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u"];
+const HEADINGS: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6"];
+const IMPLIED: &[&str] = &["dd", "dt", "li", "optgroup", "option", "p", "rb", "rp", "rt", "rtc"];
+const TABLE_PLACES: &[&str] = &["table", "tbody", "tfoot", "thead", "tr"];
+/// How many formatting elements are remembered: more come only from pages made to hurt.
+const MOST_ACTIVE: usize = 256;
+/// Depth limit of the stack of open elements: deeper elements become siblings.
+const MOST_OPEN: usize = 512;
+
 const BREAKOUT: &[&str] = &[
     "b", "big", "blockquote", "body", "br", "center", "code", "dd", "div", "dl", "dt", "em", "embed", "h1", "h2", "h3", "h4", "h5", "h6", "head",
     "hr", "i", "img", "li", "listing", "menu", "meta", "nobr", "ol", "p", "pre", "ruby", "s", "small", "span", "strong", "strike", "sub", "sup",
     "table", "tt", "u", "ul", "var",
 ];
-/// Elements that stop the search for an open element ("in scope").
-const SCOPE: &[&str] = &["applet", "caption", "html", "table", "td", "th", "marquee", "object", "select", "template"];
 /// HTML 13.2.6.1, "adjust SVG attributes"
 const SVG_ATTRS: &[&str] = &[
     "attributeName", "attributeType", "baseFrequency", "baseProfile", "calcMode", "clipPathUnits", "diffuseConstant",
@@ -111,6 +237,83 @@ const SVG_NAMES: &[&str] = &[
 
 fn lower(s: &str) -> String {
     s.to_ascii_lowercase()
+}
+
+/// How the text of an element is read: `Some(true)` = text with character references, `Some(false)` = only text.
+fn raw_kind(name: &str, scripting: bool) -> Option<bool> {
+    match name {
+        "title" | "textarea" => Some(true),
+        "style" | "xmp" | "iframe" | "noembed" | "noframes" | "script" | "plaintext" => Some(false),
+        "noscript" if scripting => Some(false),
+        _ => None,
+    }
+}
+
+/// The tag whose name begins here, and how long it is. (Its end is searched for without copying the whole rest.)
+fn read_tag(rest: &[char]) -> Option<(Tag, usize)> {
+    let mut take = 256;
+    loop {
+        let cut = rest.len().min(take);
+        let mut p = Parser::tokens(&rest[..cut]);
+        if let Some(t) = p.tag_body() {
+            return Some((t, p.pos));
+        }
+        if cut == rest.len() {
+            return None;
+        }
+        take *= 8;
+    }
+}
+
+/// How much of this text does not end inside the name of a character (`&am`).
+fn open_name(t: &[char]) -> usize {
+    let from = t.len().saturating_sub(32);
+    match t[from..].iter().rposition(|c| *c == '&') {
+        Some(i) if t[from + i + 1..].iter().all(|c| c.is_ascii_alphanumeric() || *c == '#') => from + i,
+        _ => t.len(),
+    }
+}
+
+/// The end of the text of a raw element that begins at `from`: (where `</name` is, where the text goes on after it; `None` =
+/// the text ends inside that tag). `None` = its end is not here.
+fn raw_end(src: &[char], from: usize, name: &str) -> Option<(usize, Option<usize>)> {
+    let is = |i: usize, w: &str| w.chars().enumerate().all(|(k, c)| src.get(i + k).is_some_and(|d| d.eq_ignore_ascii_case(&c)));
+    let ends = |i: usize| src.get(i).is_some_and(|c| is_ascii_ws(*c) || matches!(c, '/' | '>'));
+    let script = name == "script";
+    // Inside `<!--` of a script, and inside a `<script>` written there: an end tag closes only that one.
+    let (mut hidden, mut twice, mut i) = (false, false, from);
+    while i < src.len() {
+        if hidden && is(i, "-->") {
+            (hidden, twice) = (false, false);
+            i += 3;
+            continue;
+        }
+        if src[i] != '<' {
+            i += 1;
+            continue;
+        }
+        if src.get(i + 1) == Some(&'/') && is(i + 2, name) && ends(i + 2 + name.len()) {
+            if !twice {
+                // (The end tag may have attributes.)
+                return Some((i, read_tag(&src[i + 2..]).map(|(_, n)| i + 2 + n)));
+            }
+            twice = false;
+            i += 2 + name.len();
+            continue;
+        }
+        if script && !hidden && is(i, "<!--") {
+            hidden = true;
+            i += 2;
+            continue;
+        }
+        if hidden && !twice && is(i, "<script") && ends(i + 7) {
+            twice = true;
+            i += 7;
+            continue;
+        }
+        i += 1;
+    }
+    None
 }
 
 /// A tag with a file of its own, found by `ahead`: its name ("svg:…" inside `<svg>`, "/picture" for the end of one) and
@@ -189,21 +392,99 @@ pub fn ahead(text: &str) -> Vec<Ahead> {
 }
 
 impl Parser {
+    /// `ctx` = (namespace, name) of the context element, `frag` = where the children of the root go: `doc` for a document.
     pub fn new(text: &str, doc: Node, frag: Option<(Node, (String, String))>) -> Self {
-        let mode = match &frag {
-            // The inside of `<html>`: a head and a body.
-            Some((_, (ns, name))) if ns == HTML_NS && name == "html" => Mode::BeforeHead,
-            Some(_) => Mode::InBody,
-            None => Mode::Initial,
-        };
-        let part = mode == Mode::InBody;
-        let mut new = Parser { src: Vec::new(), pos: 0, doc, part, frag, stack: Vec::new(), mode, head: None, done: false, open: false, cr: false, plain: false, text: String::new(), last_closed: Closed::default(), script_at: (0, 1), points: Vec::new(), blocked: false, max_depth: 512 };
+        let mut new = Self::tokens(&[]);
+        new.doc = doc;
+        if let Some((root, (ns, name))) = frag {
+            let ns = if ns == HTML_NS { HTML_NS } else if ns == SVG_NS { SVG_NS } else if ns == MATHML_NS { MATHML_NS } else { "" };
+            if ns == HTML_NS {
+                new.raw = raw_kind(&name, true);
+            }
+            if ns == HTML_NS && name == "template" {
+                new.templates.push(Mode::InTemplate);
+            }
+            new.ctx = Some(Open { node: 0, ns, name: name.as_str().into(), holds_html: false });
+            new.stack.push(Open { node: root, ns: HTML_NS, name: "html".into(), holds_html: false });
+            new.reset_mode();
+        }
         new.feed(text, true);
         new
     }
 
+    fn tokens(src: &[char]) -> Self {
+        Parser {
+            src: src.to_vec(), pos: 0, doc: 0, ctx: None, stack: Vec::new(), active: Vec::new(), mode: Mode::Initial, templates: Vec::new(), head: None, form: None, frameset_ok: true,
+            foster: false, scripting: true, done: false, open: false, cr: false, plain: false, raw: None, skip_lf: false, text: String::new(), script: None, script_at: (0, 1),
+            points: Vec::new(), blocked: false, rules: None, ghosts: BTreeMap::new(), before: None, log: None, grown: Vec::new(), half: None, lost: false, plain_templates: Vec::new(), unfinished: Vec::new(),
+        }
+    }
+
+    /// The page does not run scripts: what is inside `<noscript>` counts.
+    pub fn without_scripts(mut self) -> Self {
+        self.scripting = false;
+        if self.ctx.as_ref().is_some_and(|c| c.is("noscript")) {
+            self.raw = None;
+        }
+        self
+    }
+
+    /// The context is an `annotation-xml` that holds HTML.
+    pub fn in_html_point(mut self) -> Self {
+        if let Some(c) = &mut self.ctx {
+            c.holds_html = true;
+        }
+        self
+    }
+
+    /// The form around the context element.
+    pub fn in_form(mut self, form: Option<Node>) -> Self {
+        self.form = form;
+        self
+    }
+
+    /// Cleaned by these rules.
+    pub fn cleaned(mut self, rules: Option<Rc<Rules>>) -> Self {
+        self.rules = rules;
+        self
+    }
+
+    /// The root is a place in a living tree, `before` this child of it; `log` tells what was put there.
+    pub fn living(mut self, before: Option<Node>) -> Self {
+        self.before = before;
+        self.log = Some(Vec::new());
+        self
+    }
+
+    pub fn changes(&mut self) -> Changes {
+        Changes {
+            grown: core::mem::take(&mut self.grown),
+            new: self.log.as_mut().map(core::mem::take).unwrap_or_default(),
+            lost: core::mem::take(&mut self.lost),
+            half: self.half.as_ref().and(self.stack.last()).map(|o| o.node),
+        }
+    }
+
+    /// Templates with `shadowrootmode` that stay templates, and scripts that never run, since the last time.
+    pub fn special(&mut self) -> (Vec<Node>, Vec<Node>) {
+        (core::mem::take(&mut self.plain_templates), core::mem::take(&mut self.unfinished))
+    }
+
+    /// The elements that did not come into the tree: nobody needs them after the parser.
+    pub fn left_out(&self) -> Vec<Node> {
+        self.ghosts.keys().copied().collect()
+    }
+
     /// The next piece of the text; `last` = there is no other.
     pub fn feed(&mut self, text: &str, last: bool) {
+        // What was read is not needed any more.
+        if self.pos > 4096 && self.pos * 2 > self.src.len() && self.points.is_empty() {
+            let (at, line) = self.script_at;
+            let lines = self.src[at.min(self.pos)..self.pos].iter().filter(|c| **c == '\n').count() as u32;
+            self.src.drain(..self.pos);
+            self.script_at = (0, line + lines);
+            self.pos = 0;
+        }
         let before = self.src.len();
         self.src.reserve(text.len());
         for c in text.chars() {
@@ -234,30 +515,24 @@ impl Parser {
     pub fn run<P: Pagina>(&mut self, p: &mut P) -> ParserStop {
         self.points.clear();
         self.blocked = false;
-        if let Some((_, (ns, name))) = &self.frag {
-            // The context element decides how its text is read.
-            if self.pos == 0 && ns == HTML_NS {
-                let raw = match name.as_str() {
-                    "title" | "textarea" => Some(true),
-                    "style" | "xmp" | "iframe" | "noembed" | "noframes" | "script" | "noscript" | "plaintext" => Some(false),
-                    _ => None,
-                };
-                if let Some(decode) = raw {
-                    let all: String = self.src.iter().collect();
-                    self.pos = self.src.len();
-                    let t = if decode { decode_entities(&all, false) } else { all };
-                    self.add_text(p, &t);
-                }
-            }
-        }
         while !self.done {
+            if self.half.is_some() {
+                if !self.more_text(p) {
+                    return ParserStop::More;
+                }
+                if let Some(script) = self.script.take() {
+                    return ParserStop::Script(script);
+                }
+                continue;
+            }
             if self.open && !self.whole() {
-                self.flush(p);
+                self.some_text();
+                self.flush_here(p);
                 return ParserStop::More;
             }
             if self.pos >= self.src.len() {
                 self.flush(p);
-                self.finish(p);
+                self.token(p, &Token::Eof);
                 self.done = true;
                 break;
             }
@@ -300,7 +575,7 @@ impl Parser {
                 break;
             }
         }
-        self.flush(p);
+        self.flush_here(p);
         self.src.extend(rest);
         if stop != ParserStop::End {
             self.points.push(self.src.len().saturating_sub(self.pos));
@@ -315,49 +590,95 @@ impl Parser {
             let w: Vec<char> = what.chars().collect();
             rest.get(from..).and_then(|r| r.windows(w.len()).position(|x| x.iter().zip(&w).all(|(a, b)| a.eq_ignore_ascii_case(b)))).map(|i| i + from)
         };
+        // Text: a name of a character that may go on.
+        let text = |end: usize| end < rest.len() || !rest[..end].iter().rev().take(32).take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '&' | '#')).any(|c| *c == '&');
+        if rest.is_empty() {
+            return false;
+        }
+        if self.plain || self.raw == Some(false) {
+            return true;
+        }
+        if self.raw == Some(true) {
+            return text(rest.len());
+        }
         match (rest.first(), rest.get(1)) {
-            (Some(_), _) if self.plain => true,
             (None, _) | (Some('<'), None) => false,
-            (Some('<'), Some('!')) if self.starts("<!--") => has(2, "-->").or_else(|| has(4, "--!>")).is_some(),
-            (Some('<'), Some('!')) if self.starts("<![CDATA[") => has(9, "]]>").is_some(),
-            (Some('<'), Some('!' | '/' | '?')) => has(2, ">").is_some(),
-            (Some('<'), Some(c)) if c.is_ascii_alphabetic() => {
-                let (mut quote, mut value, mut end) = (None, false, None);
-                for (i, &c) in rest.iter().enumerate().skip(1) {
-                    match quote {
-                        Some(q) => {
-                            if c == q {
-                                quote = None;
-                            }
-                        }
-                        None if c == '>' => {
-                            end = Some(i);
-                            break;
-                        }
-                        None if value && (c == '"' || c == '\'') => {
-                            quote = Some(c);
-                            value = false;
-                        }
-                        None => value = c == '=' || (value && is_ascii_ws(c)),
-                    }
+            (Some('<'), Some('!')) if self.starts("<!--") => self.starts("<!-->") || self.starts("<!--->") || has(4, "-->").or_else(|| has(4, "--!>")).is_some(),
+            (Some('<'), Some('!')) if self.starts("<![CDATA[") && self.cdata() => has(9, "]]>").is_some(),
+            (Some('<'), Some('!')) if rest.len() < 9 && ["<!--", "<!doctype", "<![CDATA["].iter().any(|w| w.len() > rest.len() && self.same(&w[..rest.len()])) => false,
+            (Some('<'), Some('!' | '?')) => has(2, ">").is_some(),
+            (Some('<'), Some('/')) if rest.len() == 2 => false,
+            (Some('<'), Some('/')) if !rest[2].is_ascii_alphabetic() => has(2, ">").is_some(),
+            (Some('<'), Some(c)) if c.is_ascii_alphabetic() || *c == '/' => {
+                let from = if *c == '/' { 2 } else { 1 };
+                let Some((tag, n)) = read_tag(&rest[from..]) else { return false };
+                let end = from + n;
+                if from == 2 || tag.name == "plaintext" {
+                    return true;
                 }
-                let Some(end) = end else { return false };
-                let name: String = rest[1..end].iter().take_while(|c| !is_ascii_ws(**c) && **c != '/').take(12).map(|c| c.to_ascii_lowercase()).collect();
-                let raw = matches!(name.as_str(), "script" | "style" | "textarea" | "title" | "xmp" | "iframe" | "noembed" | "noframes" | "noscript");
-                !raw || self.stack.last().is_some_and(|o| !o.html) || has(end, &("</".to_string() + &name)).is_some_and(|i| has(i, ">").is_some())
+                self.log.is_some() || raw_kind(&tag.name, self.scripting).is_none() || self.foreign(Some(&tag.name)) || (tag.name == "title" && self.stack.last().is_some_and(|o| o.ns == SVG_NS && !o.html_point())) || raw_end(rest, end, &tag.name).is_some_and(|e| e.1.is_some())
             }
             (Some('<'), _) => true,
-            // Text: a name of a character that may go on.
-            _ => {
-                let text = rest.iter().position(|c| *c == '<').unwrap_or(rest.len());
-                text < rest.len() || !rest[..text].iter().rev().take(32).take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '&' | '#')).any(|c| *c == '&')
-            }
+            _ => text(rest.iter().position(|c| *c == '<').unwrap_or(rest.len())),
         }
     }
 
-    fn finish<P: Pagina>(&mut self, p: &mut P) {
-        if !self.part {
-            self.need(p, Mode::InBody);
+    /// In a living tree: the text up to a name of a character that may go on.
+    fn some_text(&mut self) {
+        let rest = self.src.get(self.pos..).unwrap_or(&[]);
+        if self.log.is_none() || self.raw == Some(false) || self.plain || rest.first().is_none_or(|c| *c == '<' && self.raw.is_none()) {
+            return;
+        }
+        let n = open_name(rest);
+        let t: String = rest[..n].iter().collect();
+        self.pos += n;
+        self.collect(&decode_entities(&t, false));
+    }
+
+    /// The text of the element that is `half`: what has come of it. false = it goes on.
+    fn more_text<P: Pagina>(&mut self, p: &mut P) -> bool {
+        let Some(h) = &self.half else { return true };
+        let (name, decode, from, mut done) = (h.name.clone(), h.decode, h.from, h.done);
+        let found = raw_end(&self.src, from, &name);
+        let whole = !self.open || found.is_some_and(|f| f.1.is_some());
+        let mut end = found.map_or(self.src.len(), |f| f.0);
+        if !whole && found.is_none() {
+            // An end tag may begin here.
+            let close: Vec<char> = "</".chars().chain(name.chars()).collect();
+            let back = self.src.len().saturating_sub(close.len()).max(done);
+            if let Some(i) = (back..self.src.len()).find(|i| self.src[*i..].iter().zip(&close).all(|(a, b)| a.eq_ignore_ascii_case(b))) {
+                end = i;
+            }
+            if decode && end > done {
+                end = done + open_name(&self.src[done..end]);
+            }
+        }
+        if &*name == "textarea" && done == from && self.src.get(from) == Some(&'\n') {
+            done += 1;
+        }
+        let t: String = self.src[done.min(end)..end].iter().collect();
+        let t = t.replace('\0', "\u{fffd}");
+        self.add_text(p, &if decode { decode_entities(&t, false) } else { t });
+        if !whole {
+            if let Some(h) = &mut self.half {
+                h.done = end.max(done);
+            }
+            return false;
+        }
+        self.half = None;
+        let next = found.and_then(|f| f.1);
+        self.pos = next.unwrap_or(self.src.len());
+        self.end_raw(&name, next.is_some());
+        true
+    }
+
+    /// The element that has only text is complete, or the text has ended before it.
+    fn end_raw(&mut self, name: &str, closed: bool) {
+        let Some(n) = self.stack.pop().map(|o| o.node).filter(|n| name == "script" && !self.ghosts.contains_key(n)) else { return };
+        if closed {
+            self.script = Some(n);
+        } else {
+            self.unfinished.push(n);
         }
     }
 
@@ -368,12 +689,26 @@ impl Parser {
     fn starts(&self, s: &str) -> bool {
         s.chars().enumerate().all(|(i, c)| self.peek(i).is_some_and(|d| d.eq_ignore_ascii_case(&c)))
     }
+    fn same(&self, s: &str) -> bool {
+        self.starts(s)
+    }
+
+    /// Is `<![CDATA[` the beginning of text here?
+    fn cdata(&self) -> bool {
+        self.adjusted().is_some_and(|o| o.ns != HTML_NS)
+    }
 
     fn step<P: Pagina>(&mut self, p: &mut P) -> Option<Node> {
-        if self.plain {
+        if let Some(decode) = self.raw.or(self.plain.then_some(false)) {
             let rest: String = self.src[self.pos..].iter().collect();
             self.pos = self.src.len();
-            self.add_text(p, &rest.replace('\0', "\u{fffd}"));
+            self.flush(p);
+            let rest = rest.replace('\0', "\u{fffd}");
+            if self.plain {
+                self.token(p, &Token::Text(rest));
+            } else {
+                self.add_text(p, &if decode { decode_entities(&rest, false) } else { rest });
+            }
             return None;
         }
         let c = self.peek(0)?;
@@ -383,94 +718,92 @@ impl Parser {
                 self.pos += 1;
             }
             let raw: String = self.src[start..self.pos].iter().collect();
-            self.text.push_str(&decode_entities(&raw, false));
+            self.collect(&decode_entities(&raw, false));
             return None;
         }
-        let token = self.tag();
-        let Some(token) = token else {
-            // Not a tag: the '<' is text.
-            if self.pos < self.src.len() {
-                self.text.push('<');
+        let at = self.pos;
+        let Some(token) = self.tag() else {
+            // Not a tag: the '<' is text, or nothing is left of it.
+            if self.pos == at {
+                self.collect("<");
                 self.pos += 1;
             }
             return None;
         };
         self.flush(p);
-        match token {
-            Token::Comment(t) => {
-                self.comment(p, &t);
-                None
-            }
-            Token::Doctype(name, public, system) => {
-                if self.frag.is_none() && self.mode == Mode::Initial {
-                    let d = p.new_node(self.doc, NewNode::Doctype { name: &name, public_id: public.as_deref().unwrap_or(""), system_id: system.as_deref().unwrap_or("") });
-                    p.insert(self.doc, d, None);
-                    p.set_quirks(self.doc, name != "html" || public.as_deref().is_some_and(|x| x.to_ascii_lowercase().starts_with("-//w3c//dtd html 3")));
-                    self.mode = Mode::BeforeHtml;
-                }
-                None
-            }
-            Token::Start(t) => self.start(p, t),
-            Token::End(n) => self.end(p, &n),
-        }
+        self.skip_lf = false;
+        self.token(p, &token);
+        self.script.take()
+    }
+
+    fn collect(&mut self, t: &str) {
+        let t = if core::mem::take(&mut self.skip_lf) { t.strip_prefix('\n').unwrap_or(t) } else { t };
+        self.text.push_str(t);
     }
 
     // ---- tokens
 
+    /// What begins with the '<' here. `None` with the place unchanged = it is text; with the place moved = nothing comes of it.
     fn tag(&mut self) -> Option<Token> {
-        let save = self.pos;
         match self.peek(1) {
             Some('!') => {
                 if self.starts("<!--") {
                     self.pos += 4;
-                    if self.peek(0) == Some('>') {
-                        self.pos += 1;
-                        return Some(Token::Comment(String::new()));
-                    }
-                    let start = self.pos;
-                    while self.pos < self.src.len() && !self.starts("-->") && !self.starts("--!>") {
-                        self.pos += 1;
-                    }
-                    let t: String = self.src[start..self.pos].iter().collect();
-                    self.pos = (self.pos + if self.starts("-->") { 3 } else { 4 }).min(self.src.len());
-                    return Some(Token::Comment(t));
+                    return Some(Token::Comment(self.comment_text()));
                 }
                 if self.starts("<!doctype") {
                     self.pos += 9;
                     let start = self.pos;
-                    while self.peek(0).is_some_and(|c| c != '>') {
+                    let end = self.src[start..].iter().position(|c| *c == '>');
+                    let t: String = self.src[start..end.map_or(self.src.len(), |e| start + e)].iter().collect();
+                    self.pos = end.map_or(self.src.len(), |e| start + e + 1);
+                    return Some(doctype(&t.replace('\0', "\u{fffd}"), end.is_none()));
+                }
+                if self.starts("<![CDATA[") && self.cdata() {
+                    self.pos += 9;
+                    let start = self.pos;
+                    while self.pos < self.src.len() && !self.starts("]]>") {
                         self.pos += 1;
                     }
                     let t: String = self.src[start..self.pos].iter().collect();
-                    self.pos = (self.pos + 1).min(self.src.len());
-                    return Some(doctype(&t));
-                }
-                if self.starts("<![CDATA[") && self.stack.last().is_some_and(|o| !o.html) {
-                    self.pos += 9;
-                    while self.pos < self.src.len() && !self.starts("]]>") {
-                        let c = self.src[self.pos];
-                        self.text.push(c);
-                        self.pos += 1;
-                    }
+                    self.collect(&t);
                     self.pos = (self.pos + 3).min(self.src.len());
-                    // Nothing to insert: the text is already collected.
-                    return self.next_token_after_cdata();
+                    return None;
                 }
                 self.pos += 2;
                 Some(Token::Comment(self.until_gt()))
             }
             Some('?') => {
                 self.pos += 1;
-                Some(Token::Comment(self.until_gt()))
+                let at = self.pos + 1;
+                let end = self.src[at..].iter().position(|c| *c == '>').map(|e| e + at);
+                let all = &self.src[at..end.unwrap_or(self.src.len())];
+                let len = all.iter().position(|c| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))).unwrap_or(all.len());
+                let name: String = all[..len].iter().collect();
+                let named = all.first().is_none_or(|c| c.is_ascii_alphabetic() || *c == '_') && all.get(len).is_none_or(|c| is_ascii_ws(*c) || *c == '?');
+                if !named || (name.is_empty() && end.is_some()) || name.eq_ignore_ascii_case("xml") || name.eq_ignore_ascii_case("xml-stylesheet") {
+                    return Some(Token::Comment(self.until_gt()));
+                }
+                if end.is_none() {
+                    self.pos = self.src.len();
+                    return None;
+                }
+                self.pos = at + len;
+                let data = self.until_gt();
+                let data = data.trim_start_matches(is_ascii_ws);
+                Some(Token::Instruction(name, data.strip_suffix('?').unwrap_or(data).to_string()))
             }
             Some('/') if self.peek(2).is_some_and(|c| c.is_ascii_alphabetic()) => {
                 self.pos += 2;
-                let t = self.tag_body()?;
-                Some(Token::End(t.name))
+                let t = self.tag_body();
+                if t.is_none() {
+                    self.pos = self.src.len();
+                }
+                t.map(|t| Token::End(t.name))
             }
             Some('/') if self.peek(2) == Some('>') => {
                 self.pos += 3;
-                self.next_token_after_cdata()
+                None
             }
             Some('/') if self.peek(2).is_some() => {
                 self.pos += 2;
@@ -485,27 +818,31 @@ impl Parser {
                 }
                 t.map(Token::Start)
             }
-            _ => {
-                self.pos = save;
-                None
+            _ => None,
+        }
+    }
+
+    /// After `<!--`.
+    fn comment_text(&mut self) -> String {
+        for w in [">", "->"] {
+            if self.starts(w) {
+                self.pos += w.len();
+                return String::new();
             }
         }
-    }
-
-    /// After something that makes no token: an empty text step.
-    fn next_token_after_cdata(&mut self) -> Option<Token> {
-        if self.peek(0) == Some('<') { self.tag() } else { self.text_only() }
-    }
-
-    fn text_only(&mut self) -> Option<Token> {
-        // `step` treats None as "the '<' is text"; avoid that by reading the text here.
         let start = self.pos;
-        while self.peek(0).is_some_and(|c| c != '<') {
+        while self.pos < self.src.len() {
+            let n = if self.starts("-->") { 3 } else if self.starts("--!>") { 4 } else { 0 };
+            if n > 0 {
+                let t: String = self.src[start..self.pos].iter().collect();
+                self.pos += n;
+                return t.replace('\0', "\u{fffd}");
+            }
             self.pos += 1;
         }
-        let raw: String = self.src[start..self.pos].iter().collect();
-        self.text.push_str(&decode_entities(&raw, false));
-        if self.pos < self.src.len() { self.tag() } else { None }
+        let t: String = self.src[start..].iter().collect();
+        let t = t.strip_suffix("--!").or_else(|| t.strip_suffix("--")).or_else(|| t.strip_suffix('-')).unwrap_or(&t);
+        t.replace('\0', "\u{fffd}")
     }
 
     fn until_gt(&mut self) -> String {
@@ -513,19 +850,20 @@ impl Parser {
         while self.peek(0).is_some_and(|c| c != '>') {
             self.pos += 1;
         }
-        let t = self.src[start..self.pos].iter().collect();
+        let t: String = self.src[start..self.pos].iter().collect();
         self.pos = (self.pos + 1).min(self.src.len());
-        t
+        t.replace('\0', "\u{fffd}")
     }
 
     /// Name and attributes, up to and with '>'.
     fn tag_body(&mut self) -> Option<Tag> {
+        let clean = |c: char| if c == '\0' { '\u{fffd}' } else { c };
         let mut name = String::new();
         while let Some(c) = self.peek(0) {
             if is_ascii_ws(c) || c == '/' || c == '>' {
                 break;
             }
-            name.push(c.to_ascii_lowercase());
+            name.push(clean(c.to_ascii_lowercase()));
             self.pos += 1;
         }
         let mut t = Tag { name, attrs: Vec::new(), self_closing: false };
@@ -538,18 +876,16 @@ impl Parser {
                 return Some(t);
             } else if c == '/' {
                 self.pos += 1;
-                if self.peek(0) == Some('>') {
-                    t.self_closing = true;
-                }
+                t.self_closing = self.peek(0) == Some('>');
             } else {
                 let mut n = String::new();
-                n.push(c.to_ascii_lowercase());
+                n.push(clean(c.to_ascii_lowercase()));
                 self.pos += 1;
                 while let Some(c) = self.peek(0) {
                     if is_ascii_ws(c) || matches!(c, '/' | '>' | '=') {
                         break;
                     }
-                    n.push(c.to_ascii_lowercase());
+                    n.push(clean(c.to_ascii_lowercase()));
                     self.pos += 1;
                 }
                 while self.peek(0).is_some_and(is_ascii_ws) {
@@ -565,7 +901,7 @@ impl Parser {
                         q @ ('"' | '\'') => {
                             self.pos += 1;
                             while self.peek(0)? != q {
-                                v.push(self.src[self.pos]);
+                                v.push(clean(self.src[self.pos]));
                                 self.pos += 1;
                             }
                             self.pos += 1;
@@ -576,7 +912,7 @@ impl Parser {
                                 if is_ascii_ws(c) || c == '>' {
                                     break;
                                 }
-                                v.push(c);
+                                v.push(clean(c));
                                 self.pos += 1;
                             }
                         }
@@ -589,489 +925,1701 @@ impl Parser {
         }
     }
 
-    // ---- the tree
+    // ---- the tree: places
 
-    fn place(&self) -> Node {
-        match self.stack.last() {
-            Some(o) => o.inner,
-            None => self.frag.as_ref().map_or(self.doc, |f| f.0),
+    fn current(&self) -> Option<&Open> {
+        self.stack.last()
+    }
+    fn now(&self, names: &[&str]) -> bool {
+        self.stack.last().is_some_and(|o| o.any(names))
+    }
+    /// "Adjusted current node"
+    fn adjusted(&self) -> Option<&Open> {
+        match &self.ctx {
+            Some(c) if self.stack.len() == 1 => Some(c),
+            _ => self.stack.last(),
         }
     }
 
-    fn current(&self) -> &str {
-        match self.stack.last() {
-            Some(o) if o.html => &o.name,
-            Some(_) => "",
-            None => self.frag.as_ref().map_or("", |f| f.1.1.as_str()),
+    /// Is a token read by the rules of foreign content here? `tag` = the name of a start tag, "" = of another tag, `None` = text.
+    fn foreign(&self, start: Option<&str>) -> bool {
+        let Some(o) = self.adjusted() else { return false };
+        if o.ns == HTML_NS {
+            return false;
+        }
+        match start {
+            None => !(o.math_text() || o.html_point()),
+            Some("") => true,
+            Some(t) => !((o.math_text() && !matches!(t, "mglyph" | "malignmark")) || (o.ns == MATHML_NS && &*o.name == "annotation-xml" && t == "svg") || o.html_point()),
         }
     }
 
-    /// The place for something that is not allowed in a table: before the table (foster parenting).
-    fn foster(&self, p: &impl Pagina) -> Option<(Node, Node)> {
-        if !matches!(self.current(), "table" | "tbody" | "tfoot" | "thead" | "tr") {
+    /// Inside a template: its content. Outside the tree: where what is inside goes. `None` = nowhere.
+    fn settle<P: Pagina>(&mut self, p: &mut P, mut at: Place) -> Option<Place> {
+        for _ in 0..=self.ghosts.len() {
+            match self.ghosts.get(&at.0) {
+                Some(Ghost::Open(to)) => {
+                    if p.kind(at.0) == Some(NodeKind::Element) && p.local_name(at.0) == "template" && p.namespace(at.0) == HTML_NS {
+                        return None;
+                    }
+                    at = (*to)?;
+                }
+                _ => break,
+            }
+        }
+        if p.kind(at.0) == Some(NodeKind::Element) && p.local_name(at.0) == "template" && p.namespace(at.0) == HTML_NS {
+            at = (p.template_content(at.0)?, None);
+        }
+        if at.1.is_none() && self.ctx.is_some() && self.stack.first().is_some_and(|r| r.node == at.0) {
+            at.1 = self.before;
+            if at.1.is_some_and(|b| p.parent(b) != Some(at.0)) {
+                self.lost = true;
+            }
+        }
+        if at.1.is_some_and(|b| p.parent(b) != Some(at.0)) {
             return None;
         }
-        let i = self.stack.iter().rposition(|o| o.html && o.name == "table")?;
-        let table = self.stack[i].node;
-        p.parent(table).map(|par| (par, table))
+        Some(at)
+    }
+
+    /// "Appropriate place for inserting a node"
+    fn place<P: Pagina>(&self, p: &P, target: Option<&Open>) -> Place {
+        let Some(target) = target.or(self.stack.last()) else { return (self.doc, None) };
+        if !(self.foster && target.any(TABLE_PLACES)) {
+            return (target.node, None);
+        }
+        let table = self.stack.iter().rposition(|o| o.is("table"));
+        let template = self.stack.iter().rposition(|o| o.is("template"));
+        match (template, table) {
+            (Some(t), b) if b.is_none_or(|b| b < t) => (self.stack[t].node, None),
+            (_, None) => (self.stack[0].node, None),
+            (_, Some(i)) => {
+                let table = self.stack[i].node;
+                match (self.ghosts.get(&table), p.parent(table)) {
+                    (Some(Ghost::Open(Some(to))), _) => *to,
+                    (_, Some(parent)) => (parent, Some(table)),
+                    _ => (self.stack[i.saturating_sub(1)].node, None),
+                }
+            }
+        }
+    }
+
+    /// Puts a node (new, or taken from its parent) in its place.
+    fn put<P: Pagina>(&mut self, p: &mut P, n: Node, at: Place) {
+        match self.ghosts.get_mut(&n) {
+            Some(Ghost::Gone) => return,
+            Some(Ghost::Open(to)) => {
+                *to = Some(at);
+                return;
+            }
+            None => {}
+        }
+        let Some((parent, before)) = self.settle(p, at) else { return };
+        if parent == n {
+            return;
+        }
+        match p.kind(parent) {
+            Some(NodeKind::Document) => {
+                let what = p.kind(n);
+                let mut c = p.first_child(parent);
+                while let Some(x) = c {
+                    if p.kind(x) == what && matches!(what, Some(NodeKind::Element | NodeKind::Doctype)) {
+                        return;
+                    }
+                    c = p.next_sibling(x);
+                }
+                if what == Some(NodeKind::Text) {
+                    return;
+                }
+            }
+            Some(NodeKind::Element | NodeKind::Fragment) => {
+                // (Only a node that already has children could hold its own parent: a script may have moved things.)
+                let mut up = p.first_child(n).and(Some(parent));
+                while let Some(x) = up {
+                    if x == n {
+                        return;
+                    }
+                    up = p.parent(x);
+                }
+            }
+            _ => return,
+        }
+        let doc = p.owner_document(parent);
+        if p.owner_document(n) != doc {
+            change_document(p, n, doc);
+        }
+        p.insert(parent, n, before);
+        if self.log.is_some() && self.seen(p, parent) {
+            if let Some(l) = &mut self.log {
+                l.push(n);
+            }
+        }
+    }
+
+    /// Is this node in the tree, not inside an element that was left out?
+    fn seen<P: Pagina>(&self, p: &P, mut n: Node) -> bool {
+        if self.ghosts.is_empty() {
+            return true;
+        }
+        while let Some(up) = p.parent(n) {
+            n = up;
+        }
+        !self.ghosts.contains_key(&n)
     }
 
     fn add_text<P: Pagina>(&mut self, p: &mut P, t: &str) {
         if t.is_empty() {
             return;
         }
-        let (parent, before) = if t.chars().all(is_ascii_ws) {
-            (self.place(), None)
-        } else {
-            match self.foster(p) {
-                Some((a, b)) => (a, Some(b)),
-                None => (self.place(), None),
-            }
-        };
+        let at = self.place(p, None);
+        if self.ghosts.get(&at.0).is_some_and(|g| matches!(g, Ghost::Gone)) {
+            return;
+        }
+        let Some((parent, before)) = self.settle(p, at) else { return };
+        if !matches!(p.kind(parent), Some(NodeKind::Element | NodeKind::Fragment)) {
+            return;
+        }
         let prev = match before {
             Some(b) => p.prev_sibling(b),
             None => p.last_child(parent),
         };
         if let Some(prev) = prev.filter(|l| p.kind(*l) == Some(NodeKind::Text)) {
-            let joined = p.data(prev).to_owned() + t;
-            p.set_data(prev, &joined);
+            let old = p.data(prev).to_owned();
+            p.set_data(prev, &(old.clone() + t));
+            if self.log.as_ref().is_some_and(|l| !l.contains(&prev)) && !self.grown.iter().any(|g| g.0 == prev) {
+                self.grown.push((prev, old));
+            }
         } else {
             let doc = p.owner_document(parent);
             let n = p.new_node(doc, NewNode::Text(t));
             p.insert(parent, n, before);
-        }
-    }
-
-    /// Inserts the collected text.
-    fn flush<P: Pagina>(&mut self, p: &mut P) {
-        if self.text.is_empty() {
-            return;
-        }
-        let t = core::mem::take(&mut self.text);
-        let mut t = t.as_str();
-        if self.mode < Mode::InBody {
-            let rest = t.trim_start_matches(is_ascii_ws);
-            let ws = &t[..t.len() - rest.len()];
-            if matches!(self.mode, Mode::InHead | Mode::AfterHead) && !ws.is_empty() {
-                self.add_text(p, ws);
-            }
-            if rest.is_empty() {
-                return;
-            }
-            self.need(p, Mode::InBody);
-            t = rest;
-        }
-        let t = t.replace('\0', "");
-        self.add_text(p, &t);
-    }
-
-    fn comment<P: Pagina>(&mut self, p: &mut P, t: &str) {
-        let parent = if self.frag.is_none() && self.mode <= Mode::BeforeHtml { self.doc } else { self.place() };
-        let doc = p.owner_document(parent);
-        let n = p.new_node(doc, NewNode::Comment(t));
-        p.insert(parent, n, None);
-    }
-
-    /// Makes the elements a page always has, until the parser is in `mode`.
-    fn need<P: Pagina>(&mut self, p: &mut P, mode: Mode) {
-        while self.mode < mode {
-            match self.mode {
-                Mode::Initial => {
-                    p.set_quirks(self.doc, true);
-                    self.mode = Mode::BeforeHtml;
+            if self.log.is_some() && self.seen(p, parent) {
+                if let Some(l) = &mut self.log {
+                    l.push(n);
                 }
-                Mode::BeforeHtml => {
-                    self.open(p, "html", &[]);
-                    self.mode = Mode::BeforeHead;
-                }
-                Mode::BeforeHead => {
-                    self.head = Some(self.open(p, "head", &[]));
-                    self.mode = Mode::InHead;
-                }
-                Mode::InHead => {
-                    self.pop_to("head");
-                    self.mode = Mode::AfterHead;
-                }
-                Mode::AfterHead => {
-                    self.open(p, "body", &[]);
-                    self.mode = Mode::InBody;
-                }
-                Mode::InBody => {}
             }
         }
     }
 
+    fn add_comment<P: Pagina>(&mut self, p: &mut P, t: &Token, at: Option<Place>) {
+        let at = at.unwrap_or_else(|| self.place(p, None));
+        let n = match t {
+            Token::Comment(t) => {
+                if self.rules.as_ref().is_some_and(|r| !r.comments()) {
+                    return;
+                }
+                p.new_node(self.doc, NewNode::Comment(t))
+            }
+            Token::Instruction(target, data) => {
+                if self.rules.as_ref().is_some_and(|r| !r.instruction(target)) {
+                    return;
+                }
+                p.new_node(self.doc, NewNode::Pi { target, data })
+            }
+            _ => return,
+        };
+        self.put(p, n, at);
+    }
+
+    /// "Create an element for the token"
+    fn make<P: Pagina>(&mut self, p: &mut P, ns: &'static str, name: &str, attrs: &[(String, String)], doc: Node) -> Open {
+        let n = p.new_node(doc, NewNode::Element { ns, prefix: "", local: name });
+        let rules = self.rules.clone();
+        let fate = rules.as_ref().map_or(Fate::Keep, |r| r.element(ns, name));
+        let mut holds_html = false;
+        for (k, v) in attrs {
+            let (ans, prefix, local) = if ns == HTML_NS { ("", "", k.as_str()) } else { foreign_attr(ns, k) };
+            if rules.as_ref().is_none_or(|r| r.attribute((ns, name), ans, local, v)) {
+                p.set_attr(n, ans, prefix, local, v);
+            }
+            holds_html |= ns == MATHML_NS && name == "annotation-xml" && k == "encoding" && (v.eq_ignore_ascii_case("text/html") || v.eq_ignore_ascii_case("application/xhtml+xml"));
+        }
+        match fate {
+            Fate::Keep => {}
+            Fate::Gone => {
+                self.ghosts.insert(n, Ghost::Gone);
+            }
+            Fate::Open => {
+                self.ghosts.insert(n, Ghost::Open(None));
+            }
+        }
+        if fate != Fate::Keep && ns == HTML_NS && name == "template" {
+            if let Some(c) = p.template_content(n) {
+                self.ghosts.insert(c, Ghost::Gone);
+            }
+        }
+        Open { node: n, ns, name: name.into(), holds_html }
+    }
+
+    /// "Insert a foreign element"
+    fn open_ns<P: Pagina>(&mut self, p: &mut P, ns: &'static str, name: &str, attrs: &[(String, String)]) -> Node {
+        while self.stack.len() > MOST_OPEN {
+            self.stack.pop();
+        }
+        let at = self.place(p, None);
+        let doc = self.settle(p, at).map_or(self.doc, |a| p.owner_document(a.0));
+        let o = self.make(p, ns, name, attrs, doc);
+        let n = o.node;
+        if ns == HTML_NS && name == "template" && self.ctx.is_some() && (self.stack.len() == 1 || self.current().is_some_and(|o| self.ghosts.contains_key(&o.node))) && attr(p, n, "shadowrootmode").is_some() {
+            self.plain_templates.push(n);
+        }
+        self.put(p, n, at);
+        self.stack.push(o);
+        n
+    }
     fn open<P: Pagina>(&mut self, p: &mut P, name: &str, attrs: &[(String, String)]) -> Node {
         self.open_ns(p, HTML_NS, name, attrs)
     }
-
-    fn open_ns<P: Pagina>(&mut self, p: &mut P, ns: &'static str, name: &str, attrs: &[(String, String)]) -> Node {
-        let allowed = ns != HTML_NS || TABLE_PARTS.contains(&name) || matches!(name, "script" | "style" | "template" | "input" | "form");
-        let (parent, before) = match if allowed { None } else { self.foster(p) } {
-            Some((a, b)) => (a, Some(b)),
-            None => (self.place(), None),
-        };
-        let doc = p.owner_document(parent);
-        let n = p.new_node(doc, NewNode::Element { ns, prefix: "", local: name });
-        for (k, v) in attrs {
-            if ns == HTML_NS {
-                p.set_attr(n, "", "", k, v);
-            } else {
-                foreign_attr(p, n, ns, k, v);
-            }
-        }
-        p.insert(parent, n, before);
-        let inner = if ns == HTML_NS && name == "template" { p.template_content(n).unwrap_or(n) } else { n };
-        self.stack.push(Open { node: n, inner, html: ns == HTML_NS, ns, name: name.to_string() });
+    /// An element that has nothing inside.
+    fn single<P: Pagina>(&mut self, p: &mut P, name: &str, attrs: &[(String, String)]) -> Node {
+        let n = self.open(p, name, attrs);
+        self.stack.pop();
         n
     }
 
-    fn pop_to(&mut self, name: &str) {
-        if let Some(i) = self.stack.iter().rposition(|o| o.html && o.name == name) {
-            self.stack.truncate(i);
-        }
-    }
-
-    fn in_scope(&self, names: &[&str], extra: &[&str]) -> Option<usize> {
-        for (i, o) in self.stack.iter().enumerate().rev() {
-            if o.html && names.contains(&o.name.as_str()) {
-                return Some(i);
-            }
-            if o.html && (SCOPE.contains(&o.name.as_str()) || extra.contains(&o.name.as_str())) {
-                return None;
-            }
-            if !o.html && matches!(o.name.as_str(), "foreignObject" | "desc" | "title" | "mi" | "mo" | "mn" | "ms" | "mtext" | "annotation-xml") {
-                return None;
-            }
-        }
-        None
-    }
-
-    fn close_p(&mut self) {
-        if let Some(i) = self.in_scope(&["p"], &["button"]) {
-            self.stack.truncate(i);
-        }
-    }
-
-    fn start<P: Pagina>(&mut self, p: &mut P, t: Tag) -> Option<Node> {
-        let name = t.name.as_str();
-        // Foreign content.
-        if let Some(o) = self.stack.last().filter(|o| !o.html).cloned() {
-            let integration = (o.ns == SVG_NS && matches!(o.name.as_str(), "foreignObject" | "desc" | "title"))
-                || (o.ns == MATHML_NS && matches!(o.name.as_str(), "mi" | "mo" | "mn" | "ms" | "mtext") && !matches!(name, "mglyph" | "malignmark"));
-            if !integration {
-                let out = BREAKOUT.contains(&name) || name == "font" && t.attrs.iter().any(|a| matches!(a.0.as_str(), "color" | "face" | "size"));
-                if !out {
-                    let n = if o.ns == SVG_NS { svg_name(name) } else { name.to_string() };
-                    self.open_ns(p, o.ns, &n, &t.attrs);
-                    if t.self_closing {
-                        self.stack.pop();
-                    }
-                    return None;
-                }
-                while self.stack.last().is_some_and(|o| !o.html) {
-                    self.stack.pop();
-                }
-            }
-        } else if self.stack.is_empty() {
-            let ns = match &self.frag {
-                Some((_, (ns, _))) if ns == SVG_NS => Some(SVG_NS),
-                Some((_, (ns, _))) if ns == MATHML_NS => Some(MATHML_NS),
-                _ => None,
-            };
-            if let Some(ns) = ns.filter(|_| !BREAKOUT.contains(&name)) {
-                let n = if ns == SVG_NS { svg_name(name) } else { name.to_string() };
-                self.open_ns(p, ns, &n, &t.attrs);
-                if t.self_closing {
-                    self.stack.pop();
-                }
-                return None;
-            }
-        }
-        match name {
-            "html" => {
-                if self.frag.is_some() {
-                    return None;
-                }
-                if self.mode < Mode::BeforeHead {
-                    self.need(p, Mode::BeforeHtml);
-                    self.open(p, "html", &t.attrs);
-                    self.mode = Mode::BeforeHead;
-                } else if let Some(h) = self.stack.first().map(|o| o.node) {
-                    merge_attrs(p, h, &t.attrs);
-                }
-                return None;
-            }
-            "head" => {
-                if !self.part && self.mode < Mode::InHead {
-                    self.need(p, Mode::BeforeHead);
-                    self.head = Some(self.open(p, "head", &t.attrs));
-                    self.mode = Mode::InHead;
-                }
-                return None;
-            }
-            "body" | "frameset" => {
-                if self.part {
-                    return None;
-                }
-                if self.mode < Mode::InBody {
-                    self.need(p, Mode::AfterHead);
-                    self.open(p, name, &t.attrs);
-                    self.mode = Mode::InBody;
-                } else if let Some(b) = self.stack.get(1).map(|o| o.node) {
-                    merge_attrs(p, b, &t.attrs);
-                }
-                return None;
-            }
-            _ => {}
-        }
-        if self.mode < Mode::InBody {
-            if HEAD_TAGS.contains(&name) {
-                if self.mode == Mode::AfterHead {
-                    // Goes back into the head.
-                    if let Some(h) = self.head {
-                        let ns = HTML_NS;
-                        self.stack.push(Open { node: h, inner: h, html: true, ns, name: "head".into() });
-                        self.mode = Mode::InHead;
-                    }
-                } else {
-                    self.need(p, Mode::InHead);
-                }
-            } else if !(self.mode == Mode::InHead && self.in_template()) {
-                self.need(p, Mode::InBody);
-            }
-        }
-        if self.stack.len() > self.max_depth {
-            self.stack.pop();
-        }
-        // Table structure.
-        if TABLE_PARTS.contains(&name) && !self.prepare_table(p, name) {
-            return None;
-        }
-        match name {
-            "li" => {
-                if let Some(i) = self.in_scope(&["li"], &["ul", "ol"]) {
-                    self.stack.truncate(i);
-                }
-            }
-            "dd" | "dt" => {
-                if let Some(i) = self.in_scope(&["dd", "dt"], &["dl"]) {
-                    self.stack.truncate(i);
-                }
-            }
-            "option" if self.current() == "option" => {
-                self.stack.pop();
-            }
-            "optgroup" => {
-                if self.current() == "option" {
-                    self.stack.pop();
-                }
-                if self.current() == "optgroup" {
-                    self.stack.pop();
-                }
-            }
-            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
-                self.close_p();
-                if matches!(self.current(), "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
-                    self.stack.pop();
-                }
-            }
-            "a" | "button" | "nobr" => {
-                if let Some(i) = self.in_scope(&[name], &[]) {
-                    self.stack.truncate(i);
-                }
-            }
-            "image" => {
-                self.open(p, "img", &t.attrs);
-                self.stack.pop();
-                return None;
-            }
-            _ => {}
-        }
-        if CLOSES_P.contains(&name) {
-            self.close_p();
-        }
-        if name == "svg" || name == "math" {
-            self.open_ns(p, if name == "svg" { SVG_NS } else { MATHML_NS }, name, &t.attrs);
-            if t.self_closing {
-                self.stack.pop();
-            }
-            return None;
-        }
-        self.open(p, name, &t.attrs);
-        if VOID.contains(&name) {
-            self.stack.pop();
-            return None;
-        }
+    /// The element just opened has only text: up to its end tag.
+    fn raw_text<P: Pagina>(&mut self, p: &mut P, name: &str, decode: bool) {
+        let (from, line) = if self.script_at.0 <= self.pos { self.script_at } else { (0, 1) };
         if name == "script" {
-            let (from, line) = if self.script_at.0 <= self.pos { self.script_at } else { (0, 1) };
             self.script_at = (self.pos, line + self.src[from..self.pos].iter().filter(|c| **c == '\n').count() as u32);
         }
-        match name {
-            "title" | "textarea" => self.raw_text(p, name, true),
-            "style" | "xmp" | "iframe" | "noembed" | "noframes" | "noscript" | "script" => {
-                self.raw_text(p, name, false);
-            }
-            "plaintext" => {
-                self.plain = true;
-            }
-            "pre" | "listing" if self.peek(0) == Some('\n') => self.pos += 1,
-            _ => {}
-        }
-        if name == "script" {
-            return self.last_closed.take_script();
-        }
-        None
-    }
-
-    fn in_template(&self) -> bool {
-        self.stack.iter().any(|o| o.html && o.name == "template")
-    }
-
-    /// Opens / closes table elements so that `name` can come next; false = the tag is ignored.
-    fn prepare_table<P: Pagina>(&mut self, p: &mut P, name: &str) -> bool {
-        let ctx = self.frag.as_ref().map_or("", |f| f.1.1.as_str()).to_string();
-        let table = self.stack.iter().rposition(|o| o.html && matches!(o.name.as_str(), "table" | "template"));
-        let base = match table {
-            Some(i) if self.stack[i].name == "template" => {
-                return !matches!(self.current(), "select");
-            }
-            Some(i) => i + 1,
-            None if matches!(ctx.as_str(), "table" | "tbody" | "thead" | "tfoot" | "tr" | "template") => 0,
-            None => return false,
-        };
-        let has = |s: &Self, names: &[&str]| s.stack[base..].iter().position(|o| o.html && names.contains(&o.name.as_str())).map(|i| i + base);
-        match name {
-            "caption" | "colgroup" | "tbody" | "tfoot" | "thead" => self.stack.truncate(base),
-            "col" => {
-                if self.current() != "colgroup" {
-                    self.stack.truncate(base);
-                    if ctx != "colgroup" {
-                        self.open(p, "colgroup", &[]);
-                    }
-                }
-            }
-            "tr" => match has(self, &["tbody", "thead", "tfoot"]) {
-                Some(i) => self.stack.truncate(i + 1),
-                None => {
-                    self.stack.truncate(base);
-                    if !(base == 0 && matches!(ctx.as_str(), "tbody" | "thead" | "tfoot")) {
-                        self.open(p, "tbody", &[]);
-                    }
-                }
-            },
-            _ => match has(self, &["tr"]) {
-                Some(i) => self.stack.truncate(i + 1),
-                None => {
-                    if !(base == 0 && ctx == "tr") {
-                        self.prepare_table(p, "tr");
-                        self.open(p, "tr", &[]);
-                    } else {
-                        self.stack.truncate(base);
-                    }
-                }
-            },
-        }
-        true
-    }
-
-    /// Text of the element just opened, up to its end tag.
-    fn raw_text<P: Pagina>(&mut self, p: &mut P, name: &str, decode: bool) {
-        let close = "</".to_string() + name;
         let start = self.pos;
-        let mut end = self.src.len();
-        let mut i = self.pos;
-        while i < self.src.len() {
-            if self.src[i] == '<' {
-                self.pos = i;
-                if self.starts(&close) && self.peek(close.len()).is_none_or(|c| is_ascii_ws(c) || c == '/' || c == '>') {
-                    end = i;
-                    break;
-                }
-            }
-            i += 1;
+        if self.log.is_some() && self.open {
+            self.half = Some(Half { name: name.into(), decode, from: start, done: start });
+            return;
         }
+        let (end, next) = raw_end(&self.src, start, name).unwrap_or((self.src.len(), None));
         let mut t: String = self.src[start..end].iter().collect();
-        self.pos = end;
-        if end < self.src.len() {
-            self.until_gt();
-        }
-        if decode {
-            t = decode_entities(&t, false);
-        }
+        self.pos = next.unwrap_or(self.src.len());
         if name == "textarea" && t.starts_with('\n') {
             t.remove(0);
         }
         let t = t.replace('\0', "\u{fffd}");
-        self.add_text(p, &t);
-        self.last_closed = Closed(self.stack.pop().map(|o| o.node));
+        self.add_text(p, &if decode { decode_entities(&t, false) } else { t });
+        self.end_raw(name, next.is_some());
     }
 
-    fn end<P: Pagina>(&mut self, p: &mut P, name: &str) -> Option<Node> {
-        if let Some(o) = self.stack.last().filter(|o| !o.html).cloned() {
-            // Foreign content: the nearest element with this name.
-            let i = self.stack.iter().rposition(|x| x.name.eq_ignore_ascii_case(name));
-            let html_below = self.stack.iter().rposition(|x| x.html).unwrap_or(0);
-            if let Some(i) = i.filter(|i| *i >= html_below) {
-                let script = !self.stack[i].html && name == "script" && self.stack[i].ns == SVG_NS;
-                let n = self.stack[i].node;
-                self.stack.truncate(i);
-                return script.then_some(n);
+    // ---- the stack of open elements
+
+    fn cut(&mut self, to: usize) {
+        // (The root stays.)
+        self.stack.truncate(to.max(1));
+    }
+    fn find(&self, names: &[&str], extra: &[&str]) -> Option<usize> {
+        for (i, o) in self.stack.iter().enumerate().rev() {
+            if o.any(names) {
+                return Some(i);
             }
-            if !matches!(name, "p" | "br") {
-                let _ = o;
+            if o.stops() || o.any(extra) {
                 return None;
             }
         }
-        if self.mode < Mode::InBody && !self.in_template() {
-            match name {
-                "head" => {
-                    self.need(p, Mode::AfterHead);
-                    return None;
-                }
-                "body" | "html" | "br" => self.need(p, Mode::InBody),
-                _ => return None,
+        None
+    }
+    fn in_scope(&self, name: &str) -> bool {
+        self.find(&[name], &[]).is_some()
+    }
+    fn in_table_scope(&self, names: &[&str]) -> Option<usize> {
+        for (i, o) in self.stack.iter().enumerate().rev() {
+            if o.any(names) {
+                return Some(i);
+            }
+            if o.any(&["html", "table", "template"]) {
+                return None;
             }
         }
+        None
+    }
+    fn has(&self, name: &str) -> bool {
+        self.stack.iter().any(|o| o.is(name))
+    }
+    fn pop_to(&mut self, names: &[&str]) {
+        if let Some(i) = self.stack.iter().rposition(|o| o.any(names)) {
+            self.cut(i);
+        }
+    }
+    fn imply(&mut self, but: &str) {
+        while self.stack.last().is_some_and(|o| o.any(IMPLIED) && !o.is(but)) {
+            self.stack.pop();
+        }
+    }
+    fn imply_all(&mut self) {
+        while self.stack.last().is_some_and(|o| o.any(IMPLIED) || o.any(&["caption", "colgroup", "tbody", "td", "tfoot", "th", "thead", "tr"])) {
+            self.stack.pop();
+        }
+    }
+    fn close_p(&mut self) {
+        if self.find(&["p"], &["button"]).is_some() {
+            self.imply("p");
+            self.pop_to(&["p"]);
+        }
+    }
+    /// "Clear the stack back to a table (table body, table row) context"
+    fn clear_to(&mut self, names: &[&str]) {
+        while self.stack.len() > 1 && !self.stack.last().is_some_and(|o| o.any(names) || o.any(&["html", "template"])) {
+            self.stack.pop();
+        }
+    }
+
+    // ---- formatting elements
+
+    fn remember(&mut self, o: Open, attrs: &[(String, String)]) {
+        // "Noah's Ark": three of a kind.
+        let mut same = Vec::new();
+        for (i, a) in self.active.iter().enumerate().rev() {
+            match a {
+                Active::Marker => break,
+                Active::El(x, at) => {
+                    if x.name == o.name && x.ns == o.ns && at.len() == attrs.len() && attrs.iter().all(|a| at.contains(a)) {
+                        same.push(i);
+                    }
+                }
+            }
+        }
+        if same.len() >= 3 {
+            self.active.remove(same[same.len() - 1]);
+        }
+        if self.active.len() >= MOST_ACTIVE {
+            self.active.remove(0);
+        }
+        self.active.push(Active::El(o, Rc::new(attrs.to_vec())));
+    }
+
+    fn reconstruct<P: Pagina>(&mut self, p: &mut P) {
+        let open = |s: &Self, i: usize| match &s.active[i] {
+            Active::Marker => true,
+            Active::El(o, _) => s.stack.iter().rev().any(|x| x.node == o.node),
+        };
+        let mut i = self.active.len();
+        while i > 0 && !open(self, i - 1) {
+            i -= 1;
+        }
+        while i < self.active.len() {
+            if let Active::El(o, attrs) = &self.active[i] {
+                let (name, attrs) = (o.name.clone(), attrs.clone());
+                self.open(p, &name, &attrs);
+                if let Some(o) = self.stack.last().cloned() {
+                    self.active[i] = Active::El(o, attrs);
+                }
+            }
+            i += 1;
+        }
+    }
+
+    fn clear_to_marker(&mut self) {
+        while let Some(Active::El(..)) = self.active.pop() {}
+    }
+
+    fn active_at(&self, n: Node) -> Option<usize> {
+        self.active.iter().position(|a| matches!(a, Active::El(o, _) if o.node == n))
+    }
+
+    /// "Adoption agency algorithm"; false = the tag is read as any other end tag.
+    fn adopt<P: Pagina>(&mut self, p: &mut P, name: &str) -> bool {
+        if self.current().is_some_and(|o| o.is(name) && self.active_at(o.node).is_none()) {
+            self.stack.pop();
+            return true;
+        }
+        for _ in 0..8 {
+            let found = self.active.iter().enumerate().rev().take_while(|(_, a)| !matches!(a, Active::Marker)).find_map(|(i, a)| match a {
+                Active::El(o, at) if o.is(name) => Some((i, o.clone(), at.clone())),
+                _ => None,
+            });
+            let Some((at, fmt, attrs)) = found else { return false };
+            let Some(place) = self.stack.iter().rposition(|o| o.node == fmt.node) else {
+                self.active.remove(at);
+                return true;
+            };
+            if self.stack[place + 1..].iter().any(Open::stops) {
+                return true;
+            }
+            let Some(far) = self.stack[place + 1..].iter().position(Open::special).map(|i| i + place + 1) else {
+                self.cut(place);
+                self.active.remove(at);
+                return true;
+            };
+            let block = self.stack[far].clone();
+            let Some(above) = place.checked_sub(1).and_then(|i| self.stack.get(i)).cloned() else { return true };
+            let mut mark = at;
+            let (mut last, mut i, mut inner, mut first) = (block.node, far, 0, true);
+            // Elements that are replaced by their children: what would go into them goes where they go.
+            let mut open = Vec::new();
+            loop {
+                inner += 1;
+                i -= 1;
+                let node = self.stack[i].clone();
+                if node.node == fmt.node {
+                    break;
+                }
+                let mut listed = self.active_at(node.node);
+                if inner > 3 {
+                    if let Some(x) = listed.take() {
+                        self.active.remove(x);
+                        if x < mark {
+                            mark -= 1;
+                        }
+                    }
+                }
+                let Some(x) = listed else {
+                    self.stack.remove(i);
+                    continue;
+                };
+                let given = match &self.active[x] {
+                    Active::El(_, at) => at.clone(),
+                    Active::Marker => Rc::default(),
+                };
+                let doc = p.owner_document(above.node);
+                let new = self.make(p, HTML_NS, &node.name, &given, doc);
+                self.active[x] = Active::El(new.clone(), given);
+                self.stack[i] = new.clone();
+                if core::mem::take(&mut first) {
+                    mark = x + 1;
+                }
+                take_out(p, last);
+                let ghost = |s: &Self, n: Node| matches!(s.ghosts.get(&n), Some(Ghost::Open(_)));
+                if ghost(self, new.node) && !ghost(self, last) {
+                    open.push(new.node);
+                    continue;
+                }
+                for g in open.drain(..) {
+                    self.put(p, g, (new.node, None));
+                }
+                self.put(p, last, (new.node, None));
+                last = new.node;
+            }
+            let to = self.place(p, Some(&above));
+            if self.settle(p, to).is_none() && self.lost {
+                return true;
+            }
+            take_out(p, last);
+            let to = self.place(p, Some(&above));
+            for g in open.drain(..) {
+                self.put(p, g, to);
+            }
+            self.put(p, last, to);
+            let doc = p.owner_document(block.node);
+            let new = self.make(p, HTML_NS, name, &attrs, doc);
+            // What the block holds goes into the new element, which is then all that the block holds. (One that is replaced by
+            // its children leaves them where they are.)
+            if !matches!(self.ghosts.get(&new.node), Some(Ghost::Open(_))) {
+                for g in self.ghosts.values_mut() {
+                    if let Ghost::Open(Some(to)) = g {
+                        if to.0 == block.node {
+                            *to = (new.node, None);
+                        }
+                    }
+                }
+                let from = if block.is("template") { p.template_content(block.node).unwrap_or(block.node) } else { block.node };
+                while let Some(c) = p.first_child(from) {
+                    p.remove(c);
+                    self.put(p, c, (new.node, None));
+                }
+            }
+            self.put(p, new.node, (block.node, None));
+            // (The element that was there before leaves the list first.)
+            if let Some(x) = self.active_at(fmt.node) {
+                self.active.remove(x);
+                if x < mark {
+                    mark -= 1;
+                }
+            }
+            self.active.insert(mark.min(self.active.len()), Active::El(new.clone(), attrs));
+            self.stack.retain(|o| o.node != fmt.node);
+            let far = self.stack.iter().rposition(|o| o.node == block.node).unwrap_or(self.stack.len() - 1);
+            self.stack.insert(far + 1, new);
+        }
+        true
+    }
+
+    fn reset_mode(&mut self) {
+        for i in (0..self.stack.len()).rev() {
+            let last = i == 0;
+            let o = match &self.ctx {
+                Some(c) if last => c,
+                _ => &self.stack[i],
+            };
+            if o.ns == HTML_NS {
+                let m = match &*o.name {
+                    "td" | "th" if !last => Mode::InCell,
+                    "tr" => Mode::InRow,
+                    "tbody" | "thead" | "tfoot" => Mode::InTableBody,
+                    "caption" => Mode::InCaption,
+                    "colgroup" => Mode::InColumnGroup,
+                    "table" => Mode::InTable,
+                    "template" => self.templates.last().copied().unwrap_or(Mode::InTemplate),
+                    "head" if !last => Mode::InHead,
+                    "body" => Mode::InBody,
+                    "frameset" => Mode::InFrameset,
+                    "html" => if self.head.is_none() { Mode::BeforeHead } else { Mode::AfterHead },
+                    _ if last => Mode::InBody,
+                    _ => continue,
+                };
+                self.mode = m;
+                return;
+            }
+            if last {
+                self.mode = Mode::InBody;
+            }
+        }
+    }
+
+    // ---- the tree: tokens
+
+    fn flush<P: Pagina>(&mut self, p: &mut P) {
+        if self.text.is_empty() {
+            return;
+        }
+        let t = Token::Text(core::mem::take(&mut self.text));
+        self.token(p, &t);
+    }
+
+    /// The same where more text may follow: what is right inside a table waits, because one letter moves all of it.
+    fn flush_here<P: Pagina>(&mut self, p: &mut P) {
+        if !(self.now(TABLE_PLACES) && matches!(self.mode, Mode::InTable | Mode::InTableBody | Mode::InRow)) {
+            self.flush(p);
+        }
+    }
+
+    fn token<P: Pagina>(&mut self, p: &mut P, t: &Token) {
+        let foreign = match t {
+            Token::Eof => false,
+            Token::Text(_) => self.foreign(None),
+            Token::Start(t) => self.foreign(Some(&t.name)),
+            _ => self.foreign(Some("")),
+        };
+        if foreign && self.in_foreign(p, t) {
+            return;
+        }
+        // (Each turn changes the mode; the limit is for what should never be.)
+        for _ in 0..4096 {
+            match self.by_mode(p, self.mode, t) {
+                Done => return,
+                Again => {}
+            }
+        }
+    }
+
+    /// The rules of foreign content; false = the rules of the mode are to be used.
+    fn in_foreign<P: Pagina>(&mut self, p: &mut P, t: &Token) -> bool {
+        match t {
+            Token::Text(t) => {
+                if t.chars().any(|c| !is_ascii_ws(c) && c != '\0') {
+                    self.frameset_ok = false;
+                }
+                self.add_text(p, &t.replace('\0', "\u{fffd}"));
+            }
+            Token::Comment(_) | Token::Instruction(..) => self.add_comment(p, t, None),
+            Token::Doctype { .. } | Token::Eof => {}
+            Token::Start(t) => {
+                let name = t.name.as_str();
+                if BREAKOUT.contains(&name) || name == "font" && t.attrs.iter().any(|a| matches!(a.0.as_str(), "color" | "face" | "size")) {
+                    self.leave_foreign();
+                    return false;
+                }
+                let ns = self.adjusted().map_or(SVG_NS, |o| o.ns);
+                let n = if ns == SVG_NS { svg_name(name) } else { name.to_string() };
+                let n = self.open_ns(p, ns, &n, &t.attrs);
+                if t.self_closing {
+                    self.stack.pop();
+                    if ns == SVG_NS && name == "script" && !self.ghosts.contains_key(&n) {
+                        self.script = Some(n);
+                    }
+                } else if name == "script" {
+                    let (from, line) = if self.script_at.0 <= self.pos { self.script_at } else { (0, 1) };
+                    self.script_at = (self.pos, line + self.src[from..self.pos].iter().filter(|c| **c == '\n').count() as u32);
+                }
+            }
+            Token::End(name) => {
+                if matches!(name.as_str(), "br" | "p") {
+                    self.leave_foreign();
+                    return false;
+                }
+                if name == "script" && self.current().is_some_and(|o| o.ns == SVG_NS && &*o.name == "script") {
+                    let n = self.stack.pop().map(|o| o.node);
+                    if n.is_some_and(|n| !self.ghosts.contains_key(&n)) {
+                        self.script = n;
+                    }
+                    return true;
+                }
+                let mut i = self.stack.len() - 1;
+                loop {
+                    if i == 0 {
+                        return true;
+                    }
+                    if self.stack[i].name.eq_ignore_ascii_case(name) {
+                        self.cut(i);
+                        return true;
+                    }
+                    i -= 1;
+                    if self.stack[i].ns == HTML_NS {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+    fn leave_foreign(&mut self) {
+        while self.stack.len() > 1 && self.stack.last().is_some_and(|o| o.ns != HTML_NS && !o.math_text() && !o.html_point()) {
+            self.stack.pop();
+        }
+    }
+
+    /// The leading white space of a text and the rest.
+    fn split(t: &str) -> (&str, &str) {
+        let rest = t.trim_start_matches(is_ascii_ws);
+        t.split_at(t.len() - rest.len())
+    }
+
+    /// For the modes before the body: white space is for `keep`, then the rest goes on with `then`.
+    fn early_text<P: Pagina>(&mut self, p: &mut P, t: &str, keep: bool, then: impl FnOnce(&mut Self, &mut P)) -> Flow {
+        let (ws, rest) = Self::split(t);
+        if keep {
+            self.add_text(p, ws);
+        }
+        if !rest.is_empty() {
+            then(self, p);
+            self.token(p, &Token::Text(rest.to_string()));
+        }
+        Done
+    }
+
+    fn by_mode<P: Pagina>(&mut self, p: &mut P, mode: Mode, t: &Token) -> Flow {
+        match mode {
+            Mode::Initial => match t {
+                Token::Text(x) => self.early_text(p, x, false, |s, p| {
+                    p.set_quirks(s.doc, true);
+                    s.mode = Mode::BeforeHtml;
+                }),
+                Token::Comment(_) | Token::Instruction(..) => {
+                    self.add_comment(p, t, Some((self.doc, None)));
+                    Done
+                }
+                Token::Doctype { name, public, system, quirks } => {
+                    let n = name.as_deref().unwrap_or("");
+                    let d = p.new_node(self.doc, NewNode::Doctype { name: n, public_id: public.as_deref().unwrap_or(""), system_id: system.as_deref().unwrap_or("") });
+                    self.put(p, d, (self.doc, None));
+                    p.set_quirks(self.doc, *quirks || quirky(n, public.as_deref(), system.as_deref()));
+                    self.mode = Mode::BeforeHtml;
+                    Done
+                }
+                _ => {
+                    p.set_quirks(self.doc, true);
+                    self.mode = Mode::BeforeHtml;
+                    Again
+                }
+            },
+            Mode::BeforeHtml => match t {
+                Token::Doctype { .. } => Done,
+                Token::Comment(_) | Token::Instruction(..) => {
+                    self.add_comment(p, t, Some((self.doc, None)));
+                    Done
+                }
+                Token::Text(x) => self.early_text(p, x, false, |s, p| {
+                    s.root(p, &[]);
+                }),
+                Token::Start(t) if t.name == "html" => {
+                    self.root(p, &t.attrs);
+                    Done
+                }
+                Token::End(n) if !matches!(n.as_str(), "head" | "body" | "html" | "br") => Done,
+                _ => {
+                    self.root(p, &[]);
+                    Again
+                }
+            },
+            Mode::BeforeHead => match t {
+                Token::Text(x) => self.early_text(p, x, false, |s, p| s.make_head(p, &[])),
+                Token::Comment(_) | Token::Instruction(..) => {
+                    self.add_comment(p, t, None);
+                    Done
+                }
+                Token::Doctype { .. } => Done,
+                Token::Start(x) if x.name == "html" => self.by_mode(p, Mode::InBody, t),
+                Token::Start(x) if x.name == "head" => {
+                    self.make_head(p, &x.attrs);
+                    Done
+                }
+                Token::End(n) if !matches!(n.as_str(), "head" | "body" | "html" | "br") => Done,
+                _ => {
+                    self.make_head(p, &[]);
+                    Again
+                }
+            },
+            Mode::InHead => self.in_head(p, t),
+            Mode::InHeadNoscript => match t {
+                Token::Doctype { .. } => Done,
+                Token::Start(x) if x.name == "html" => self.by_mode(p, Mode::InBody, t),
+                Token::End(n) if n == "noscript" => {
+                    self.stack.pop();
+                    self.mode = Mode::InHead;
+                    Done
+                }
+                Token::Text(x) => self.early_text(p, x, true, |s, _| {
+                    s.stack.pop();
+                    s.mode = Mode::InHead;
+                }),
+                Token::Comment(_) | Token::Instruction(..) => self.in_head(p, t),
+                Token::Start(x) if matches!(x.name.as_str(), "basefont" | "bgsound" | "link" | "meta" | "noframes" | "style") => self.in_head(p, t),
+                Token::Start(x) if matches!(x.name.as_str(), "head" | "noscript") => Done,
+                Token::End(n) if n != "br" => Done,
+                _ => {
+                    self.stack.pop();
+                    self.mode = Mode::InHead;
+                    Again
+                }
+            },
+            Mode::AfterHead => match t {
+                Token::Text(x) => self.early_text(p, x, true, |s, p| {
+                    s.open(p, "body", &[]);
+                    s.frameset_ok = true;
+                    s.mode = Mode::InBody;
+                }),
+                Token::Comment(_) | Token::Instruction(..) => {
+                    self.add_comment(p, t, None);
+                    Done
+                }
+                Token::Doctype { .. } => Done,
+                Token::Start(x) => match x.name.as_str() {
+                    "html" => self.by_mode(p, Mode::InBody, t),
+                    "body" => {
+                        self.open(p, "body", &x.attrs);
+                        self.frameset_ok = false;
+                        self.mode = Mode::InBody;
+                        Done
+                    }
+                    "frameset" => {
+                        self.open(p, "frameset", &x.attrs);
+                        self.mode = Mode::InFrameset;
+                        Done
+                    }
+                    "base" | "basefont" | "bgsound" | "link" | "meta" | "noframes" | "script" | "style" | "template" | "title" => {
+                        if let Some(h) = self.head.clone() {
+                            self.stack.push(h.clone());
+                            self.in_head(p, t);
+                            self.stack.retain(|o| o.node != h.node);
+                        }
+                        Done
+                    }
+                    "head" => Done,
+                    _ => {
+                        self.open(p, "body", &[]);
+                    self.frameset_ok = true;
+                        self.mode = Mode::InBody;
+                        Again
+                    }
+                },
+                Token::End(n) if n == "template" => self.in_head(p, t),
+                Token::End(n) if !matches!(n.as_str(), "body" | "html" | "br") => Done,
+                _ => {
+                    self.open(p, "body", &[]);
+                    self.frameset_ok = true;
+                    self.mode = Mode::InBody;
+                    Again
+                }
+            },
+            Mode::InBody => self.in_body(p, t),
+            Mode::InTable => self.in_table(p, t),
+            Mode::InCaption => {
+                let out = match t {
+                    Token::Start(x) => matches!(x.name.as_str(), "caption" | "col" | "colgroup" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr"),
+                    Token::End(n) => match n.as_str() {
+                        "caption" | "table" => true,
+                        "body" | "col" | "colgroup" | "html" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr" => return Done,
+                        _ => false,
+                    },
+                    _ => false,
+                };
+                if !out {
+                    return self.in_body(p, t);
+                }
+                if self.in_table_scope(&["caption"]).is_none() {
+                    return Done;
+                }
+                self.imply("");
+                self.pop_to(&["caption"]);
+                self.clear_to_marker();
+                self.mode = Mode::InTable;
+                if matches!(t, Token::End(n) if n == "caption") { Done } else { Again }
+            }
+            Mode::InColumnGroup => match t {
+                Token::Text(x) => {
+                    let (ws, rest) = Self::split(x);
+                    self.add_text(p, ws);
+                    if !rest.is_empty() && self.now(&["colgroup"]) {
+                        self.stack.pop();
+                        self.mode = Mode::InTable;
+                        self.token(p, &Token::Text(rest.to_string()));
+                    } else if !rest.is_empty() {
+                        // (The other letters are ignored, the spaces between them are not.)
+                        let ws: String = rest.chars().filter(|c| is_ascii_ws(*c)).collect();
+                        self.add_text(p, &ws);
+                    }
+                    Done
+                }
+                Token::Comment(_) | Token::Instruction(..) => {
+                    self.add_comment(p, t, None);
+                    Done
+                }
+                Token::Doctype { .. } => Done,
+                Token::Eof => self.in_body(p, t),
+                Token::Start(x) if x.name == "html" => self.in_body(p, t),
+                Token::Start(x) if x.name == "col" => {
+                    self.single(p, "col", &x.attrs);
+                    Done
+                }
+                Token::Start(x) if x.name == "template" => self.in_head(p, t),
+                Token::End(n) if n == "template" => self.in_head(p, t),
+                Token::End(n) if n == "col" => Done,
+                _ => {
+                    if !self.now(&["colgroup"]) {
+                        return Done;
+                    }
+                    self.stack.pop();
+                    self.mode = Mode::InTable;
+                    if matches!(t, Token::End(n) if n == "colgroup") { Done } else { Again }
+                }
+            },
+            Mode::InTableBody => match t {
+                Token::Start(x) if x.name == "tr" => {
+                    self.clear_to(&["tbody", "tfoot", "thead"]);
+                    self.open(p, "tr", &x.attrs);
+                    self.mode = Mode::InRow;
+                    Done
+                }
+                Token::Start(x) if matches!(x.name.as_str(), "td" | "th") => {
+                    self.clear_to(&["tbody", "tfoot", "thead"]);
+                    self.open(p, "tr", &[]);
+                    self.mode = Mode::InRow;
+                    Again
+                }
+                Token::End(n) if matches!(n.as_str(), "tbody" | "tfoot" | "thead") => {
+                    if self.in_table_scope(&[n]).is_some() {
+                        self.clear_to(&["tbody", "tfoot", "thead"]);
+                        self.stack.pop();
+                        self.mode = Mode::InTable;
+                    }
+                    Done
+                }
+                Token::Start(Tag { name, .. }) | Token::End(name) if (matches!(t, Token::Start(_)) && matches!(name.as_str(), "caption" | "col" | "colgroup" | "tbody" | "tfoot" | "thead")) || (matches!(t, Token::End(_)) && name == "table") => {
+                    if self.in_table_scope(&["tbody", "thead", "tfoot"]).is_none() {
+                        return Done;
+                    }
+                    self.clear_to(&["tbody", "tfoot", "thead"]);
+                    self.stack.pop();
+                    self.mode = Mode::InTable;
+                    Again
+                }
+                Token::End(n) if matches!(n.as_str(), "body" | "caption" | "col" | "colgroup" | "html" | "td" | "th" | "tr") => Done,
+                _ => self.in_table(p, t),
+            },
+            Mode::InRow => match t {
+                Token::Start(x) if matches!(x.name.as_str(), "td" | "th") => {
+                    self.clear_to(&["tr"]);
+                    self.open(p, &x.name, &x.attrs);
+                    self.mode = Mode::InCell;
+                    self.active.push(Active::Marker);
+                    Done
+                }
+                Token::Start(Tag { name, .. }) | Token::End(name) => {
+                    let start = matches!(t, Token::Start(_));
+                    let out = if start { matches!(name.as_str(), "caption" | "col" | "colgroup" | "tbody" | "tfoot" | "thead" | "tr") } else { matches!(name.as_str(), "tr" | "table" | "tbody" | "tfoot" | "thead") };
+                    if !out {
+                        if !start && matches!(name.as_str(), "body" | "caption" | "col" | "colgroup" | "html" | "td" | "th") {
+                            return Done;
+                        }
+                        return self.in_table(p, t);
+                    }
+                    if !start && matches!(name.as_str(), "tbody" | "tfoot" | "thead") && self.in_table_scope(&[name]).is_none() {
+                        return Done;
+                    }
+                    if self.in_table_scope(&["tr"]).is_none() {
+                        return Done;
+                    }
+                    self.clear_to(&["tr"]);
+                    self.stack.pop();
+                    self.mode = Mode::InTableBody;
+                    if !start && name == "tr" { Done } else { Again }
+                }
+                _ => self.in_table(p, t),
+            },
+            Mode::InCell => match t {
+                Token::End(n) if matches!(n.as_str(), "td" | "th") => {
+                    if self.in_table_scope(&[n]).is_some() {
+                        self.imply("");
+                        self.pop_to(&[n]);
+                        self.clear_to_marker();
+                        self.mode = Mode::InRow;
+                    }
+                    Done
+                }
+                Token::Start(x) if matches!(x.name.as_str(), "caption" | "col" | "colgroup" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr") => {
+                    if self.in_table_scope(&["td", "th"]).is_none() {
+                        return Done;
+                    }
+                    self.close_cell();
+                    Again
+                }
+                Token::End(n) if matches!(n.as_str(), "body" | "caption" | "col" | "colgroup" | "html") => Done,
+                Token::End(n) if matches!(n.as_str(), "table" | "tbody" | "tfoot" | "thead" | "tr") => {
+                    if self.in_table_scope(&[n]).is_none() {
+                        return Done;
+                    }
+                    self.close_cell();
+                    Again
+                }
+                _ => self.in_body(p, t),
+            },
+            Mode::InTemplate => match t {
+                Token::Text(_) | Token::Comment(_) | Token::Instruction(..) | Token::Doctype { .. } => self.in_body(p, t),
+                Token::Start(x) => {
+                    let m = match x.name.as_str() {
+                        "base" | "basefont" | "bgsound" | "link" | "meta" | "noframes" | "script" | "style" | "template" | "title" => return self.in_head(p, t),
+                        "caption" | "colgroup" | "tbody" | "tfoot" | "thead" => Mode::InTable,
+                        "col" => Mode::InColumnGroup,
+                        "tr" => Mode::InTableBody,
+                        "td" | "th" => Mode::InRow,
+                        _ => Mode::InBody,
+                    };
+                    self.templates.pop();
+                    self.templates.push(m);
+                    self.mode = m;
+                    Again
+                }
+                Token::End(n) if n == "template" => self.in_head(p, t),
+                Token::End(_) => Done,
+                Token::Eof => {
+                    if !self.has("template") {
+                        return Done;
+                    }
+                    self.pop_to(&["template"]);
+                    self.clear_to_marker();
+                    self.templates.pop();
+                    self.reset_mode();
+                    Again
+                }
+            },
+            Mode::AfterBody => match t {
+                Token::Text(x) => {
+                    let (ws, rest) = Self::split(x);
+                    if !ws.is_empty() {
+                        self.in_body(p, &Token::Text(ws.to_string()));
+                    }
+                    if !rest.is_empty() {
+                        self.mode = Mode::InBody;
+                        self.token(p, &Token::Text(rest.to_string()));
+                    }
+                    Done
+                }
+                Token::Comment(_) | Token::Instruction(..) => {
+                    if let Some(r) = self.stack.first().map(|o| o.node) {
+                        self.add_comment(p, t, Some((r, None)));
+                    }
+                    Done
+                }
+                Token::Doctype { .. } | Token::Eof => Done,
+                Token::Start(x) if x.name == "html" => self.in_body(p, t),
+                Token::End(n) if n == "html" => {
+                    if self.ctx.is_none() {
+                        self.mode = Mode::AfterAfterBody;
+                    }
+                    Done
+                }
+                _ => {
+                    self.mode = Mode::InBody;
+                    Again
+                }
+            },
+            Mode::InFrameset => match t {
+                Token::Text(x) => {
+                    let ws: String = x.chars().filter(|c| is_ascii_ws(*c)).collect();
+                    self.add_text(p, &ws);
+                    Done
+                }
+                Token::Comment(_) | Token::Instruction(..) => {
+                    self.add_comment(p, t, None);
+                    Done
+                }
+                Token::Start(x) => match x.name.as_str() {
+                    "html" => self.in_body(p, t),
+                    "frameset" => {
+                        self.open(p, "frameset", &x.attrs);
+                        Done
+                    }
+                    "frame" => {
+                        self.single(p, "frame", &x.attrs);
+                        Done
+                    }
+                    "noframes" => self.in_head(p, t),
+                    _ => Done,
+                },
+                Token::End(n) if n == "frameset" => {
+                    if self.stack.len() > 1 {
+                        self.stack.pop();
+                        if self.ctx.is_none() && !self.now(&["frameset"]) {
+                            self.mode = Mode::AfterFrameset;
+                        }
+                    }
+                    Done
+                }
+                _ => Done,
+            },
+            Mode::AfterFrameset => match t {
+                Token::Text(x) => {
+                    let ws: String = x.chars().filter(|c| is_ascii_ws(*c)).collect();
+                    self.add_text(p, &ws);
+                    Done
+                }
+                Token::Comment(_) | Token::Instruction(..) => {
+                    self.add_comment(p, t, None);
+                    Done
+                }
+                Token::Start(x) if x.name == "html" => self.in_body(p, t),
+                Token::Start(x) if x.name == "noframes" => self.in_head(p, t),
+                Token::End(n) if n == "html" => {
+                    self.mode = Mode::AfterAfterFrameset;
+                    Done
+                }
+                _ => Done,
+            },
+            Mode::AfterAfterBody => match t {
+                Token::Comment(_) | Token::Instruction(..) => {
+                    self.add_comment(p, t, Some((self.doc, None)));
+                    Done
+                }
+                Token::Doctype { .. } => self.in_body(p, t),
+                Token::Start(x) if x.name == "html" => self.in_body(p, t),
+                Token::Text(x) => {
+                    let (ws, rest) = Self::split(x);
+                    if !ws.is_empty() {
+                        self.in_body(p, &Token::Text(ws.to_string()));
+                    }
+                    if !rest.is_empty() {
+                        self.mode = Mode::InBody;
+                        self.token(p, &Token::Text(rest.to_string()));
+                    }
+                    Done
+                }
+                Token::Eof => Done,
+                _ => {
+                    self.mode = Mode::InBody;
+                    Again
+                }
+            },
+            Mode::AfterAfterFrameset => match t {
+                Token::Comment(_) | Token::Instruction(..) => {
+                    self.add_comment(p, t, Some((self.doc, None)));
+                    Done
+                }
+                Token::Text(x) => {
+                    let ws: String = x.chars().filter(|c| is_ascii_ws(*c)).collect();
+                    if ws.is_empty() { Done } else { self.in_body(p, &Token::Text(ws)) }
+                }
+                Token::Start(x) if x.name == "html" => self.in_body(p, t),
+                Token::Start(x) if x.name == "noframes" => self.in_head(p, t),
+                _ => Done,
+            },
+        }
+    }
+
+    fn root<P: Pagina>(&mut self, p: &mut P, attrs: &[(String, String)]) {
+        let o = self.make(p, HTML_NS, "html", attrs, self.doc);
+        let n = o.node;
+        self.put(p, n, (self.doc, None));
+        self.stack.push(o);
+        self.mode = Mode::BeforeHead;
+    }
+    fn make_head<P: Pagina>(&mut self, p: &mut P, attrs: &[(String, String)]) {
+        self.open(p, "head", attrs);
+        self.head = self.stack.last().cloned();
+        self.mode = Mode::InHead;
+    }
+    fn close_cell(&mut self) {
+        self.imply("");
+        self.pop_to(&["td", "th"]);
+        self.clear_to_marker();
+        self.mode = Mode::InRow;
+    }
+
+    fn in_head<P: Pagina>(&mut self, p: &mut P, t: &Token) -> Flow {
+        match t {
+            Token::Text(x) => {
+                let (ws, rest) = Self::split(x);
+                self.add_text(p, ws);
+                if !rest.is_empty() {
+                    self.stack.pop();
+                    self.mode = Mode::AfterHead;
+                    self.token(p, &Token::Text(rest.to_string()));
+                }
+                return Done;
+            }
+            Token::Comment(_) | Token::Instruction(..) => {
+                self.add_comment(p, t, None);
+                return Done;
+            }
+            Token::Doctype { .. } => return Done,
+            Token::Start(x) => match x.name.as_str() {
+                "html" => return self.in_body(p, t),
+                "base" | "basefont" | "bgsound" | "link" | "meta" => {
+                    self.single(p, &x.name, &x.attrs);
+                    return Done;
+                }
+                "title" => {
+                    self.open(p, "title", &x.attrs);
+                    self.raw_text(p, "title", true);
+                    return Done;
+                }
+                "noframes" | "style" | "script" => {
+                    self.open(p, &x.name, &x.attrs);
+                    self.raw_text(p, &x.name, false);
+                    return Done;
+                }
+                "noscript" => {
+                    self.open(p, "noscript", &x.attrs);
+                    if self.scripting {
+                        self.raw_text(p, "noscript", false);
+                    } else {
+                        self.mode = Mode::InHeadNoscript;
+                    }
+                    return Done;
+                }
+                "template" => {
+                    self.active.push(Active::Marker);
+                    self.frameset_ok = false;
+                    self.mode = Mode::InTemplate;
+                    self.templates.push(Mode::InTemplate);
+                    self.open(p, "template", &x.attrs);
+                    return Done;
+                }
+                "head" => return Done,
+                _ => {}
+            },
+            Token::End(n) => match n.as_str() {
+                "head" => {
+                    self.stack.pop();
+                    self.mode = Mode::AfterHead;
+                    return Done;
+                }
+                "template" => {
+                    if self.has("template") {
+                        self.imply_all();
+                        self.pop_to(&["template"]);
+                        self.clear_to_marker();
+                        self.templates.pop();
+                        self.reset_mode();
+                    }
+                    return Done;
+                }
+                "body" | "html" | "br" => {}
+                _ => return Done,
+            },
+            Token::Eof => {}
+        }
+        self.stack.pop();
+        self.mode = Mode::AfterHead;
+        Again
+    }
+
+    fn in_table<P: Pagina>(&mut self, p: &mut P, t: &Token) -> Flow {
+        match t {
+            Token::Text(x) if self.now(TABLE_PLACES) || self.now(&["template"]) => {
+                let x = x.replace('\0', "");
+                if x.chars().all(is_ascii_ws) {
+                    self.add_text(p, &x);
+                    return Done;
+                }
+                self.foster = true;
+                self.in_body(p, &Token::Text(x));
+                self.foster = false;
+                return Done;
+            }
+            Token::Comment(_) | Token::Instruction(..) => {
+                self.add_comment(p, t, None);
+                return Done;
+            }
+            Token::Doctype { .. } => return Done,
+            Token::Eof => return self.in_body(p, t),
+            Token::Start(x) => match x.name.as_str() {
+                "caption" => {
+                    self.clear_to(&["table"]);
+                    self.active.push(Active::Marker);
+                    self.open(p, "caption", &x.attrs);
+                    self.mode = Mode::InCaption;
+                    return Done;
+                }
+                "colgroup" => {
+                    self.clear_to(&["table"]);
+                    self.open(p, "colgroup", &x.attrs);
+                    self.mode = Mode::InColumnGroup;
+                    return Done;
+                }
+                "col" => {
+                    self.clear_to(&["table"]);
+                    self.open(p, "colgroup", &[]);
+                    self.mode = Mode::InColumnGroup;
+                    return Again;
+                }
+                "tbody" | "tfoot" | "thead" => {
+                    self.clear_to(&["table"]);
+                    self.open(p, &x.name, &x.attrs);
+                    self.mode = Mode::InTableBody;
+                    return Done;
+                }
+                "td" | "th" | "tr" => {
+                    self.clear_to(&["table"]);
+                    self.open(p, "tbody", &[]);
+                    self.mode = Mode::InTableBody;
+                    return Again;
+                }
+                "table" => {
+                    if self.in_table_scope(&["table"]).is_none() {
+                        return Done;
+                    }
+                    self.pop_to(&["table"]);
+                    self.reset_mode();
+                    return Again;
+                }
+                "style" | "script" | "template" => return self.in_head(p, t),
+                "input" if x.attrs.iter().any(|a| a.0 == "type" && a.1.eq_ignore_ascii_case("hidden")) => {
+                    self.single(p, "input", &x.attrs);
+                    return Done;
+                }
+                "form" => {
+                    let inside = self.in_template();
+                    if inside || self.form.is_none() {
+                        let n = self.single(p, "form", &x.attrs);
+                        if !inside {
+                            self.form = Some(n);
+                        }
+                    }
+                    return Done;
+                }
+                _ => {}
+            },
+            Token::End(n) => match n.as_str() {
+                "table" => {
+                    if self.in_table_scope(&["table"]).is_some() {
+                        self.pop_to(&["table"]);
+                        self.reset_mode();
+                    }
+                    return Done;
+                }
+                "body" | "caption" | "col" | "colgroup" | "html" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr" => return Done,
+                "template" => return self.in_head(p, t),
+                _ => {}
+            },
+            Token::Text(_) => {}
+        }
+        self.foster = true;
+        let f = self.in_body(p, t);
+        self.foster = false;
+        f
+    }
+
+    /// The attributes of a second `<html>` or `<body>`.
+    fn merge<P: Pagina>(&mut self, p: &mut P, o: &Open, attrs: &[(String, String)]) {
+        for (k, v) in attrs {
+            if attr(p, o.node, k).is_none() && self.rules.as_ref().is_none_or(|r| r.attribute((HTML_NS, &o.name), "", k, v)) {
+                p.set_attr(o.node, "", "", k, v);
+            }
+        }
+    }
+
+    fn in_body<P: Pagina>(&mut self, p: &mut P, t: &Token) -> Flow {
+        match t {
+            Token::Text(x) => {
+                let x = x.replace('\0', "");
+                if x.is_empty() {
+                    return Done;
+                }
+                self.reconstruct(p);
+                self.add_text(p, &x);
+                if !x.chars().all(is_ascii_ws) {
+                    self.frameset_ok = false;
+                }
+                Done
+            }
+            Token::Comment(_) | Token::Instruction(..) => {
+                self.add_comment(p, t, None);
+                Done
+            }
+            Token::Doctype { .. } => Done,
+            Token::Eof => {
+                if self.templates.is_empty() { Done } else { self.by_mode(p, Mode::InTemplate, t) }
+            }
+            Token::Start(x) => self.start_in_body(p, t, x),
+            Token::End(n) => self.end_in_body(p, t, n),
+        }
+    }
+
+    fn start_in_body<P: Pagina>(&mut self, p: &mut P, t: &Token, x: &Tag) -> Flow {
+        let name = x.name.as_str();
         match name {
-            // Later text still goes into the body.
-            "body" | "html" => {}
-            "br" => {
-                self.open(p, "br", &[]);
-                self.stack.pop();
+            "html" => {
+                if !self.has("template") {
+                    if let Some(r) = self.stack.first().cloned().filter(|_| self.ctx.is_none()) {
+                        self.merge(p, &r, &x.attrs);
+                    }
+                }
+            }
+            "base" | "basefont" | "bgsound" | "link" | "meta" | "noframes" | "script" | "style" | "template" | "title" => return self.in_head(p, t),
+            "body" => {
+                if let Some(b) = self.stack.get(1).cloned().filter(|o| o.is("body") && !self.has("template")) {
+                    self.frameset_ok = false;
+                    self.merge(p, &b, &x.attrs);
+                }
+            }
+            "frameset" => {
+                if let Some(b) = self.stack.get(1).cloned().filter(|o| o.is("body") && self.frameset_ok) {
+                    if p.parent(b.node).is_some() {
+                        p.remove(b.node);
+                    }
+                    self.stack.truncate(1);
+                    self.open(p, name, &x.attrs);
+                    self.mode = Mode::InFrameset;
+                }
+            }
+            "address" | "article" | "aside" | "blockquote" | "center" | "details" | "dialog" | "dir" | "div" | "dl" | "fieldset" | "figcaption" | "figure" | "footer" | "header" | "hgroup" | "main" | "menu" | "nav" | "ol" | "p" | "search" | "section" | "summary" | "ul" => {
+                self.close_p();
+                self.open(p, name, &x.attrs);
+            }
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                self.close_p();
+                if self.now(HEADINGS) {
+                    self.stack.pop();
+                }
+                self.open(p, name, &x.attrs);
+            }
+            "pre" | "listing" => {
+                self.close_p();
+                self.open(p, name, &x.attrs);
+                self.skip_lf = true;
+                self.frameset_ok = false;
+            }
+            "form" => {
+                let inside = self.in_template();
+                if self.form.is_some() && !inside {
+                    return Done;
+                }
+                self.close_p();
+                let n = self.open(p, name, &x.attrs);
+                if !inside {
+                    self.form = Some(n);
+                }
+            }
+            "li" | "dd" | "dt" => {
+                self.frameset_ok = false;
+                let mates: &[&str] = if name == "li" { &["li"] } else { &["dd", "dt"] };
+                for i in (1..self.stack.len()).rev() {
+                    let o = &self.stack[i];
+                    if o.any(mates) {
+                        let mate = o.name.clone();
+                        self.imply(&mate);
+                        self.pop_to(&[&mate]);
+                        break;
+                    }
+                    if o.special() && !o.any(&["address", "div", "p"]) {
+                        break;
+                    }
+                }
+                self.close_p();
+                self.open(p, name, &x.attrs);
+            }
+            "plaintext" => {
+                self.close_p();
+                self.open(p, name, &x.attrs);
+                self.plain = true;
+            }
+            "button" => {
+                if self.in_scope("button") {
+                    self.imply("");
+                    self.pop_to(&["button"]);
+                }
+                self.reconstruct(p);
+                self.open(p, name, &x.attrs);
+                self.frameset_ok = false;
+            }
+            "a" => {
+                let old = self.active.iter().rev().take_while(|a| !matches!(a, Active::Marker)).find_map(|a| match a {
+                    Active::El(o, _) if o.is("a") => Some(o.node),
+                    _ => None,
+                });
+                if let Some(old) = old {
+                    if !self.adopt(p, "a") {
+                        self.end_other("a");
+                    }
+                    if let Some(i) = self.active_at(old) {
+                        self.active.remove(i);
+                    }
+                    self.stack.retain(|o| o.node != old);
+                }
+                self.reconstruct(p);
+                self.open_formatting(p, x);
+            }
+            "b" | "big" | "code" | "em" | "font" | "i" | "s" | "small" | "strike" | "strong" | "tt" | "u" => {
+                self.reconstruct(p);
+                self.open_formatting(p, x);
+            }
+            "nobr" => {
+                self.reconstruct(p);
+                if self.in_scope("nobr") {
+                    if !self.adopt(p, "nobr") {
+                        self.end_other("nobr");
+                    }
+                    self.reconstruct(p);
+                }
+                self.open_formatting(p, x);
+            }
+            "applet" | "marquee" | "object" => {
+                self.reconstruct(p);
+                self.open(p, name, &x.attrs);
+                self.active.push(Active::Marker);
+                self.frameset_ok = false;
+            }
+            "table" => {
+                if !p.is_quirks(self.doc) {
+                    self.close_p();
+                }
+                self.open(p, name, &x.attrs);
+                self.frameset_ok = false;
+                self.mode = Mode::InTable;
+            }
+            "area" | "br" | "embed" | "img" | "keygen" | "wbr" => {
+                self.reconstruct(p);
+                self.single(p, name, &x.attrs);
+                self.frameset_ok = false;
+            }
+            "image" => {
+                self.reconstruct(p);
+                self.single(p, "img", &x.attrs);
+                self.frameset_ok = false;
+            }
+            "input" => {
+                if self.in_select_context() {
+                    return Done;
+                }
+                if self.in_scope("select") {
+                    self.pop_to(&["select"]);
+                }
+                self.reconstruct(p);
+                self.single(p, name, &x.attrs);
+                if !x.attrs.iter().any(|a| a.0 == "type" && a.1.eq_ignore_ascii_case("hidden")) {
+                    self.frameset_ok = false;
+                }
+            }
+            "param" | "source" | "track" => {
+                self.single(p, name, &x.attrs);
+            }
+            "hr" => {
+                self.close_p();
+                if self.in_scope("select") {
+                    self.imply("");
+                }
+                self.single(p, name, &x.attrs);
+                self.frameset_ok = false;
+            }
+            "textarea" => {
+                self.open(p, name, &x.attrs);
+                self.frameset_ok = false;
+                self.raw_text(p, name, true);
+            }
+            "xmp" => {
+                self.close_p();
+                self.reconstruct(p);
+                self.frameset_ok = false;
+                self.open(p, name, &x.attrs);
+                self.raw_text(p, name, false);
+            }
+            "iframe" => {
+                self.frameset_ok = false;
+                self.open(p, name, &x.attrs);
+                self.raw_text(p, name, false);
+            }
+            "noembed" => {
+                self.open(p, name, &x.attrs);
+                self.raw_text(p, name, false);
+            }
+            "noscript" if self.scripting => {
+                self.open(p, name, &x.attrs);
+                self.raw_text(p, name, false);
+            }
+            "select" => {
+                if self.in_select_context() {
+                    return Done;
+                }
+                if self.in_scope("select") {
+                    self.pop_to(&["select"]);
+                    return Done;
+                }
+                self.reconstruct(p);
+                self.open(p, name, &x.attrs);
+                self.frameset_ok = false;
+            }
+            "option" | "optgroup" => {
+                if self.in_scope("select") {
+                    self.imply(if name == "option" { "optgroup" } else { "" });
+                } else if self.now(&["option"]) {
+                    self.stack.pop();
+                }
+                self.reconstruct(p);
+                self.open(p, name, &x.attrs);
+            }
+            "rb" | "rtc" => {
+                if self.in_scope("ruby") {
+                    self.imply("");
+                }
+                self.open(p, name, &x.attrs);
+            }
+            "rp" | "rt" => {
+                if self.in_scope("ruby") {
+                    self.imply("rtc");
+                }
+                self.open(p, name, &x.attrs);
+            }
+            "math" | "svg" => {
+                self.reconstruct(p);
+                self.open_ns(p, if name == "svg" { SVG_NS } else { MATHML_NS }, name, &x.attrs);
+                if x.self_closing {
+                    self.stack.pop();
+                }
+            }
+            "caption" | "col" | "colgroup" | "frame" | "head" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr" => {}
+            _ => {
+                self.reconstruct(p);
+                self.open(p, name, &x.attrs);
+            }
+        }
+        Done
+    }
+    fn in_template(&self) -> bool {
+        self.has("template") || self.ctx.as_ref().is_some_and(|c| c.is("template"))
+    }
+    fn in_select_context(&self) -> bool {
+        self.ctx.as_ref().is_some_and(|c| c.is("select"))
+    }
+    fn open_formatting<P: Pagina>(&mut self, p: &mut P, x: &Tag) {
+        self.open(p, &x.name, &x.attrs);
+        if let Some(o) = self.stack.last().cloned() {
+            self.remember(o, &x.attrs);
+        }
+    }
+
+    fn end_in_body<P: Pagina>(&mut self, p: &mut P, t: &Token, name: &str) -> Flow {
+        match name {
+            "template" => return self.in_head(p, t),
+            "body" | "html" => {
+                if self.in_scope("body") {
+                    self.mode = Mode::AfterBody;
+                    if name == "html" {
+                        return Again;
+                    }
+                }
+            }
+            "address" | "article" | "aside" | "blockquote" | "button" | "center" | "details" | "dialog" | "dir" | "div" | "dl" | "fieldset" | "figcaption" | "figure" | "footer" | "header" | "hgroup" | "listing" | "main" | "menu" | "nav" | "ol" | "pre" | "search" | "section" | "select" | "summary" | "ul" => {
+                if self.in_scope(name) {
+                    self.imply("");
+                    self.pop_to(&[name]);
+                }
+            }
+            "form" => {
+                if self.in_template() {
+                    if self.in_scope("form") {
+                        self.imply("");
+                        self.pop_to(&["form"]);
+                    }
+                } else if let Some(n) = self.form.take() {
+                    let i = self.stack.iter().rposition(|o| o.node == n);
+                    if let Some(i) = i.filter(|i| !self.stack[i + 1..].iter().any(Open::stops)) {
+                        let node = self.stack[i].node;
+                        self.imply("");
+                        self.stack.retain(|o| o.node != node);
+                    }
+                }
             }
             "p" => {
-                if self.in_scope(&["p"], &["button"]).is_none() {
+                if self.find(&["p"], &["button"]).is_none() {
                     self.open(p, "p", &[]);
                 }
                 self.close_p();
             }
+            "li" => {
+                if self.find(&["li"], &["ol", "ul"]).is_some() {
+                    self.imply("li");
+                    self.pop_to(&["li"]);
+                }
+            }
+            "dd" | "dt" => {
+                if self.in_scope(name) {
+                    self.imply(name);
+                    self.pop_to(&[name]);
+                }
+            }
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
-                if let Some(i) = self.in_scope(&["h1", "h2", "h3", "h4", "h5", "h6"], &[]) {
-                    self.stack.truncate(i);
+                if self.find(HEADINGS, &[]).is_some() {
+                    self.imply("");
+                    self.pop_to(HEADINGS);
                 }
             }
-            "template" => self.pop_to("template"),
-            "table" | "tbody" | "thead" | "tfoot" | "tr" | "td" | "th" | "caption" => {
-                for i in (0..self.stack.len()).rev() {
-                    let o = &self.stack[i];
-                    if o.html && o.name == name {
-                        self.stack.truncate(i);
-                        break;
-                    }
-                    if o.html && (o.name == "template" || (o.name == "table" && name != "table")) {
-                        break;
-                    }
+            "applet" | "marquee" | "object" => {
+                if self.in_scope(name) {
+                    self.imply("");
+                    self.pop_to(&[name]);
+                    self.clear_to_marker();
                 }
             }
-            "select" => self.pop_to("select"),
-            _ => {
-                if let Some(i) = self.in_scope(&[name], if name == "li" { &["ul", "ol"] } else { &[] }) {
-                    self.stack.truncate(i);
-                }
+            "br" => {
+                self.reconstruct(p);
+                self.single(p, "br", &[]);
+                self.frameset_ok = false;
+            }
+            _ if FORMATTING.contains(&name) && self.adopt(p, name) => {}
+            _ => self.end_other(name),
+        }
+        Done
+    }
+
+    /// "Any other end tag"
+    fn end_other(&mut self, name: &str) {
+        for i in (1..self.stack.len()).rev() {
+            if self.stack[i].is(name) {
+                self.imply(name);
+                self.cut(i);
+                break;
+            }
+            if self.stack[i].special() {
+                break;
             }
         }
-        None
+    }
+}
+
+/// A parser for a piece of HTML meant for the element `context`; what it reads goes into `root`.
+pub fn fragment<P: Pagina>(p: &P, text: &str, context: Node, root: Node) -> Parser {
+    let ctx = (p.namespace(context).to_string(), p.local_name(context).to_string());
+    let holds = ctx.0 == MATHML_NS && ctx.1 == "annotation-xml" && attr(p, context, "encoding").is_some_and(|v| v.eq_ignore_ascii_case("text/html") || v.eq_ignore_ascii_case("application/xhtml+xml"));
+    let mut form = Some(context);
+    while let Some(x) = form.filter(|x| !(p.kind(*x) == Some(NodeKind::Element) && p.local_name(*x) == "form" && p.namespace(*x) == HTML_NS)) {
+        form = p.parent(x);
+    }
+    let made = Parser::new(text, p.owner_document(context), Some((root, ctx))).in_form(form);
+    if holds { made.in_html_point() } else { made }
+}
+
+fn take_out<P: Pagina>(p: &mut P, n: Node) {
+    if p.parent(n).is_some() {
+        p.remove(n);
+    }
+}
+
+fn change_document<P: Pagina>(p: &mut P, n: Node, doc: Node) {
+    let mut todo = alloc::vec![n];
+    while let Some(x) = todo.pop() {
+        p.set_owner_document(x, doc);
+        let mut c = p.first_child(x);
+        while let Some(y) = c {
+            todo.push(y);
+            c = p.next_sibling(y);
+        }
     }
 }
 
@@ -1079,63 +2627,88 @@ fn svg_name(n: &str) -> String {
     SVG_NAMES.iter().find(|s| s.eq_ignore_ascii_case(n)).map_or_else(|| n.to_string(), |s| s.to_string())
 }
 
-fn foreign_attr<P: Pagina>(p: &mut P, n: Node, ns: &str, k: &str, v: &str) {
-    if k == "xmlns" {
-        return p.set_attr(n, XMLNS_NS, "", "xmlns", v);
-    }
-    if let Some((pre, local)) = k.split_once(':') {
-        let ans = match pre {
-            "xlink" => XLINK_NS,
-            "xml" => XML_NS,
-            "xmlns" => XMLNS_NS,
-            _ => "",
-        };
-        if !ans.is_empty() {
-            return p.set_attr(n, ans, pre, local, v);
-        }
-    }
-    let k = match k {
-        k if ns == SVG_NS => SVG_ATTRS.iter().find(|s| s.eq_ignore_ascii_case(k)).copied().unwrap_or(k),
-        "definitionurl" if ns == MATHML_NS => "definitionURL",
-        k => k,
-    };
-    p.set_attr(n, "", "", k, v)
-}
-
-fn merge_attrs<P: Pagina>(p: &mut P, n: Node, attrs: &[(String, String)]) {
-    for (k, v) in attrs {
-        if attr(p, n, k).is_none() {
-            p.set_attr(n, "", "", k, v);
-        }
+/// (namespace, prefix, name) of an attribute of an SVG or MathML element.
+fn foreign_attr<'a>(ns: &str, k: &'a str) -> (&'static str, &'a str, &'a str) {
+    match k {
+        "xlink:actuate" | "xlink:arcrole" | "xlink:href" | "xlink:role" | "xlink:show" | "xlink:title" | "xlink:type" => (XLINK_NS, "xlink", &k[6..]),
+        "xml:lang" | "xml:space" => (XML_NS, "xml", &k[4..]),
+        "xmlns" => (XMLNS_NS, "", k),
+        "xmlns:xlink" => (XMLNS_NS, "xmlns", "xlink"),
+        "definitionurl" if ns == MATHML_NS => ("", "", "definitionURL"),
+        _ if ns == SVG_NS => ("", "", SVG_ATTRS.iter().find(|s| s.eq_ignore_ascii_case(k)).copied().unwrap_or(k)),
+        _ => ("", "", k),
     }
 }
 
-fn doctype(t: &str) -> Token {
-    let t = t.trim_matches(is_ascii_ws);
+/// `t` = what comes after `<!doctype`; `cut` = the text ended inside it.
+fn doctype(t: &str, cut: bool) -> Token {
+    let t = t.trim_start_matches(is_ascii_ws);
     let end = t.find(is_ascii_ws).unwrap_or(t.len());
-    let name = lower(&t[..end]);
+    let mut quirks = cut || t.is_empty();
+    let name = (end > 0).then(|| lower(&t[..end]));
     let rest = t[end..].trim_start_matches(is_ascii_ws);
-    fn quoted(s: &str) -> (Option<String>, &str) {
+    /// A text in quotes: (the text, what follows, its end was there).
+    fn quoted(s: &str) -> Option<(String, &str, bool)> {
         let s = s.trim_start_matches(is_ascii_ws);
-        match s.chars().next() {
-            Some(q @ ('"' | '\'')) => {
-                let body = &s[1..];
-                let e = body.find(q).unwrap_or(body.len());
-                (Some(body[..e].to_string()), body.get(e + 1..).unwrap_or(""))
+        let q = s.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        let body = &s[1..];
+        Some(match body.find(q) {
+            Some(e) => (body[..e].to_string(), &body[e + 1..], true),
+            None => (body.to_string(), "", false),
+        })
+    }
+    let (mut public, mut system) = (None, None);
+    let word = rest.get(..6).map(lower);
+    match word.as_deref() {
+        Some("public") => match quoted(&rest[6..]) {
+            Some((x, r, whole)) => {
+                public = Some(x);
+                quirks |= !whole;
+                match quoted(r) {
+                    Some((y, _, whole)) => {
+                        system = Some(y);
+                        quirks |= !whole;
+                    }
+                    None => quirks |= !r.trim_start_matches(is_ascii_ws).is_empty(),
+                }
             }
-            _ => (None, s),
-        }
+            None => quirks = true,
+        },
+        Some("system") => match quoted(&rest[6..]) {
+            Some((x, _, whole)) => {
+                system = Some(x);
+                quirks |= !whole;
+            }
+            None => quirks = true,
+        },
+        _ => quirks |= !rest.is_empty(),
     }
-    let kw = rest.get(..6).map(lower);
-    match kw.as_deref() {
-        Some("public") => {
-            let (public, r) = quoted(&rest[6..]);
-            let (system, _) = quoted(r);
-            Token::Doctype(name, public, system)
-        }
-        Some("system") => Token::Doctype(name, None, quoted(&rest[6..]).0),
-        _ => Token::Doctype(name, None, None),
-    }
+    Token::Doctype { name, public, system, quirks }
+}
+
+/// Does this doctype put the document in quirks mode?
+fn quirky(name: &str, public: Option<&str>, system: Option<&str>) -> bool {
+    const PUBLIC: &[&str] = &[
+        "+//silmaril//dtd html pro v0r11 19970101//", "-//as//dtd html 3.0 aswedit + extensions//", "-//advasoft ltd//dtd html 3.0 aswedit + extensions//", "-//ietf//dtd html 2.0 level 1//",
+        "-//ietf//dtd html 2.0 level 2//", "-//ietf//dtd html 2.0 strict level 1//", "-//ietf//dtd html 2.0 strict level 2//", "-//ietf//dtd html 2.0 strict//", "-//ietf//dtd html 2.0//",
+        "-//ietf//dtd html 2.1e//", "-//ietf//dtd html 3.0//", "-//ietf//dtd html 3.2 final//", "-//ietf//dtd html 3.2//", "-//ietf//dtd html 3//", "-//ietf//dtd html level 0//",
+        "-//ietf//dtd html level 1//", "-//ietf//dtd html level 2//", "-//ietf//dtd html level 3//", "-//ietf//dtd html strict level 0//", "-//ietf//dtd html strict level 1//",
+        "-//ietf//dtd html strict level 2//", "-//ietf//dtd html strict level 3//", "-//ietf//dtd html strict//", "-//ietf//dtd html//", "-//metrius//dtd metrius presentational//",
+        "-//microsoft//dtd internet explorer 2.0 html strict//", "-//microsoft//dtd internet explorer 2.0 html//", "-//microsoft//dtd internet explorer 2.0 tables//",
+        "-//microsoft//dtd internet explorer 3.0 html strict//", "-//microsoft//dtd internet explorer 3.0 html//", "-//microsoft//dtd internet explorer 3.0 tables//",
+        "-//netscape comm. corp.//dtd html//", "-//netscape comm. corp.//dtd strict html//", "-//o'reilly and associates//dtd html 2.0//", "-//o'reilly and associates//dtd html extended 1.0//",
+        "-//o'reilly and associates//dtd html extended relaxed 1.0//", "-//sq//dtd html 2.0 hotmetal + extensions//", "-//softquad software//dtd hotmetal pro 6.0::19990601::extensions to html 4.0//",
+        "-//softquad//dtd hotmetal pro 4.0::19971010::extensions to html 4.0//", "-//spyglass//dtd html 2.0 extended//", "-//sun microsystems corp.//dtd hotjava html//",
+        "-//sun microsystems corp.//dtd hotjava strict html//", "-//w3c//dtd html 3 1995-03-24//", "-//w3c//dtd html 3.2 draft//", "-//w3c//dtd html 3.2 final//", "-//w3c//dtd html 3.2//",
+        "-//w3c//dtd html 3.2s draft//", "-//w3c//dtd html 4.0 frameset//", "-//w3c//dtd html 4.0 transitional//", "-//w3c//dtd html experimental 19960712//",
+        "-//w3c//dtd html experimental 970421//", "-//w3c//dtd w3 html//", "-//w3o//dtd w3 html 3.0//", "-//webtechs//dtd mozilla html 2.0//", "-//webtechs//dtd mozilla html//",
+    ];
+    let id = lower(public.unwrap_or(""));
+    name != "html"
+        || matches!(id.as_str(), "-//w3o//dtd w3 html strict 3.0//en//" | "-/w3c/dtd html 4.0 transitional/en" | "html")
+        || system.is_some_and(|s| s.eq_ignore_ascii_case("http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd"))
+        || PUBLIC.iter().any(|x| id.starts_with(x))
+        || (system.is_none_or(str::is_empty) && (id.starts_with("-//w3c//dtd html 4.01 frameset//") || id.starts_with("-//w3c//dtd html 4.01 transitional//")))
 }
 
 /// Character references (13.2.5.72–80).
@@ -1190,14 +2763,4 @@ pub fn decode_entities(s: &str, in_attr: bool) -> String {
     }
     out.push_str(rest);
     out
-}
-
-/// The raw-text element that was just closed (a script to run, maybe).
-#[derive(Default)]
-struct Closed(Option<Node>);
-
-impl Closed {
-    fn take_script(&mut self) -> Option<Node> {
-        self.0.take()
-    }
 }
