@@ -9,6 +9,7 @@
 //!   email dosare                                   the folders of the account (P6-TUF-99)
 //!   email cauta <text...>                          the messages of the folder with that text (IMAP SEARCH TEXT)
 //!   email dosar <nume> <comanda...>                any command above, in that folder instead of the usual one
+//!   email adrese [text] | adrese adauga <adresa>   the address book (P6-TUF-106): who was written to, newest first
 //! The account: /usb/email.conf (else /etc/email.conf), lines `name = value`: imap, imap_port (993), smtp,
 //! smtp_port (465), utilizator, adresa_mea, nume, adresa (connect there instead of resolving the names; the names must
 //! still match the certificates), dosar (INBOX), parola (the password file, /usb/email.parola by default: one line,
@@ -463,7 +464,131 @@ fn send_message(c: &Config, to: &str, subject: &str, text: &str, atts: &[(String
         done.push_str("; ");
         done.push_str(&note);
     }
+    // P6-TUF-106: whoever was written to goes into the address book; a book that cannot be written does not undo the letter.
+    if let Err(e) = remember(&c.me, &to) {
+        done.push_str("; agenda: ");
+        done.push_str(&e);
+    }
     Ok(done)
+}
+
+/// P6-TUF-106: the address book, one address per line (`Nume <adresa>` or just `adresa`), the last one written to first.
+/// It fills itself with each letter sent; `email adrese adauga` adds by hand; the file can be edited (nothing else is
+/// kept in it). Shared by all the accounts: the people are the same.
+pub const BOOK_FILE: &str = "email/adrese.txt";
+const BOOK_MAX: usize = 500;
+
+fn read_book() -> Vec<String> {
+    let t = read_file(&at_root(BOOK_FILE), 256 * 1024).unwrap_or_default();
+    String::from_utf8_lossy(&t).lines().map(|l| l.trim()).filter(|l| mail::addr_spec(l).is_some()).map(|l| l.to_string()).collect()
+}
+
+/// One item of a "Catre" field as the book keeps it: as written, when it reads back as exactly this one address; else bare.
+fn book_entry(item: &str, bare: &str) -> String {
+    let item = item.trim();
+    let one = mail::address_list(item);
+    if one.len() == 1 && !item.chars().any(|c| c.is_control()) && item.chars().count() <= 200 { item.to_string() } else { bare.to_string() }
+}
+
+/// Puts these at the top of the book, in this order; my own address is left out. A known address keeps the name it had
+/// when it now comes bare, and takes the new one when it comes with a name. Returns how many were not there before.
+fn remember(me: &str, items: &[String]) -> Result<usize, String> {
+    let mut book = read_book();
+    let before = book.clone();
+    let mut added = 0;
+    for item in items.iter().rev() {
+        let Some(bare) = mail::addr_spec(item) else { continue };
+        if bare.eq_ignore_ascii_case(me) {
+            continue;
+        }
+        let mut entry = book_entry(item, &bare);
+        match book.iter().position(|e| mail::addr_spec(e).is_some_and(|a| a.eq_ignore_ascii_case(&bare))) {
+            Some(i) => {
+                let old = book.remove(i);
+                if entry == bare {
+                    entry = old;
+                }
+            }
+            None => added += 1,
+        }
+        book.insert(0, entry);
+    }
+    book.truncate(BOOK_MAX);
+    if book != before {
+        replace_file(BOOK_FILE, alloc::format!("{}\n", book.join("\n")).as_bytes())?;
+    }
+    Ok(added)
+}
+
+/// Lower case without the Romanian marks, so that "s" finds "Ștefan" and "tara" finds "Țăran".
+fn fold(s: &str) -> String {
+    s.chars()
+        .flat_map(|c| c.to_lowercase())
+        .map(|c| match c {
+            'ă' | 'â' | 'á' | 'à' | 'ä' => 'a',
+            'î' | 'í' => 'i',
+            'ș' | 'ş' => 's',
+            'ț' | 'ţ' => 't',
+            'é' | 'è' | 'ë' => 'e',
+            'ó' | 'ö' => 'o',
+            'ú' | 'ü' => 'u',
+            c => c,
+        })
+        .collect()
+}
+
+/// The entries of the book for what is being typed: a word of the name or the address starts with it. `taken` = the
+/// addresses already in the field (left out). At most `max`, in the book's order (the last written to first).
+fn book_matches(book: &[String], typed: &str, taken: &[String], max: usize) -> Vec<String> {
+    let t = fold(typed.trim());
+    if t.is_empty() {
+        return Vec::new();
+    }
+    book.iter()
+        .filter(|e| {
+            let Some(bare) = mail::addr_spec(e) else { return false };
+            if taken.iter().any(|a| a.eq_ignore_ascii_case(&bare)) {
+                return false;
+            }
+            let name = e.split('<').next().unwrap_or("");
+            fold(&bare).starts_with(&t) || fold(e).starts_with(&t) || fold(name).split(|c: char| !c.is_alphanumeric()).any(|w| !w.is_empty() && w.starts_with(&t))
+        })
+        .take(max)
+        .cloned()
+        .collect()
+}
+
+/// `email adrese [text]` and `email adrese adauga <adresa...>`.
+fn book_command(args: &[&str]) -> Result<bool, String> {
+    if args.first() == Some(&"adauga") {
+        let text = args[1..].join(" ");
+        let items = mail::address_list(&text);
+        if items.is_empty() {
+            return Err("folosire: email adrese adauga <adresa>".to_string());
+        }
+        if let Some(bad) = items.iter().find(|i| mail::addr_spec(i).is_none()) {
+            return Err(format!("adresa nu e buna: {}", bad));
+        }
+        let me = config().map(|c| c.me).unwrap_or_default();
+        let n = remember(&me, &items)?;
+        println!("email: agenda: {} adrese noi, {} cunoscute ({})", n, items.len() - n, at_root(BOOK_FILE));
+        return Ok(true);
+    }
+    let book = read_book();
+    if book.is_empty() {
+        println!("email: agenda e goala ({}); se umple singura cu cei carora le scrii", at_root(BOOK_FILE));
+        return Ok(true);
+    }
+    let shown = if args.is_empty() { book.clone() } else { book_matches(&book, &args.join(" "), &[], BOOK_MAX) };
+    if args.is_empty() {
+        println!("email: agenda: {} adrese ({})", book.len(), at_root(BOOK_FILE));
+    } else {
+        println!("email: agenda: {} potriviri pentru \"{}\"", shown.len(), args.join(" "));
+    }
+    for e in &shown {
+        println!("  {}", e);
+    }
+    Ok(!shown.is_empty())
 }
 
 /// A header of the raw message, as written (a Message-ID, the raw To / Cc).
@@ -1022,7 +1147,8 @@ fn usage() {
     println!("          salveaza <nr> <fisier.eml> | trimite <catre> <subiect> <fisier-text> [atasament...] |");
     println!("          dosare | cauta <text> | dosar <nume> <comanda...> | noi | veghe [minute] |");
     println!("          sterge <nr> (in cos) | muta <nr> <dosar> | citita <nr> | necitita <nr> |");
-    println!("          redirectioneaza <nr> <catre> [fisier-text] | conturi | contul <nume> [comanda...]");
+    println!("          redirectioneaza <nr> <catre> [fisier-text] | conturi | contul <nume> [comanda...] |");
+    println!("          adrese [text] | adrese adauga <adresa>");
     println!("contul: /usb/email.conf si parola in /usb/email.parola (vezi: ajutor email)");
 }
 
@@ -1052,6 +1178,17 @@ fn main() -> i64 {
     }
     if cmd == "conturi" && args.len() == 1 {
         return list_accounts();
+    }
+    // P6-TUF-106: the address book needs no account.
+    if cmd == "adrese" {
+        return match book_command(&args[1..]) {
+            Ok(true) => 0,
+            Ok(false) => 1,
+            Err(e) => {
+                println!("email: {}", e);
+                1
+            }
+        };
     }
     // P6-TUF-105: `contul <nume> <comanda...>` = the command with another account (`email-<nume>.conf`).
     let (named, cmd, args) = if cmd == "contul" && args.len() >= 3 {

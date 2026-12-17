@@ -7,14 +7,16 @@
 //!               Ctrl+S save the attachments in <stick or disk>/primite, Ctrl+E save the message in
 //!               <stick or disk>/email/scrisoare-N.eml; Esc back)
 //!   writing     To, Subject, Attachments (paths, separated by commas), the text (Tab moves between them;
-//!               Ctrl+T send; Esc twice gives up and keeps the draft in <stick or disk>/email/ciorne)
+//!               Ctrl+T send; Esc twice gives up and keeps the draft in <stick or disk>/email/ciorne);
+//!               P6-TUF-106: while To is typed, the matching people of the address book drop down under it
+//!               (Up / Down choose, Tab or Enter take one, Esc hides them)
 //! `email <file.eml>` opens a saved message straight away, without an account (Files opens `.eml` files this way).
 //! Nothing is ever written over an existing file. The mailbox is only read (EXAMINE, BODY.PEEK), as in the terminal,
 //! except when a message is moved (P6-TUF-102: to the trash or another folder; nothing is deleted for good) and for
 //! the mark "read" (P6-TUF-103: opening a message sets it, Ctrl+U changes it).
 //! Inspiration (ideas only): the three screens of phone mail apps (list, message, compose). No code from them.
 
-use super::{Config, account_names, carried, config_named, cut, forward_subject, forward_text, raw_header, reply_all, reply_one, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, read_message, search, seen_now, send_message, set_seen, short_date, size_text, unread_text, write_new};
+use super::{Config, account_names, book_matches, read_book, carried, config_named, cut, forward_subject, forward_text, raw_header, reply_all, reply_one, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, read_message, search, seen_now, send_message, set_seen, short_date, size_text, unread_text, write_new};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -83,11 +85,14 @@ struct Draft {
     /// P6-TUF-104: the attachments of a forwarded message, sent along with the files of the field.
     carried: Vec<(String, Vec<u8>)>,
     esc_once: bool,
+    /// P6-TUF-106: the chosen row of the address book's list under "Catre", and whether Esc hid the list.
+    pick: usize,
+    hidden: bool,
 }
 
 impl Draft {
     fn new() -> Draft {
-        Draft { fields: [Vec::new(), Vec::new(), Vec::new()], lines: alloc::vec![Vec::new()], focus: 0, row: 0, col: 0, top: 0, in_reply_to: String::new(), carried: Vec::new(), esc_once: false }
+        Draft { fields: [Vec::new(), Vec::new(), Vec::new()], lines: alloc::vec![Vec::new()], focus: 0, row: 0, col: 0, top: 0, in_reply_to: String::new(), carried: Vec::new(), esc_once: false, pick: 0, hidden: false }
     }
 
     fn text(&self) -> String {
@@ -137,10 +142,35 @@ struct App {
     /// Opened on a file: Esc in the message closes the window.
     from_file: bool,
     draft: Draft,
+    /// P6-TUF-106: the address book, read when the window opens and after each letter sent.
+    book: Vec<String>,
     status: String,
     error: bool,
     win: Window,
     c: Canvas<'static>,
+}
+
+/// P6-TUF-106: the most people of the address book shown under "Catre".
+const BOOK_ROWS: usize = 5;
+
+/// Where the address being typed starts: after the last comma outside quotes and `<>` (as `mail::address_list` splits).
+fn last_item(f: &[char]) -> usize {
+    let (mut quoted, mut angle, mut esc, mut start) = (false, false, false, 0);
+    for (i, &c) in f.iter().enumerate() {
+        match c {
+            _ if esc => esc = false,
+            '\\' if quoted => esc = true,
+            '"' if !angle => quoted = !quoted,
+            '<' if !quoted => angle = true,
+            '>' if !quoted => angle = false,
+            ',' if !quoted && !angle => start = i + 1,
+            _ => {}
+        }
+    }
+    while start < f.len() && f[start] == ' ' {
+        start += 1;
+    }
+    start
 }
 
 /// The stick when it is there, else the disk.
@@ -533,6 +563,33 @@ impl App {
         self.say(format!("redirectionare: scrie destinatarul ({} atasamente din scrisoare merg si ele)", n), false);
     }
 
+    /// P6-TUF-106: the people of the address book for the address being typed in "Catre" (empty when another field
+    /// has the cursor, nothing is typed after the last comma, or Esc hid them).
+    fn suggestions(&self) -> Vec<String> {
+        let d = &self.draft;
+        if self.view != View::Write || d.focus != 0 || d.hidden {
+            return Vec::new();
+        }
+        let start = last_item(&d.fields[0]);
+        let typed: String = d.fields[0][start..].iter().collect();
+        let before: String = d.fields[0][..start].iter().collect();
+        let taken: Vec<String> = mail::address_list(&before).iter().filter_map(|i| mail::addr_spec(i)).collect();
+        book_matches(&self.book, &typed, &taken, BOOK_ROWS)
+    }
+
+    /// The chosen person takes the place of what was typed; ", " after it, for the next one.
+    fn take_suggestion(&mut self, entry: &str) {
+        let f = &mut self.draft.fields[0];
+        f.truncate(last_item(f));
+        if !f.is_empty() {
+            f.push(' ');
+        }
+        f.extend(entry.chars());
+        f.extend(", ".chars());
+        self.draft.pick = 0;
+        self.say(format!("din agenda: {}", entry), false);
+    }
+
     fn send(&mut self) {
         if let Err(e) = &self.conf {
             let e = e.clone();
@@ -561,6 +618,7 @@ impl App {
         match send_message(conf, &to, &subject, &text, &atts, &in_reply_to) {
             Ok(s) => {
                 self.say(s, false);
+                self.book = read_book();
                 self.draft = Draft::new();
                 self.view = if self.from_file { View::Read } else { View::List };
                 if !self.from_file {
@@ -730,6 +788,22 @@ impl App {
                 }
             }
             View::Write => {
+                let found = self.suggestions();
+                if !found.is_empty() {
+                    let d = &mut self.draft;
+                    let pick = d.pick.min(found.len() - 1);
+                    match k {
+                        '\u{1b}' => d.hidden = true,
+                        KEY_DOWN => d.pick = (pick + 1).min(found.len() - 1),
+                        KEY_UP => d.pick = pick.saturating_sub(1),
+                        '\t' | '\n' => self.take_suggestion(&found[pick]),
+                        _ => {
+                            self.draft.esc_once = false;
+                            self.edit(k);
+                        }
+                    }
+                    return true;
+                }
                 if k == '\u{1b}' {
                     self.give_up();
                 } else {
@@ -754,8 +828,12 @@ impl App {
                 KEY_UP if d.focus > 0 => d.focus -= 1,
                 '\u{8}' => {
                     f.pop();
+                    (d.pick, d.hidden) = (0, false);
                 }
-                c if !c.is_control() && !('\u{F700}'..='\u{F8FF}').contains(&c) && f.len() < 1000 => f.push(c),
+                c if !c.is_control() && !('\u{F700}'..='\u{F8FF}').contains(&c) && f.len() < 1000 => {
+                    f.push(c);
+                    (d.pick, d.hidden) = (0, false);
+                }
                 _ => {}
             }
             return;
@@ -908,7 +986,7 @@ impl App {
             View::Folders if self.moving.is_some() => "Sus/Jos  Enter muta scrisoarea aici  Esc renunta",
             View::Folders => "Sus/Jos  Enter deschide dosarul  Esc inapoi",
             View::Read => "Sus/Jos/Spatiu  Ctrl+R raspunde  Ctrl+A tuturor  Ctrl+G redirectioneaza  Ctrl+S atasamente  Ctrl+E .eml  Delete in cos  Ctrl+M muta  Ctrl+U necitita  Esc inapoi",
-            View::Write => "Tab camp  Ctrl+T trimite  Esc renunta (ciorna ramane)",
+            View::Write => "Tab camp  Ctrl+T trimite  Esc renunta (ciorna ramane)  La Catre: Jos / Tab din agenda",
         };
         c.text(8, BAR_Y + 3, help, SOFT, 1);
         let status: String = self.status.chars().take(150).collect();
@@ -1017,6 +1095,7 @@ impl App {
     }
 
     fn draw_write(&mut self) {
+        let found = self.suggestions();
         let d = &mut self.draft;
         if d.row < d.top {
             d.top = d.row;
@@ -1059,6 +1138,21 @@ impl App {
             c.text(14, y + 2, &shown, colour, 2);
             if i == d.row && d.focus == 3 {
                 c.fill(14 + (d.col - start) * CHAR_W, y, 2, LINE_H - 2, CURSOR);
+            }
+        }
+        // P6-TUF-106: the address book's people under "Catre", over the fields below it.
+        if !found.is_empty() {
+            let (x, y, w) = (LABEL_W, TOP + 10 + FIELD_H - 4, W - LABEL_W - 12);
+            let rh = LINE_H + 4;
+            let pick = d.pick.min(found.len() - 1);
+            c.fill(x, y, w, found.len() * rh + 4, FOCUS);
+            c.fill(x + 2, y + 2, w - 4, found.len() * rh, FIELD_BG);
+            for (i, e) in found.iter().enumerate() {
+                let ry = y + 2 + i * rh;
+                if i == pick {
+                    c.fill(x + 2, ry, w - 4, rh, SEL);
+                }
+                c.text(x + 8, ry + 4, &cut(e, (w - 16) / CHAR_W), TEXT, 2);
             }
         }
     }
@@ -1106,6 +1200,7 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
         scroll: 0,
         from_file: file.is_some(),
         draft: Draft::new(),
+        book: read_book(),
         status: String::new(),
         error: false,
         win,
