@@ -7381,15 +7381,18 @@ pub fn where_thrown(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -
 
 /// `checkpoint()`: "perform a microtask checkpoint" in the middle of the host's own script, for example between
 /// two listeners of an event. Gives back false and does nothing while the queue is already being emptied.
+#[inline(never)]
 pub fn checkpoint(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
     if vm.in_jobs {
         return Ok(Value::Bool(false));
     }
     vm.in_jobs = true;
-    let depth = vm.native_depth;
-    // Called straight from a script the host started: no native code holds values, the collector may run.
+    let (depth, base) = (vm.native_depth, vm.gc_base);
+    // Called straight from a script the host started: no native code holds values, the collector may run. (The depth is
+    // counted from here again, and so must be what the collector allows: what a job calls may hold values.)
     if depth == 2 {
         vm.native_depth = 0;
+        vm.gc_base = 0;
     }
     let mut r = Ok(Value::Bool(true));
     while let Some(job) = vm.next_job() {
@@ -7399,6 +7402,7 @@ pub fn checkpoint(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Re
         }
     }
     vm.native_depth = depth;
+    vm.gc_base = base;
     vm.in_jobs = false;
     r
 }

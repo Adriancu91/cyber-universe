@@ -669,7 +669,22 @@ impl Work<'_> {
 
     /// The content of a box: its height, and the margins that go through its top and its bottom.
     fn inside(&mut self, el: Node, s: &Style, at: (f64, f64), wide: f64, high: Option<f64>, around: &Around, open: (bool, bool)) -> (f64, f64, f64) {
+        // (A flexible box or a grid with nothing but text is laid out as a block of text.)
+        let only_text = matches!(s.display(), "flex" | "inline-flex" | "grid" | "inline-grid") && {
+            let mut c = self.t.first_child(el);
+            let mut letters = false;
+            while let Some(x) = c {
+                if self.t.kind(x) == Some(NodeKind::Element) {
+                    letters = false;
+                    break;
+                }
+                letters |= !self.t.data(x).trim().is_empty();
+                c = self.t.next_sibling(x);
+            }
+            letters
+        };
         match s.display() {
+            _ if only_text => {}
             "flex" | "inline-flex" => return (self.row(el, s, at, wide, high, around), 0.0, 0.0),
             "grid" | "inline-grid" => return (self.grid(el, s, at, wide, around), 0.0, 0.0),
             "table" | "inline-table" => return (self.table(el, s, at, wide, around), 0.0, 0.0),

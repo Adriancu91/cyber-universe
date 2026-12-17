@@ -103,7 +103,7 @@ function urlFits(list, p, self, hops = 0) {
     return hostFits(m[2], p[HOSTNAME]) && portFits(m[3], p) && (hops > 0 || pathFits(m[4] ?? '', p[PATHNAME]));
   });
 }
-const NONCE_SOURCE = /^'nonce-([A-Za-z0-9+/_-]+={0,2})'$/i, HASH_SOURCE = /^'sha(256|384|512)-([A-Za-z0-9+/_-]+={0,2})'$/i;
+const NONCE_SOURCE = /^'nonce-([A-Za-z0-9+/_-]+={0,2})'$/i, HASH_SOURCE = /^'(sha256|sha384|sha512|ed25519)-([A-Za-z0-9+/_-]+={0,2})'$/i;
 const nonceFits = (list, nonce) => { const n = asciiTrim(nonce ?? ''); return n !== '' && list.some((x) => NONCE_SOURCE.exec(x)?.[1] === n); };
 const plainBase64 = (t) => t.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
 /** The directive of policy `p` that answers for `name`: [its name, its words], or null. */
@@ -116,8 +116,8 @@ function requestFits(dir, list, name, r, p, self, hops) {
   if (script) {
     const hashes = list.map((x) => HASH_SOURCE.exec(x)).filter(Boolean);
     if (hashes.length && r.integrity) {
-      const wants = r.integrity.split(/[\t\n\f\r ]+/).map((t) => /^sha(256|384|512)-([A-Za-z0-9+/_-]+={0,2})(?:\?.*)?$/i.exec(t)).filter(Boolean);
-      if (wants.length && wants.every((w) => hashes.some((h) => h[1] === w[1] && plainBase64(h[2]) === plainBase64(w[2])))) return true;
+      const wants = r.integrity.split(/[\t\n\f\r ]+/).map((t) => /^(sha256|sha384|sha512|ed25519)-([A-Za-z0-9+/_-]+={0,2})(?:\?.*)?$/i.exec(t)).filter(Boolean);
+      if (wants.length && wants.every((w) => hashes.some((h) => lower(h[1]) === lower(w[1]) && plainBase64(h[2]) === plainBase64(w[2])))) return true;
     }
     if (keyword(list, "'strict-dynamic'")) return !r.byParser;
   }
@@ -162,7 +162,7 @@ function inlineFits(list, el, type, source, sums) {
   const all = keyword(list, "'unsafe-inline'") && hashes.length === 0 && !list.some((x) => NONCE_SOURCE.test(x)) && !(script && keyword(list, "'strict-dynamic'"));
   if (all || (type === 'script' && el && !el.byParser && keyword(list, "'strict-dynamic'"))) return true;
   if (type === 'script' || type === 'style') { const n = el ? nonceOf(el) : ''; if (n !== '' && nonceable(el) && nonceFits(list, n)) return true; } else if (!keyword(list, "'unsafe-hashes'")) return false;
-  return hashes.some((h) => (sums[h[1]] ??= sumOf(source, h[1])) === plainBase64(h[2]));
+  return hashes.some((h) => { const k = lower(h[1]); return k !== 'ed25519' && (sums[k] ??= sumOf(source, k.slice(3))) === plainBase64(h[2]); });
 }
 /** "Should element's inline behavior be blocked?" `el` = an element (state) or null. */
 function inlineStops(d, el, type, source) {
@@ -404,11 +404,13 @@ function offerReport(s, r) {
   addTimer(() => { const l = s.queue.splice(0); if (l.length) try { rApply(s.callback, s.self, [l, s.self]); } catch (e) { reportException(e); } }, 0, false, []);
 }
 /** "Generate and queue a report"; `to` = where it is sent (undefined = only the observers hear of it). */
-function newReport(type, body, to) {
+function newReport(type, body, to, again = false) {
   const d = S(document), url = reportUrl(d.url), r = brand(oCreate(Report.prototype), { type, url, body });
-  reporting.kept.push(r);
-  if (reporting.kept.length > 100) reporting.kept.shift();
-  for (const s of reporting.observers) offerReport(s, r);
+  if (!again) {
+    reporting.kept.push(r);
+    if (reporting.kept.length > 100) reporting.kept.shift();
+    for (const s of reporting.observers) offerReport(s, r);
+  }
   if (to === undefined) return;
   const was = hNow();
   let l = reporting.leaving.get(to);

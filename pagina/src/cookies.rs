@@ -250,6 +250,12 @@ impl Jar {
     pub fn clear(&mut self) {
         self.cookies.clear();
     }
+
+    /// `Clear-Site-Data: "cookies"`: all the cookies of the whole site (`a.exemplu.ro` and `b.exemplu.ro` are one).
+    pub fn clear_site(&mut self, url: &str) {
+        let Some(host) = Url::parse(url, None).and_then(|u| u.host) else { return };
+        self.cookies.retain(|c| site(&c.domain) != site(&host));
+    }
 }
 
 /// A date in an HTTP header, in milliseconds since the Unix epoch.

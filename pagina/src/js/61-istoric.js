@@ -169,7 +169,7 @@ function showKept(t, e, k) {
 function comeBack(w) {
   const all = [];
   eachInside(w, (x) => { if (!S(x).worker) all.push(x); });
-  for (const x of all) S(x).unloaded = false;
+  for (const x of all) S(x).unloaded = S(x).gone = false;
   thawWindow(w);
   for (const x of all.reverse()) {
     const s = S(x), d = s.api.document;

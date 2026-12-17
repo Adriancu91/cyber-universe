@@ -246,11 +246,11 @@ class Document extends Node {
   getElementsByName(name) { if (arguments.length < 1) few(1, arguments.length); const s = D(this), n = str(name); return cached(s, `name${n}`, () => liveList(() => hByAttr(s.id, 'name', n, true))); }
   get currentScript() { return D(this).currentScript ?? null; }
   get defaultView() { return seenAs(D(this).view); }
-  hasFocus() { return !!D(this).view; }
+  hasFocus() { return hasTheFocus(D(this)); }
   get designMode() { return D(this).design ?? 'off'; }
   set designMode(v) { const t = lower(str(v)); if (t === 'on' || t === 'off') D(this).design = t; }
-  get hidden() { return !D(this).view; }
-  get visibilityState() { return D(this).view ? 'visible' : 'hidden'; }
+  get hidden() { return visibilityOf(D(this)) === 'hidden'; }
+  get visibilityState() { return visibilityOf(D(this)); }
   get activeElement() { const s = D(this), a = s.active; return a && connected(a) ? retarget(a.self, this) : this.body ?? this.documentElement; }
   get scrollingElement() { return this.documentElement; }
   get rootElement() { const e = this.documentElement; return e !== null && S(e).ns === SVG && S(e).local === 'svg' ? e : null; }
@@ -666,7 +666,7 @@ function prepareScript(s, parser, stream) {
   const wrong = () => { addTimer(() => dispatch(s, s.self, makeEvent(Event, 'error')), 0, false, []); return false; };
   let url = baseUrl(doc);
   s.byParser = parser;
-  if (src === null && X.policed && inlineStops(doc, s, 'script', text)) return false;
+  if (src === null && ((X.policed && inlineStops(doc, s, 'script', text)) || (hAttr(s.id, 'signature') !== null && inlineUnsigned(s, text)))) return false;
   if (src !== null) {
     if (map || src === '') return wrong();
     const u = hResolve(src, url, doc.charset);
@@ -678,6 +678,8 @@ function prepareScript(s, parser, stream) {
   } else if (!module) return 'now';
   const how = async || s.forceAsync ? 'async' : !parser ? 'order' : module || hAttr(s.id, 'defer') !== null ? 'defer' : 'block';
   X.scripts.add(s);
+  // (What the attribute says later does not count.)
+  if (src !== null) s.wanted = hAttr(s.id, 'integrity') ?? '';
   if (blocksRender(s) || (parser && how === 'block')) blockRender(s, doc, parser && how === 'block');
   hScript(s.id, stream && how === 'block' ? 'async' : how, doc.id, doc.view, module, src !== null, url, src === null ? text : '', src === null ? '' : hAttr(s.id, 'integrity') ?? (module ? hExpectedHash(doc.view, url) : ''));
   return how;

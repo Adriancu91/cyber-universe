@@ -23,7 +23,7 @@ function scrolled(id) {
     X.version++;
     s.again = false;
     tell('scroll');
-    addTimer(() => { if (s.again) { step(); return; } X.scrolling.delete(key); tell('scrollend'); }, 100, false, []);
+    addTimer(() => { if (s.again) { step(); return; } X.scrolling.delete(key); if (hKind(key) === DOCUMENT || connected(S(wrap(key)))) tell('scrollend'); }, 100, false, []);
   };
   addTimer(step, 16, false, []);
 }

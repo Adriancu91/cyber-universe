@@ -1017,6 +1017,10 @@ pub(crate) fn intact(integrity: &str, body: &str) -> bool {
             "sha512" => 3,
             _ => continue,
         };
+        // (What is not base64 is not a hash.)
+        if hash.trim_end_matches('=').is_empty() || !hash.trim_end_matches('=').bytes().all(|c| c.is_ascii_alphanumeric() || b"+/-_".contains(&c)) {
+            continue;
+        }
         if rank > best.0 {
             best = (rank, Vec::new());
         }

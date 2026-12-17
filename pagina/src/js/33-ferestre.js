@@ -309,7 +309,7 @@ function autoArrived(ids) {
 function autoAllowed(d, t) { for (let x = d; x !== t;) { if (originOf(x) !== originOf(t)) return false; const f = frameOf(x); if (!f) return false; x = docState(f); } return true; }
 function flushAuto(t) {
   if (t.autofocused || !t.view || S(t.view).dead) return;
-  if (t.active || (X.focused && X.focused !== t && X.focused.active && topDocument(X.focused) === t)) { t.autofocused = true; t.auto = []; return; }
+  if (t.active) { t.autofocused = true; t.auto = []; return; }
   while (t.auto.length) {
     const s = t.auto[0], d = docState(s);
     if (!connected(s) || !d.view || S(d.view).dead) { t.auto.shift(); continue; }
@@ -329,7 +329,7 @@ function focusMayGo() {
   beforeFrame(() => addTimer(() => {
     X.fixing = false;
     const d = X.focused, a = d?.active;
-    if (!a || !connected(a) || (a.focusHere !== true && canFocus(a) && !hiddenNow(a))) return;
+    if (!a || !connected(a) || (a.focusHere !== true && canFocus(a) && !hiddenNow(a) && !maybeInert(a))) return;
     d.active = null; d.lastAt = a;
     hFocus(null, false);
   }, 4, false, []));
@@ -352,7 +352,16 @@ function isInert(s) {
   }
   return !inside;
 }
-const maybeInert = (s) => (docState(s).topLayer?.length > 0 || X.inertUsed) && isInert(s);
+/** Is there anything `inert` at all? (Looked for once after every change, until something is found.) */
+function inertThere() {
+  if (X.inertUsed) return true;
+  if (X.inertSeen === X.version) return false;
+  X.inertSeen = X.version;
+  return (X.inertUsed = X.windows.some((w) => !S(w).dead && hQuery(S(S(w).api.document).id, '[inert]', false).length > 0));
+}
+const maybeInert = (s) => (docState(s).topLayer?.length > 0 || inertThere()) && isInert(s);
+/** The frame whose page cannot be reached with the mouse, because it is inert itself: of those around `d` the one outermost; or null. */
+function inertFrame(d) { let out = null; for (let f = X.framed ? frameOf(d) : null; f && f.k === ELEMENT; f = frameOf(docState(f))) if (maybeInert(f)) out = f; return out; }
 
 /** A popover or a dialog left the page (with everything around it). */
 function openRemoved(id, doc) {

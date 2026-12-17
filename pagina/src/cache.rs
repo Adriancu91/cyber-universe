@@ -148,6 +148,17 @@ impl Cache {
         self.size = 0;
     }
 
+    /// `Clear-Site-Data: "cache"`: the answers of this origin that are kept for `partition`.
+    pub fn clear_site(&mut self, url: &str, partition: &str) {
+        let origin = |u: &str| crate::url::Url::parse(u, None).map(|u| u.origin());
+        let gone = origin(url);
+        for i in (0..self.entries.len()).rev() {
+            if self.entries[i].partition == partition && origin(&self.entries[i].url) == gone {
+                self.remove(i);
+            }
+        }
+    }
+
     /// Bytes in use.
     pub fn size(&self) -> usize {
         self.size
@@ -246,6 +257,10 @@ impl Cache {
     /// the page in place of its 304.
     pub fn came(&mut self, r: &Request, asked: &[(String, String)], answer: &Response, sent: f64, now: f64) -> Option<Response> {
         let url = without_fragment(&r.url);
+        // (An answer that empties the memory is not the first thing to be put in it.)
+        if all(&answer.headers, "clear-site-data").is_some_and(|t| t.contains("\"cache\"") || t.contains("\"*\"")) {
+            return None;
+        }
         if !matches!(r.method.as_str(), "GET" | "HEAD" | "OPTIONS" | "TRACE") {
             // Something has changed there.
             if (200..400).contains(&answer.status) {

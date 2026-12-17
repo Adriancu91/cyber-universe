@@ -38,6 +38,7 @@ const PRELUDE: &[&str] = &[
     include_str!("js/35-svg-text.js"),
     include_str!("js/36-smil.js"),
     include_str!("js/33-ferestre.js"),
+    include_str!("js/33-focus.js"),
     include_str!("js/40-documente.js"),
     include_str!("js/45-xpath.js"),
     include_str!("js/50-intervale.js"),
@@ -53,9 +54,11 @@ const PRELUDE: &[&str] = &[
     include_str!("js/88-casete.js"),
     include_str!("js/88-fonturi.js"),
     include_str!("js/89-timpi.js"),
+    include_str!("js/89-masuri.js"),
     include_str!("js/90-fereastra.js"),
     include_str!("js/92-navigare.js"),
     include_str!("js/72-socket.js"),
+    include_str!("js/73-integritate.js"),
     include_str!("js/73-sursa.js"),
     include_str!("js/74-incarcare.js"),
     include_str!("js/75-stiluri.js"),
@@ -79,6 +82,7 @@ const PRELUDE: &[&str] = &[
     include_str!("js/94-scris.js"),
     include_str!("js/94-tras.js"),
     include_str!("js/94-servicii.js"),
+    include_str!("js/94-curatare.js"),
     include_str!("js/95-intrare.js"),
     include_str!("js/96-reactii.js"),
     include_str!("js/97-lucratori.js"),
@@ -98,7 +102,7 @@ ops!(
     kind, parent, first, last, next, prev, owner, name, data, setData, ids, create, newDoc, insert, remove, adopt, attr, attrNs, attrs, setAttr,
     removeAttr, query, matches, byTag, byClass, byAttr, contains, order, text, content, shadow, parseFragment, parseDoc, children, kids, firstByAttr, named, childCount, log, now,
     url, resolve, index, on, isHtml, quirks, html, xml, validName, rects, style, viewport, scroll, setScroll, redraw, forget, loadText, rootOf, elements, hit, byTags, watch, target, urlParse, urlSet, utf8, decode, began, pageEncoding, decodePart, encodeText, encoding, percentDecode, percentBytes, hash, crypto, pack, request, cancel, requestNow, stored, store, cookies, setCookie, navigate, historyChanged, historyGo, historyOthers, random, sheet, sheetText, image, socketOpen, socketSend, socketClose, getAttr, inHtml, leaf, blobKeep, blobDrop, importRule, importHash, animated, loadsFonts, addFont, dropFont, localFont, cNew, cDrop, cReset, cEmpty, cShow, cSave, cRestore, cMatrix, cPaint, cSet, cDash, cShadow, cFilter, cPath, cFill, cStroke, cClip, cRect, cHit, cDraw, cRead, cWrite, cSnap, cPicture, cNode, cDecode, cColor, cPng, cText, gl, glNames, glNew, glWork, glExtensions, glPicture, sound, media, trace, animatedAttr, expectedHash, like, looseNodes, dropNodes, nowLoose, marks, field, focus, loadScript, database, setDatabase, dropDatabase,
-    place, pour, setText, putAttr, up, active, clone, size, custom, light, htmlShadow, write, openDoc, closeDoc, closest, tokens, script, frame, worker, stopDoc, endDoc, told, marked, topLayer, full, hitIn, textRects, scrollSize, frameShows, clip, setClip, site, openTab, tabShows, closeTab, all, got, gotHead, gotBytes, gotEnd, hold, letGo, due, showImage, referrer, headers, policed, forbidStyle, underPolicy, scriptLine, withHandlers, sheetWaits, nodesIn, hostOf, cleanRules, cleanParse, cleanPage, cleanOpen, cleanMore, cleanDrop, services,
+    place, pour, setText, putAttr, up, active, clone, size, custom, light, htmlShadow, write, openDoc, closeDoc, closest, tokens, script, frame, worker, stopDoc, endDoc, told, marked, topLayer, full, hitIn, textRects, scrollSize, frameShows, clip, setClip, site, openTab, tabShows, closeTab, all, got, gotHead, gotBytes, gotEnd, hold, letGo, due, showImage, referrer, headers, policed, forbidStyle, underPolicy, scriptLine, withHandlers, sheetWaits, nodesIn, hostOf, cleanRules, cleanParse, cleanPage, cleanOpen, cleanMore, cleanDrop, services, paintable, clearSite,
 );
 
 /// The parent of a document that is in a tab of its own.
@@ -1523,6 +1527,66 @@ impl<P: Pagina + 'static> Bridge<P> {
                 V::Undefined
             }
             // The elements of a tree (its root too) that a policy has to see: styles, nonces, `on…` attributes.
+            Op::clearSite => {
+                p.clear_site(text(a, 0), flag(a, 1), flag(a, 2).then(|| text(a, 3)));
+                V::Undefined
+            }
+            // What of a document may be something to see: node, what it is, node, … (`false`) 1 = a text with letters, 2 = a picture, 3 = a
+            // film, 4 = a canvas, 5 = a drawing (SVG), 8 = a field; (`true`) by their styles: 6 = a picture, 7 = a colour or a border.
+            Op::paintable => {
+                let styles = flag(a, 1);
+                let p = &mut self.page;
+                let (mut out, mut asked) = (Vec::new(), 0);
+                let mut x = next_in_tree(p, n, n);
+                while let Some(y) = x {
+                    x = next_in_tree(p, y, n);
+                    match p.kind(y) {
+                        Some(NodeKind::Text) if !styles => {
+                            if p.data(y).chars().any(|c| !c.is_whitespace()) {
+                                out.extend([y, 1]);
+                            }
+                        }
+                        Some(NodeKind::Element) => {
+                            let what = match p.local_name(y) {
+                                "input" | "textarea" if !attr(p, y, "type").is_some_and(|t| ["image", "hidden", "checkbox", "radio", "range", "color", "file"].iter().any(|x| t.eq_ignore_ascii_case(x))) => {
+                                    x = next_skipping(p, y, n);
+                                    8
+                                }
+                                "head" | "script" | "style" | "template" | "noscript" | "title" | "textarea" | "select" | "datalist" | "iframe" | "object" => {
+                                    x = next_skipping(p, y, n);
+                                    0
+                                }
+                                "img" | "image" => 2,
+                                "input" if attr(p, y, "type").is_some_and(|t| t.eq_ignore_ascii_case("image")) => 2,
+                                "video" => 3,
+                                "canvas" => 4,
+                                "svg" if p.first_child(y).is_some() => 5,
+                                _ => 0,
+                            };
+                            if !styles {
+                                if what != 0 {
+                                    out.extend([y, what]);
+                                }
+                                continue;
+                            }
+                            asked += 1;
+                            if asked > 2000 {
+                                break;
+                            }
+                            let mut says = |name: &str| p.computed_style(y, name).unwrap_or_default().to_ascii_lowercase();
+                            let picture = |v: &str| v.contains("url(") || v.contains("image-set(");
+                            let back = says("background-image");
+                            if picture(&back) || picture(&says("border-image-source")) || picture(&says("content")) || picture(&says("list-style-image")) {
+                                out.extend([y, 6]);
+                            } else if back.contains("gradient(") || !matches!(says("background-color").replace(' ', "").as_str(), "" | "transparent" | "rgba(0,0,0,0)") || matches!(says("border-top-style").as_str(), "solid" | "dashed" | "dotted" | "double" | "groove" | "ridge" | "inset" | "outset") {
+                                out.extend([y, 7]);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                list(out)
+            }
             Op::underPolicy => {
                 let V::List(mut l) = self.collect(n, |p, x| p.local_name(x) == "meta" || under_policy(p, x)) else { return Ok(V::Null) };
                 let p = &self.page;
@@ -2197,6 +2261,19 @@ impl<P: Pagina> Bridge<P> {
     }
 }
 
+/// What the service worker of a site did with the page asked from it (`Page::open_through`).
+#[derive(Clone, PartialEq, Debug)]
+pub enum Opened {
+    /// It has nothing to say: bring the page from the network, as always.
+    Network,
+    /// The page is at this address: begin again with it (it may be of another site).
+    Redirect(String),
+    /// This is the page; its address is the one asked for.
+    Page(Response),
+    /// It cannot be shown (why, for the log).
+    Failed(String),
+}
+
 /// A page with its scripts: one JavaScript engine over one [`Pagina`].
 pub struct Page<P: Pagina + 'static> {
     engine: Engine<Bridge<P>>,
@@ -2422,6 +2499,62 @@ impl<P: Pagina + 'static> Page<P> {
         self.settle();
     }
 
+    /// Has the site of this address a program of its own that may bring the page (a service worker that listens to `fetch`), kept at
+    /// an earlier visit? Quick: no engine is needed. Then: a `Page` over an empty tree that has this address, and `open_through`.
+    pub fn has_service(page: &mut P, url: &str) -> bool {
+        if !page.service_workers() {
+            return false;
+        }
+        let (Some(u), bare) = (Url::parse(url, None), url.split('#').next().unwrap_or("")) else { return false };
+        let kept = page.database(&u.origin(), "w/").unwrap_or_default();
+        let Some(best) = kept.iter().filter(|(k, _)| k.strip_prefix("w/").is_some_and(|scope| bare.starts_with(scope))).max_by_key(|(k, _)| k.len()) else { return false };
+        // (In its scripts, kept in the same text, every quote has a backslash before it.)
+        !best.1.windows(17).any(|w| w == b",\"handles\":false")
+    }
+
+    /// Asks the service worker for the page itself: `n` = as it came through `Pagina::navigate` (or made by the browser: an address
+    /// that the user has written has only `url` and `method`). `reload` = the user wants it fresh. `false` = there is no worker: bring
+    /// the page from the network. After it, the usual loop goes on (timers, `request`, `response`) until `opened` says something.
+    pub fn open_through(&mut self, n: &Navigation, reload: bool) -> bool {
+        self.engine.new_task();
+        let side = match n.from {
+            From::SameSite => 0.0,
+            From::OtherSiteLink => 1.0,
+            From::OtherSite => 2.0,
+            From::OtherSiteForm => 3.0,
+        };
+        let method = if n.method.is_empty() { "GET" } else { &n.method };
+        let asked = self.hook("openThrough", &[s(method), s(&n.content_type), n.body.clone().map_or(V::Null, V::Bytes), s(&n.referrer), V::Number(side), V::Bool(reload), V::Bool(n.by_user)]) == V::Bool(true);
+        self.settle();
+        asked
+    }
+
+    /// What has become of `open_through`; `None` = not known yet. Then, for `Page` and `Network`: open the text in the same tree (its
+    /// headers, encoding and type too), call `arrived`, then `load`.
+    pub fn opened(&mut self) -> Option<Opened> {
+        let mut part = |i: u8| self.hook("opened", &[V::Number(i as f64)]);
+        let text = |v: V| if let V::String(t) = v { t } else { String::new() };
+        match text(part(0)).as_str() {
+            "network" => Some(Opened::Network),
+            "redirect" => Some(Opened::Redirect(text(part(1)))),
+            "failed" => Some(Opened::Failed(text(part(1)))),
+            "page" => {
+                let status = if let V::Number(n) = part(1) { n as u16 } else { 200 };
+                let status_text = text(part(2));
+                let headers = text(part(3)).lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.to_string(), v.trim().to_string())).collect();
+                let body = if let V::Bytes(b) = part(4) { b } else { Vec::new() };
+                Some(Opened::Page(Response { status, status_text, headers, body }))
+            }
+            _ => None,
+        }
+    }
+
+    /// The page asked for with `open_through` is here: the tree has its headers now, and its parser the text.
+    pub fn arrived(&mut self) {
+        self.engine.new_task();
+        self.hook("arrived", &[]);
+    }
+
     /// The user leaves the page, but the page engine wants to keep it for Back (instead of `leave`): the page is told, then
     /// stands still until `thaw`: no timer of it is due, and answers given to it wait. False = it cannot be kept (it talks to
     /// a server or to another window, or its site does not want it, `no-store`): nothing has happened, call `leave`.
@@ -2544,6 +2677,15 @@ impl<P: Pagina + 'static> Page<P> {
     pub fn tab_closed(&mut self, tab: u32) {
         self.engine.new_task();
         self.hook("tabClosed", &[V::Number(tab as f64)]);
+        self.settle();
+    }
+
+    /// The user sees the page now, or (`false`) he does not: another tab is in front, the window is small or covered. `tab` = 0 for the
+    /// page itself, else the number of the tab that it has opened (`Pagina::open_tab`). Pages stop their films and animations;
+    /// callbacks of `requestAnimationFrame` wait until it is seen again. A new page counts as seen.
+    pub fn visible(&mut self, tab: u32, on: bool) {
+        self.engine.new_task();
+        self.hook("visible", &[V::Number(tab as f64), V::Bool(on)]);
         self.settle();
     }
 

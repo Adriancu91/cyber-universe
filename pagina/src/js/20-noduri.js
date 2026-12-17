@@ -302,7 +302,7 @@ function inserted(ids, parent) {
 }
 
 /** What had the focus went away: nothing has it now. */
-function focusGone() { const d = X.focused, a = d?.active; if (a && !connected(a)) { d.active = null; hFocus(null, false); } }
+function focusGone() { const d = focusedDoc(), a = d.active; if (a && !connected(a)) { d.active = null; hFocus(null, false); } }
 /** "Remove" a node (state) from its parent. */
 function removeNode(node, silent) {
   const { id } = node;
@@ -312,7 +312,7 @@ function removeNode(node, silent) {
     X.version++;
     const w = wrappers[p];
     if (w !== undefined) { const s = S(w); if (s.local === 'style') s.sheet = null; }
-    if (X.focused !== null) focusGone();
+    if (X.focusCount) focusGone();
     return;
   }
   const parent = hParent(id);
@@ -338,7 +338,7 @@ function removeNode(node, silent) {
     if (!silent) queueTree(S(wrap(parent)), [], [node.self], wrap(previous), wrap(next));
   }
   if (X.shadowsUsed && node.k === ELEMENT && rootState(S(wrap(parent))).host) slotsRemoved(node);
-  if (X.focused !== null) focusGone();
+  if (X.focusCount) focusGone();
   if (X.framed) framesRemoved(id);
   if (X.mediaUsed) mediaRemoved(id, S(wrap(parent)), next);
   if (X.openUsed) openRemoved(id, hOwner(parent));

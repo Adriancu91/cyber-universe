@@ -111,7 +111,7 @@ function narrowWindow(w) {
   let replaceIn, setHrefIn, setPlace;
   const known = {
     postMessage(message, options = undefined) { if (arguments.length < 1) few(1, arguments.length); return rApply(s.api.post, w, arguments); },
-    close() { s.api.close(); }, focus() {}, blur() {}, closed: () => s.api.closed(), location: () => place, length: () => childFrames(S(s.api.document)).length,
+    close() { s.api.close(); }, focus() { focusWindow(w, caller()); }, blur() {}, closed: () => s.api.closed(), location: () => place, length: () => childFrames(S(s.api.document)).length,
     window: () => s.outer ?? seen, self: () => s.outer ?? seen, frames: () => s.outer ?? seen, opener: () => { const o = s.api.opener(); return o === null ? null : other(o); }, parent: () => other(s.frame ? docState(s.frame).view ?? w : w),
     top: () => other(topOf(w)),
   };
@@ -368,7 +368,7 @@ function openFrame(token, ok, contentType, url, charset = undefined) {
   if (oldEntry !== null && s.entry !== oldEntry && s.entry.key === oldEntry.key && oldEntry.origin !== s.entry.origin) s.entry.key = undefined;
   d.activation = { entry: s.entry, from: oldEntry === s.entry ? (f.reload ? oldEntry : null) : oldEntry, type: f.reload ? 'reload' : f.entry ? 'traverse' : oldEntry !== null && !s.hist.includes(oldEntry) ? 'replace' : 'push' };
   if (local) s.entry.policies = policies;
-  if (answer) { d.status = answer.status; d.endpoints = endpointsIn(answer.headers, address); d.noStore = /(?:^|,)\s*no-store\s*(?:,|$)/i.test(headerOf(answer.headers, 'cache-control') ?? ''); } else d.endpoints = from.endpoints;
+  if (answer) { d.status = answer.status; d.endpoints = endpointsIn(answer.headers, address); d.sumRules = sumRulesIn(answer.headers); d.noStore = /(?:^|,)\s*no-store\s*(?:,|$)/i.test(headerOf(answer.headers, 'cache-control') ?? ''); } else { d.endpoints = from.endpoints; d.sumRules = from.sumRules; }
   if (policies.length) setPolicies(d, policies);
   givePermissions(s, d, answer && !local ? answer.headers : null);
   if (inherits && d.origin !== undefined && !d.origin.startsWith('null:')) d.shares = from;
@@ -405,7 +405,8 @@ function unloadWindow(w, stays = false) {
   for (const f of childFrames(S(s.api.document))) unloadWindow(f.frame, stays);
   const d = s.api.document, event = (name, type, init, target, ...over) => { if (!s.dead) dispatch(S(target), target, s.api.event(name, type, init), ...over); };
   event('PageTransitionEvent', 'pagehide', { bubbles: true, cancelable: true, persisted: stays }, w, d);
-  event('Event', 'visibilitychange', { bubbles: true }, d);
+  s.gone = true;
+  if (!tabOf(w).hidden) event('Event', 'visibilitychange', { bubbles: true }, d);
   if (!stays && permits(S(d), 'unload')) event('Event', 'unload', {}, w, d);
   s.api.sendLater?.();
 }
@@ -436,6 +437,8 @@ function newTab(from, name, linked) {
   holdWindow(t, w);
   X.tabs.push(t);
   hTabShows(id, blank.id);
+  // (The new one is in front.)
+  addTimer(() => { if (!t.gone) switchTab(t); }, 0, false, []);
   return w;
 }
 /** `window.close()`, or the user has closed it (`now`). */
@@ -451,6 +454,7 @@ function closeTab(t, now = false) {
     X.tabs = X.tabs.filter((x) => x !== t);
     for (const doc of [...t.kept?.keys() ?? []]) dropKept(t, doc);
     killWindow(t.frame);
+    if (X.focusTab === t) tabLeft(t.opener ? tabOfHolder(t.opener) : X.tab);
     t.opener = null;
     for (const k of [...X.storage.keys()]) if (k.startsWith(`session${t.tab} `)) X.storage.delete(k);
     if (!now) hCloseTab(t.tab);

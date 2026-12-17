@@ -418,8 +418,8 @@ pub trait Pagina {
     fn permission(&self, _origin: &str, _name: &str) -> u8 {
         0
     }
-    /// May sites have service workers (`navigator.serviceWorker`)? Their registrations are kept with `set_database`. Until the page
-    /// itself can be brought by one (a page opened by the user always comes from the network), it is better to say no.
+    /// May sites have service workers (`navigator.serviceWorker`)? Their registrations are kept with `set_database`. Say yes only if
+    /// the pages opened by the user are asked from them too (`Page::has_service`, `Page::open_through`).
     fn service_workers(&self) -> bool {
         false
     }
@@ -619,6 +619,10 @@ pub trait Pagina {
     }
     /// One change: `value` `None` = the key is removed, `key` `None` = everything is.
     fn set_storage(&mut self, _local: bool, _origin: &str, _key: Option<&str>, _value: Option<&str>) {}
+    /// The site of `url` wants nothing to be left of it here (`Clear-Site-Data`, when the user leaves his account): its cookies
+    /// (`cookies::Jar::clear_site`), the answers remembered for it (`cache::Cache::clear_site`; the text = `Request::partition`).
+    /// What it has kept itself (storage, databases, files) is removed through the functions below.
+    fn clear_site(&mut self, _url: &str, _cookies: bool, _cache: Option<&str>) {}
     /// What a site has kept with `indexedDB`: the entries whose name begins with `prefix`, in any order. `None` =
     /// this page engine keeps nothing (databases then last as long as the page).
     fn database(&mut self, _origin: &str, _prefix: &str) -> Option<Vec<(String, Vec<u8>)>> {

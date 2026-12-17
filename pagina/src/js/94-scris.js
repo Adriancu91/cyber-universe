@@ -6,6 +6,12 @@
 const editWord = (id) => { const v = hAttr(id, 'contenteditable'); if (v === null) return null; const t = lower(v); return t === '' || t === 'true' ? 'true' : t === 'false' ? 'false' : t === 'plaintext-only' ? t : null; };
 /** The editing host around a node (state): the outermost element that is written in together with it, or null. */
 function editHost(id) {
+  const host = hostAround(id);
+  if (host === null) return null;
+  const at = hKind(id) === ELEMENT ? id : hParent(id);
+  return at !== null && hKind(at) === ELEMENT && maybeInert(S(wrap(at))) ? null : host;
+}
+function hostAround(id) {
   let host = null;
   for (let n = id; n !== null; n = hParent(n)) {
     if (hKind(n) !== ELEMENT) continue;
