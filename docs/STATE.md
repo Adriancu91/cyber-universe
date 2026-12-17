@@ -5,10 +5,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-17 18:35 RO** — sesiune programată, fără Adrian. **P6-530**: a nouăsprezecea predare Navigator (motorul nu mai curăță memoria prea devreme; test262 rulat și de
-  noi, 48 954 / 48 974). Unită **P6-TUF-106** (agenda de adrese a e-mailului) + **P6-531**: șapte defecte, între care Tab putea trimite scrisoarea la altcineva; QEMU 10 / 10.
-  **P6-519 pasul 4**: trecerea de la bucăți la simboluri, doar SIMULARE. **CI 758 verde** (`f72ae3c`). **1.7 rulează** de la 17:03, pe `cand-739c`, până la ~22:30; pragul
-  notei, hotărât la 19:09: **1,2818**. Rândul lui, neschimbat:
+- **2026-12-17 22:35 RO** — sesiune programată, fără Adrian. Unite **P6-TUF-107 + P6-TUF-108** (ciornele și semnătura e-mailului) + **P6-532** (`89f16d37`): șapte defecte, între
+  care ciorna unui răspuns putea pleca la altcineva; QEMU 13 / 13. **P6-533**: a douăzecea predare Navigator (test262 rulat, 48 954 / 48 974). Împins cu `[skip ci]`, ca să nu
+  oprească CI 760: codul nou îl verifică rularea de noapte (02:41) și bancul TUF. **1.7, antrenarea TRECE** pe `cand-739c` (centrul, 23:02): pasul 66 480 din 72 819, oprită la
+  buget, fără blocaj; nota română pornită la 23:06, pragul **1,2818**.
+- 2026-12-17 18:35 RO — **P6-530**, unită **P6-TUF-106** + **P6-531**, **P6-519 pasul 4**; CI 758 verde. Detalii: jurnal. Rândul lui 1.7:
   `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 72819 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
 - 2026-12-17 16:35 RO — unită **P6-TUF-105** + **P6-528** (parolele conturilor noi), **P6-529**, **P6-519 pasul 3**; **proba D2 = 3.2 TRECE** pe `cand-739c`. Detalii: jurnal.
 - 2026-12-17 12:35 RO — **P6-525** (`9ed5bee`, reluarea compară semnătura punctului), **P6-TUF-104** + **P6-526**, **P6-519 pasul 2**, **P6-527**, `os-752` = GATA DE TEST. Detalii: jurnal.
@@ -63,7 +64,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** întâi a douăzecea predare Navigator (hub `3051f16f6`) și `P6-TUF-107` (ciornele din e-mail), sosite în hub la 21:12 / 20:22; apoi (1) CI pe ultimul commit de cod și rularea de noapte (roșu → întâi ele); (2) rezultatul lui 1.7; (3) Release-ul de noapte →
+  **Sesiunea următoare:** (1) CI 760 (`39e7551`) și rularea de noapte, care verifică și P6-532 / P6-533 (roșu → întâi ele); (2) nota română a lui 1.7; (3) Release-ul de noapte →
   GATA DE TEST; (4) C-202 după răspunsul centrului; (5) **P6-519 pasul 5** (opțiunea `--faza-bucati` + pachetul K = 4 de pe disc). Pe placă faza
   rămâne refuzată: 4 programe noi cer „da”. Scenariile ei: `kronos-gpu-antrenare-513-bucati`, `-bucati-fereastra`, `-bucati-capat`, `-trecere` (30–70 min fiecare).
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
