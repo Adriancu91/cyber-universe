@@ -63,6 +63,8 @@
   Test: scenariile `editor2` și `editor`.
 - P6-TUF-94 (PLAN 4.2): `editor` pentru cod — culori și pentru Python, Ctrl+B arborele proiectului, Ctrl+E căutarea în
   toate fișierele proiectului, Ctrl+D diferențele față de fișierul salvat (scrise de la zero, după ideea lui Myers). Test: `editor-cod`.
+- P6-TUF-99 (rândul 10, 5.6): `email dosare | cauta <text> | dosar <nume> ...`, în fereastră Ctrl+D / Ctrl+F; numele
+  dosarelor în UTF-7 modificat (RFC 3501). Test: scenariul `email-dosare`.
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu
   atașamente; `.eml` se deschide din Fișiere. Test: scenariul `email-fereastra` (+ `tools/after-email-fereastra.sh`).
 - P6-TUF-97 (rândul 10, 5.6): `email` — citirea căsuței poștale (IMAP) și trimiterea (SMTP), cu atașamente, doar prin

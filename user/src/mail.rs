@@ -1014,6 +1014,118 @@ pub struct Imap<C: Conn> {
     pub exists: u32,
 }
 
+/// A folder of the account.
+pub struct Folder {
+    /// The name shown (decoded from modified UTF-7), with the server's separator, e.g. `[Gmail]/Trimise`.
+    pub name: String,
+    /// The flags, as sent (`\HasNoChildren \Sent`).
+    pub flags: String,
+}
+
+/// One `* LIST (flags) "/" name` line; the name quoted, an atom, or a literal.
+fn list_line(l: &ImapLine) -> Option<Folder> {
+    let t = l.text.strip_prefix("* ")?;
+    let (kind, rest) = t.split_once(' ')?;
+    if !kind.eq_ignore_ascii_case("LIST") {
+        return None;
+    }
+    let rest = rest.strip_prefix('(')?;
+    let (flags, rest) = rest.split_once(')')?;
+    let rest = rest.trim_start();
+    // The separator: "x" or NIL.
+    let rest = if let Some(r) = rest.strip_prefix('"') {
+        let r = r.strip_prefix('\\').unwrap_or(r);
+        r.get(1..)?.strip_prefix('"')?
+    } else {
+        rest.get(3..).filter(|_| rest[..3].eq_ignore_ascii_case("NIL"))?
+    };
+    let raw = rest.trim();
+    let name = if literal_size(raw).is_some() {
+        String::from_utf8_lossy(l.literals.first()?).into_owned()
+    } else if let Some(q) = raw.strip_prefix('"') {
+        let mut s = String::new();
+        let mut esc = false;
+        for c in q.chars() {
+            match (esc, c) {
+                (false, '\\') => esc = true,
+                (false, '"') => break,
+                (_, c) => {
+                    s.push(c);
+                    esc = false;
+                }
+            }
+        }
+        s
+    } else {
+        raw.to_string()
+    };
+    if name.is_empty() {
+        return None;
+    }
+    Some(Folder { name: utf7_decode(&name), flags: flags.to_string() })
+}
+
+/// Mailbox names, modified UTF-7 (RFC 3501 5.1.3): `&` + base64 of UTF-16BE with `,` for `/`, no padding, `-`;
+/// `&-` is `&`. What does not decode is left as written.
+pub fn utf7_decode(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(p) = rest.find('&') {
+        out.push_str(&rest[..p]);
+        let after = &rest[p + 1..];
+        let Some(end) = after.find('-') else {
+            out.push_str(&rest[p..]);
+            return out;
+        };
+        let b = &after[..end];
+        if b.is_empty() {
+            out.push('&');
+        } else {
+            let bytes = b64_decode(b.replace(',', "/").as_bytes());
+            let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+            let text: String = char::decode_utf16(units.iter().copied()).map(|r| r.unwrap_or('\u{fffd}')).collect();
+            if bytes.len() % 2 != 0 || text.contains('\u{fffd}') {
+                out.push_str(&rest[p..p + 2 + end]);
+            } else {
+                out.push_str(&text);
+            }
+        }
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The other way: printable ASCII stays, `&` becomes `&-`, the rest goes in `&...-` runs.
+pub fn utf7_encode(s: &str) -> String {
+    let mut out = String::new();
+    let mut run: Vec<u16> = Vec::new();
+    let flush = |run: &mut Vec<u16>, out: &mut String| {
+        if !run.is_empty() {
+            let bytes: Vec<u8> = run.iter().flat_map(|u| u.to_be_bytes()).collect();
+            out.push('&');
+            out.push_str(b64_encode(&bytes).trim_end_matches('=').replace('/', ",").as_str());
+            out.push('-');
+            run.clear();
+        }
+    };
+    for c in s.chars() {
+        if (' '..='~').contains(&c) {
+            flush(&mut run, &mut out);
+            if c == '&' {
+                out.push_str("&-");
+            } else {
+                out.push(c);
+            }
+        } else {
+            let mut b = [0u16; 2];
+            run.extend_from_slice(c.encode_utf16(&mut b));
+        }
+    }
+    flush(&mut run, &mut out);
+    out
+}
+
 /// An IMAP string: quoted when it is plain, None when it needs a literal (line breaks, 8-bit).
 fn imap_quoted(s: &str) -> Option<String> {
     if s.bytes().all(|b| (32..127).contains(&b)) {
@@ -1104,7 +1216,7 @@ impl<C: Conn> Imap<C> {
 
     /// Selects a mailbox (read-only, EXAMINE: nothing gets marked); returns the number of messages.
     pub fn examine(&mut self, folder: &str) -> Result<u32, String> {
-        let q = imap_quoted(folder).ok_or("numele dosarului trebuie sa fie ASCII")?;
+        let q = imap_quoted(&utf7_encode(folder)).ok_or("numele dosarului nu se poate scrie")?;
         let (_, lines) = self.command(&[Ok("EXAMINE "), Ok(&q)]).map_err(|e| format!("dosarul {}: {}", folder, e.trim()))?;
         for l in &lines {
             let mut w = l.text.split(' ');
@@ -1122,8 +1234,56 @@ impl<C: Conn> Imap<C> {
         if first == 0 || last < first {
             return Ok(Vec::new());
         }
-        let range = format!("{}:{}", first, last);
-        let (_, lines) = self.command(&[Ok("FETCH "), Ok(&range), Ok(" (RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])")])?;
+        self.summaries_set(&format!("{}:{}", first, last))
+    }
+
+    /// Short looks at the messages `numbers` (sequence numbers, e.g. from `search`).
+    pub fn summaries_of(&mut self, numbers: &[u32]) -> Result<Vec<Summary>, String> {
+        if numbers.is_empty() {
+            return Ok(Vec::new());
+        }
+        let set: Vec<String> = numbers.iter().map(|n| format!("{}", n)).collect();
+        self.summaries_set(&set.join(","))
+    }
+
+    /// The folders of the account (LIST "" "*"), those that can be opened, in the server's order.
+    pub fn folders(&mut self) -> Result<Vec<Folder>, String> {
+        let (_, lines) = self.command(&[Ok("LIST \"\" \"*\"")]).map_err(|e| format!("lista dosarelor: {}", e.trim()))?;
+        let mut out = Vec::new();
+        for l in &lines {
+            if let Some(f) = list_line(l) {
+                if !f.flags.to_ascii_lowercase().contains("\\noselect") && out.len() < 1000 {
+                    out.push(f);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// The messages of the open folder whose headers or text contain `text` (SEARCH TEXT; the server compares,
+    /// without regard to case). Sequence numbers, smallest first.
+    pub fn search(&mut self, text: &str) -> Result<Vec<u32>, String> {
+        let q = imap_quoted(text);
+        let tb = text.as_bytes();
+        let pieces: [Result<&str, &[u8]>; 2] = match &q {
+            Some(q) => [Ok("SEARCH TEXT "), Ok(q)],
+            None => [Ok("SEARCH CHARSET UTF-8 TEXT "), Err(tb)],
+        };
+        let (_, lines) = self.command(&pieces).map_err(|e| format!("cautarea: {}", e.trim()))?;
+        let mut out: Vec<u32> = Vec::new();
+        for l in &lines {
+            let mut w = l.text.split_ascii_whitespace();
+            if w.next() == Some("*") && w.next().is_some_and(|k| k.eq_ignore_ascii_case("SEARCH")) {
+                out.extend(w.filter_map(|n| n.parse::<u32>().ok()).filter(|&n| n > 0));
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        Ok(out)
+    }
+
+    fn summaries_set(&mut self, range: &str) -> Result<Vec<Summary>, String> {
+        let (_, lines) = self.command(&[Ok("FETCH "), Ok(range), Ok(" (RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])")])?;
         let mut out = Vec::new();
         for l in &lines {
             let Some(number) = fetch_number(&l.text) else { continue };

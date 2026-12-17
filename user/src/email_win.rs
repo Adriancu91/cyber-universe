@@ -1,6 +1,8 @@
 //! The e-mail window (P6-TUF-98, row 10 of the TUF lab queue, plan step 5.6), on top of `mail.rs` and the account of
 //! `email.rs`. Three views, one at a time over the whole window:
-//!   the list    the newest messages (Up / Down, Enter or a click opens one; Ctrl+N write, Ctrl+L reload, Esc close)
+//!   the list    the newest messages (Up / Down, Enter or a click opens one; Ctrl+N write, Ctrl+L reload, Esc close);
+//!               P6-TUF-99: Ctrl+F search the folder (type, Enter; Esc back to the whole list), Ctrl+D the folders
+//!   the folders the folders of the account with their kind (Enter or a click opens one; Esc back)
 //!   a message   headers, the text wrapped to the window, the attachments (Up / Down / Space scroll; Ctrl+R answer,
 //!               Ctrl+S save the attachments in <stick or disk>/primite, Ctrl+E save the message in
 //!               <stick or disk>/email/scrisoare-N.eml; Esc back)
@@ -10,7 +12,7 @@
 //! Nothing is ever written over an existing file, and the mailbox is only read (EXAMINE, BODY.PEEK), as in the terminal.
 //! Inspiration (ideas only): the three screens of phone mail apps (list, message, compose). No code from them.
 
-use super::{Config, cut, fetch, imap_session, mail, read_attachments, read_file, send_message, short_date, size_text, write_new};
+use super::{Config, cut, fetch, folder_kind, folders, imap_session, mail, read_attachments, read_file, search, send_message, short_date, size_text, write_new};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -26,7 +28,8 @@ const LINE_H: usize = 22;
 const CHAR_W: usize = 12;
 const COLS: usize = (W - 24) / CHAR_W;
 const ROW_H: usize = 48;
-const LIST_ROWS: usize = (BAR_Y - TOP) / ROW_H;
+/// The search line over the list, when there is one.
+const SEARCH_H: usize = 32;
 const TEXT_ROWS: usize = (BAR_Y - TOP - 8) / LINE_H;
 /// How many of the newest messages are listed.
 const SHOWN: u32 = 50;
@@ -56,6 +59,7 @@ static mut PIXELS: [u32; W * H] = [0; W * H];
 #[derive(Clone, Copy, PartialEq)]
 enum View {
     List,
+    Folders,
     Read,
     Write,
 }
@@ -102,6 +106,11 @@ struct App {
     before: View,
     list: Vec<mail::Summary>,
     total: u32,
+    /// The search being typed (Ctrl+F), and the one the list shows (empty = the whole folder).
+    typing: Option<Vec<char>>,
+    query: String,
+    folders: Vec<mail::Folder>,
+    fsel: usize,
     sel: usize,
     top: usize,
     /// The open message: its number (0 = a file), the raw bytes, what is shown.
@@ -175,26 +184,65 @@ impl App {
             self.say(e, true);
             return;
         }
-        self.busy("Se incarca lista...");
+        self.busy(if self.query.is_empty() { "Se incarca lista..." } else { "Se cauta..." });
         let Ok(conf) = &self.conf else { return };
-        let r = imap_session(conf, |imap| {
-            let total = imap.exists;
-            let first = if total > SHOWN { total - SHOWN + 1 } else { 1 };
-            let mut l = if total == 0 { Vec::new() } else { imap.summaries(first, total)? };
-            l.reverse();
-            Ok((total, l))
-        });
+        let r = if self.query.is_empty() {
+            imap_session(conf, |imap| {
+                let total = imap.exists;
+                let first = if total > SHOWN { total - SHOWN + 1 } else { 1 };
+                let mut l = if total == 0 { Vec::new() } else { imap.summaries(first, total)? };
+                l.reverse();
+                Ok((total as usize, l))
+            })
+        } else {
+            search(conf, &self.query, SHOWN as usize)
+        };
         match r {
             Ok((total, l)) => {
-                let folder = self.conf.as_ref().map(|c| c.folder.clone()).unwrap_or_default();
-                self.total = total;
+                let folder = self.conf.as_ref().map(|c| mail::utf7_decode(&c.folder)).unwrap_or_default();
+                self.total = total as u32;
                 self.list = l;
                 self.sel = 0;
                 self.top = 0;
-                self.say(format!("{} scrisori in {}", total, folder), false);
+                if self.query.is_empty() {
+                    self.say(format!("{} scrisori in {}", total, folder), false);
+                } else {
+                    let q = self.query.clone();
+                    self.say(format!("{} scrisori cu \"{}\" in {}", total, q, folder), false);
+                }
             }
             Err(e) => self.say(e, true),
         }
+    }
+
+    fn load_folders(&mut self) {
+        if self.conf.is_err() {
+            return self.load_list(); // says why
+        }
+        self.busy("Se incarca dosarele...");
+        let Ok(conf) = &self.conf else { return };
+        match folders(conf) {
+            Ok(f) => {
+                let current = conf.folder.clone();
+                self.fsel = f.iter().position(|d| d.name == current).unwrap_or(0);
+                self.folders = f;
+                self.view = View::Folders;
+                let n = self.folders.len();
+                self.say(format!("{} dosare", n), false);
+            }
+            Err(e) => self.say(e, true),
+        }
+    }
+
+    fn open_folder(&mut self) {
+        let Some(name) = self.folders.get(self.fsel).map(|f| f.name.clone()) else { return };
+        if let Ok(c) = &mut self.conf {
+            c.folder = name;
+        }
+        self.query.clear();
+        self.typing = None;
+        self.view = View::List;
+        self.load_list();
     }
 
     fn show(&mut self, raw: Vec<u8>) {
@@ -407,7 +455,8 @@ impl App {
     /// The buttons of the bar of each view: (label, the Ctrl letter it stands for; 'b' = back).
     fn buttons(&self) -> &'static [(&'static str, char)] {
         match self.view {
-            View::List => &[("Scrie", 'n'), ("Reincarca", 'l')],
+            View::List => &[("Dosare", 'd'), ("Cauta", 'f'), ("Scrie", 'n'), ("Reincarca", 'l')],
+            View::Folders => &[("Inapoi", 'b')],
             View::Read => &[("Inapoi", 'b'), ("Raspunde", 'r'), ("Atasamente", 's'), ("Salveaza", 'e')],
             View::Write => &[("Renunta", 'b'), ("Trimite", 't')],
         }
@@ -434,6 +483,9 @@ impl App {
         match (self.view, k) {
             (_, 'n') => self.write_new_draft(),
             (View::List, 'l') => self.load_list(),
+            (View::List, 'd') => self.load_folders(),
+            (View::List, 'f') => self.typing = Some(self.query.chars().collect()),
+            (View::Folders, 'b') => self.view = View::List,
             (View::Read, 'r') => self.answer(),
             (View::Read, 's') => self.save_attachments(),
             (View::Read, 'e') => self.save_message(),
@@ -453,6 +505,33 @@ impl App {
     /// Returns false when the window should close.
     fn key(&mut self, k: char) -> bool {
         match self.view {
+            View::List if self.typing.is_some() => {
+                let t = self.typing.as_mut().unwrap_or_else(|| unreachable!());
+                match k {
+                    '\u{1b}' => self.typing = None,
+                    '\n' => {
+                        self.query = t.iter().collect::<String>().trim().to_string();
+                        self.typing = None;
+                        self.load_list();
+                    }
+                    '\u{8}' => {
+                        t.pop();
+                    }
+                    c if !c.is_control() && !('\u{F700}'..='\u{F8FF}').contains(&c) && t.len() < 200 => t.push(c),
+                    _ => {}
+                }
+            }
+            View::List if k == '\u{1b}' && !self.query.is_empty() => {
+                self.query.clear();
+                self.load_list();
+            }
+            View::Folders => match k {
+                '\u{1b}' => self.view = View::List,
+                KEY_UP if self.fsel > 0 => self.fsel -= 1,
+                KEY_DOWN if self.fsel + 1 < self.folders.len() => self.fsel += 1,
+                '\n' => self.open_folder(),
+                _ => {}
+            },
             View::List => match k {
                 '\u{1b}' => return false,
                 KEY_UP if self.sel > 0 => self.sel -= 1,
@@ -579,8 +658,15 @@ impl App {
             return true;
         }
         match self.view {
-            View::List if y < BAR_Y => {
-                let i = self.top + (y - TOP) / ROW_H;
+            View::Folders if y < BAR_Y => {
+                let i = (y - TOP) / (2 * LINE_H);
+                if i < self.folders.len() {
+                    self.fsel = i;
+                    self.open_folder();
+                }
+            }
+            View::List if y < BAR_Y && y >= self.list_top() => {
+                let i = self.top + (y - self.list_top()) / ROW_H;
                 if i < self.list.len() {
                     self.sel = i;
                     self.open_selected();
@@ -613,9 +699,10 @@ impl App {
         c.fill(0, 0, W, TOP, HEAD_BG);
         let title = match self.view {
             View::List => match &self.conf {
-                Ok(conf) => format!("E-mail  {}", cut(if conf.me.is_empty() { &conf.user } else { &conf.me }, 34)),
+                Ok(conf) => cut(&format!("{}  {}", mail::utf7_decode(&conf.folder), if conf.me.is_empty() { &conf.user } else { &conf.me }), 38),
                 Err(_) => "E-mail".to_string(),
             },
+            View::Folders => "Dosarele".to_string(),
             View::Read => cut(self.msg.as_ref().map_or("", |m| &m.subject), 40),
             View::Write => "Scrisoare noua".to_string(),
         };
@@ -626,13 +713,17 @@ impl App {
         }
         match self.view {
             View::List => self.draw_list(),
+            View::Folders => self.draw_folders(),
             View::Read => self.draw_message(),
             View::Write => self.draw_write(),
         }
         let c = &mut self.c;
         c.fill(0, BAR_Y, W, H - BAR_Y, BAR);
         let help = match self.view {
-            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+L reincarca  Esc inchide",
+            View::List if self.typing.is_some() => "Scrie ce cauti, apoi Enter  (Esc renunta)",
+            View::List if !self.query.is_empty() => "Enter deschide  Ctrl+F alta cautare  Esc toata lista  Ctrl+D dosare",
+            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+D dosare  Ctrl+L reincarca  Esc inchide",
+            View::Folders => "Sus/Jos  Enter deschide dosarul  Esc inapoi",
             View::Read => "Sus/Jos/Spatiu  Ctrl+R raspunde  Ctrl+S atasamente  Ctrl+E .eml  Esc inapoi",
             View::Write => "Tab camp  Ctrl+T trimite  Esc renunta (ciorna ramane)",
         };
@@ -642,25 +733,61 @@ impl App {
         self.win.present_all(&self.c);
     }
 
+    /// Where the rows of the list start: under the search line when there is one.
+    fn list_top(&self) -> usize {
+        if self.typing.is_some() || !self.query.is_empty() { TOP + SEARCH_H } else { TOP }
+    }
+
+    fn draw_folders(&mut self) {
+        let c = &mut self.c;
+        for (i, f) in self.folders.iter().enumerate().take((BAR_Y - TOP) / (2 * LINE_H)) {
+            let y = TOP + i * 2 * LINE_H;
+            if i == self.fsel {
+                c.fill(0, y, W, 2 * LINE_H - 1, SEL);
+            }
+            let w = c.text(12, y + 12, &cut(&f.name, 60), TEXT, 2);
+            let k = folder_kind(&f.flags);
+            if !k.is_empty() {
+                c.text(12 + w + 16, y + 17, &format!("({})", k), SOFT, 1);
+            }
+            c.fill(0, y + 2 * LINE_H - 1, W, 1, LINE);
+        }
+    }
+
     fn draw_list(&mut self) {
+        let top_y = self.list_top();
+        let rows = (BAR_Y - top_y) / ROW_H;
         if self.sel < self.top {
             self.top = self.sel;
         }
-        if self.sel >= self.top + LIST_ROWS {
-            self.top = self.sel + 1 - LIST_ROWS;
+        if self.sel >= self.top + rows {
+            self.top = self.sel + 1 - rows;
         }
         let c = &mut self.c;
+        if top_y > TOP {
+            c.fill(0, TOP, W, SEARCH_H, BAR);
+            let w = c.text(12, TOP + 8, "Cauta:", SOFT, 2);
+            let shown: String = match &self.typing {
+                Some(t) => t.iter().collect(),
+                None => self.query.clone(),
+            };
+            let w2 = c.text(12 + w + 12, TOP + 8, &cut(&shown, 60), TEXT, 2);
+            if self.typing.is_some() {
+                c.fill(12 + w + 12 + w2, TOP + 6, 2, 20, CURSOR);
+            }
+        }
         if self.list.is_empty() {
             let msg = match &self.conf {
                 Err(_) => "Nu am gasit contul: puneti /usb/email.conf si /usb/email.parola (ajutor email).",
                 Ok(_) if self.error => "Lista nu s-a incarcat (motivul e jos). Ctrl+L incearca din nou.",
+                Ok(_) if !self.query.is_empty() => "Nicio scrisoare cu acest text.",
                 Ok(_) => "Nicio scrisoare.",
             };
-            c.text(12, TOP + 20, msg, SOFT, 1);
+            c.text(12, top_y + 20, msg, SOFT, 1);
             return;
         }
-        for (i, s) in self.list.iter().enumerate().skip(self.top).take(LIST_ROWS) {
-            let y = TOP + (i - self.top) * ROW_H;
+        for (i, s) in self.list.iter().enumerate().skip(self.top).take(rows) {
+            let y = top_y + (i - self.top) * ROW_H;
             if i == self.sel {
                 c.fill(0, y, W, ROW_H - 1, SEL);
             }
@@ -747,6 +874,10 @@ pub fn run(file: Option<&str>) -> i64 {
         before: View::List,
         list: Vec::new(),
         total: 0,
+        typing: None,
+        query: String::new(),
+        folders: Vec::new(),
+        fsel: 0,
         sel: 0,
         top: 0,
         number: 0,

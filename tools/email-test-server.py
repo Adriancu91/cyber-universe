@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test mail server for the `email` QEMU scenario (P6-TUF-97): IMAP on 127.0.0.1:18453 and SMTP on 127.0.0.1:18454,
+r"""Test mail server for the `email` QEMU scenario (P6-TUF-97): IMAP on 127.0.0.1:18453 and SMTP on 127.0.0.1:18454,
 both TLS 1.3 from the first byte (as ports 993 / 465), certificate for test.cyber.local (tls/tests/data); the guest
 reaches them as 10.0.2.2. `--plain` = the same without TLS (host tests of user/src/mail.rs).
 
@@ -7,6 +7,9 @@ The account is invented for the test: user `proba@cyber.local`, password `parola
 `NO` / 535). The mailbox starts with 3 messages (plain text; UTF-8 with an HTML alternative; a PNG attachment with a
 UTF-8 file name + a Latin-2 text). Only what /bin/email sends is understood (LOGIN, EXAMINE / SELECT, FETCH with
 RFC822.SIZE + BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)] or BODY.PEEK[], LOGOUT); anything else gets BAD.
+P6-TUF-99: LIST "" "*" (INBOX, `Arhivă` as `Arhiv&AQM-` with \Archive and 2 messages, an empty `Trimise` with \Sent,
+and `[Cyber]` with \Noselect) and SEARCH [CHARSET UTF-8] TEXT <string> (a quoted string or a literal), which looks
+for the text in the decoded headers and texts, without regard to case.
 SMTP checks what a real server would: AUTH PLAIN first, the envelope, then the message itself with Python's email
 parser (Date, From, To, Subject, Message-ID, MIME-Version present, no defects, lines <= 998 octets, CRLF only, the
 attachments decodable). A good message is put at the end of the mailbox, so IMAP shows it next; a bad one gets 554 and
@@ -70,6 +73,50 @@ def mailbox():
 
 BOX = mailbox()
 LOCK = threading.Lock()
+
+
+def archive():
+    a1 = EmailMessage()
+    a1["From"] = "Contabilitate <contabil@exemplu.ro>"
+    a1["To"] = USER
+    a1["Subject"] = "Contract vechi"
+    a1["Date"] = "Mon, 14 Dec 2026 09:00:00 +0200"
+    a1["Message-ID"] = "<a1@exemplu.ro>"
+    a1.set_content("Contractul din 2025, pentru arhivă.\n")
+    a2 = EmailMessage()
+    a2["From"] = "birou@exemplu.ro"
+    a2["To"] = USER
+    a2["Subject"] = "Plata facturii"
+    a2["Date"] = "Tue, 15 Dec 2026 09:00:00 +0200"
+    a2["Message-ID"] = "<a2@exemplu.ro>"
+    a2.set_content("Am primit plata pentru FACTURĂ nr. 7. Mulțumim!\n")
+    return [bytes(m).replace(b"\r\n", b"\n").replace(b"\n", b"\r\n") for m in (a1, a2)]
+
+
+# Name on the wire (modified UTF-7) -> (flags, messages). INBOX is BOX itself (SMTP adds to it).
+FOLDERS = {"INBOX": ("\\HasNoChildren", None), "Arhiv&AQM-": ("\\HasNoChildren \\Archive", archive()),
+           "Trimise": ("\\HasNoChildren \\Sent", []), "[Cyber]": ("\\Noselect \\HasChildren", None)}
+
+
+def folder_box(name):
+    if name.upper() == "INBOX":
+        with LOCK:
+            return list(BOX)
+    f = FOLDERS.get(name)
+    return None if f is None or "Noselect" in f[0] else f[1]
+
+
+def searchable(raw):
+    """The decoded headers and texts of a message, casefolded, for SEARCH TEXT."""
+    m = email.message_from_bytes(raw, policy=email.policy.default)
+    parts = [str(m.get(h, "")) for h in ("From", "To", "Cc", "Subject")]
+    for p in m.walk():
+        if p.get_content_maintype() == "text":
+            try:
+                parts.append(p.get_content())
+            except Exception:
+                pass
+    return "\n".join(parts).casefold()
 
 
 class Conn:
@@ -159,20 +206,43 @@ def imap(c):
                 c.send(f"{t} NO [AUTHENTICATIONFAILED] utilizator sau parola gresita\r\n")
         elif cmd in ("SELECT", "EXAMINE") and auth:
             a = imap_args(c, rest)
-            if a and a[0].upper() == b"INBOX":
-                sel = True
-                with LOCK:
-                    n = len(BOX)
+            name = a[0].decode() if a else ""
+            box = folder_box(name) if a else None
+            if box is not None:
+                sel = name
+                n = len(box)
                 c.send(f"* {n} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen)\r\n* OK [UIDVALIDITY 7] ok\r\n")
                 c.send(f"{t} OK [{'READ-ONLY' if cmd == 'EXAMINE' else 'READ-WRITE'}] {cmd} gata\r\n")
-                log(f"IMAP {cmd} INBOX ({n} scrisori)")
+                log(f"IMAP {cmd} {name} ({n} scrisori)")
             else:
+                log(f"IMAP {cmd} {name}: nu exista")
                 c.send(f"{t} NO nu exista dosarul\r\n")
+        elif cmd == "LIST" and auth:
+            a = imap_args(c, rest)
+            if a != [b"", b"*"]:
+                c.send(f"{t} BAD LIST: doar \"\" \"*\"\r\n")
+                continue
+            for name, (flags, _) in FOLDERS.items():
+                c.send(f'* LIST ({flags}) "/" "{name}"\r\n')
+            c.send(f"{t} OK LIST gata\r\n")
+            log(f"IMAP LIST ({len(FOLDERS)} dosare)")
+        elif cmd == "SEARCH" and sel:
+            a = imap_args(c, rest)
+            if len(a) == 4 and a[0].upper() == b"CHARSET" and a[1].upper() == b"UTF-8" and a[2].upper() == b"TEXT":
+                text = a[3].decode("utf-8")
+            elif len(a) == 2 and a[0].upper() == b"TEXT":
+                text = a[1].decode("ascii")
+            else:
+                c.send(f"{t} BAD SEARCH: doar [CHARSET UTF-8] TEXT <text>\r\n")
+                continue
+            box = folder_box(sel)
+            found = [i + 1 for i, m in enumerate(box) if text.casefold() in searchable(m)]
+            c.send(f"* SEARCH{''.join(' ' + str(i) for i in found)}\r\n{t} OK SEARCH gata\r\n")
+            log(f"IMAP SEARCH {text!r} in {sel}: {found}")
         elif cmd == "FETCH" and sel:
             s, _, items = rest.decode().partition(" ")
-            with LOCK:
-                box = list(BOX)
-            nums = [i for i in seqset(s, len(box)) if 1 <= i <= len(box)]
+            box = folder_box(sel)
+            nums = sorted({i for part in s.split(",") for i in seqset(part, len(box)) if 1 <= i <= len(box)})
             if items == "(RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])":
                 for i in nums:
                     m = box[i - 1]
