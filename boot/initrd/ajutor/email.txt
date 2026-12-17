@@ -25,6 +25,8 @@ Din terminal:
   email muta <nr> <dosar>          muta scrisoarea in alt dosar, de ex.: email muta 3 Arhivă
   email necitita <nr>              pune la loc semnul "necitita" (email citita <nr> il scoate)
   email redirectioneaza <nr> <catre> [fisier-text]   trimite scrisoarea altcuiva, cu atasamentele ei
+  email conturi                    conturile puse pe stick
+  email contul <nume> <comanda>    o comanda cu alt cont, de ex.: email contul birou lista
 In fereastra: Delete = in Cos, Ctrl+M = muta (alegi dosarul, Enter), pe scrisoarea deschisa sau cea aleasa din lista.
 Scrisorile necitite au un punct albastru si scris ingrosat (in terminal: * inaintea numarului). Cand deschizi o
 scrisoare, devine citita si pe server (o vezi citita si pe telefon); Ctrl+U o face iar necitita, sau citita.
@@ -38,6 +40,9 @@ Dupa trimitere, o copie a scrisorii ramane in dosarul de trimise al contului (ce
 Scrisorile noi: cu "verifica = 10" in cont, OS-ul se uita singur la 10 minute (de la pornire) si pune vestea
 pe bara de jos ("E-mail: scrisoare noua de la ..."); un clic pe ea deschide e-mailul. Vestea pleaca si cand
 deschizi lista scrisorilor. Fara "verifica", nu se uita singur.
+Mai multe conturi: fiecare cont in plus e alt fisier, /usb/email-<nume>.conf (nume cu litere mici, cifre si -), cu
+parola in /usb/email-<nume>.parola. In fereastra, Ctrl+K trece la contul urmator. Veghea se uita la toate conturile
+care au "verifica"; vestea de pe bara spune contul, de ex. "(birou) scrisoare noua de la ...".
 Parola sta in /usb/email.parola (un singur rand). La Gmail, Outlook si Yahoo trebuie o "parola de aplicatie",
 facuta din contul tau de pe site; parola obisnuita nu merge.
 Ce nu face: golirea Cosului (se face pe site-ul contului; nimic nu se pierde din OS); porturile fara criptare de la
