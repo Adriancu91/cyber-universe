@@ -20,11 +20,15 @@ Din terminal:
   email dosare                     dosarele contului (Trimise, Arhiva, ...)
   email cauta <text>               scrisorile care au textul (in antete sau in text; mari / mici nu conteaza)
   email dosar <nume> <comanda>     o comanda de mai sus in alt dosar, de ex.: email dosar Arhivă lista
+  email noi                        ce a venit in INBOX de la ultima privire; vestea apare pe bara de jos
 Contul se scrie pe stick, in /usb/email.conf, cate un rand "nume = valoare":
   imap = imap.gmail.com         smtp = smtp.gmail.com
   utilizator = eu@gmail.com     nume = Numele Meu
 Dupa trimitere, o copie a scrisorii ramane in dosarul de trimise al contului (cel marcat de server; altul cu
 "trimise = <dosar>", niciuna cu "trimise = nu"). La Gmail si Outlook copia o face serverul singur.
+Scrisorile noi: cu "verifica = 10" in cont, OS-ul se uita singur la 10 minute (de la pornire) si pune vestea
+pe bara de jos ("E-mail: scrisoare noua de la ..."); un clic pe ea deschide e-mailul. Vestea pleaca si cand
+deschizi lista scrisorilor. Fara "verifica", nu se uita singur.
 Parola sta in /usb/email.parola (un singur rand). La Gmail, Outlook si Yahoo trebuie o "parola de aplicatie",
 facuta din contul tau de pe site; parola obisnuita nu merge.
 Ce nu face (inca): porturile fara criptare de la inceput (143 / 587); stergerea scrisorilor. Scrisorile nu se marcheaza citite.

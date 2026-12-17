@@ -139,6 +139,7 @@ test-diapozitive = ["qemu-test"] # P6-TUF-96: PowerPoint presentations (.pptx) s
 test-email = ["qemu-test"] # P6-TUF-97: e-mail over IMAP + SMTP with TLS, against tools/email-test-server.py
 test-email-fereastra = ["qemu-test"] # P6-TUF-98: the e-mail window, against the same server
 test-email-dosare = ["qemu-test"] # P6-TUF-99: e-mail folders and search, against the same server
+test-email-noi = ["qemu-test"] # P6-TUF-101: the new mail, its notice on the bar and the watch
 test-foto = ["qemu-test"] # P6-TUF-59: the image editor
 test-agenda = ["qemu-test"] # P6-TUF-60: agenda and contacts
 test-inregistrare = ["qemu-test"] # P6-TUF-61: sound recording

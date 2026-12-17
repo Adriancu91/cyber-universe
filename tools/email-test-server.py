@@ -12,6 +12,7 @@ P6-TUF-99: LIST "" "*" (INBOX, `Arhivă` as `Arhiv&AQM-` with \Archive and 2 mes
 for the text in the decoded headers and texts, without regard to case.
 APPEND <folder> (\Seen) <literal> (the copy of a sent message, P6-TUF-100): the message gets the same checks as SMTP
 and goes at the end of the folder.
+P6-TUF-101: EXAMINE also says UIDNEXT (UID = position, nothing is deleted); SEARCH UID <n>:* (the new mail).
 SMTP checks what a real server would: AUTH PLAIN first, the envelope, then the message itself with Python's email
 parser (Date, From, To, Subject, Message-ID, MIME-Version present, no defects, lines <= 998 octets, CRLF only, the
 attachments decodable). A good message is put at the end of the mailbox, so IMAP shows it next; a bad one gets 554 and
@@ -221,7 +222,7 @@ def imap(c):
             if box is not None:
                 sel = name
                 n = len(box)
-                c.send(f"* {n} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen)\r\n* OK [UIDVALIDITY 7] ok\r\n")
+                c.send(f"* {n} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen)\r\n* OK [UIDVALIDITY 7] ok\r\n* OK [UIDNEXT {n + 1}] ok\r\n")
                 c.send(f"{t} OK [{'READ-ONLY' if cmd == 'EXAMINE' else 'READ-WRITE'}] {cmd} gata\r\n")
                 log(f"IMAP {cmd} {name} ({n} scrisori)")
             else:
@@ -264,6 +265,14 @@ def imap(c):
                 c.send(f"{t} OK APPEND gata\r\n")
         elif cmd == "SEARCH" and sel:
             a = imap_args(c, rest)
+            if len(a) == 2 and a[0].upper() == b"UID":
+                # P6-TUF-101: UIDs are the positions (nothing is deleted); `n:*` holds the last one too (RFC 3501 6.4.8).
+                box = folder_box(sel)
+                lo = int(a[1].split(b":")[0])
+                found = sorted(set([i for i in range(1, len(box) + 1) if i >= lo] + ([len(box)] if box else [])))
+                c.send(f"* SEARCH{''.join(' ' + str(i) for i in found)}\r\n{t} OK SEARCH gata\r\n")
+                log(f"IMAP SEARCH UID {a[1].decode()} in {sel}: {found}")
+                continue
             if len(a) == 4 and a[0].upper() == b"CHARSET" and a[1].upper() == b"UTF-8" and a[2].upper() == b"TEXT":
                 text = a[3].decode("utf-8")
             elif len(a) == 2 and a[0].upper() == b"TEXT":

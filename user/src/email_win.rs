@@ -12,7 +12,7 @@
 //! Nothing is ever written over an existing file, and the mailbox is only read (EXAMINE, BODY.PEEK), as in the terminal.
 //! Inspiration (ideas only): the three screens of phone mail apps (list, message, compose). No code from them.
 
-use super::{Config, cut, fetch, folder_kind, folders, imap_session, mail, read_attachments, read_file, search, send_message, short_date, size_text, write_new};
+use super::{Config, cut, fetch, folder_kind, folders, imap_session, mail, read_attachments, read_file, search, seen_now, send_message, short_date, size_text, write_new};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -133,11 +133,11 @@ struct App {
 }
 
 /// The stick when it is there, else the disk.
-fn root() -> &'static str {
+pub fn root() -> &'static str {
     if cyber_user::fs_space("/usb").is_ok() { "/usb" } else { "/disk" }
 }
 
-fn ensure_dir(dir: &str) -> Result<(), String> {
+pub fn ensure_dir(dir: &str) -> Result<(), String> {
     if cyber_user::stat(dir) == cyber_user::E_NOT_FOUND {
         let r = cyber_user::create(dir, true);
         if r < 0 {
@@ -193,6 +193,7 @@ impl App {
         let r = if self.query.is_empty() {
             imap_session(conf, |imap| {
                 let total = imap.exists;
+                seen_now(conf, imap);
                 let first = if total > SHOWN { total - SHOWN + 1 } else { 1 };
                 let mut l = if total == 0 { Vec::new() } else { imap.summaries(first, total)? };
                 l.reverse();

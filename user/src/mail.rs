@@ -1012,6 +1012,10 @@ pub struct Imap<C: Conn> {
     tag: u32,
     /// Messages in the selected mailbox.
     pub exists: u32,
+    /// The UID the next new message of the selected mailbox will get, and the mailbox's UIDVALIDITY (RFC 3501 2.3.1.1);
+    /// 0 when the server did not say.
+    pub uid_next: u32,
+    pub uid_validity: u32,
 }
 
 /// A folder of the account.
@@ -1147,7 +1151,7 @@ impl<C: Conn> Imap<C> {
         if !g.starts_with("* OK") && !g.starts_with("* PREAUTH") {
             return Err(format!("nu pare un server IMAP: {}", g.chars().take(80).collect::<String>()));
         }
-        Ok(Imap { r, tag: 0, exists: 0 })
+        Ok(Imap { r, tag: 0, exists: 0, uid_next: 0, uid_validity: 0 })
     }
 
     /// Sends a command made of pieces: plain text, or strings that go as literals (waiting for "+").
@@ -1234,11 +1238,19 @@ impl<C: Conn> Imap<C> {
     pub fn examine(&mut self, folder: &str) -> Result<u32, String> {
         let q = imap_quoted(&utf7_encode(folder)).ok_or("numele dosarului nu se poate scrie")?;
         let (_, lines) = self.command(&[Ok("EXAMINE "), Ok(&q)]).map_err(|e| format!("dosarul {}: {}", folder, e.trim()))?;
+        (self.uid_next, self.uid_validity) = (0, 0);
         for l in &lines {
             let mut w = l.text.split(' ');
             if let (Some("*"), Some(n), Some(k)) = (w.next(), w.next(), w.next()) {
                 if k.eq_ignore_ascii_case("EXISTS") {
                     self.exists = n.parse().unwrap_or(0);
+                }
+            }
+            // `* OK [UIDNEXT 4392] ...`, `* OK [UIDVALIDITY 3857529045] ...`
+            let up = l.text.to_ascii_uppercase();
+            for (key, slot) in [("[UIDNEXT ", &mut self.uid_next), ("[UIDVALIDITY ", &mut self.uid_validity)] {
+                if let Some(p) = up.find(key) {
+                    *slot = up[p + key.len()..].split(|c: char| !c.is_ascii_digit()).next().and_then(|d| d.parse().ok()).unwrap_or(0);
                 }
             }
         }
@@ -1305,6 +1317,23 @@ impl<C: Conn> Imap<C> {
         self.command(&[Ok("APPEND "), Ok(&q), Ok(" (\\Seen) "), Err(message)])
             .map(|_| ())
             .map_err(|e| format!("copia in {}: {}", folder, e.trim()))
+    }
+
+    /// The messages of the open folder with a UID of at least `uid` (SEARCH UID uid:*), as sequence numbers. Note: `*`
+    /// is the last message, so with no message that new the last one comes back; the caller checks UIDNEXT first.
+    pub fn search_from_uid(&mut self, uid: u32) -> Result<Vec<u32>, String> {
+        let q = format!("SEARCH UID {}:*", uid.max(1));
+        let (_, lines) = self.command(&[Ok(&q)]).map_err(|e| format!("cautarea celor noi: {}", e.trim()))?;
+        let mut out: Vec<u32> = Vec::new();
+        for l in &lines {
+            let mut w = l.text.split_ascii_whitespace();
+            if w.next() == Some("*") && w.next().is_some_and(|k| k.eq_ignore_ascii_case("SEARCH")) {
+                out.extend(w.filter_map(|n| n.parse::<u32>().ok()).filter(|&n| n > 0));
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        Ok(out)
     }
 
     fn summaries_set(&mut self, range: &str) -> Result<Vec<Summary>, String> {

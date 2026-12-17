@@ -47,6 +47,8 @@ struct Config {
     folder: String,
     /// `trimise = <folder>` / `trimise = nu`; unset = the folder the server marks \Sent.
     sent: Option<String>,
+    /// `verifica = N`: every N minutes `email veghe` looks for new mail (0 = it does not run).
+    check_minutes: u32,
     password_file: String,
     file: &'static str,
 }
@@ -107,6 +109,7 @@ fn config() -> Result<Config, String> {
         address: None,
         folder: "INBOX".to_string(),
         sent: None,
+        check_minutes: 0,
         password_file: "/usb/email.parola".to_string(),
         file: "/usb/email.conf",
     };
@@ -137,6 +140,9 @@ fn config() -> Result<Config, String> {
             "nume" => c.name = v,
             "adresa" => c.address = Some(v),
             "dosar" => c.folder = mail::utf7_decode(&v), // either form: `Arhivă`, or as the server writes it (`Arhiv&AQM-`)
+            "verifica" => {
+                c.check_minutes = v.trim_end_matches("minute").trim().parse().ok().filter(|m| (1..=1440).contains(m)).ok_or(format!("{}: verifica = minute, intre 1 si 1440", c.file))?
+            }
             "trimise" => c.sent = Some(mail::utf7_decode(&v)),
             "parola" => c.password_file = v,
             _ => println!("email: {}: nume necunoscut: {}", c.file, k),
@@ -233,6 +239,7 @@ fn list(c: &Config, n: u32) -> Result<(), String> {
     imap_session(c, |imap| {
         let total = imap.exists;
         println!("email: {} scrisori in {}", total, c.folder);
+        seen_now(c, imap);
         let first = if total > n { total - n + 1 } else { 1 };
         for s in imap.summaries(first, total)?.iter().rev() {
             println!("{:>5}  {}  {}  --  {}  ({})", s.number, short_date(&s.date), cut(&s.from, 40), cut(&s.subject, 60), size_text(s.size));
@@ -449,10 +456,157 @@ fn print_search(c: &Config, text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// P6-TUF-101: the new mail. What was last seen in INBOX (`noi.stare`) and the notice for the desktop's bar
+/// (`veste.txt`: the text, then "AAAA-LL-ZZ HH:MM"), both in <stick or disk>/email/.
+const SEEN_FILE: &str = "email/noi.stare";
+pub const NOTICE_FILE: &str = "email/veste.txt";
+
+fn at_root(name: &str) -> String {
+    format!("{}/{}", win::root(), name)
+}
+
+/// Replaces a small file of ours (write_new refuses to write over one).
+fn replace_file(name: &str, data: &[u8]) -> Result<(), String> {
+    win::ensure_dir(&at_root("email"))?;
+    let path = at_root(name);
+    let _ = cyber_user::remove(&path);
+    write_new(&path, data)
+}
+
+/// The last look at INBOX for this account: (UIDVALIDITY, UIDNEXT, messages).
+fn read_seen(c: &Config) -> Option<(u32, u32, u32)> {
+    let t = read_file(&at_root(SEEN_FILE), 4096).ok()?;
+    let t = core::str::from_utf8(&t).ok()?;
+    let mut w = t.split_ascii_whitespace();
+    if w.next()? != c.user {
+        return None;
+    }
+    let mut n = || w.next().and_then(|x| x.parse::<u32>().ok());
+    Some((n()?, n()?, n()?))
+}
+
+fn write_seen<C: mail::Conn>(c: &Config, imap: &mail::Imap<C>) {
+    let line = format!("{} {} {} {}\n", c.user, imap.uid_validity, imap.uid_next, imap.exists);
+    if let Err(e) = replace_file(SEEN_FILE, line.as_bytes()) {
+        println!("email: {}", e);
+    }
+}
+
+/// INBOX was shown now (the list, in the terminal or the window): what came so far is no longer new, the bar's
+/// notice goes.
+pub fn seen_now<C: mail::Conn>(c: &Config, imap: &mail::Imap<C>) {
+    if c.folder.eq_ignore_ascii_case("INBOX") {
+        write_seen(c, imap);
+        let _ = cyber_user::remove(&at_root(NOTICE_FILE));
+    }
+}
+
+/// The new messages of INBOX since the last look: None the first time (it only notes where INBOX is); else how many
+/// and the newest 20 (oldest first). The look is noted either way.
+fn check_new(c: &Config) -> Result<Option<(usize, Vec<mail::Summary>)>, String> {
+    imap_login(c, |imap| {
+        imap.examine("INBOX")?;
+        let r = match read_seen(c) {
+            Some((validity, next, exists)) if validity == imap.uid_validity => {
+                if next != 0 && imap.uid_next != 0 {
+                    // UIDs only grow: an unchanged UIDNEXT = nothing came (and the `*` of a search is not asked).
+                    if imap.uid_next == next {
+                        Some((0, Vec::new()))
+                    } else {
+                        let found = imap.search_from_uid(next)?;
+                        let last = &found[found.len().saturating_sub(20)..];
+                        Some((found.len(), imap.summaries_of(last)?))
+                    }
+                } else if imap.exists > exists {
+                    // A server that gives no UIDNEXT: only the count.
+                    let first = exists.max(imap.exists.saturating_sub(20)) + 1;
+                    Some(((imap.exists - exists) as usize, imap.summaries(first, imap.exists)?))
+                } else {
+                    Some((0, Vec::new()))
+                }
+            }
+            _ => None,
+        };
+        write_seen(c, imap);
+        Ok(r)
+    })
+}
+
+/// "Ana Pop <ana@exemplu.ro>" -> "Ana Pop"; an address alone stays.
+fn sender_name(from: &str) -> String {
+    let name = from.split('<').next().unwrap_or("").trim().trim_matches('"').trim();
+    if name.is_empty() { from.trim().trim_matches(|c| c == '<' || c == '>').to_string() } else { name.to_string() }
+}
+
+/// The text of the bar's notice for `count` new messages, `newest` the last one.
+fn notice_text(count: usize, newest: &mail::Summary) -> String {
+    let subject = if newest.subject.trim().is_empty() { "(fara subiect)" } else { newest.subject.trim() };
+    let t = if count == 1 {
+        format!("scrisoare noua de la {}: {}", sender_name(&newest.from), subject)
+    } else {
+        format!("{} scrisori noi, ultima de la {}: {}", count, sender_name(&newest.from), subject)
+    };
+    cut(&t, 90)
+}
+
+/// The local "AAAA-LL-ZZ HH:MM" (the zone from the settings).
+fn local_stamp() -> String {
+    let Some(t) = cyber_user::time() else { return String::new() };
+    let mut buf = [0u8; 4096];
+    let zone = cyber_user::settings::display_zone(cyber_user::settings::read(&mut buf));
+    let mins = (t.hour as i32 * 60 + t.minute as i32 + zone * 60).rem_euclid(24 * 60);
+    format!("{:04}-{:02}-{:02} {:02}:{:02}", t.year, t.month, t.day, mins / 60, mins % 60)
+}
+
+/// One look for new mail; prints what it found and puts the notice on the bar. Some(count) = how many are new.
+fn new_mail(c: &Config) -> Result<Option<usize>, String> {
+    let Some((count, l)) = check_new(c)? else {
+        println!("email: noi: prima verificare a casutei; de acum spun doar ce vine nou");
+        return Ok(None);
+    };
+    if count == 0 {
+        println!("email: nicio scrisoare noua");
+        return Ok(Some(0));
+    }
+    println!("email: {} scrisori noi in INBOX", count);
+    for s in l.iter().rev() {
+        println!("{:>5}  {}  {}  --  {}", s.number, short_date(&s.date), cut(&s.from, 40), cut(&s.subject, 60));
+    }
+    if let Some(newest) = l.last() {
+        let text = notice_text(count, newest);
+        replace_file(NOTICE_FILE, format!("{}\n{}\n", text, local_stamp()).as_bytes())?;
+        println!("email: vestea e pe bara: {}", text);
+    }
+    Ok(Some(count))
+}
+
+/// `email veghe [minute]`: a look for new mail now and then every N minutes (from `verifica` in the account), while
+/// the computer runs. The desktop starts it at boot when there is an account; with no `verifica` it ends at once.
+/// A network or server error is said once, and the next round tries again.
+fn watch(c: &Config, minutes: Option<u32>) -> Result<(), String> {
+    let m = minutes.unwrap_or(c.check_minutes);
+    if m == 0 {
+        return Ok(());
+    }
+    println!("email: veghe: la fiecare {} minute", m);
+    let mut last_error = String::new();
+    loop {
+        match new_mail(c) {
+            Ok(_) => last_error.clear(),
+            Err(e) if e != last_error => {
+                println!("email: veghe: {} (incerc iar peste {} minute)", e, m);
+                last_error = e;
+            }
+            Err(_) => {}
+        }
+        cyber_user::sleep_ms(m as u64 * 60 * 1000);
+    }
+}
+
 fn usage() {
     println!("folosire: email cont | lista [n] | citeste <nr|fisier.eml> | atasamente <nr> <dosar> |");
     println!("          salveaza <nr> <fisier.eml> | trimite <catre> <subiect> <fisier-text> [atasament...] |");
-    println!("          dosare | cauta <text> | dosar <nume> <comanda...>");
+    println!("          dosare | cauta <text> | dosar <nume> <comanda...> | noi | veghe [minute]");
     println!("contul: /usb/email.conf si parola in /usb/email.parola (vezi: ajutor email)");
 }
 
@@ -521,6 +675,9 @@ fn main() -> i64 {
         }),
         ("trimite", n) if n >= 4 => send(&c, args[1], args[2], args[3], &args[4..]).map(|_| true),
         ("dosare", 1) => print_folders(&c).map(|_| true),
+        ("noi", 1) => new_mail(&c).map(|_| true),
+        ("veghe", 1) => watch(&c, None).map(|_| true),
+        ("veghe", 2) => number(args[1]).and_then(|m| watch(&c, Some(m.clamp(1, 1440)))).map(|_| true),
         ("cauta", n) if n >= 2 => print_search(&c, &args[1..].join(" ")).map(|_| true),
         _ => {
             usage();
