@@ -67,7 +67,7 @@ function attrDone(el, ns, local, old, value) {
 }
 /** Attributes that something else depends on; the others are only kept. */
 const MATTERS = { __proto__: null };
-for (const k of ['slot', 'name', 'selected', 'src', 'srcdoc', 'srcset', 'href', 'rel', 'async', 'open', 'type', 'popover', 'popovertarget', 'commandfor', 'inert', 'nonce', 'blocking', 'media', 'width', 'height', 'data', 'classid', 'checked', 'value', 'multiple', 'min', 'max', 'step', 'alpha', 'colorspace', 'size', 'required', 'pattern', 'readonly', 'tabindex', 'contenteditable', 'hidden', 'autofocus', 'poster', 'as', 'crossorigin', 'imagesrcset', 'imagesizes']) MATTERS[k] = 1;
+for (const k of ['loading', 'slot', 'name', 'selected', 'src', 'srcdoc', 'srcset', 'href', 'rel', 'async', 'open', 'type', 'popover', 'popovertarget', 'commandfor', 'inert', 'nonce', 'blocking', 'media', 'width', 'height', 'data', 'classid', 'checked', 'value', 'multiple', 'min', 'max', 'step', 'alpha', 'colorspace', 'size', 'required', 'pattern', 'readonly', 'tabindex', 'contenteditable', 'hidden', 'autofocus', 'poster', 'as', 'crossorigin', 'imagesrcset', 'imagesizes']) MATTERS[k] = 1;
 // (Only for form-associated custom elements; only for `style` objects.)
 for (const k of ['disabled', 'form', 'id']) MATTERS[k] = 2;
 MATTERS.style = 3;
@@ -622,6 +622,7 @@ function checkSlots(root) {
 }
 function childrenChanged(parent, removed) {
   if (X.animates) smilRemoved();
+  if (parent.local === 'picture' && ALL && parent.k === ELEMENT) picturesChanged(parent.id);
   if (parent.k === ELEMENT && (!removed || parent.local === 'style')) elementChildrenChanged(parent);
   if (!X.shadowsUsed) return;
   if (parent.shadow) checkSlots(S(parent.shadow));
@@ -646,34 +647,10 @@ function cssName(k) {
   if (n === undefined) { n = makeCssName(k); if (cssNames.size < 1000) cssNames.set(k, n); }
   return n;
 }
-const makeCssName = (k) => (k.startsWith('--') ? k : lower(k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`).replace(/^(webkit|moz|ms)-/, '-$1-')).replace(/^css-float$/, 'float'));
-function styleMap(s) {
-  if (s.map) return s.map;
-  const map = new Map(), t = (s.el ? (s.el.attrStopped ? '' : hAttr(s.el.id, 'style')) : s.text) ?? '';
-  let depth = 0, quote = '', start = 0;
-  const add = (decl) => {
-    const i = decl.indexOf(':');
-    if (i <= 0) return;
-    const raw = decl.slice(0, i).trim(), k = raw.startsWith('--') ? raw : lower(raw);
-    let v = decl.slice(i + 1).trim(), important = false;
-    const m = /\s*!\s*important$/i.exec(v);
-    if (m) { important = true; v = v.slice(0, m.index); }
-    if (v !== '' && /^-{0,2}[a-z_][\w-]*$/i.test(k)) { map.delete(k); map.set(k, [v, important]); }
-  };
-  for (let i = 0; i < t.length; i++) {
-    const c = t[i];
-    if (quote) { if (c === '\\') i++; else if (c === quote) quote = ''; } else if (c === '"' || c === "'") quote = c;
-    else if (c === '(') depth++; else if (c === ')') depth--;
-    else if (c === ';' && depth <= 0) { add(t.slice(start, i)); start = i + 1; }
-  }
-  add(t.slice(start));
-  return (s.map = map);
-}
-function styleText(s) {
-  let out = '';
-  styleMap(s).forEach((v, k) => { out += `${out === '' ? '' : ' '}${k}: ${v[0]}${v[1] ? ' !important' : ''};`; });
-  return out;
-}
+const makeCssName = (k) => (k.startsWith('--') ? k : cssNameOf(k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`).replace(/^(webkit|moz|ms)-/, '-$1-').replace(/^css-float$/, 'float')));
+/** The declarations of a style. `s.descriptors`: those of `@font-face` and the like. */
+const styleMap = (s) => (s.map ??= readDeclarations((s.el ? (s.el.attrStopped ? '' : hAttr(s.el.id, 'style')) : s.text) ?? '', s.descriptors));
+const styleText = (s) => declarationText(styleMap(s));
 function writeStyle(s) {
   const t = styleText(s);
   if (!s.el) { s.text = t; s.changed?.(); return; }
@@ -683,52 +660,94 @@ function writeStyle(s) {
 class CSSStyleDeclaration {
   constructor() { illegal(); }
   get cssText() { const s = S(this); return s.computed ? '' : styleText(s); }
-  set cssText(v) { const s = S(this); if (s.computed) fail('NoModificationAllowedError'); s.map = null; const t = str(v); if (s.el) { if (s.el.attrStopped) styleChanged(Object.assign(s.el, { styleWriting: true }), t); s.el.styleWriting = true; hSetAttr(s.el.id, '', '', 'style', t); s.el.styleWriting = false; } else s.text = t; writeStyle(s); }
-  get length() { const s = S(this); return s.computed ? 0 : styleMap(s).size; }
-  item(i) { if (arguments.length < 1) few(1, arguments.length); const s = S(this); return s.computed ? '' : [...styleMap(s).keys()][i >>> 0] ?? ''; }
-  getPropertyValue(name) { if (arguments.length < 1) few(1, arguments.length); return styleValue(S(this), cssLower(str(name))); }
-  getPropertyPriority(name) { if (arguments.length < 1) few(1, arguments.length); const s = S(this); return !s.computed && styleMap(s).get(cssLower(str(name)))?.[1] ? 'important' : ''; }
+  set cssText(v) {
+    const s = S(this);
+    if (s.computed) fail('NoModificationAllowedError');
+    const t = str(v);
+    s.map = readDeclarations(t, s.descriptors);
+    if (s.el?.attrStopped) { s.el.styleWriting = true; try { styleChanged(s.el, t); } finally { s.el.styleWriting = false; } }
+    writeStyle(s);
+  }
+  get length() { const s = S(this); return s.computed ? computedNames(s).length : styleMap(s).size; }
+  item(i) { if (arguments.length < 1) few(1, arguments.length); return styleNames(S(this))[i >>> 0] ?? ''; }
+  getPropertyValue(name) { if (arguments.length < 1) few(1, arguments.length); return styleValue(S(this), cssNameOf(str(name))); }
+  getPropertyPriority(name) { if (arguments.length < 1) few(1, arguments.length); const s = S(this), k = cssNameOf(str(name)); if (s.computed) return ''; const m = styleMap(s), l = m.has(k) ? [m.get(k)] : (SHORTHANDS.get(k)?.parts ?? [k]).map((p) => m.get(p)); return l.every((e) => e?.[1]) ? 'important' : ''; }
   setProperty(name, value, priority = '') {
     if (arguments.length < 2) few(2, arguments.length);
-    setStyle(S(this), cssLower(str(name)), strNullEmpty(value), lower(strNullEmpty(priority)));
+    setStyle(S(this), cssNameOf(str(name)), strNullEmpty(value), lower(strNullEmpty(priority)));
   }
-  removeProperty(name) { if (arguments.length < 1) few(1, arguments.length); const s = S(this), k = cssLower(str(name)), old = styleValue(s, k); if (s.computed) fail('NoModificationAllowedError'); if (styleMap(s).delete(k)) writeStyle(s); return old; }
-  get parentRule() { S(this); return null; }
+  removeProperty(name) { if (arguments.length < 1) few(1, arguments.length); const s = S(this), k = cssNameOf(str(name)), old = styleValue(s, k); if (s.computed) fail('NoModificationAllowedError'); if (undeclare(styleMap(s), k)) writeStyle(s); return old; }
+  get parentRule() { return S(this).rule ?? null; }
 }
+const styleNames = (s) => (s.computed ? computedNames(s) : [...styleMap(s).keys()]);
+/** The names of a computed style: our longhands, then the properties that the page made up. */
+const computedNames = (s) => (s.pseudo !== '' && connected(s.computed) ? COMPUTED_NAMES : []);
 function setStyle(s, k, value, p) {
   if (s.computed) fail('NoModificationAllowedError');
-  const v = value.trim();
-  if (v === '') { if (styleMap(s).delete(k)) writeStyle(s); return; }
+  let v = value.trim();
+  if (v === '' && value !== '' && k.startsWith('--')) v = ' ';
+  if (v === '') { if (undeclare(styleMap(s), k)) writeStyle(s); return; }
   if (p !== '' && p !== 'important') return;
-  if (/[;{}]/.test(v) && /[;{}]/.test(v.replace(/"[^"]*"|'[^']*'|\([^)]*\)/g, ''))) return;
-  styleMap(s).set(k, [v, p === 'important']);
-  writeStyle(s);
+  if (s.descriptors && !KNOWN_CSS.has(k) && DESCRIPTORS.has(k)) { const x = anyValue(k, v); if (x !== null) { styleMap(s).set(k, [x, false]); writeStyle(s); } return; }
+  if (declare(styleMap(s), k, v, p === 'important')) writeStyle(s);
 }
-const cssLower = (n) => (n.startsWith('--') ? n : lower(n));
-const styleValue = (s, k) => (s.computed ? s.computed.animated?.(s.computed, k).get(k) ?? s.computed.smilCss?.get(k) ?? (s.computed.smil?.has(k) ? shapeStyle(s.computed, k) : null) ?? hStyle(s.computed.id, k) ?? (s.computed.ns === SVG ? shapeStyle(s.computed, k) : null) ?? '' : styleMap(s).get(k)?.[0] ?? '');
+const styleValue = (s, k) => (s.computed ? (s.pseudo === null ? computedValue(s.computed, k) : pseudoValue(s, k)) : declaredValue(styleMap(s), k));
+/** A pseudo-element as it is asked for: `::before`, null = that of the element itself, '' = there is no such thing. */
+function pseudoName(t) {
+  if (t === null || t === undefined) return null;
+  const p = str(t).trim();
+  if (!p.startsWith(':')) return null;
+  const m = /^::?(before|after|first-line|first-letter)$/i.exec(p);
+  if (m !== null) return `::${lower(m[1])}`;
+  return /^::(?:marker|backdrop|selection|placeholder|file-selector-button|target-text|spelling-error|grammar-error|checkmark|picker-icon|details-content|cue|scroll-marker(?:-group)?|-webkit-[a-z-]+|search-text|view-transition|picker\(\s*select\s*\)|highlight\(\s*-?-?[a-z_][\w-]*\s*\)|view-transition-(?:group|image-pair|old|new)\(\s*(?:\*|-?-?[a-z_][\w-]*)\s*\))$/i.test(p) ? lower(p).replace(/\s+/g, '') : '';
+}
+/** The value for a pseudo-element; the page engine says it, or there is none. */
+function pseudoValue(s, k) {
+  if (s.pseudo === '') return '';
+  const ask = (p) => hPseudoStyle(s.computed.id, s.pseudo, p), v = ask(k);
+  if (v !== null) return v;
+  const x = SHORTHANDS.get(k);
+  if (x === undefined) return k === 'content' && /^::(?:before|after)$/.test(s.pseudo) ? 'none' : '';
+  const l = x.parts.map((p) => ask(p) ?? '');
+  return l.includes('') ? '' : x.write(l);
+}
+function computedValue(el, k) {
+  const v = el.animated?.(el, k).get(k) ?? el.smilCss?.get(k) ?? (el.smil?.has(k) ? shapeStyle(el, k) : null) ?? hStyle(el.id, k) ?? (el.ns === SVG ? shapeStyle(el, k) : null);
+  if (v !== null && v !== undefined) return v;
+  // A shorthand is put together from its longhands.
+  const s = SHORTHANDS.get(k);
+  if (s === undefined) return '';
+  const l = s.parts.map((p) => hStyle(el.id, p) ?? INITIAL.get(p) ?? '');
+  return l.includes('') ? '' : s.write(l);
+}
 idl(CSSStyleDeclaration);
+oDefine(CSSStyleDeclaration.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
 const styleHandler = {
   get(t, k, r) {
     if (typeof k !== 'string' || k in t) return rGet(t, k, r);
-    if (!cssNames.has(k) && /^\d+$/.test(k)) return [...styleMap(S(t)).keys()][k];
-    return cssNames.has(k) || /^[a-z-][\w-]*$/i.test(k) ? styleValue(S(t), cssName(k)) : undefined;
+    const n = cssKeys.get(k) ?? cssKey(k);
+    return n !== '' ? styleValue(S(t), n) : /^\d+$/.test(k) ? styleNames(S(t))[k] : undefined;
   },
   set(t, k, v, r) {
-    if (typeof k !== 'string' || k in t) return rSet(t, k, v, r);
-    setStyle(S(t), cssName(k), strNullEmpty(v), '');
+    const n = typeof k === 'string' ? cssKeys.get(k) ?? cssKey(k) : '';
+    if (n === '' || k in t) return rSet(t, k, v, r);
+    setStyle(S(t), n, strNullEmpty(v), '');
     return true;
   },
-  has(t, k) { return k in t || (typeof k === 'string' && /^[a-z][a-zA-Z]*$/.test(k) && KNOWN_CSS.has(cssName(k))); },
+  has(t, k) { return k in t || (typeof k === 'string' && (/^\d+$/.test(k) ? +k < styleNames(S(t)).length : (cssKeys.get(k) ?? cssKey(k)) !== '')); },
+  ownKeys(t) { return [...styleNames(S(t)).map((_, i) => `${i}`), ...rOwnKeys(t)]; },
+  getOwnPropertyDescriptor(t, k) { const n = typeof k === 'string' && /^\d+$/.test(k) ? styleNames(S(t))[k] : undefined; return n === undefined ? oGetDesc(t, k) : { value: n, writable: false, enumerable: true, configurable: true }; },
 };
-const KNOWN_CSS = new Set(('align-content align-items align-self animation animation-delay animation-duration animation-name appearance aspect-ratio background background-color background-image ' +
-  'background-position background-repeat background-size border border-bottom border-color border-collapse border-left border-radius border-right border-style border-top border-width bottom ' +
-  'box-shadow box-sizing clear clip clip-path color column-gap columns content cursor direction display filter flex flex-basis flex-direction flex-flow flex-grow flex-shrink flex-wrap float font ' +
-  'font-family font-size font-style font-weight gap grid grid-area grid-column grid-row grid-template height inset justify-content justify-items left letter-spacing line-height list-style margin ' +
-  'margin-bottom margin-left margin-right margin-top max-height max-width min-height min-width object-fit opacity order outline overflow overflow-x overflow-y padding padding-bottom padding-left ' +
-  'padding-right padding-top pointer-events position resize right row-gap scroll-behavior table-layout text-align text-decoration text-indent text-overflow text-shadow text-transform top transform ' +
-  'transform-origin transition transition-delay transition-duration transition-property unicode-bidi user-select vertical-align visibility white-space width will-change word-break word-spacing word-wrap z-index zoom').split(' '));
+const cssKeys = new Map();
+/** The property that a script names so (`marginTop`, `margin-top`, `webkitTransform`), '' = none. */
+function cssKey(k) {
+  let n = cssName(k);
+  if (k.startsWith('--') || !/^[a-zA-Z-][\w-]*$/.test(k) || /^[A-Z](?!ebkit|oz)/.test(k) || (k.includes('-') && /[A-Z]/.test(k)) || !(KNOWN_CSS.has(n) || DESCRIPTORS.has(n))) n = '';
+  if (cssKeys.size < 2000) cssKeys.set(k, n);
+  return n;
+}
 function styleObject(state) {
-  const t = brand(oCreate(CSSStyleDeclaration.prototype), state);
+  const t = brand(oCreate((state.C ?? CSSStyleDeclaration).prototype), state);
   return brand(new Proxy(t, styleHandler), state);
 }
 
@@ -1165,9 +1184,11 @@ member(G.HTMLIFrameElement, { get sandbox() { return tokenList(E(this), 'sandbox
 member(G.HTMLObjectElement, { get contentDocument() { return contentDocument(E(this)); }, get contentWindow() { return contentWindow(E(this)); }, getSVGDocument() { return contentDocument(E(this)); } });
 member(G.HTMLEmbedElement, { getSVGDocument() { return contentDocument(E(this)); } });
 member(G.HTMLFrameElement, { get contentDocument() { return contentDocument(E(this)); }, get contentWindow() { return contentWindow(E(this)); } });
+/** What an attribute says about a side of an image that is not shown; undefined = nothing. */
+const sideSaid = (s, k) => { const n = parseInt(hAttr(s.id, k) ?? '', 10); return n >= 0 ? n : undefined; };
 member(G.HTMLImageElement, {
-  get width() { const s = E(this), r = hRects(s.id); return r.length ? Math.round(r[2]) : (parseInt(hAttr(s.id, 'width'), 10) || s.image?.w) ?? 0; }, set width(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'width', `${n > MOST ? 0 : n}`); },
-  get height() { const s = E(this), r = hRects(s.id); return r.length ? Math.round(r[3]) : (parseInt(hAttr(s.id, 'height'), 10) || s.image?.h) ?? 0; }, set height(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'height', `${n > MOST ? 0 : n}`); },
+  get width() { const s = E(this), r = hRects(s.id); return r.length ? Math.round(r[2]) : sideSaid(s, 'width') ?? natural(s, 'w'); }, set width(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'width', `${n > MOST ? 0 : n}`); },
+  get height() { const s = E(this), r = hRects(s.id); return r.length ? Math.round(r[3]) : sideSaid(s, 'height') ?? natural(s, 'h'); }, set height(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'height', `${n > MOST ? 0 : n}`); },
 });
 member(G.HTMLTableElement, {
   get rows() { const s = E(this); return cached(s, 'rows', () => collection(() => tableRows(s))); },
@@ -1442,7 +1463,7 @@ function formAttribute(el, local, old, value) {
   if ((local === 'src' || local === 'srcdoc') && (el.local === 'iframe' || el.local === 'frame') && el.frame && !el.inserting && !(local === 'src' && hAttr(el.id, 'srcdoc') !== null)) navigateFrame(el, false);
   if (local === 'name' && el.frame && !isPlug(el)) el.targetName = undefined;
   if ((local === 'type' || local === (el.local === 'object' ? 'data' : 'src')) && isPlug(el) && connected(el)) plugChanged(el);
-  if ((local === 'src' || local === 'srcset') && el.local === 'img') imageChanged(el);
+  if (el.local === 'img' || el.local === 'source') imageAttribute(el, local, old, value);
   if (ALL && ((el.local === 'video' && local === 'poster') || (el.local === 'input' && local === 'src')) && connected(el)) otherPicture(el);
   if (el.local === 'link' && ['href', 'rel', 'disabled', 'type', 'as', 'crossorigin', 'media', 'imagesrcset', 'imagesizes'].includes(local)) { if (local === 'href' || local === 'rel') { el.loaded = false; el.sheet = null; } linkChanged(el); }
   if (ALL && MEDIA_NAMES.has(el.local)) {
@@ -1472,7 +1493,7 @@ function detailsArrived(el, byParser) {
 }
 function elementChildrenChanged(el) {
   if (el.half) return;
-  if (el.local === 'style') { el.sheet = null; if (X.policed) styleArrived(el); }
+  if (el.local === 'style') { el.sheet = null; if (el.sheetSent) { el.sheetSent = false; hSheet(el.id, childText(el)); } if (X.policed) styleArrived(el); styleLoads(el); }
   if (el.local === 'script' && !el.started && connected(el)) runInsertedScript(el);
 }
 function resetForm(s) {

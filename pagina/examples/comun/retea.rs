@@ -179,7 +179,7 @@ fn exchange(s: TcpStream, host: &str, path: &str, r: &Ask, start: &mut dyn FnMut
         return Err("different lengths".into());
     }
     let length: Option<usize> = lengths.first().and_then(|t| t.parse().ok());
-    let packed = get("content-encoding").map(|e| e.trim().to_ascii_lowercase()).filter(|e| matches!(e.as_str(), "gzip" | "x-gzip" | "deflate"));
+    let packed = get("content-encoding").map(|e| e.trim().to_ascii_lowercase()).filter(|e| matches!(e.as_str(), "gzip" | "x-gzip" | "deflate" | "br"));
     start((status, text, headers));
     if r.method == "HEAD" || matches!(status, 101 | 204 | 205 | 304) {
         return Ok(());

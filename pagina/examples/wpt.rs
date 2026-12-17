@@ -194,7 +194,7 @@ const LANGUAGE: (&str, &str) = ("Accept-Language", "en-US,en;q=0.5");
 fn fetch_file(url: &str) -> Option<(String, retea::Answer)> {
     let mut url = url.to_string();
     for _ in 0..20 {
-        let mut headers = vec![("Accept".to_string(), "*/*".to_string()), (LANGUAGE.0.into(), LANGUAGE.1.into()), ("Accept-Encoding".into(), "gzip, deflate".into())];
+        let mut headers = vec![("Accept".to_string(), "*/*".to_string()), (LANGUAGE.0.into(), LANGUAGE.1.into()), ("Accept-Encoding".into(), "gzip, deflate, br".into())];
         headers.extend(cookie_header(&url, Source::SameSite));
         let a = retea::whole(&Ask { method: "GET".into(), url: url.clone(), headers, body: None }).ok()?;
         keep_cookies(&url, &a.headers, Source::SameSite);
@@ -298,7 +298,7 @@ fn ask(r: &Request, asked: &[(String, String)]) -> Ask {
     add(LANGUAGE.0, LANGUAGE.1);
     add("User-Agent", "Mozilla/5.0 CyberUniverse");
     // A part of a compressed file could not be read.
-    add("Accept-Encoding", if r.headers.iter().any(|h| h.0.eq_ignore_ascii_case("range")) { "identity" } else { "gzip, deflate" });
+    add("Accept-Encoding", if r.headers.iter().any(|h| h.0.eq_ignore_ascii_case("range")) { "identity" } else { "gzip, deflate, br" });
     if r.cookies {
         headers.extend(cookie_header(&r.url, r.from));
     }

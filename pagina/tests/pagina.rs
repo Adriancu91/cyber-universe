@@ -301,8 +301,51 @@ fn style_sheets_and_images() {
         p.resource_loaded(n, true, 10.0, 20.0);
         assert_eq!(
             lines(&mut p),
-            ["2 a { color: red; margin: 0; } b true", "a { color: green; margin: 0; } p > q { top: 1px; }", "mers x {", "SyntaxError", "SyntaxError", "1", "false", "load 10 true", "decode"]
+            ["2 a { color: red; margin: 0px; } b true", "a { color: green; margin: 0px; } p > q { top: 1px; }", "mers x {", "SyntaxError", "SyntaxError", "1", "false", "load 10 true", "decode"]
         );
+    });
+}
+
+/// What scripts write in a style is taken apart and put together again; what is wrong is refused.
+#[test]
+fn declarations() {
+    run(|| {
+        let mut p = open(
+            "<div id=d></div><style id=s>@import url('a.css') layer(x) screen; @keyframes k { from { top: 0 } to { top: 1px } } @media SCREEN and (min-width:10px) { a{color:#F00} }</style><script>
+            const s = d.style; s.margin = '1px 2px'; s.marginLeft = '3px'; console.log(s.cssText, s.marginTop, s.margin);
+            s.cssText = 'border: 1px solid red; color: green!; width: 10'; console.log(s.cssText, s.borderLeftColor, s.length); s.color = 'nu'; console.log(s.color === '');
+            s.cssText = 'border: 1px solid var(--c); border-top: 0'; console.log(s.cssText, s.borderLeftWidth === '');
+            s.cssText = ''; s.background = 'url(a.png) no-repeat 50% / cover, red'; s.font = 'italic bold 12px/1.5 Arial, sans-serif'; console.log(s.backgroundSize, s.fontFamily, s.lineHeight, s.font);
+            s.cssText = ''; s.webkitTransform = 'rotate(1deg)'; s.setProperty('width', '5px', 'important'); s.width = 'x'; console.log(d.getAttribute('style'));
+            console.log(CSS.supports('display', 'grid'), CSS.supports('display', 'cub'), CSS.supports('(width: 1px) and (not (color: 5))'), 'marginTop' in s, 'cub' in s);
+            const [i, k, m] = s_.cssRules; console.log(i.href, i.layerName, i.media.mediaText, k[1].keyText, m.cssText)</script>".replace("s_.", "document.getElementById('s').sheet.").as_str(),
+        );
+        assert_eq!(
+            lines(&mut p),
+            [
+                "margin: 1px 2px 1px 3px; 1px 1px 2px 1px 3px", "border: 1px solid red; red 17", "true", "border: 1px solid var(--c); border-top: 0px; true",
+                "cover, auto Arial, sans-serif 1.5 italic bold 12px / 1.5 Arial, sans-serif", "transform: rotate(1deg); width: 5px !important;", "true false true true false",
+                "a.css x screen 100% @media screen and (min-width: 10px) {\n  a { color: rgb(255, 0, 0); }\n}"
+            ]
+        );
+    });
+}
+
+/// Streams of bytes that write straight into the memory of the reader, and a stream that goes through a message.
+#[test]
+fn streams() {
+    run(|| {
+        let mut p = open(
+            "<script>(async () => {
+            const r = new ReadableStream({ type: 'bytes', pull(c) { const q = c.byobRequest; q.view[0] = 7; q.respond(1); } }).getReader({ mode: 'byob' });
+            const a = await r.read(new Uint8Array(4)); console.log(a.done, a.value.length, a.value[0], a.value.buffer.byteLength);
+            const t = new TransformStream({ transform(x, c) { c.enqueue(x * 2); } }), w = t.writable.getWriter(); w.write(1); w.write(2); w.close();
+            let sum = 0; for await (const x of structuredClone(t.readable, { transfer: [t.readable] })) sum += x; console.log(sum);
+            const z = new Response(new Blob(['ana are mere '.repeat(50)]).stream().pipeThrough(new CompressionStream('brotli'))), b = await z.bytes();
+            console.log(b.length < 60, (await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('brotli'))).text()).length);
+            })().catch((e) => console.log(e.message));</script>",
+        );
+        assert_eq!(lines(&mut p), ["false 1 7 4", "6", "true 650"]);
     });
 }
 

@@ -367,232 +367,6 @@ function parseMultipart(bytes, mark) {
   }
 }
 
-// ---- streams: what `Response.body` and simple pages need
-
-const readerOf = (v) => { const s = S(v); if (!s.stream) throw new TypeError('Illegal invocation'); return s; };
-class ReadableStreamDefaultReader {
-  constructor(stream) {
-    if (arguments.length < 1) few(1, arguments.length);
-    const st = streamArg(stream);
-    if (st.reader) throw new TypeError('The stream is locked');
-    const s = { stream: st, closed: Promise.withResolvers() };
-    s.closed.promise.catch(() => {});
-    brand(this, s);
-    st.reader = s;
-    if (st.state === 'closed') s.closed.resolve(undefined); else if (st.state === 'errored') s.closed.reject(st.error);
-  }
-  get closed() { try { return S(this).closed.promise; } catch (x) { return Promise.reject(x); } }
-  read() { try { return streamRead(readerOf(this).stream); } catch (x) { return Promise.reject(x); } }
-  cancel(reason = undefined) { try { return streamCancel(readerOf(this).stream, reason); } catch (x) { return Promise.reject(x); } }
-  releaseLock() {
-    const s = S(this);
-    if (s.stream) releaseReader(s);
-  }
-}
-idl(ReadableStreamDefaultReader);
-function releaseReader(s) {
-  const st = s.stream, e = new TypeError('The reader was released');
-  for (const r of st.waiting.splice(0)) r.reject(e);
-  if (st.state === 'readable') s.closed.reject(e); else { s.closed = Promise.withResolvers(); s.closed.reject(e); s.closed.promise.catch(() => {}); }
-  st.reader = null; s.stream = null;
-}
-class ReadableStreamDefaultController {
-  constructor() { illegal(); }
-  get desiredSize() { const st = S(this).stream; return st.state === 'errored' ? null : st.state === 'closed' ? 0 : roomIn(st); }
-  enqueue(chunk = undefined) { const st = S(this).stream; if (st.state !== 'readable' || st.closing) throw new TypeError('The stream is closed'); streamAdd(st, chunk); }
-  close() { const st = S(this).stream; if (st.state !== 'readable' || st.closing) throw new TypeError('The stream is closed'); st.closing = true; if (st.queue.length === 0) streamClose(st); }
-  error(e = undefined) { streamError(S(this).stream, e); }
-}
-idl(ReadableStreamDefaultController);
-/** The controller of a stream of bytes. The source never sees the reader's buffer (`byobRequest` is null): what it enqueues is copied there. */
-class ReadableByteStreamController {
-  constructor() { illegal(); }
-  get byobRequest() { S(this); return null; }
-  get desiredSize() { const st = S(this).stream; return st.state === 'errored' ? null : st.state === 'closed' ? 0 : roomIn(st); }
-  enqueue(chunk) {
-    if (arguments.length < 1) few(1, arguments.length);
-    const st = S(this).stream;
-    if (!ArrayBuffer.isView(chunk) || chunk.byteLength === 0 || chunk.buffer.byteLength === 0) throw new TypeError('not a view with bytes');
-    if (st.state !== 'readable' || st.closing) throw new TypeError('The stream is closed');
-    const { byteOffset, byteLength } = chunk;
-    streamAdd(st, new Uint8Array(chunk.buffer.transfer(), byteOffset, byteLength));
-  }
-  close() { const st = S(this).stream; if (st.state !== 'readable' || st.closing) throw new TypeError('The stream is closed'); endReadable(st); }
-  error(e = undefined) { streamError(S(this).stream, e); }
-}
-idl(ReadableByteStreamController);
-class ReadableStreamBYOBReader {
-  constructor(stream) {
-    if (arguments.length < 1) few(1, arguments.length);
-    if (!streamArg(stream).octets) throw new TypeError('Not a stream of bytes');
-    const r = new ReadableStreamDefaultReader(stream);
-    brand(this, S(r));
-    S(r).last = Promise.resolve();
-  }
-  get closed() { try { return S(this).closed.promise; } catch (x) { return Promise.reject(x); } }
-  read(view, options = undefined) {
-    try {
-      if (arguments.length < 1) few(1, arguments.length);
-      const s = S(this), st = readerOf(this).stream, d = dict(options);
-      if (!ArrayBuffer.isView(view)) throw new TypeError('not a view');
-      const unit = view.BYTES_PER_ELEMENT ?? 1, count = view.length ?? view.byteLength, min = d.min === undefined ? 1 : Math.trunc(+d.min);
-      if (view.byteLength === 0 || view.buffer.detached) throw new TypeError('The view is empty');
-      if (!(min > 0)) throw new TypeError('min must be at least 1');
-      if (min > count) throw new RangeError('min is more than the view holds');
-      const C = view[Symbol.toStringTag] === undefined || view[Symbol.toStringTag] === 'DataView' ? win.DataView : win[view[Symbol.toStringTag]];
-      const { byteOffset, byteLength } = view, buffer = view.buffer.transfer(), into = new Uint8Array(buffer, byteOffset, byteLength);
-      const job = s.last.then(async () => {
-        let n = 0;
-        for (;;) {
-          if (s.stream !== st) throw new TypeError('The reader was released');
-          const { value, done } = await streamRead(st);
-          if (done) { if (n % unit !== 0) throw new TypeError('The stream ended inside an element'); return { value: new C(buffer, byteOffset, n / unit), done: n === 0 }; }
-          const take = Math.min(value.length, byteLength - n);
-          into.set(value.subarray(0, take), n); n += take;
-          const over = n % unit, full = n >= min * unit, left = full && over ? concat([into.slice(n - over, n), value.subarray(take)]) : value.subarray(take);
-          if (full) n -= over;
-          if (left.length) { st.queue.unshift(left); st.sizes.unshift(left.length); st.total += left.length; if (st.state === 'closed') { st.state = 'readable'; st.closing = true; } }
-          if (full) return { value: new C(buffer, byteOffset, n / unit), done: false };
-        }
-      });
-      s.last = job.then(() => {}, () => {});
-      return job;
-    } catch (x) { return Promise.reject(x); }
-  }
-  cancel(reason = undefined) { try { return streamCancel(readerOf(this).stream, reason); } catch (x) { return Promise.reject(x); } }
-  releaseLock() { const s = S(this); if (s.stream) releaseReader(s); }
-}
-idl(ReadableStreamBYOBReader);
-/** How much more the queue may hold before it is full. */
-const roomIn = (st) => st.mark - (st.size || st.octets ? st.total : st.queue.length);
-const lengthOf = (chunk) => chunk.byteLength;
-function streamAdd(st, chunk) {
-  const w = st.waiting.shift();
-  if (w) w.resolve({ value: chunk, done: false });
-  else {
-    if (st.size || st.octets) {
-      let n;
-      try { n = chunkSize(st.size ?? lengthOf, chunk); } catch (x) { streamError(st, x); throw x; }
-      if (st.state !== 'readable') return;
-      st.sizes.push(n); st.total += n;
-    }
-    st.queue.push(chunk);
-  }
-  streamPull(st);
-}
-function chunkSize(size, chunk) { const n = +size(chunk); if (!(n >= 0) || n === Infinity) throw new RangeError('Bad size of a chunk'); return n; }
-function streamArg(v) { if (branded(v) && S(v).queue) return S(v); throw new TypeError('not a ReadableStream'); }
-function streamClose(st) { st.state = 'closed'; for (const r of st.waiting.splice(0)) r.resolve({ value: undefined, done: true }); st.reader?.closed.resolve(undefined); }
-function streamError(st, e) { if (st.state !== 'readable') return; st.state = 'errored'; st.error = e; st.queue.length = 0; for (const r of st.waiting.splice(0)) r.reject(e); st.reader?.closed.reject(e); }
-function streamPull(st) {
-  if (st.state !== 'readable' || st.closing || !st.started || !st.pull) return;
-  if (st.waiting.length === 0 && roomIn(st) <= 0) return;
-  if (st.pulling) { st.again = true; return; }
-  st.pulling = true;
-  let p;
-  try { p = Promise.resolve(st.pull(st.controller)); } catch (x) { p = Promise.reject(x); }
-  p.then(() => { st.pulling = false; if (st.again) { st.again = false; streamPull(st); } }, (e) => streamError(st, e));
-}
-function streamRead(st) {
-  st.disturbed = true;
-  if (st.state === 'errored') return Promise.reject(st.error);
-  if (st.queue.length) { const value = st.queue.shift(); if (st.size || st.octets) st.total = Math.max(0, st.total - st.sizes.shift()); if (st.closing && st.queue.length === 0) streamClose(st); else streamPull(st); return Promise.resolve({ value, done: false }); }
-  if (st.state === 'closed') return Promise.resolve({ value: undefined, done: true });
-  const r = Promise.withResolvers();
-  st.waiting.push(r);
-  streamPull(st);
-  return r.promise;
-}
-async function streamCancel(st, reason) {
-  st.disturbed = true;
-  if (st.state === 'errored') throw st.error;
-  if (st.state === 'closed') return undefined;
-  st.queue.length = 0;
-  streamClose(st);
-  if (st.cancel) await st.cancel(reason);
-  return undefined;
-}
-class ReadableStream {
-  constructor(source = undefined, strategy = undefined) {
-    const d = source === undefined ? {} : source;
-    if (typeof d !== 'object' && typeof d !== 'function' || d === null) throw new TypeError('The source is not an object');
-    const q = dict(strategy), given = q.highWaterMark === undefined ? undefined : +q.highWaterMark, size = sizeOf(q);
-    const fn = (k) => { const f = d[k]; if (f === undefined) return undefined; if (typeof f !== 'function') throw new TypeError(`${k} is not a function`); return (...a) => rApply(f, d, a); };
-    const cancel = fn('cancel'), pull = fn('pull'), start = fn('start'), { type } = d;
-    if (type !== undefined && str(type) !== 'bytes') throw new TypeError('Bad type');
-    if (type !== undefined && size) throw new RangeError('A byte stream has no size()');
-    const mark = markOf({ highWaterMark: given }, type === undefined ? 1 : 0);
-    const st = newStream(this, { pull, cancel, mark, size, bytes: type !== undefined });
-    const r = start ? start(st.controller) : undefined;
-    Promise.resolve(r).then(() => { st.started = true; streamPull(st); }, (e) => streamError(st, e));
-  }
-  get locked() { return streamArg(this).reader !== null; }
-  pipeTo(to, options = undefined) {
-    let o, st, w;
-    try {
-      if (arguments.length < 1) few(1, arguments.length);
-      st = streamArg(this); w = writableArg(to); o = pipeOptions(options);
-      if (st.reader || w.writer) throw new TypeError('The stream is locked');
-    } catch (x) { return Promise.reject(x); }
-    return pipe(this, to, o);
-  }
-  pipeThrough(pair, options = undefined) {
-    if (arguments.length < 1) few(1, arguments.length);
-    const st = streamArg(this), { readable } = dict(pair);
-    streamArg(readable);
-    const { writable } = pair, w = writableArg(writable), o = pipeOptions(options);
-    if (st.reader || w.writer) throw new TypeError('The stream is locked');
-    pipe(this, writable, o).catch(() => {});
-    return readable;
-  }
-  cancel(reason = undefined) { try { const st = streamArg(this); if (st.reader) throw new TypeError('The stream is locked'); return streamCancel(st, reason); } catch (x) { return Promise.reject(x); } }
-  getReader(options = undefined) {
-    streamArg(this);
-    const { mode } = dict(options);
-    if (mode !== undefined) { if (str(mode) !== 'byob') throw new TypeError('Bad mode'); return new ReadableStreamBYOBReader(this); }
-    return new ReadableStreamDefaultReader(this);
-  }
-  tee() { return teeStream(this, false); }
-  async *values(options = undefined) {
-    const keep = !!dict(options).preventCancel, r = this.getReader();
-    let finished = false;
-    try { for (;;) { const { value, done } = await r.read(); if (done) { finished = true; return; } yield value; } } catch (x) { finished = true; throw x; } finally { if (!finished && !keep) await r.cancel(); r.releaseLock(); }
-  }
-  static from(list) {
-    if (arguments.length < 1) few(1, arguments.length);
-    if ((typeof list !== 'object' && typeof list !== 'function') || list === null) throw new TypeError('not iterable');
-    const it = (list[Symbol.asyncIterator] ?? list[Symbol.iterator]);
-    if (typeof it !== 'function') throw new TypeError('not iterable');
-    const i = rApply(it, list, []);
-    return new ReadableStream({ async pull(c) { const { value, done } = await i.next(); if (done) c.close(); else c.enqueue(await value); }, cancel(r) { return i.return?.(r); } }, { highWaterMark: 0 });
-  }
-}
-oDefine(ReadableStream.prototype, Symbol.asyncIterator, { value: ReadableStream.prototype.values, writable: true, configurable: true });
-idl(ReadableStream);
-const markOf = (q, d) => { const m = q.highWaterMark === undefined ? d : +q.highWaterMark; if (Number.isNaN(m) || m < 0) throw new RangeError('Bad highWaterMark'); return m; };
-const sizeOf = (q) => { const f = q.size; if (f === undefined) return undefined; if (typeof f !== 'function') throw new TypeError('size is not a function'); return (x) => f(x); };
-function newStream(o, { pull, cancel, mark, size, bytes = false, started = false }) {
-  const st = { octets: bytes, queue: [], size, sizes: [], total: 0, waiting: [], state: 'readable', closing: false, reader: null, pull, cancel, mark, started, pulling: false, again: false, disturbed: false, error: undefined };
-  brand(o, st);
-  st.controller = brand(oCreate((bytes ? ReadableByteStreamController : ReadableStreamDefaultController).prototype), { stream: st });
-  return st;
-}
-/** A stream with one chunk: the bytes given by `get`. */
-function byteStream(get) {
-  const o = oCreate(ReadableStream.prototype);
-  newStream(o, { pull(c) { const b = get(); if (b.length) c.enqueue(b.slice()); c.close(); }, mark: 0, bytes: true, started: true });
-  return o;
-}
-async function readAll(stream) {
-  const r = stream.getReader(), list = [];
-  for (;;) {
-    const { value, done } = await r.read();
-    if (done) return concat(list);
-    if (Object.prototype.toString.call(value) !== '[object Uint8Array]') throw new TypeError('The stream gives something else than bytes');
-    list.push(value);
-  }
-}
-
 // ---- Headers
 
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -677,7 +451,7 @@ function extractBody(v) {
     if (s.blob) return { bytes: s.bytes, type: s.type || null };
     if (s.form) { const [bytes, type] = multipart(s.list); return { bytes, type }; }
     if (s.list && s.url !== undefined) return { bytes: utf8(formText(s.list)), type: 'application/x-www-form-urlencoded;charset=UTF-8' };
-    if (s.queue) { if (s.disturbed || s.reader) throw new TypeError('The stream was already used'); return { stream: v, type: null }; }
+    if (s.rs) { if (s.disturbed || s.reader) throw new TypeError('The stream was already used'); return { stream: v, type: null }; }
   }
   const b = bytesOf(v);
   if (b) return { bytes: b, type: null };
@@ -695,7 +469,8 @@ function bodyMembers(C, typeOf) {
     s.used = true;
     if (s.body.error) throw s.body.error;
     let bytes;
-    if (stream) bytes = await readAll(stream); else bytes = s.body.bytes;
+    // (The bytes do not go through a promise: a page that has changed `Object.prototype` could see them.)
+    if (stream) await new Promise((ok, no) => readWhole(stream, (b) => { bytes = b; ok(); }, no)); else bytes = s.body.bytes;
     if (s.body.error) throw s.body.error;
     return make(bytes, s);
   };
@@ -703,7 +478,7 @@ function bodyMembers(C, typeOf) {
     get body() {
       const s = S(this);
       if (s.body === null) return null;
-      if (!s.bodyStream) { const used = s.used; s.bodyStream = s.body.stream ?? byteStream(() => { if (s.body.error) throw s.body.error; return s.body.bytes; }); if (used && !S(s.bodyStream).reader) { const r = S(s.bodyStream); s.bodyStream.getReader(); r.disturbed = true; streamClose(r); } }
+      if (!s.bodyStream) { const used = s.used; s.bodyStream = s.body.stream ?? byteStream(() => { if (s.body.error) throw s.body.error; return s.body.bytes; }); if (used && !S(s.bodyStream).reader) { const r = S(s.bodyStream); newReader(r); r.disturbed = true; readableClose(r); } }
       return s.bodyStream;
     },
     get bodyUsed() { const s = S(this); return s.body !== null && bodyUsed(s); },
@@ -835,33 +610,8 @@ class Request {
     return brand(oCreate(Request.prototype), c);
   }
 }
-/** `copies`: the second one gets copies of the pieces, so that nobody changes what the other reads. */
-function teeStream(stream, copies) {
-  const st = streamArg(stream);
-  if (st.reader) throw new TypeError('The stream is locked');
-  const reader = stream.getReader(), outs = [], gone = [false, false], why = [], end = Promise.withResolvers();
-  let reading = false, again = false;
-  const pull = () => {
-    if (reading) { again = true; return; }
-    reading = true;
-    streamRead(st).then(({ value, done }) => {
-      again = false;
-      outs.forEach((o, i) => { if (gone[i]) return; if (done) endReadable(o); else if (o.state === 'readable') streamAdd(o, i === 1 && copies ? structuredClone(value) : st.octets && i === 1 && !gone[0] ? value.slice() : value); });
-      reading = false;
-      if (done) { if (!gone[0] || !gone[1]) end.resolve(undefined); } else if (again) pull();
-    }, () => { reading = false; });
-  };
-  reader.closed.catch((e) => { for (const o of outs) streamError(o, e); if (!gone[0] || !gone[1]) end.resolve(undefined); });
-  const list = [0, 1].map((i) => {
-    const o = oCreate(ReadableStream.prototype);
-    outs.push(newStream(o, { pull, cancel: (r) => { gone[i] = true; why[i] = r; if (gone[0] && gone[1]) end.resolve(streamCancel(st, why)); return end.promise; }, mark: st.octets ? 0 : 1, bytes: st.octets }));
-    return o;
-  });
-  Promise.resolve().then(() => { for (const o of outs) { o.started = true; streamPull(o); } });
-  return list;
-}
 function cloneBody(s, c) {
-  if (s.body && (s.bodyStream || s.body.stream)) { const [a, b] = teeStream(s.bodyStream ?? s.body.stream, true); s.bodyStream = a; s.body = { ...s.body, stream: a }; c.bodyStream = b; c.body = { ...s.body, stream: b }; }
+  if (s.body && (s.bodyStream || s.body.stream)) { const [a, b] = teeStream(S(s.bodyStream ?? s.body.stream), true); s.bodyStream = a; s.body = { ...s.body, stream: a }; c.bodyStream = b; c.body = { ...s.body, stream: b }; }
 }
 bodyMembers(Request, (s) => getHeader(S(s.headers), 'content-type'));
 idl(Request);
@@ -1281,8 +1031,8 @@ function gather(feed, then) { const list = []; feed.read((b) => { list.push(b); 
 /** The body of a Response whose bytes are still coming. */
 function feedStream(feed) {
   const o = oCreate(ReadableStream.prototype);
-  const st = newStream(o, { cancel: () => feed.drop(), mark: 0, bytes: true, started: true });
-  feed.read((b) => { if (b.length && st.state === 'readable' && !st.closing) streamAdd(st, b); }, (error) => { if (error !== null) streamError(st, networkError(error)); else endReadable(st); });
+  const st = newStream(o, { __proto__: null, cancel: () => feed.drop(), mark: 0, bytes: true, started: true });
+  feed.read((b) => { if (b.length) byteEnqueue(st.c, b); }, (error) => { if (error !== null) streamError(st, networkError(error)); else endReadable(st); });
   return o;
 }
 // ---- XMLHttpRequest

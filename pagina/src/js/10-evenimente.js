@@ -720,6 +720,7 @@ handlerAccessors(AbortSignal.prototype, ['abort']);
 idl(AbortSignal);
 function newSignal() { makingSignal = true; try { return new AbortSignal(); } finally { makingSignal = false; } }
 function addAbort(s, f) { if (!s.aborted) s.algorithms.push(f); }
+function dropAbort(s, f) { const i = s.algorithms.indexOf(f); if (i >= 0) s.algorithms.splice(i, 1); }
 function signalAbort(s, self, reason, quiet) {
   if (s.aborted) return;
   s.aborted = true;

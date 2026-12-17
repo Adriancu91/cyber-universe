@@ -332,45 +332,8 @@ function scriptNow(url, cache = 'default') {
 
 // ---- images and style sheets
 
-/** The address of an image: `src`, or the best of `srcset` (also of the `<source>` before it in a `<picture>`). */
-function imageSource(s) {
-  const up = hParent(s.id);
-  if (up !== null && hKind(up) === ELEMENT && hName(up)[2] === 'picture') {
-    for (const c of elementChildren(up)) {
-      if (c === s.id) break;
-      const set = hAttr(c, 'srcset'), type = hAttr(c, 'type'), media = hAttr(c, 'media');
-      if (hName(c)[2] !== 'source' || set === null || (type !== null && !/^image\/(?:png|jpeg|gif|svg\+xml|webp|bmp|x-icon|avif)$/i.test(type.trim()))) continue;
-      if (media !== null && !S(docState(s).view).api.media(media)) continue;
-      const u = pickImage(set, hAttr(c, 'sizes'));
-      if (u !== null) return u;
-    }
-  }
-  const set = hAttr(s.id, 'srcset');
-  return (set === null ? null : pickImage(set, hAttr(s.id, 'sizes'))) ?? hAttr(s.id, 'src');
-}
 /** The `load` event of the page waits for what its elements bring. */
 function holdLoad(s) { const d = docState(s); if (d.view && d.readyState !== 'complete') { hHold(d.id); return () => hLetGo(d.id); } return () => {}; }
-function loadImage(s) {
-  s.image.stop?.();
-  const im = s.image, src = imageSource(s), d = docState(s), url = src ? docResolve(src, d) : null, cors = hAttr(s.id, 'crossorigin');
-  im.url = url ?? src ?? '';
-  const failed = () => { im.stop = undefined; resourceLoaded(s.id, false, 0, 0); };
-  if (url === null) { addTimer(failed, 0, false, []); return; }
-  const go = holdLoad(s);
-  X.imagesLoading.add(s);
-  const end = (x) => {
-    if (s.image !== im) { go(); return; }
-    im.stop = undefined;
-    const size = x.error === undefined && !NULL_BODY.has(x.status) ? hShowImage(s.id, x.url, typeOf(x.headers)?.essence ?? '', x.bytes.slice().buffer) : null;
-    im.at = performanceNow();
-    im.foreign = x.type === 'opaque' || x.type === 'opaqueredirect';
-    resourceLoaded(s.id, size !== null, size?.[0] ?? 0, size?.[1] ?? 0);
-    go();
-  };
-  const policy = lower(hAttr(s.id, 'referrerpolicy') ?? '');
-  const stop = bringFile({ url, imageSet: src !== hAttr(s.id, 'src') || hAttr(s.id, 'srcset') !== null || (hParent(s.id) !== null && hName(hParent(s.id))[2] === 'picture'), mode: cors === null ? 'no-cors' : 'cors', dest: 'image', credentials: credentialsOf(s, cors), doc: d, origin: originText(d), referrerPolicy: REFERRER_POLICIES.has(policy) ? policy : '', by: 'img' }, end);
-  im.stop = () => { stop(); go(); };
-}
 const PRELOADS = new Set(['fetch', 'font', 'image', 'script', 'style', 'track']);
 const MODULE_KINDS = { '': 'script', script: 'script', audioworklet: 'audioworklet', paintworklet: 'paintworklet', serviceworker: 'serviceworker', sharedworker: 'sharedworker', worker: 'worker', json: 'json', style: 'style', text: 'text' };
 const IMAGE_TYPE = /^image\/(?:png|apng|jpeg|gif|svg\+xml|webp|bmp|x-icon|avif)$/;
@@ -423,15 +386,6 @@ function linkHeader(d, text) {
     const r = earlyLink(d, (n) => names.get(n) ?? null, d.url);
     if (r) askEarly(r);
   }
-}
-/** The best address of a `srcset`. */
-function pickImage(text, sizes = null) {
-  const view = hViewport()[0], l = [];
-  let width = view;
-  for (const p of (sizes ?? '').split(',')) { const m = /^(.*?)\s*(\d*\.?\d+)(px|vw|em|rem)$/i.exec(p.trim()); if (m && (m[1] === '' || win.matchMedia(m[1]).matches)) { width = lower(m[3]) === 'vw' ? (view * m[2]) / 100 : lower(m[3]) === 'px' ? +m[2] : m[2] * 16; break; } }
-  for (const m of text.matchAll(/([^\s,]\S*[^\s,])(?:\s+([^,]+))?\s*(?:,|$)/g)) { const d = /^([\d.]+)([wx])$/.exec((m[2] ?? '1x').trim().split(/\s+/)[0]); if (d && (d[2] === 'x' || +d[1] > 0)) l.push([m[1], d[2] === 'x' ? +d[1] : +d[1] / width]); }
-  l.sort((x, y) => x[1] - y[1]);
-  return (l.find((x) => x[1] >= 1) ?? l[l.length - 1])?.[0] ?? null;
 }
 /** The parser waits for a script: what the text after it names is asked for now. `items` = [tag, attribute, value …] (html.rs, `ahead`). */
 if (!frame) hOn('ahead', (id, items) => {

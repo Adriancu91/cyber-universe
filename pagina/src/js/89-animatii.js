@@ -261,7 +261,7 @@ const Eff = (o) => { const s = S(o); if (!s.effect) throw new TypeError('Illegal
 idl(AnimationEffect);
 
 const SIDES = ['top', 'right', 'bottom', 'left'], LONG = { margin: SIDES.map((x) => `margin-${x}`), padding: SIDES.map((x) => `padding-${x}`), inset: SIDES, 'border-width': SIDES.map((x) => `border-${x}-width`), 'border-color': SIDES.map((x) => `border-${x}-color`) };
-const NOT_ANIMATED = /^(?:animation|transition|will-change$)/, MORE_NAMES = new Set(['border-image-width', 'stroke', 'stroke-width', 'stroke-dashoffset', 'fill', 'fill-opacity', 'backdrop-filter', 'translate', 'scale', 'rotate', 'offset-distance', 'offset-path', 'perspective', 'text-decoration-color', 'caret-color', 'outline-color', 'outline-width', 'outline-offset', 'text-shadow', 'background-position-x', 'background-position-y',
+const NOT_ANIMATED = /^(?:animation|transition|(?:will-change|contain|direction|text-combine-upright|text-orientation|unicode-bidi|writing-mode)$)/, MORE_NAMES = new Set(['border-image-width', 'stroke', 'stroke-width', 'stroke-dashoffset', 'fill', 'fill-opacity', 'backdrop-filter', 'translate', 'scale', 'rotate', 'offset-distance', 'offset-path', 'perspective', 'text-decoration-color', 'caret-color', 'outline-color', 'outline-width', 'outline-offset', 'text-shadow', 'background-position-x', 'background-position-y',
   ...['top', 'right', 'bottom', 'left'].flatMap((x) => [`border-${x}-color`, `border-${x}-width`, `border-${x}-style`]), 'border-top-left-radius', 'border-top-right-radius', 'border-bottom-left-radius', 'border-bottom-right-radius']);
 /** The CSS name of a member of a keyframe; null = it names no property that can be animated. */
 function animatedName(k) {

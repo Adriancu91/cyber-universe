@@ -11,6 +11,7 @@ extern crate alloc;
 
 pub mod arbore;
 mod bridge;
+pub mod brotli;
 pub mod cache;
 pub mod cookies;
 mod culoare;

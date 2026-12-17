@@ -191,7 +191,7 @@ function facesOf(set) {
       } else if (r.rules.length > 0 && !(r.type === 4 && !S(d.view ?? win).api.media(r.head.replace(/^@media\s*/i, '')))) look(r.rules, sheet);
     }
   };
-  if (d.view) for (const o of [...sheetsOf({ root: d }), ...(d.adopted ?? [])]) { const x = S(o); if (!x.disabled && !x.foreign) look(x.rules, x); }
+  if (d.view) for (const o of [...sheetsOf({ root: d }), ...(d.adopted ?? [])]) { const x = S(o); if (!x.disabled && !x.foreign) look(rulesIn(x), x); }
   return out.concat([...set.added]);
 }
 const inRange = (range, text) => {

@@ -23,9 +23,12 @@ function cutRules(t) {
   if (open >= 0) out.push([t.slice(start, open).trim(), t.slice(open + 1).trim()]); else if (t.slice(start).trim()) out.push([t.slice(start).trim(), null]);
   return out;
 }
-const RULE_TYPES = { charset: 2, import: 3, media: 4, 'font-face': 5, page: 6, keyframes: 7, '-webkit-keyframes': 7, namespace: 10, supports: 12, container: 0, layer: 0, property: 0, scope: 0, 'starting-style': 0, 'counter-style': 11, 'font-feature-values': 14 };
+const RULE_TYPES = { charset: 2, import: 3, media: 4, 'font-face': 5, page: 6, keyframes: 7, namespace: 10, 'counter-style': 11, supports: 12, 'font-feature-values': 14 };
 const GROUPS = new Set(['media', 'supports', 'container', 'layer', 'scope', 'starting-style']);
+const headRest = (s) => s.head.replace(/^@[\w-]+\s*/, '');
 
+/** A rule (or a sheet) is not what was written any more. */
+function ruleTouched(s, sheet = s.sheet) { for (let p = s; p; p = p.parent ? S(p.parent) : null) p.own = undefined; sheetChanged(sheet); }
 class CSSRule {
   constructor() { illegal(); }
   get type() { return S(this).type; }
@@ -34,122 +37,364 @@ class CSSRule {
   get parentRule() { return S(this).parent; }
   get parentStyleSheet() { return S(this).sheet?.self ?? null; }
 }
-idl(CSSRule, { constants: { STYLE_RULE: 1, CHARSET_RULE: 2, IMPORT_RULE: 3, MEDIA_RULE: 4, FONT_FACE_RULE: 5, PAGE_RULE: 6, KEYFRAMES_RULE: 7, KEYFRAME_RULE: 8, MARGIN_RULE: 9, NAMESPACE_RULE: 10, COUNTER_STYLE_RULE: 11, SUPPORTS_RULE: 12 } });
+idl(CSSRule, { constants: { STYLE_RULE: 1, CHARSET_RULE: 2, IMPORT_RULE: 3, MEDIA_RULE: 4, FONT_FACE_RULE: 5, PAGE_RULE: 6, KEYFRAMES_RULE: 7, KEYFRAME_RULE: 8, MARGIN_RULE: 9, NAMESPACE_RULE: 10, COUNTER_STYLE_RULE: 11, SUPPORTS_RULE: 12, FONT_FEATURE_VALUES_RULE: 14 } });
 class CSSGroupingRule extends CSSRule {
   get cssRules() { return ruleList(S(this)); }
   insertRule(text, index = 0) { if (arguments.length < 1) few(1, arguments.length); const s = S(this); return insertRule(s, str(text), index >>> 0, s.sheet, this); }
   deleteRule(index) { if (arguments.length < 1) few(1, arguments.length); const s = S(this); deleteRule(s, index >>> 0, s.sheet); }
 }
 idl(CSSGroupingRule);
+/** The `style` of a rule. */
+class CSSStyleProperties extends CSSStyleDeclaration { constructor() { illegal(); } }
+idl(CSSStyleProperties);
+class CSSFontFaceDescriptors extends CSSStyleDeclaration { constructor() { illegal(); } }
+idl(CSSFontFaceDescriptors);
+class CSSPageDescriptors extends CSSStyleDeclaration { constructor() { illegal(); } }
+idl(CSSPageDescriptors);
+const styled = { get style() { const s = S(this); return (s.styleSelf ??= styleObject(s.decl)); }, set style(v) { this.style.cssText = v; } };
 class CSSStyleRule extends CSSGroupingRule {
   get selectorText() { return S(this).head; }
-  set selectorText(v) { const s = S(this), t = str(v).trim(); if (t !== '') { s.head = t; sheetChanged(s.sheet); } }
-  get style() { const s = S(this); return (s.styleSelf ??= styleObject(s.decl)); }
-  set style(v) { this.style.cssText = v; }
+  set selectorText(v) { const s = S(this), t = selectorAs(str(v), s.parent !== null); if (t !== null && t !== s.head) { s.head = t; ruleTouched(s); } }
 }
+mixin([CSSStyleRule], styled);
 idl(CSSStyleRule);
-class CSSConditionRule extends CSSGroupingRule { get conditionText() { return S(this).head.replace(/^@[\w-]+\s*/, ''); } }
+class CSSConditionRule extends CSSGroupingRule { get conditionText() { return headRest(S(this)); } }
 idl(CSSConditionRule);
-const condition = (name, extra = {}) => { const C = { [name]: class extends CSSConditionRule {} }[name]; mixin([C], extra); return idl(C, { name }); };
+const grouping = (name, extra = {}, Base = CSSGroupingRule) => { const C = { [name]: class extends Base {} }[name]; mixin([C], extra); return idl(C, { name }); };
+const containerParts = (s) => { const t = headRest(s), m = /^(?!not\b|and\b|or\b)(-?-?[a-z_\u0080-\uffff][\w\u0080-\uffff-]*)(?:\s+|$)/i.exec(t); return m === null || t[m[0].length - 1] === '(' ? ['', t] : [m[1], t.slice(m[0].length)]; };
+const scopeParts = (s) => { const t = headRest(s), m = /^(?:\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\))?\s*(?:to\s*\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\))?$/i.exec(t); return [m?.[1]?.trim() ?? null, m?.[2]?.trim() ?? null]; };
 const ruleClasses = {
-  media: condition('CSSMediaRule', { get media() { return mediaList(S(this).head.replace(/^@[\w-]+\s*/, '')); } }), supports: condition('CSSSupportsRule'), container: condition('CSSContainerRule'), layer: condition('CSSLayerBlockRule'), scope: condition('CSSScopeRule'), 'starting-style': condition('CSSStartingStyleRule'),
+  media: grouping('CSSMediaRule', { get media() { const s = S(this); return (s.mediaSelf ??= mediaList(headRest(s), () => { s.head = `@media ${s.mediaSelf.mediaText}`; ruleTouched(s); })); }, set media(v) { this.media.mediaText = v; }, get conditionText() { return this.media.mediaText; }, get matches() { return S(win).api.media(this.media.mediaText); } }, CSSConditionRule),
+  supports: grouping('CSSSupportsRule', { get matches() { return supportsText(headRest(S(this))) === true; } }, CSSConditionRule),
+  container: grouping('CSSContainerRule', { get containerName() { return containerParts(S(this))[0]; }, get containerQuery() { return containerParts(S(this))[1]; } }, CSSConditionRule),
+  layer: grouping('CSSLayerBlockRule', { get name() { return headRest(S(this)); } }),
+  scope: grouping('CSSScopeRule', { get start() { return scopeParts(S(this))[0]; }, get end() { return scopeParts(S(this))[1]; } }),
+  'starting-style': grouping('CSSStartingStyleRule'),
 };
-class CSSKeyframeRule extends CSSRule { get keyText() { return S(this).head; } set keyText(v) { const s = S(this); s.head = str(v); sheetChanged(s.sheet); } get style() { const s = S(this); return (s.styleSelf ??= styleObject(s.decl)); } }
+/** `from`, `to` and percentages, or null. */
+function keyTexts(t) {
+  const l = t.split(',').map((x) => { const k = lower(x.trim()); if (k === 'from') return '0%'; if (k === 'to') return '100%'; const m = /^(?:(entry|exit|cover|contain|entry-crossing|exit-crossing)\s+)?([+-]?(?:\d+\.?\d*|\.\d+))%$/.exec(k); return m === null || (m[1] === undefined && (+m[2] < 0 || +m[2] > 100)) ? null : `${m[1] ? `${m[1]} ` : ''}${+m[2]}%`; });
+  return l.includes(null) ? null : l.join(', ');
+}
+class CSSKeyframeRule extends CSSRule { get keyText() { return S(this).head; } set keyText(v) { const s = S(this), t = keyTexts(str(v)); if (t === null) fail('SyntaxError', 'not a place in an animation'); s.head = t; ruleTouched(s); } }
+mixin([CSSKeyframeRule], styled);
 idl(CSSKeyframeRule);
+const keyframesName = (n) => (/^(?:none|default|initial|inherit|unset|revert|revert-layer)$/i.test(n) || !/^-?-?[a-z_\u0080-\uffff][\w\u0080-\uffff-]*$/i.test(n) ? cssString(n) : n);
 class CSSKeyframesRule extends CSSRule {
-  get name() { return S(this).head.replace(/^@[\w-]+\s*/, '').replace(/^["']|["']$/g, ''); }
-  set name(v) { const s = S(this); s.head = `@keyframes ${str(v)}`; sheetChanged(s.sheet); }
+  get name() { return S(this).name; }
+  set name(v) { const s = S(this); s.name = str(v); s.head = `@keyframes ${keyframesName(s.name)}`; ruleTouched(s); }
   get cssRules() { return ruleList(S(this)); }
   get length() { return S(this).rules.length; }
-  appendRule(t) { if (arguments.length < 1) few(1, arguments.length); const s = S(this), [r] = cutRules(str(t)); if (r) { s.rules.push(makeRule(r, s.sheet, this, true)); sheetChanged(s.sheet); } }
-  findRule(k) { if (arguments.length < 1) few(1, arguments.length); return S(this).rules.map((r) => r.self).find((r) => r.keyText === str(k)) ?? null; }
-  deleteRule(k) { if (arguments.length < 1) few(1, arguments.length); const s = S(this), i = s.rules.findLastIndex((r) => r.head === str(k)); if (i >= 0) { s.rules.splice(i, 1); sheetChanged(s.sheet); } }
+  appendRule(t) { if (arguments.length < 1) few(1, arguments.length); const s = S(this), l = cutRules(str(t)), r = l.length === 1 && l[0][1] !== null ? makeRule(l[0], s.sheet, this, 'keyframes') : null; if (r) { s.rules.push(r); ruleTouched(s); } }
+  findRule(k) { if (arguments.length < 1) few(1, arguments.length); const t = keyTexts(str(k)); return S(this).rules.findLast((r) => r.head === t)?.self ?? null; }
+  deleteRule(k) { if (arguments.length < 1) few(1, arguments.length); const s = S(this), t = keyTexts(str(k)), i = s.rules.findLastIndex((r) => r.head === t); if (i >= 0) { const [r] = s.rules.splice(i, 1); r.sheet = null; r.parent = null; ruleTouched(s); } }
 }
 idl(CSSKeyframesRule);
-class CSSFontFaceRule extends CSSRule { get style() { const s = S(this); return (s.styleSelf ??= styleObject(s.decl)); } }
+class CSSFontFaceRule extends CSSRule {}
+mixin([CSSFontFaceRule], styled);
 idl(CSSFontFaceRule);
-class CSSImportRule extends CSSRule { get href() { return /["']([^"']*)["']|url\(([^)"']*)\)/.exec(S(this).head)?.slice(1).find(Boolean) ?? ''; } get media() { return mediaList(''); } get styleSheet() { return null; } }
+class CSSPageRule extends CSSGroupingRule {
+  get selectorText() { return headRest(S(this)); }
+  set selectorText(v) { const s = S(this), t = pageSelector(str(v).trim()); if (t !== null) { s.head = `@page ${t}`.trim(); ruleTouched(s); } }
+}
+mixin([CSSPageRule], styled);
+idl(CSSPageRule);
+const pageSelector = (t) => (/^(?:-?[a-z_][\w-]*)?(?::(?:first|left|right|blank))*(?:\s*,\s*(?:-?[a-z_][\w-]*)?(?::(?:first|left|right|blank))*)*$/i.test(t) ? t.replace(/:[a-z]+/gi, lower).replace(/\s*,\s*/g, ', ') : null);
+class CSSMarginRule extends CSSRule { get name() { return S(this).head.slice(1); } }
+mixin([CSSMarginRule], styled);
+idl(CSSMarginRule);
+class CSSNestedDeclarations extends CSSRule {}
+mixin([CSSNestedDeclarations], styled);
+idl(CSSNestedDeclarations);
+class CSSNamespaceRule extends CSSRule { get namespaceURI() { return S(this).uri; } get prefix() { return S(this).prefix; } }
+idl(CSSNamespaceRule);
+class CSSLayerStatementRule extends CSSRule { get nameList() { const s = S(this); return (s.names ??= Object.freeze(headRest(s).split(',').map((x) => x.trim()))); } }
+idl(CSSLayerStatementRule);
+const DESCRIBED = (name, keys) => {
+  const C = { [name]: class extends CSSRule { get name() { return headRest(S(this)); } } }[name];
+  for (const [k, p] of keys) oDefine(C.prototype, k, { get() { return declaredValue(styleMap(S(this).decl), p); }, set(v) { const s = S(this), m = styleMap(s.decl), x = anyValue(p, str(v)); if (x !== null) { m.set(p, [x, false]); ruleTouched(s); } }, enumerable: true, configurable: true });
+  return idl(C, { name });
+};
+const CSSCounterStyleRule = DESCRIBED('CSSCounterStyleRule', ['system', 'symbols', 'negative', 'prefix', 'suffix', 'range', 'pad', 'fallback', 'speak-as', 'additive-symbols'].map((k) => [k.replace(/-([a-z])/g, (_, c) => upper(c)), k]));
+class CSSPropertyRule extends CSSRule {
+  get name() { return headRest(S(this)); }
+  get syntax() { return unquoted(declaredValue(styleMap(S(this).decl), 'syntax') || '""'); }
+  get inherits() { return declaredValue(styleMap(S(this).decl), 'inherits') === 'true'; }
+  get initialValue() { return styleMap(S(this).decl).get('initial-value')?.[0] ?? null; }
+}
+idl(CSSPropertyRule);
+class CSSFontPaletteValuesRule extends CSSRule { get name() { return headRest(S(this)); } get fontFamily() { return declaredValue(styleMap(S(this).decl), 'font-family'); } get basePalette() { return declaredValue(styleMap(S(this).decl), 'base-palette'); } get overrideColors() { return declaredValue(styleMap(S(this).decl), 'override-colors'); } }
+idl(CSSFontPaletteValuesRule);
+class CSSImportRule extends CSSRule {
+  get href() { return S(this).url; }
+  get media() { const s = S(this); return (s.mediaSelf ??= mediaList(s.mediaText, () => { s.mediaText = s.mediaSelf.mediaText; ruleTouched(s); })); }
+  set media(v) { this.media.mediaText = v; }
+  get styleSheet() { const s = S(this); return s.supports !== null && supportsText(s.supports) !== true && !supportsValue(...`${s.supports}:`.split(':', 2)) ? null : (s.sheet === null ? s.child?.self ?? null : importedSheet(s).self); }
+  get layerName() { return S(this).layer; }
+  get supportsText() { return S(this).supports; }
+}
 idl(CSSImportRule);
-class CSSRuleList { constructor() { illegal(); } get length() { return S(this).of.rules.length; } item(i) { if (arguments.length < 1) few(1, arguments.length); return S(this).of.rules[i >>> 0]?.self ?? null; } }
+/** The sheet that an `@import` brings. Its rules are read when a script asks for them. */
+function importedSheet(s) {
+  if (s.child) return s.child;
+  const o = oCreate(CSSStyleSheet.prototype), doc = s.sheet.owner ? docState(s.sheet.owner) : S(document), url = s.sheet.href ? hResolve(s.url, s.sheet.href) : docResolve(s.url, doc);
+  const st = { owner: null, rule: s, href: url, disabled: false, rules: null, made: null, users: new Set(), self: o, above: s.sheet };
+  st.foreign = url === null || (!/^(?:data|blob):/.test(url) && originOfUrl(url) !== originText(doc));
+  st.late = () => { const t = st.foreign ? null : hLoadText(url); return rulesOfText(t ?? '', st); };
+  return (s.child = brand(o, st));
+}
+class CSSRuleList { constructor() { illegal(); } get length() { return rulesIn(S(this).of).length; } item(i) { if (arguments.length < 1) few(1, arguments.length); return rulesIn(S(this).of)[i >>> 0]?.self ?? null; } }
 idl(CSSRuleList);
 oDefine(CSSRuleList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
-const ruleListHandler = listHandler({ items: (s) => s.of.rules.map((r) => r.self) });
+const rulesIn = (s) => (s.rules ??= s.late());
+const ruleListHandler = listHandler({ items: (s) => rulesIn(s.of).map((r) => r.self), at: (s, i) => rulesIn(s.of)[i]?.self, size: (s) => rulesIn(s.of).length });
+const keyframesHandler = { ...listHandler({ items: (s) => s.rules.map((r) => r.self), at: (s, i) => s.rules[i]?.self, size: (s) => s.rules.length }), set(t, k, v, r) { return /^\d+$/.test(String(k)) ? false : rSet(t, k, v); } };
 const ruleList = (s) => (s.listSelf ??= makeList(CSSRuleList.prototype, ruleListHandler, { of: s }));
 
-/** A rule's state from its two parts. */
-function makeRule([head, body], sheet, parent, keyframe = false) {
-  const at = /^@([\w-]+)/.exec(head)?.[1].toLowerCase(), s = { head: head.replace(/\s+/g, ' '), type: 1, sheet, parent, rules: [], decl: null, raw: null };
-  const declarations = (t) => ({ el: null, text: t, map: null, changed: () => sheetChanged(s.sheet) });
-  let C = CSSStyleRule;
-  if (at !== undefined) {
-    s.type = RULE_TYPES[at] ?? 0;
-    if (GROUPS.has(at) && body !== null) C = ruleClasses[at]; else if (s.type === 7) C = CSSKeyframesRule; else if (at === 'font-face') { C = CSSFontFaceRule; s.decl = declarations(body ?? ''); } else if (at === 'import') C = CSSImportRule; else { C = CSSRule; s.raw = body; }
-  } else if (keyframe) { C = CSSKeyframeRule; s.type = 8; s.decl = declarations(body ?? ''); }
-  const o = s.self = brand(oCreate(C.prototype), s);
-  if (body !== null && (s.type === 7 || (at !== undefined && GROUPS.has(at)))) s.rules = cutRules(body).filter((r) => r[1] !== null || r[0].startsWith('@')).map((r) => makeRule(r, sheet, o, s.type === 7));
-  else if (C === CSSStyleRule) {
-    // Nested rules come after the declarations.
-    const parts = cutRules(body ?? '');
-    s.decl = declarations(parts.filter((p) => p[1] === null && !p[0].startsWith('@')).map((p) => p[0]).join('; '));
-    s.rules = parts.filter((p) => p[1] !== null).map((r) => makeRule(r, sheet, o));
+/** A selector as it is written back, or null when it is certainly wrong. */
+function selectorAs(text, nested = false) {
+  const t = text.replace(/\/\*.*?\*\//gs, '').trim();
+  if (t === '' || /[{};@!]|^[\d,]|,\s*(?:,|$)/.test(t.replace(/\\.|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/gs, 'x')) || cssParts(t.replace(/[,/!]/g, 'x')) === null) return null;
+  const asked = nested || t.includes('&') ? t.replace(/(^|,)\s*[>+~]/g, '$1 ').replaceAll('&', ':is(*)') : t;
+  // (The page engine may know pseudo-classes that we do not.)
+  if (!/(?:^|[\s,(>+~])(?:[\w*-]|\\.|[\u0080-\uffff])*\|(?!=)/.test(t) && hQuery(S(document).id, asked, true) === null && (!/:[a-z-]/i.test(t) || /::?[\w-]*[^\w\s:()[\]#.*>+~,|"'=^$&\\\u0080-\uffff-]/.test(t) || /(?:^|[\s>+~,])[\d]|[#.](?:[\d\s:,>+~]|$)|\[\s*\]|:(?:[\s,>+~]|$)/.test(t))) return null;
+  // After these pseudo-elements only what the user does with them may be asked.
+  if (/::(?:picker\([^()]*\)|before|after|placeholder|selection|backdrop|first-line|first-letter)(?:\.|#|\[|:(?!:|hover\b|active\b|focus|is\(|where\(|not\())/i.test(t)) return null;
+  let out = '', quote = '', square = 0, round = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (quote) { out += c; if (c === '\\') out += t[++i] ?? ''; else if (c === quote) quote = ''; continue; }
+    if (c === '\\') { out += c + (t[++i] ?? ''); continue; }
+    if (c === '"' || c === "'") { quote = c; out += c; continue; }
+    if (c === '[') square++; else if (c === ']') square--; else if (c === '(') round++; else if (c === ')') round--;
+    if (/\s/.test(c)) { if (!square && !/[\s(>+~,]$/.test(out) && !/^\s*[>+~,)]/.test(t.slice(i)) && t.slice(i).trim() !== '') out += ' '; else if (square && /^\s+[is]\s*\]/i.test(t.slice(i))) out += ' '; continue; }
+    if (!square && c === ',') { out += ', '; continue; }
+    if (!square && (c === '>' || c === '+' || c === '~') && !(round && /:nth-[\w-]*\([^()]*$/.test(out))) { out += out === '' || /[\s(]$/.test(out) ? `${c} ` : ` ${c} `; continue; }
+    out += c;
   }
+  // Names of pseudo-classes in small letters; values of attributes in quotes; places (2n+1) with their signs.
+  return out.replace(/\[((?:[^\]"']|"[^"]*"|'[^']*')*)\]/g, (all, x) => { const m = /^([^~|^$*=]*(?:\|(?!=)[^~|^$*=]*)?)([~|^$*]?=)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s"']+)\s*([is])?$/i.exec(x); return m === null ? all : `[${m[1]}${m[2]}${m[3][0] === '"' ? m[3] : m[3][0] === "'" ? cssString(unquoted(m[3])) : cssString(m[3])}${m[4] ? ` ${lower(m[4])}` : ''}]`; })
+    .replace(/(^|[^\\:])(::?)([a-z-]+)(?![\w-]*\()/gi, (_, a, b, n) => `${a}${/^(?:before|after|first-line|first-letter)$/i.test(n) ? '::' : b}${lower(n)}`)
+    .replace(/:(nth-[a-z-]+)\(([^()]*?)(\s+of\s.*)?\)/gi, (all, n, x, of) => { const k = lower(x.replace(/\s+/g, '')), m = /^([+-]?\d*)n([+-]\d+)?$/.exec(k); const v = k === 'odd' ? '2n+1' : k === 'even' ? '2n' : m !== null ? `${/^\+?1?$/.test(m[1]) ? '' : m[1] === '-' || m[1] === '-1' ? '-' : +m[1]}n${m[2] && +m[2] !== 0 ? (+m[2] > 0 ? `+${+m[2]}` : +m[2]) : ''}` : /^[+-]?\d+$/.test(k) ? `${+k}` : null; return v === null ? all : `:${lower(n)}(${v}${of ?? ''})`; });
+}
+/** The address and the rest of `@import` / `@namespace`: [address, rest] or null. */
+function urlHead(t) {
+  const m = /^(?:url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|((?:[^\s"'()\\]|\\.)*))\s*\)|"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')\s*(.*)$/is.exec(t);
+  return m === null ? null : [(m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]).replace(/\\([^0-9a-f\n])/gi, '$1'), m[6]];
+}
+const PAGE_BOXES = /^(?:(?:top|bottom)-(?:left-corner|left|center|right|right-corner)|(?:left|right)-(?:top|middle|bottom))$/;
+/** A rule's state from its two parts, or null when it is not a rule here. `place`: '' = a sheet, 'group', 'style', 'keyframes', 'page'. */
+function makeRule([head, body], sheet, parent, place = '') {
+  head = head.replace(/\/\*.*?\*\//gs, ' ').trim();
+  const at = /^@([\w-]+)/.exec(head)?.[1], name = at === undefined ? undefined : lower(at).replace(/^-(?:webkit|moz)-(?=keyframes)/, '');
+  const s = { head: '', type: 1, sheet, parent, rules: [], decl: null, raw: null };
+  const declarations = (t, more = {}) => ({ el: null, text: t, map: null, get rule() { return s.self; }, changed: () => ruleTouched(s), C: CSSStyleProperties, ...more });
+  const rest = at === undefined ? '' : tidyCss(head.slice(at.length + 1));
+  const inside = (kind) => { s.rules = cutRules(body).map((r) => (r[1] === null && !r[0].startsWith('@') ? null : makeRule(r, sheet, s.self, kind))).filter(Boolean); };
+  const is = (C) => { s.self = C === CSSKeyframesRule ? makeList(C.prototype, keyframesHandler, s) : brand(oCreate(C.prototype), s); };
+  if (place === 'keyframes') {
+    const k = at === undefined && body !== null ? keyTexts(head) : null;
+    if (k === null) return null;
+    s.head = k; s.type = 8; s.decl = declarations(body); is(CSSKeyframeRule);
+    return s;
+  }
+  if (name === undefined) {
+    const t = body === null ? null : selectorAs(head, place === 'style');
+    if (t === null || place === 'page') return null;
+    s.head = t; is(CSSStyleRule);
+    styleBody(s, body, declarations);
+    // (What the page engine gets is what was written, while nobody changes it.)
+    s.own = `${head} {${body}}`;
+    return s;
+  }
+  s.type = RULE_TYPES[name] ?? 0;
+  s.head = `@${name}${rest === '' ? '' : ` ${rest}`}`;
+  if (name === 'media') { const t = mediaText(head.slice(at.length + 1)); s.head = `@media ${t}`; }
+  if (GROUPS.has(name) && body !== null) {
+    if (name === 'layer' && /,/.test(rest)) return null;
+    is(ruleClasses[name]);
+    if (place === 'style') nestedBody(s, body, declarations); else inside('group');
+    return s;
+  }
+  if (name === 'layer') { if (!/^[^\s,]+(?:\s*,\s*[^\s,]+)*$/.test(rest)) return null; is(CSSLayerStatementRule); return s; }
+  if (name === 'import') {
+    const p = body === null && place === '' ? urlHead(head.slice(at.length + 1).trim()) : null;
+    if (p === null) return null;
+    let more = p[1].trim();
+    s.url = p[0]; s.layer = null; s.supports = null;
+    const m = /^layer(?:\(\s*([\w\u0080-\uffff.-]+)\s*\))?(?=\s|$)/i.exec(more);
+    if (m !== null) { s.layer = m[1] ?? ''; more = more.slice(m[0].length).trim(); }
+    const c = /^supports\(/i.exec(more);
+    if (c !== null) { let d = 0, i = 8; for (; i < more.length; i++) if (more[i] === '(') d++; else if (more[i] === ')' && --d === 0) break; s.supports = tidyCss(more.slice(9, i)); more = more.slice(i + 1).trim(); }
+    s.mediaText = mediaText(more);
+    is(CSSImportRule);
+    return s;
+  }
+  if (name === 'namespace') {
+    const m = /^((?:-?[a-z_\u0080-\uffff][\w\u0080-\uffff-]*)\s+|)(.*)$/is.exec(head.slice(at.length + 1).trim()), p = body === null && place === '' && m !== null ? urlHead(m[2]) ?? urlHead(`${m[1]}${m[2]}`) : null;
+    if (p === null || p[1] !== '') return null;
+    s.prefix = urlHead(m[2]) === null ? '' : m[1].trim(); s.uri = p[0];
+    is(CSSNamespaceRule);
+    return s;
+  }
+  if (name === 'keyframes') {
+    const n = /^(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|(\S+))$/.exec(rest);
+    if (n === null || body === null || (n[3] !== undefined && keyframesName(n[3]) !== n[3])) return null;
+    s.name = n[1] ?? n[2] ?? n[3]; s.head = `@keyframes ${keyframesName(s.name)}`; is(CSSKeyframesRule); inside('keyframes');
+    return s;
+  }
+  if (name === 'charset' || name === 'invalid') return null;
+  if (place === 'page' && PAGE_BOXES.test(name) && body !== null) { s.type = 9; s.decl = declarations(body, { C: CSSStyleDeclaration }); is(CSSMarginRule); return s; }
+  const described = { 'font-face': [CSSFontFaceRule, CSSFontFaceDescriptors], page: [CSSPageRule, CSSPageDescriptors], 'counter-style': [CSSCounterStyleRule], property: [CSSPropertyRule], 'font-palette-values': [CSSFontPaletteValuesRule] }[name];
+  if (described !== undefined) {
+    if (body === null) return null;
+    if (name === 'page') { const t = pageSelector(rest); if (t === null) return null; s.head = `@page${t ? ` ${t}` : ''}`; }
+    const parts = cutRules(body);
+    is(described[0]);
+    s.decl = declarations(name === 'page' ? parts.filter((p) => p[1] === null && !p[0].startsWith('@')).map((p) => p[0]).join('; ') : body, { descriptors: true, C: described[1] ?? CSSStyleDeclaration });
+    if (name === 'page') s.rules = parts.filter((p) => p[1] !== null).map((r) => makeRule(r, sheet, s.self, 'page')).filter(Boolean);
+    return s;
+  }
+  // A rule that we do not know stays only when it has a block: the page engine may know it.
+  if (body === null) return null;
+  s.raw = tidyCss(body); is(CSSRule);
   return s;
 }
-function ruleText(s) {
-  const inner = () => s.rules.map(ruleText);
+/** The declarations and the nested rules of a style rule. */
+function styleBody(s, body, declarations) {
+  const parts = body.includes('{') ? cutRules(body) : null;
+  if (parts === null) { s.decl = declarations(body); return; }
+  const i = parts.findIndex((p) => p[1] !== null || p[0].startsWith('@'));
+  s.decl = declarations(parts.slice(0, i < 0 ? parts.length : i).map((p) => p[0]).join('; '));
+  if (i >= 0) nestedRules(s, parts.slice(i), declarations);
+}
+const nestedBody = (s, body, declarations) => nestedRules(s, cutRules(body), declarations);
+/** Declarations that come after a nested rule are a rule of their own. */
+function nestedRules(s, parts, declarations) {
+  let loose = [];
+  const flush = () => { if (loose.length === 0) return; const r = { head: '', type: 0, sheet: s.sheet, parent: s.self, rules: [], decl: null, raw: null, loose: true }; r.decl = { ...declarations(loose.join('; ')), changed: () => ruleTouched(r) }; oDefine(r.decl, 'rule', { get: () => r.self }); r.self = brand(oCreate(CSSNestedDeclarations.prototype), r); if (styleMap(r.decl).size) s.rules.push(r); loose = []; };
+  for (const p of parts) {
+    if (p[1] === null && !p[0].startsWith('@')) { loose.push(p[0]); continue; }
+    flush();
+    const r = makeRule(p, s.sheet, s.self, 'style');
+    if (r !== null) s.rules.push(r);
+  }
+  flush();
+}
+/** The rules in the text of a sheet. `@import` and `@namespace` count only before the others. */
+function rulesOfText(text, sheet) {
+  const out = [];
+  let stage = 0;
+  for (const p of cutRules(text.replace(/<!--|-->/g, ' '))) {
+    if (p[1] === null && !p[0].startsWith('@')) continue;
+    const r = makeRule(p, sheet, null);
+    if (r === null) continue;
+    const now = r.type === 3 ? 1 : r.type === 10 ? 2 : r.self instanceof CSSLayerStatementRule ? 0 : 3;
+    if (now !== 0 && now < stage) continue;
+    if (now === 1 && sheet.made) continue;
+    stage = Math.max(stage, now);
+    out.push(r);
+  }
+  return out;
+}
+/** A rule as text. `whole` = for the page engine: what nobody has changed goes as it was written. */
+function ruleText(s, whole = false) {
+  const inner = () => s.rules.map((r) => ruleText(r, whole === true));
+  if (whole === true && s.own !== undefined && sameRules(s)) return s.own;
+  if (s.loose) return styleText(s.decl);
   if (s.type === 1) { const d = styleText(s.decl), n = inner(); return n.length ? `${s.head} {\n${d ? `  ${d}\n` : ''}${n.map((x) => `  ${x}`).join('\n')}\n}` : `${s.head} { ${d}${d ? ' ' : ''}}`; }
-  if (s.decl) { const d = styleText(s.decl); return `${s.head} { ${d}${d ? ' ' : ''}}`; }
-  if (s.self instanceof CSSGroupingRule || s.type === 7) return `${s.head} {\n${inner().map((x) => `  ${x}\n`).join('')}}`;
+  if (s.type === 3) return `@import url(${cssString(s.url)})${s.layer === null ? '' : s.layer === '' ? ' layer' : ` layer(${s.layer})`}${s.supports === null ? '' : ` supports(${s.supports})`}${s.mediaText ? ` ${s.mediaText}` : ''};`;
+  if (s.type === 10) return `@namespace ${s.prefix ? `${s.prefix} ` : ''}url(${cssString(s.uri)});`;
+  if (s.decl) { const d = [styleText(s.decl), ...inner()].filter(Boolean).join(' '); return `${s.head} { ${d}${d ? ' ' : ''}}`; }
+  if (s.self instanceof CSSGroupingRule || s.type === 7) return `${s.head}${s.type === 7 ? ' { ' : ' {'}\n${inner().map((x) => `  ${x}\n`).join('')}}`;
   return s.raw === null ? `${s.head};` : `${s.head} { ${s.raw} }`;
 }
+/** Are the rules in it those that were read? */
+const sameRules = (s) => s.count === undefined || s.count === s.rules.length;
 function insertRule(s, text, index, sheet, parent) {
-  if (index > s.rules.length) fail('IndexSizeError', 'The place is past the end');
-  const l = cutRules(text), r = l[0];
-  if (l.length !== 1 || (r[1] === null && !r[0].startsWith('@')) || (!r[0].startsWith('@') && (r[0] === '' || /[{};]/.test(r[0])))) fail('SyntaxError', `'${text}' is not a rule`);
-  if (!r[0].startsWith('@') && !r[0].includes('&') && s.type !== 1 && hQuery(S(document).id, r[0], true) === null) fail('SyntaxError', `'${r[0]}' is not a valid selector`);
-  if (/^@import/i.test(r[0]) && (parent || sheet?.made)) fail(sheet?.made ? 'SyntaxError' : 'HierarchyRequestError', '@import is not allowed here');
-  s.rules.splice(index, 0, makeRule(r, sheet, parent));
-  sheetChanged(sheet);
+  const l = cutRules(text), r = l[0], kind = parent === null ? '' : s.type === 1 || s.self instanceof CSSStyleRule || hasStyleAbove(s) ? 'style' : s.type === 6 ? 'page' : 'group';
+  const bad = () => fail('SyntaxError', `'${text}' is not a rule`), rules = rulesIn(s);
+  if (kind === 'style' && l.length && l.every((p) => p[1] === null && !p[0].startsWith('@'))) {
+    if (index > rules.length) fail('IndexSizeError', 'The place is past the end');
+    const t = { rules: [], sheet, self: parent };
+    nestedRules(t, l, (x) => ({ el: null, text: x, map: null, C: CSSStyleProperties }));
+    if (t.rules.length === 0) bad();
+    rules.splice(index, 0, t.rules[0]); ruleTouched(s, sheet);
+    return index;
+  }
+  if (l.length !== 1 || (r[1] === null && !r[0].startsWith('@'))) bad();
+  const isImport = /^@import\b/i.test(r[0]), isName = /^@namespace\b/i.test(r[0]);
+  if (isImport && sheet?.made) fail('SyntaxError', '@import is not allowed here');
+  const x = makeRule(r, sheet, parent, isImport || isName ? '' : kind);
+  if (x === null) bad();
+  if (index > rules.length) fail('IndexSizeError', 'The place is past the end');
+  if ((isImport || isName) && parent) fail('HierarchyRequestError', `${isImport ? '@import' : '@namespace'} is not allowed here`);
+  if (parent === null) {
+    const early = (y) => y.type === 3 || y.self instanceof CSSLayerStatementRule, rank = (y) => (y.type === 3 ? 1 : y.type === 10 ? 2 : y.self instanceof CSSLayerStatementRule ? 0 : 3), now = rank(x);
+    if (now && (rules.slice(0, index).some((y) => rank(y) > now) || rules.slice(index).some((y) => rank(y) && rank(y) < now && !(now === 3 && false)))) fail('HierarchyRequestError', 'The rule cannot be there');
+    if (now === 2 && rules.some((y) => !early(y) && y.type !== 10)) fail('InvalidStateError', 'There are other rules');
+  }
+  rules.splice(index, 0, x);
+  ruleTouched(s, sheet);
   return index;
 }
+const hasStyleAbove = (s) => { for (let p = s.parent; p; p = S(p).parent) if (S(p).type === 1) return true; return false; };
 function deleteRule(s, index, sheet) {
-  if (index >= s.rules.length) fail('IndexSizeError', 'No such rule');
-  const [r] = s.rules.splice(index, 1);
-  r.sheet = null; r.parent = null;
-  sheetChanged(sheet);
+  const rules = rulesIn(s);
+  if (index >= rules.length) fail('IndexSizeError', 'No such rule');
+  if (rules[index].type === 10 && rules.some((y) => y.type !== 3 && y.type !== 10)) fail('InvalidStateError', 'There are other rules');
+  const [r] = rules.splice(index, 1), leave = (x) => { x.sheet = null; x.rules.forEach(leave); };
+  leave(r); r.parent = null;
+  ruleTouched(s, sheet);
 }
 
+/** A media query as it is written back; one that is wrong = `not all`. */
+function mediaQueryText(t) {
+  const q = tidyCss(t).replace(/\s*:\s*/g, ': ').replace(/\s*(<=|>=|=|<|>)\s*/g, ' $1 ').replace(/< =/g, '<=').replace(/> =/g, '>='), l = q.replace(/\([^()]*(?:\([^()]*(?:\([^()]*\)[^()]*)*\)[^()]*)*\)|[a-z][\w-]*(?=\s|$)|\bnot\b|\bonly\b/gi, (x) => (x[0] === '(' ? x.replace(/^\(\s*([\w-]+)/, (_, n) => `(${lower(n)}`).replace(/\b\d*\.?\d+(?:PX|EM|REM|DPI|DPPX)\b/g, lower).replace(/\b(?:AND|OR|NOT)\b/g, lower) : lower(x)));
+  const group = '\\((?:[^()]|\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))*\\)';
+  if (new RegExp(`^(?:(?:not|only) )?(?!(?:not|only|and|or|layer)\\b)[a-z_-][\\w-]*(?: and (?:not )?${group})*$`).test(l)) return /\(\s*\)/.test(l) ? 'not all' : l.replace(/^all and (?=\()/, '');
+  if (new RegExp(`^(?:not ${group}|${group}(?: and ${group})*|${group}(?: or ${group})*)$`).test(l)) return /\(\s*\)|\(\s*[\d:]/.test(l.replace(/\(\s*[\d.]+[a-z]* [<>]/g, '(x')) ? 'not all' : l;
+  return 'not all';
+}
+/** Cuts a list at the commas outside brackets. */
+const splitMedia = (t) => { const out = []; let d = 0, start = 0; for (let i = 0; i <= t.length; i++) { const c = t[i]; if (c === '(') d++; else if (c === ')') d--; else if (i === t.length || (c === ',' && d <= 0)) { out.push(t.slice(start, i)); start = i + 1; } } return out.length === 1 && out[0].trim() === '' ? [] : out.map(mediaQueryText); };
+const mediaText = (t) => splitMedia(t.replace(/\/\*.*?\*\//gs, ' ')).join(', ');
 class MediaList {
   constructor() { illegal(); }
-  get mediaText() { return S(this).list.join(', '); } set mediaText(v) { S(this).list = splitMedia(strNullEmpty(v)); }
-  get length() { return S(this).list.length; } item(i) { return S(this).list[i >>> 0] ?? null; }
-  appendMedium(m) { const s = S(this), t = str(m).trim(); s.list = s.list.filter((x) => x !== t); s.list.push(t); } deleteMedium(m) { const s = S(this), n = s.list.length; s.list = s.list.filter((x) => x !== str(m).trim()); if (s.list.length === n) fail('NotFoundError'); }
+  get mediaText() { return S(this).list.join(', '); } set mediaText(v) { const s = S(this); s.list = splitMedia(strNullEmpty(v)); s.changed?.(); }
+  get length() { return S(this).list.length; } item(i) { if (arguments.length < 1) few(1, arguments.length); return S(this).list[i >>> 0] ?? null; }
+  appendMedium(m) { if (arguments.length < 1) few(1, arguments.length); const s = S(this), l = splitMedia(str(m)), t = l[0]; if (l.length !== 1 || s.list.includes(t)) return; s.list.push(t); s.changed?.(); }
+  deleteMedium(m) { if (arguments.length < 1) few(1, arguments.length); const s = S(this), n = s.list.length, t = mediaQueryText(str(m)); s.list = s.list.filter((x) => x !== t); if (s.list.length === n) fail('NotFoundError'); s.changed?.(); }
   toString() { return this.mediaText; }
 }
 idl(MediaList);
-const splitMedia = (t) => t.split(',').map((x) => lower(x.trim())).filter(Boolean);
-const mediaList = (t) => brand(oCreate(MediaList.prototype), { list: splitMedia(t) });
+oDefine(MediaList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+const mediaListHandler = listHandler({ items: (s) => s.list });
+const mediaSetter = { ...mediaListHandler, set(t, k, v, r) { if (k === 'mediaText') { t.mediaText = v; return true; } return mediaListHandler.set(t, k, v, r); } };
+const mediaList = (t, changed) => { const s = { list: splitMedia(t), changed }, o = brand(oCreate(MediaList.prototype), s); return brand(new Proxy(o, mediaSetter), s); };
 
 class StyleSheet {
   constructor() { illegal(); }
-  get type() { S(this); return 'text/css'; } get href() { return S(this).href; } get ownerNode() { const o = S(this).owner; return o && o.sheet === this ? o.self : null; } get parentStyleSheet() { S(this); return null; }
-  get title() { const o = S(this).owner; return (o && hAttr(o.id, 'title')) || null; } get media() { const s = S(this); return (s.media ??= mediaList((s.owner && hAttr(s.owner.id, 'media')) ?? '')); }
+  get type() { S(this); return 'text/css'; } get href() { return S(this).href; }
+  get ownerNode() { const o = S(this).owner; return o && o.sheet === this ? o.self : null; } get parentStyleSheet() { return S(this).above?.self ?? null; }
+  get title() { const o = S(this).owner; return (o && hAttr(o.id, 'title')) || null; } get media() { const s = S(this); return s.rule ? s.rule.self.media : (s.media ??= mediaList((s.owner && hAttr(s.owner.id, 'media')) ?? '', () => { if (s.owner) { const k = s.owner.sheet; changeAttr(s.owner, null, null, 'media', s.media.mediaText); s.owner.sheet = k; } else sheetChanged(s); })); } set media(v) { this.media.mediaText = v; }
   get disabled() { return S(this).disabled; } set disabled(v) { const s = S(this); if (s.disabled !== !!v) { s.disabled = !!v; sheetChanged(s); } }
 }
 idl(StyleSheet);
 class CSSStyleSheet extends StyleSheet {
   constructor(options = undefined) {
-    const d = dict(options), o = oCreate(new.target.prototype), s = { owner: null, href: null, disabled: !!d.disabled, rules: [], made: S(document), users: new Set(), self: o, media: typeof d.media === 'string' ? mediaList(d.media) : d.media };
+    const d = dict(options), o = oCreate(new.target.prototype), s = { owner: null, href: null, disabled: !!d.disabled, rules: [], made: S(document), users: new Set(), self: o };
+    if (d.media !== undefined) s.media = mediaList(typeof d.media === 'object' && d.media !== null && branded(d.media) ? d.media.mediaText : str(d.media), () => sheetChanged(s));
     return brand(o, s);
   }
   get cssRules() { return ruleList(readable(S(this))); }
   get rules() { return ruleList(readable(S(this))); }
-  get ownerRule() { S(this); return null; }
+  get ownerRule() { return S(this).rule?.self ?? null; }
   insertRule(text, index = 0) { if (arguments.length < 1) few(1, arguments.length); const s = readable(S(this)); return insertRule(s, str(text), index >>> 0, s, null); }
   deleteRule(index) { if (arguments.length < 1) few(1, arguments.length); const s = readable(S(this)); deleteRule(s, index >>> 0, s); }
-  addRule(selector = 'undefined', style = 'undefined', index = undefined) { const s = readable(S(this)); insertRule(s, `${str(selector)} { ${str(style)} }`, index === undefined ? s.rules.length : index >>> 0, s, null); return -1; }
+  addRule(selector = 'undefined', style = 'undefined', index = undefined) { const s = readable(S(this)); insertRule(s, `${str(selector)} { ${str(style)} }`, index === undefined ? rulesIn(s).length : index >>> 0, s, null); return -1; }
   removeRule(index = 0) { const s = readable(S(this)); deleteRule(s, index >>> 0, s); }
-  replaceSync(text) { if (arguments.length < 1) few(1, arguments.length); const s = S(this); if (!s.made) fail('NotAllowedError', 'Only for sheets made by scripts'); s.rules = cutRules(str(text)).filter((r) => !/^@import/i.test(r[0])).map((r) => makeRule(r, s, null)); sheetChanged(s); }
+  replaceSync(text) { if (arguments.length < 1) few(1, arguments.length); const s = S(this); if (!s.made) fail('NotAllowedError', 'Only for sheets made by scripts'); const t = str(text); const leave = (r) => { r.sheet = null; r.rules.forEach(leave); }; s.rules.forEach(leave); s.rules = rulesOfText(t, s); sheetChanged(s); }
   async replace(text) { this.replaceSync(text); return this; }
 }
 idl(CSSStyleSheet);
@@ -157,21 +402,26 @@ const readable = (s) => { if (s.foreign) fail('SecurityError', 'The sheet belong
 /** Tells the page engine what a sheet is now. */
 function sheetChanged(s) {
   if (!s) return;
-  const text = () => (s.disabled ? '' : s.rules.map(ruleText).join('\n'));
-  if (s.owner) hSheet(s.owner.id, text()); else for (const root of s.users) adoptedChanged(root);
+  rulesIn(s);
+  if (s.above) { sheetChanged(s.above); return; }
+  const text = () => (s.disabled ? '' : s.rules.map((r) => ruleText(r, true)).join('\n'));
+  if (s.owner) { s.owner.sheetSent = true; hSheet(s.owner.id, text()); } else for (const root of s.users) adoptedChanged(root);
 }
-function adoptedChanged(root) { hSheet(root.id, root.adopted.map((x) => S(x)).filter((s) => !s.disabled).map((s) => s.rules.map(ruleText).join('\n')).join('\n')); }
+function adoptedChanged(root) { hSheet(root.id, root.adopted.map((x) => S(x)).filter((s) => !s.disabled).map(sheetAsRules).join('\n')); }
+/** A sheet with its media, as rules in another one. */
+const sheetAsRules = (s) => { const t = s.rules.map((r) => ruleText(r, true)).join('\n'), m = s.media?.mediaText; return m ? `@media ${m} {\n${t}\n}` : t; };
 
 /** The sheet of a `<style>` or `<link rel=stylesheet>`, or null. */
 function sheetOf(s) {
-  if (!connected(s) || (!docState(s).view && s.local !== 'style') || s.styleStopped) return null;
+  if (!connected(s) || (!docState(s).view && s.local !== 'style') || s.styleStopped || (s.local === 'link' && hAttr(s.id, 'disabled') !== null)) return null;
   if (s.sheet) return s.sheet;
   if (s.local === 'style' ? !['', 'text/css'].includes(lower(hAttr(s.id, 'type') ?? '')) : !s.loaded) return null;
   const o = oCreate(CSSStyleSheet.prototype), st = { owner: s, href: s.local === 'link' ? s.self.href : null, disabled: false, rules: [], made: null, users: new Set(), self: o };
   const text = s.local === 'style' ? childText(s) : s.sheetText ?? hSheetText(s.id);
   if (s.local === 'link') st.foreign = s.foreignSheet ?? originOfUrl(st.href) !== originText(docState(s));
-  st.rules = cutRules(text ?? '').filter((r) => r[1] !== null || r[0].startsWith('@')).map((r) => makeRule(r, st, null));
-  return (s.sheet = brand(o, st));
+  brand(o, st);
+  st.rules = null; st.late = () => rulesOfText(text ?? '', st);
+  return (s.sheet = o);
 }
 class StyleSheetList { constructor() { illegal(); } get length() { return sheetsOf(S(this)).length; } item(i) { if (arguments.length < 1) few(1, arguments.length); return sheetsOf(S(this))[i >>> 0] ?? null; } }
 idl(StyleSheetList);
@@ -204,53 +454,12 @@ idl(Document); idl(ShadowRoot);
 for (const X of [win.HTMLStyleElement, win.HTMLLinkElement]) {
   mixin([X], {
     get sheet() { return E(this).half ? null : sheetOf(E(this)); },
-    get disabled() { const s = E(this), x = sheetOf(s); return x ? x.disabled : s.local === 'link' && hAttr(s.id, 'disabled') !== null; },
-    set disabled(v) { const s = E(this), x = sheetOf(s); if (s.local === 'link') { if (v) changeAttr(s, null, null, 'disabled', ''); else dropAttr(s, null, 'disabled'); } if (x) x.disabled = v; },
+    get disabled() { const s = E(this); return s.local === 'link' ? hAttr(s.id, 'disabled') !== null : sheetOf(s)?.disabled ?? false; },
+    set disabled(v) { const s = E(this), x = s.local === 'link' ? null : sheetOf(s); if (s.local === 'link') { if (!v) dropAttr(s, null, 'disabled'); else if (hAttr(s.id, 'disabled') === null) changeAttr(s, null, null, 'disabled', ''); } if (x) x.disabled = v; },
   });
   idl(X, { name: X.name });
 }
 
-// ---- images and sheets loaded by the page engine
-
-/** An image got another address: the page engine loads it, also when it is not in the page (`new Image()`). */
-function imageChanged(s) {
-  let src = hAttr(s.id, 'src');
-  const set = hAttr(s.id, 'srcset'), before = s.image;
-  if (ALL) {
-    before?.stop?.();
-    // In a document that nobody looks at (the content of a template) nothing is brought.
-    if (!docState(s).view) return;
-    if (src === null && set === null) src = imageSource(s);
-    if (src === null && set === null && s.image === undefined && hParent(s.id) === null) return;
-    s.image = { done: src === null && set === null, w: 0, h: 0, waiting: before?.waiting ?? [] };
-    if (!s.image.done) loadImage(s);
-    return;
-  }
-  s.image = { done: src === null && set === null, w: 0, h: 0, waiting: [] };
-  const url = src ? docResolve(src, docState(s)) : null;
-  s.image.url = url ?? '';
-  if (url !== null || set) { X.imagesLoading.add(s); hImage(s.id, url ?? ''); } else if (src !== null) { s.image.done = true; addTimer(() => dispatch(s, s.self, makeEvent(Event, 'error')), 0, false, []); }
-}
-/** bridge.rs: the image or the sheet of an element has arrived, or could not be loaded. */
-function resourceLoaded(id, ok, w, h) {
-  const s = S(wrap(id));
-  X.imagesLoading.delete(s);
-  X.brought = (X.brought ?? 0) + 1;
-  if (s.local === 'img' || s.local === 'image') {
-    const im = (s.image ??= { waiting: [], url: s.self.src });
-    Object.assign(im, { done: true, broken: !ok, w: ok ? w : 0, h: ok ? h : 0 });
-    for (const p of (im.waiting ??= []).splice(0)) ok ? p.resolve() : p.reject(new DOMException('The image cannot be decoded', 'EncodingError'));
-  } else if (s.local === 'link') { s.loaded = ok; s.sheet = null; }
-  dispatch(s, s.self, makeEvent(Event, ok ? 'load' : 'error'));
-}
-mixin([win.HTMLImageElement], {
-  get naturalWidth() { return E(this).image?.w ?? 0; },
-  get naturalHeight() { return E(this).image?.h ?? 0; },
-  get complete() { const s = E(this); return s.image ? s.image.done : hAttr(s.id, 'src') === null && hAttr(s.id, 'srcset') === null; },
-  get currentSrc() { return E(this).image?.url ?? this.src; },
-  decode() { const s = E(this), p = Promise.withResolvers(); if (!s.image && hAttr(s.id, 'src') === null) p.reject(new DOMException('No image', 'EncodingError')); else if (s.image?.done) s.image.w ? p.resolve() : p.reject(new DOMException('The image cannot be decoded', 'EncodingError')); else (s.image ??= { done: false, w: 0, h: 0, waiting: [], url: this.src }).waiting.push(p); return p.promise; },
-});
-idl(win.HTMLImageElement, { name: 'HTMLImageElement' });
 /** The object of a style sheet imported as a module (`with { type: 'css' }`). */
 S(win).api.sheetOf = (text, url) => {
   const s = new CSSStyleSheet();
@@ -258,3 +467,11 @@ S(win).api.sheetOf = (text, url) => {
   s.replaceSync(text.replace(/(\burl\(\s*)(?:"([^"\n]*)"|'([^'\n]*)'|([^"'()\s]+))(\s*\))/gi, (all, a, x, y, z, b) => { const u = x ?? y ?? z, full = u === '' || u.startsWith('#') ? null : hResolve(u, url); return full === null ? all : `${a}"${full}"${b}`; }));
   return s;
 };
+
+/** A `<style>` that came into the page, or has another text, is "loaded" a moment later. */
+function styleLoads(s) {
+  if (s.styleTask || s.ns !== HTML || !connected(s) || !docState(s).view || !['', 'text/css'].includes(lower(hAttr(s.id, 'type') ?? ''))) return;
+  s.styleTask = true;
+  const go = holdLoad(s);
+  addTimer(() => { s.styleTask = false; if (connected(s) && !s.styleStopped) dispatch(s, s.self, makeEvent(Event, 'load')); go(); }, 0, false, []);
+}

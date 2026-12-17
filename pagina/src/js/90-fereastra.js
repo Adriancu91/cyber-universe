@@ -611,7 +611,13 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
     cancelIdleCallback(handle) { if (arguments.length < 1) few(1, arguments.length); quiet_.delete(handle >>> 0); },
     queueMicrotask(f) { if (arguments.length < 1) few(1, arguments.length); if (typeof f !== 'function') throw new TypeError('not a function'); microtask(() => { try { f(); } catch (x) { reportException(x, homeOf(f)); } }); },
     reportError(e) { if (arguments.length < 1) few(1, arguments.length); reportException(e, win, newRealm.where(e, true)); },
-    getComputedStyle(el) { if (arguments.length < 1) few(1, arguments.length); const s = E(el); if (!computed.has(s)) computed.set(s, styleObject({ computed: s })); return computed.get(s); },
+    getComputedStyle(el, pseudo = undefined) {
+      if (arguments.length < 1) few(1, arguments.length);
+      const s = E(el), p = pseudoName(pseudo);
+      if (p !== null) return styleObject({ computed: s, pseudo: p });
+      if (!computed.has(s)) computed.set(s, styleObject({ computed: s, pseudo: null }));
+      return computed.get(s);
+    },
     getSelection() { return selection; },
     matchMedia,
     alert(t) { if (X.input) X.input.shown ??= hNow(); hLog(`[alert] ${t === undefined ? '' : str(t)}`); }, confirm() { return false; }, prompt() { return null; },
@@ -722,6 +728,7 @@ function parsed(ids, end) {
     if (X.customElementsUsed && connected(s)) upgradeIfDefined(id);
     if (X.policed || s.local === 'meta') policedElement(s);
     if (s.local === 'details' && s.ns === HTML) detailsArrived(s, true);
+    if (s.local === 'style') styleLoads(s);
     if ((s.local === 'iframe' || s.local === 'frame') && connected(s)) createFrame(s);
     else if (isPlug(s)) plugChanged(s);
     else if (s.ns === SVG && TIMED.has(s.local)) smilArrived(s);

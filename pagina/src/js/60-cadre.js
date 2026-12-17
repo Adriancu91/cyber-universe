@@ -635,17 +635,19 @@ function structuredClone(value, stored = false, seen = new Map()) {
 function cloneMessage(value, options) {
   const given = options === undefined || options === null ? undefined : typeof options === 'object' && Symbol.iterator in options ? options : dict(options).transfer;
   if (given !== undefined && (given === null || typeof given !== 'object' || typeof given[Symbol.iterator] !== 'function')) throw new TypeError('The list of transferred values is not a sequence');
-  const list = given === undefined ? [] : [...given], ports = [], buffers = [];
+  const list = given === undefined ? [] : [...given], ports = [], buffers = [], streams = [];
   for (const x of list) {
     if (branded(x) && S(x).port && !S(x).away && !ports.includes(x)) ports.push(x);
     else if (Object.prototype.toString.call(x) === '[object ArrayBuffer]' && !x.detached && !buffers.includes(x)) buffers.push(x);
+    else if (isStream(x) && !streams.includes(x)) streams.push(x);
     else fail('DataCloneError', 'A value cannot be transferred');
   }
   // The ports stay themselves in the copy; the receiver puts its own in their place.
-  const data = structuredClone(value, false, new Map(ports.map((p) => [p, p])));
+  const data = structuredClone(value, false, new Map([...ports, ...streams].map((p) => [p, p])));
   for (const p of ports) if (S(p).away) fail('DataCloneError', 'A port was already given away');
+  for (const s of streams) checkStream(s);
   for (const b of buffers) b.transfer();
-  return { data, ports: ports.map(sendPort) };
+  return { data, ports: ports.map(sendPort), streams: streams.map(sendStream) };
 }
 /** Takes a port from its owner: { from, state }. */
 function sendPort(p) {
@@ -655,9 +657,9 @@ function sendPort(p) {
   return carrier;
 }
 /** The message as the scripts of this window (or worker) get it. */
-function receiveMessage({ data, ports }) {
-  const mine = ports.map(landPort);
-  try { return { data: structuredClone(data, false, new Map(ports.map((c, i) => [c.from, mine[i]]))), ports: mine }; } catch { return { data: null, ports: [], failed: true }; }
+function receiveMessage({ data, ports, streams = [] }) {
+  const mine = ports.map(landPort), flows = streams.map((s) => [s.from, landStream(s)]);
+  try { return { data: structuredClone(data, false, new Map([...ports.map((c, i) => [c.from, mine[i]]), ...flows])), ports: mine }; } catch { return { data: null, ports: [], failed: true }; }
 }
 /** A port of this window in the place of one that was sent. */
 function landPort(carrier) {

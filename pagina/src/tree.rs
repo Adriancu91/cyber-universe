@@ -387,6 +387,10 @@ pub trait Pagina {
     fn computed_style(&mut self, _el: Node, _property: &str) -> Option<String> {
         None
     }
+    /// The same for a pseudo-element (`pseudo` = `::before`, `::after`, `::marker`…); `None` = it has none.
+    fn pseudo_style(&mut self, _el: Node, _pseudo: &str, _property: &str) -> Option<String> {
+        None
+    }
     /// The style that the animations of scripts (`element.animate()`) give an element in this moment, as in a `style`
     /// attribute (`opacity: 0.4; transform: translate(3px, 0px)`); "" = none any more. It is stronger than all the sheets
     /// and the attribute, but not than `!important`. `computed_style` answers without it.
@@ -526,6 +530,9 @@ pub trait Pagina {
     fn show_image(&mut self, _el: Node, _url: &str, _content_type: &str, _bytes: &[u8]) -> Option<(f64, f64)> {
         None
     }
+    /// The image of this element has so many pixels for one of the page (a file for sharp screens, from `srcset`): without
+    /// a size of its own it is shown that many times smaller. Comes just before `show_image`, always.
+    fn image_density(&mut self, _el: Node, _density: f64) {}
     /// The pixels of the picture that this element shows (its first one, if it moves): width, height, then red, green, blue,
     /// alpha for each pixel, the colours not multiplied. For `drawImage` and `createPattern` of `<canvas>`.
     fn picture_of(&mut self, _el: Node) -> Option<(u32, u32, Vec<u8>)> {

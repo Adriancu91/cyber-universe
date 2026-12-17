@@ -34,7 +34,7 @@ function portTask(s) {
   addTimer(() => {
     s.working = false;
     const m = s.queue.shift();
-    if (m) { const { data, ports, failed } = receiveMessage(m); dispatch(s, s.self, messageEvent(failed ? 'messageerror' : 'message', { data, ports })); }
+    if (m && s.inner) { const { data, failed } = receiveMessage(m); s.inner(data, failed); } else if (m) { const { data, ports, failed } = receiveMessage(m); dispatch(s, s.self, messageEvent(failed ? 'messageerror' : 'message', { data, ports })); }
     portTask(s);
   }, 0, false, []);
 }
@@ -180,12 +180,11 @@ const CSS = {
     }
     return out;
   },
-  /** Only what the list of known properties says; the page engine knows more (to be asked through `Pagina`). */
   supports(a, b) {
     if (arguments.length < 1) few(1, arguments.length);
-    if (b !== undefined) return KNOWN_CSS.has(lower(str(a))) || str(a).startsWith('--');
-    const m = /^\s*\(?\s*([\w-]+)\s*:[^()]+\)?\s*$/.exec(str(a));
-    return m !== null && (KNOWN_CSS.has(lower(m[1])) || m[1].startsWith('--'));
+    if (b !== undefined) return supportsValue(str(a), str(b)) && str(a).trim() === str(a);
+    const t = str(a).trim();
+    return supportsText(t) ?? supportsText(`(${t})`) ?? false;
   },
 };
 oDefine(CSS, Symbol.toStringTag, { value: 'CSS', configurable: true });

@@ -14,6 +14,8 @@ use core::cell::RefCell;
 type Decl = (String, String, bool);
 struct Rule {
     on: List,
+    /// `::before` …
+    pseudo: String,
     decls: Vec<Decl>,
 }
 /// (the sheet, its rules), the last ones used.
@@ -210,8 +212,19 @@ fn rules(t: &str, out: &mut Vec<Rule>, depth: u32) {
                 rules(body, out, depth + 1);
             }
         } else if !head.starts_with('@') {
+            if head.contains(':') {
+                for one in cut(head, ',') {
+                    let one = one.trim();
+                    let old = [":before", ":after"].iter().find(|x| one.ends_with(**x)).map(|x| one.len() - x.len());
+                    let Some(at) = one.rfind("::").or(old) else { continue };
+                    let base = if at == 0 || one[..at].ends_with([' ', '>', '+', '~']) { format!("{}*", &one[..at]) } else { one[..at].to_string() };
+                    if let Ok(on) = selectors::parse(&base) {
+                        out.push(Rule { on, pseudo: format!("::{}", one[at..].trim_start_matches(':')), decls: declarations(body) });
+                    }
+                }
+            }
             if let Ok(on) = selectors::parse(head) {
-                out.push(Rule { on, decls: declarations(body) });
+                out.push(Rule { on, pseudo: String::new(), decls: declarations(body) });
             }
         }
     }
@@ -279,7 +292,7 @@ impl Styles {
         });
         let cx = Ctx::new(None, None, &Rc::default());
         let mut best: BTreeMap<&str, ((bool, bool, (u32, u32, u32)), &str)> = BTreeMap::new();
-        for r in list.iter().flat_map(|s| s.iter()) {
+        for r in list.iter().flat_map(|s| s.iter()).filter(|r| r.pseudo.is_empty()) {
             let Some(weight) = r.on.weight(p, el, &cx) else { continue };
             for d in &r.decls {
                 let w = (d.2, false, weight);
@@ -298,6 +311,32 @@ impl Styles {
         best.into_iter().map(|(k, v)| (k.to_string(), if v.1.contains("var(") { self.computed(p, el, k).unwrap_or_default() } else if k.starts_with("--") { v.1.to_string() } else { v.1.trim().to_ascii_lowercase() })).collect()
     }
 
+    /// The style of a pseudo-element, `None` = no rule makes it.
+    pub fn pseudo<P: Pagina>(&mut self, p: &P, el: Node, pseudo: &str, property: &str) -> Option<String> {
+        let mut root = el;
+        while let Some(up) = p.parent(root) {
+            root = up;
+        }
+        let sheets = self.sheets(p, root);
+        let cx = Ctx::new(None, None, &Rc::default());
+        let (mut best, mut any): (Option<((bool, (u32, u32, u32)), &str)>, bool) = (None, false);
+        for r in sheets.iter().flat_map(|s| s.iter()).filter(|r| r.pseudo == pseudo) {
+            let Some(weight) = r.on.weight(p, el, &cx) else { continue };
+            any = true;
+            for d in r.decls.iter().filter(|d| d.0 == property) {
+                if best.is_none_or(|b| (d.2, weight) >= b.0) {
+                    best = Some(((d.2, weight), &d.1));
+                }
+            }
+        }
+        match best.map(|b| b.1) {
+            Some(v) if v != "inherit" && v != "unset" => Some(value(property, v)),
+            _ if !any => None,
+            None if !INHERITED.contains(&property) && !property.starts_with("--") => if property == "display" { Some("inline".into()) } else { initial(p, el, property) },
+            _ => self.computed(p, el, property),
+        }
+    }
+
     pub fn computed<P: Pagina>(&mut self, p: &P, el: Node, property: &str) -> Option<String> {
         let mut root = el;
         while let Some(up) = p.parent(root) {
@@ -312,7 +351,7 @@ impl Styles {
             let given = if p.namespace(x) == SVG_NS && !matches!(p.local_name(x), "animate" | "set" | "animateTransform" | "animateMotion") && FROM_ATTRS.contains(&asked.as_str()) { attr(p, x, &asked).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) } else { None };
             let mut best: Option<((bool, bool, (u32, u32, u32)), &str)> = given.as_deref().map(|v| ((false, false, (0, 0, 0)), v));
             for r in sheets.iter().flat_map(|s| s.iter()) {
-                if !r.decls.iter().any(|d| d.0 == asked) {
+                if !r.pseudo.is_empty() || !r.decls.iter().any(|d| d.0 == asked) {
                     continue;
                 }
                 let Some(weight) = r.on.weight(p, x, &cx) else { continue };
@@ -388,7 +427,7 @@ fn value(property: &str, v: &str) -> String {
     if let Some(u) = v.strip_prefix("url(").and_then(|u| u.strip_suffix(')')) {
         return format!("url(\"{}\")", u.trim_matches(['"', '\'']));
     }
-    if property.starts_with("--") || v.contains(['"', '\'', '(']) { v.to_string() } else { v.to_ascii_lowercase() }
+    if property.starts_with("--") || property == "font-family" || v.contains(['"', '\'', '(']) { v.to_string() } else { v.to_ascii_lowercase() }
 }
 
 /// Without any rule: the first values, and what the browser's own sheet says of `display`.

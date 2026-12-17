@@ -604,7 +604,7 @@ impl Deflate {
 
 /// The lengths of a Huffman code with none over `most` (the two rarest joined, again and again; too long = the counts
 /// made more alike, and again).
-fn lengths(freq: &[u32], most: u8) -> Vec<u8> {
+pub(crate) fn lengths(freq: &[u32], most: u8) -> Vec<u8> {
     let mut freq: Vec<u32> = freq.to_vec();
     loop {
         let mut out = vec![0u8; freq.len()];
@@ -637,7 +637,7 @@ fn lengths(freq: &[u32], most: u8) -> Vec<u8> {
     }
 }
 /// The codes for these lengths, their bits in the order in which they are written.
-fn canonical(lengths: &[u8]) -> Vec<u32> {
+pub(crate) fn canonical(lengths: &[u8]) -> Vec<u32> {
     let mut counts = [0u32; 17];
     lengths.iter().filter(|l| **l > 0).for_each(|l| counts[*l as usize] += 1);
     let mut next = [0u32; 17];
