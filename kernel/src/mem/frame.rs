@@ -11,13 +11,20 @@ struct Bitmap {
     frames: u64,
     free: u64,
     next: u64,
+    /// P6-521: the frames [from, to) kept for devices (see [`KEEP_FOR_DMA`]); empty on a machine with no RAM above 4 GiB.
+    keep: (u64, u64),
 }
 
 // SAFETY: access is serialised by LOCK.
 unsafe impl Send for Bitmap {}
 
-static mut BITMAP: Bitmap = Bitmap { bits: core::ptr::null_mut(), frames: 0, free: 0, next: 0 };
+static mut BITMAP: Bitmap = Bitmap { bits: core::ptr::null_mut(), frames: 0, free: 0, next: 0, keep: (0, 0) };
 static LOCK: AtomicBool = AtomicBool::new(false);
+/// P6-521 (proba 3.2, 17 Dec): the RAM below 4 GiB kept for what devices need there in one piece (the video board: 62 MiB
+/// at I7, then up to 96 MiB for the #513 step). Ordinary allocations (the heap, programs) go around it while there is any
+/// other free frame: on the workstation a heap grown to 2.3 GiB had taken everything below 4 GiB, and the board could not
+/// start. The end of the largest region, so boot-time allocations (from the bottom up) are where they always were.
+const KEEP_FOR_DMA: u64 = 384 << 20;
 /// Frames in usable regions at boot (free or not), for the memory-use report.
 static USABLE: AtomicU64 = AtomicU64::new(0);
 
@@ -109,7 +116,19 @@ pub fn init() -> bool {
             b.free -= 1;
             LOW_PAGE.store(f * PAGE_SIZE, Ordering::Relaxed);
         }
+        const LIMIT: u64 = 1 << 32;
+        if b.frames > LIMIT / PAGE_SIZE {
+            let low = regions.iter().filter(|r| r.kind == Kind::Usable && r.end() <= LIMIT).max_by_key(|r| r.end() - r.base);
+            if let Some(r) = low {
+                let bytes = KEEP_FOR_DMA.min((r.end() - r.base) / 2);
+                b.keep = ((r.end() - bytes).div_ceil(PAGE_SIZE), r.end() / PAGE_SIZE);
+            }
+        }
     });
+    let (from, to) = with_bitmap(|b| b.keep);
+    if to > from {
+        crate::info!("mem: {} MiB sub 4 GiB pastrati pentru placi (DMA): {:#x}-{:#x}", (to - from) * PAGE_SIZE >> 20, from * PAGE_SIZE, to * PAGE_SIZE);
+    }
 
     crate::info!(
         "mem: alocator de cadre gata: {} cadre libere ({} MiB), harta de {} KiB la {:#x}",
@@ -127,16 +146,33 @@ pub fn alloc_frame() -> Option<u64> {
         if b.free == 0 {
             return None;
         }
-        for i in 0..b.frames {
-            let f = (b.next + i) % b.frames;
-            if !b.is_used(f) {
-                b.set(f, true);
-                b.free -= 1;
-                b.next = f + 1;
-                return Some(f * PAGE_SIZE);
+        let (keep_from, keep_to) = b.keep;
+        let take = |b: &mut Bitmap, f: u64| {
+            b.set(f, true);
+            b.free -= 1;
+            Some(f * PAGE_SIZE)
+        };
+        let mut f = if b.next < b.frames { b.next } else { 0 };
+        let mut looked = 0;
+        while looked < b.frames {
+            if (keep_from..keep_to).contains(&f) {
+                looked += keep_to - f; // P6-521: the devices' frames, in one step
+                f = keep_to;
+            } else {
+                if !b.is_used(f) {
+                    b.next = f + 1;
+                    return take(b, f);
+                }
+                looked += 1;
+                f += 1;
+            }
+            if f >= b.frames {
+                f = 0;
             }
         }
-        None
+        // Nothing else is free: better the kept frames than no memory.
+        let f = (keep_from..keep_to).find(|&f| !b.is_used(f))?;
+        take(b, f)
     })
 }
 
@@ -151,10 +187,14 @@ pub fn alloc_huge() -> Option<u64> {
             return None;
         }
         let start = HUGE_NEXT.load(Ordering::Relaxed) % blocks;
+        let (keep_from, keep_to) = b.keep;
         for i in 0..blocks {
             let blk = (start + i) % blocks;
             if blk == 0 {
                 continue; // the first 2 MiB hold low memory (trampoline, firmware): never a large page
+            }
+            if (blk + 1) * N > keep_from && blk * N < keep_to {
+                continue; // P6-521: kept for devices; the caller uses 4 KiB frames when there is nothing else
             }
             // 512 frames = 64 bytes of the bitmap, all zero when the whole block is free.
             // SAFETY: the block lies below `b.frames`, so its 64 bytes are inside the bitmap.

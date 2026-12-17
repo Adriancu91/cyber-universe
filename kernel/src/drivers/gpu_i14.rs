@@ -3566,6 +3566,8 @@ fn longest_low_run_kib() -> u64 {
     (crate::mem::frame::longest_free_run_between(16 << 20, 1 << 32) * PAGE) >> 10
 }
 
+/// P6-521: also what stopped the probe of 17 Dec before the board started: an earlier row (`antrenare model-513`) grows the
+/// heap over all the RAM below 4 GiB, then I7 asks for its 62 MiB there.
 /// P6-498: the memory of a row 6 x 4 on the workstation. The early run is taken, then ordinary frames fill all the RAM
 /// below 4 GiB (on the board: the start weights and the arena image); the step's own request must still be met.
 #[cfg(feature = "test-ram-513")]
@@ -3576,6 +3578,8 @@ pub fn ram_513_self_test() {
     let early = [1, 2, 4].map(|n| e11_run_513(PIECE_513, n));
     assert!(early == [72 << 20, 80 << 20, 96 << 20], "test: ram-513: rezervele {:?}", early);
     let base = ram_vram_host(early[2] / PAGE).expect("test: ram-513: rezerva de la inceput");
+    const I7: u64 = 62 << 20;
+    drop(alloc::vec::Vec::<u8>::with_capacity(1_200 << 20)); // the heap keeps the frames
     let mut held = alloc::vec::Vec::new();
     loop {
         let f = frame::alloc_frame().expect("test: ram-513: nu exista RAM peste 4 GiB");
@@ -3590,6 +3594,10 @@ pub fn ram_513_self_test() {
         (held.len() as u64 * PAGE) >> 20,
         longest_low_run_kib()
     );
+    let area = frame::alloc_contiguous_between(I7 / PAGE, 16 << 20, 1 << 32).expect("test: ram-513: I7 nu are 62 MiB sub 4 GiB dupa cresterea memoriei nucleului");
+    crate::info!("test: ram-513: dupa 1200 MiB luati de nucleu, zona DMA a pasului I7 (62 MiB) la {:#x}: DA", area);
+    // Then the devices' own RAM taken too, in pieces of 16 MiB: nothing as long as the step's request is left.
+    while frame::alloc_contiguous_between((16 << 20) / PAGE, 16 << 20, 1 << 32).is_some() {}
     // The reserve of before P6-498 (72 MiB) was smaller than the request, so the step asked for a new run: there is none.
     assert!(early[0] < REAL && frame::alloc_contiguous_between(REAL / PAGE, 16 << 20, 1 << 32).is_none(), "test: ram-513: RAM-ul de jos nu e plin");
     assert!(ram_vram_host(REAL / PAGE) == Some(base), "test: ram-513: cererea 6 x 4 nu foloseste rezerva");
