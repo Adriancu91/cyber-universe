@@ -82,6 +82,7 @@
 - P6-TUF-105 (rândul 10, 5.6): mai multe conturi — `email-<nume>.conf` (+ `.parola`) lângă `email.conf`; `email conturi`,
   `email contul <nume> <comanda...>` (și cu `dosar`), Ctrl+K în fereastră; „ultima privire” pe cont (`noi-<nume>.stare`),
   veghea pe toate conturile cu `verifica`, vestea spune contul și pleacă abia după ce toate conturile ei au fost văzute.
+  P6-528: parolele `email-<nume>.parola` sunt secrete ca `email.parola`; `veste.txt` ține numărul fiecărui cont (rândul 4, `-:1 birou:2`).
   Test: scenariul `email-conturi`.
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu
   atașamente; `.eml` se deschide din Fișiere. Test: scenariul `email-fereastra` (+ `tools/after-email-fereastra.sh`).

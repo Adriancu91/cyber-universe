@@ -117,7 +117,7 @@ pub fn safe_rel(p: &str) -> bool {
 /// secret the kernel hides from programs (`claude.key` too) and the whole hub folder: it holds the keys, the switches
 /// and the journals of numbers of the signed commands; putting an old journal back would let old commands be sent again.
 pub fn excluded(rel: &str) -> bool {
-    use crate::proc::rights::{KERNEL_ONLY_NAMES, SECRET_NAMES};
+    use crate::proc::rights::{KERNEL_ONLY_NAMES, is_secret_name};
     let lower = rel.to_ascii_lowercase();
     let name = lower.rsplit('/').next().unwrap_or("");
     let first = lower.split('/').next();
@@ -126,7 +126,7 @@ pub fn excluded(rel: &str) -> bool {
         || name == "github.token"
         || name == "cyber.rw"
         || name.ends_with(".cheie")
-        || SECRET_NAMES.contains(&name)
+        || is_secret_name(name)
         || KERNEL_ONLY_NAMES.contains(&name)
         || first == Some("copii")
         || first == Some(".cos")

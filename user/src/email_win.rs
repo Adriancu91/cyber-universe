@@ -111,6 +111,8 @@ const TRASH: char = '\u{7f}';
 
 struct App {
     conf: Result<Config, String>,
+    /// The account shown ("" = the main one), also when it cannot be read (P6-528: Ctrl+K goes on from it).
+    account: String,
     view: View,
     /// The view before writing (Esc goes back there).
     before: View,
@@ -341,17 +343,13 @@ impl App {
     /// Ctrl+K: the next account (the main one, then `email-<nume>.conf` by name, then the main one again), its INBOX.
     fn next_account(&mut self) {
         let names = account_names();
-        if names.is_empty() {
+        if names.is_empty() && self.account.is_empty() {
             self.say("un singur cont (altul: /usb/email-<nume>.conf, vezi ajutor email)".to_string(), false);
             return;
         }
-        let current = self.conf.as_ref().map(|c| c.account.clone()).ok();
-        let next = match current.as_deref() {
-            Some("") => Some(names[0].clone()),
-            Some(n) => names.iter().position(|x| x == n).and_then(|i| names.get(i + 1)).cloned(),
-            None => Some(names[0].clone()), // the main one is missing: the first other
-        };
+        let next = names.iter().find(|n| self.account.is_empty() || **n > self.account).cloned(); // sorted
         self.conf = config_named(next.as_deref());
+        self.account = next.unwrap_or_default();
         self.query.clear();
         self.typing = None;
         self.view = View::List;
@@ -880,6 +878,7 @@ impl App {
                 // P6-TUF-105: another account says its name first (two accounts may share an address).
                 Ok(conf) if !conf.account.is_empty() => cut(&format!("[{}] {}  {}", conf.account, conf.folder, if conf.me.is_empty() { &conf.user } else { &conf.me }), 38),
                 Ok(conf) => cut(&format!("{}  {}", conf.folder, if conf.me.is_empty() { &conf.user } else { &conf.me }), 38),
+                Err(_) if !self.account.is_empty() => format!("[{}]", self.account),
                 Err(_) => "E-mail".to_string(),
             },
             View::Folders if self.moving.is_some() => "Muta in...".to_string(),
@@ -968,6 +967,7 @@ impl App {
         }
         if self.list.is_empty() {
             let msg = match &self.conf {
+                Err(_) if !self.account.is_empty() => "Contul nu se poate folosi (motivul e jos). Ctrl+K trece la urmatorul.",
                 Err(_) => "Nu am gasit contul: puneti /usb/email.conf si /usb/email.parola (ajutor email).",
                 Ok(_) if self.error => "Lista nu s-a incarcat (motivul e jos). Ctrl+L incearca din nou.",
                 Ok(_) if !self.query.is_empty() => "Nicio scrisoare cu acest text.",
@@ -1066,6 +1066,15 @@ impl App {
 
 /// The window: the list of the account, or one saved message (`file`).
 pub fn run(file: Option<&str>) -> i64 {
+    open(file, None)
+}
+
+/// P6-528: the window on another account (`email-<nume>.conf`).
+pub fn run_account(name: &str) -> i64 {
+    open(None, Some(name))
+}
+
+fn open(file: Option<&str>, account: Option<&str>) -> i64 {
     let win = match Window::open("E-mail", W, H) {
         Ok(w) => w,
         Err(e) => {
@@ -1076,7 +1085,8 @@ pub fn run(file: Option<&str>) -> i64 {
     // SAFETY: one thread; the only reference to PIXELS, kept by the app for the whole run.
     let c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
     let mut app = App {
-        conf: super::config(),
+        conf: config_named(account),
+        account: account.unwrap_or("").to_string(),
         view: View::List,
         before: View::List,
         list: Vec::new(),
@@ -1113,7 +1123,12 @@ pub fn run(file: Option<&str>) -> i64 {
                 return 1;
             }
         },
-        None => app.load_list(),
+        None => {
+            if let (Some(a), Ok(c)) = (account, &app.conf) {
+                println!("email: fereastra: contul {} ({})", a, c.user);
+            }
+            app.load_list()
+        }
     }
     app.draw();
     let mut waiting: Option<Event> = None;
@@ -1121,6 +1136,7 @@ pub fn run(file: Option<&str>) -> i64 {
         let event = waiting.take().or_else(|| app.win.wait_event());
         let trashing = matches!(event, Some(Event::Key(KEY_DELETE))) && matches!(app.view, View::List | View::Read) && app.typing.is_none();
         let marking = matches!(event, Some(Event::Ctrl('u')));
+        let switching = matches!(event, Some(Event::Ctrl('k')));
         let go_on = match event {
             None => break,
             Some(Event::Key(k)) => app.key(k),
@@ -1133,11 +1149,13 @@ pub fn run(file: Option<&str>) -> i64 {
         }
         app.draw();
         // Delete held down repeats, and the repeats wait while the server answers: one press moves one message, so they
-        // are dropped until the key has been up for 300 ms (P6-520). Ctrl+U the same: held, it would end either way (P6-524).
-        while (trashing || marking) && waiting.is_none() {
+        // are dropped until the key has been up for 300 ms (P6-520). Ctrl+U the same: held, it would end either way (P6-524);
+        // Ctrl+K too: held, it would stop at any account (P6-528).
+        while (trashing || marking || switching) && waiting.is_none() {
             match app.win.wait_event_for(300) {
                 Ok(Some(Event::Key(KEY_DELETE))) if trashing => {}
                 Ok(Some(Event::Ctrl('u'))) if marking => {}
+                Ok(Some(Event::Ctrl('k'))) if switching => {}
                 Ok(Some(e)) => waiting = Some(e),
                 Ok(None) | Err(()) => break,
             }

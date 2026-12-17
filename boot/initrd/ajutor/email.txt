@@ -27,6 +27,7 @@ Din terminal:
   email redirectioneaza <nr> <catre> [fisier-text]   trimite scrisoarea altcuiva, cu atasamentele ei
   email conturi                    conturile puse pe stick
   email contul <nume> <comanda>    o comanda cu alt cont, de ex.: email contul birou lista
+  email contul <nume>              fereastra, direct pe contul acela
 In fereastra: Delete = in Cos, Ctrl+M = muta (alegi dosarul, Enter), pe scrisoarea deschisa sau cea aleasa din lista.
 Scrisorile necitite au un punct albastru si scris ingrosat (in terminal: * inaintea numarului). Cand deschizi o
 scrisoare, devine citita si pe server (o vezi citita si pe telefon); Ctrl+U o face iar necitita, sau citita.

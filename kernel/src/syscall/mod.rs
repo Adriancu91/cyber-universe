@@ -1346,17 +1346,18 @@ fn sysinfo(kind: u64, buf: u64, len: u64) -> i64 {
         // then `secret<TAB>path` for every secret file present (only its name, never its content) and
         // `nucleu<TAB>path` for the files only the kernel reads.
         7 => {
-            use crate::proc::rights::{HUB_DIRS, KERNEL_ONLY_NAMES, SECRET_DIRS, SECRET_NAMES};
+            use crate::proc::rights::{HUB_DIRS, KERNEL_ONLY_NAMES, SECRET_DIRS, is_secret_name};
             let mut text = alloc::string::String::new();
             for (id, name, rights) in crate::proc::rights_list() {
                 text.push_str(&alloc::format!("prog\t{}\t{}\t{}\n", id, name, rights));
             }
             for dir in SECRET_DIRS {
-                for name in SECRET_NAMES {
-                    let path = alloc::format!("{}/{}", dir, name);
-                    if crate::fs::kind(&path).is_ok() {
-                        text.push_str(&alloc::format!("secret\t{}\n", path));
-                    }
+                // P6-528: from the folder's own list: the mail accounts' passwords have names of their own.
+                let mut names: alloc::vec::Vec<alloc::string::String> =
+                    crate::fs::list(dir).unwrap_or_default().into_iter().map(|(n, _)| n).filter(|n| is_secret_name(&n.to_ascii_lowercase())).collect();
+                names.sort();
+                for name in names {
+                    text.push_str(&alloc::format!("secret\t{}/{}\n", dir, name));
                 }
             }
             for dir in HUB_DIRS {

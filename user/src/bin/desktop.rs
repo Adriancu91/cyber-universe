@@ -381,10 +381,17 @@ impl Desktop {
         } else if y >= self.bar_y() && x >= l.notice_x - 8 && x < l.notice_x + 600 && self.mail && !self.reminder && self.refusal.is_none() {
             // The window shows INBOX, which takes the notice away (`email.rs`, seen_now); removed here too, so that it
             // goes even when the window cannot reach the server.
-            for path in MAIL_NOTICES {
-                let _ = cyber_user::remove(path);
+            // P6-528: the window opens on the account the text speaks of; when other accounts wait in the notice too, it
+            // stays for them (`email.rs` rewrites it).
+            let mut buf = [0u8; 512];
+            let mut words = cyber_user::text::Line::new();
+            let others = mail_accounts(&mut buf, &mut words);
+            if !others {
+                for path in MAIL_NOTICES {
+                    let _ = cyber_user::remove(path);
+                }
             }
-            let r = spawn("/bin/email");
+            let r = if words.as_str().is_empty() { spawn("/bin/email") } else { cyber_user::spawn_with("/bin/email", words.as_str()) };
             println!("desktop: vestea e-mailului -> email{}", if r < 0 { " (nu porneste)" } else { "" });
             self.draw_bar();
         } else if y >= self.bar_y() && x >= l.notice_x - 8 && x < l.notice_x + 600 && self.refusal.is_some() {
@@ -467,6 +474,34 @@ fn mail_notice(buf: &mut [u8]) -> Option<(&str, &str)> {
     None
 }
 
+/// P6-528: the notice's 4th line, `-:1 birou:2` (`-` = the main account; the last one is the one its text speaks of).
+/// Puts `contul <nume>` in `words` when that is not the main account; returns whether more accounts than one are in it.
+fn mail_accounts(buf: &mut [u8], words: &mut cyber_user::text::Line) -> bool {
+    for path in MAIL_NOTICES {
+        let fd = cyber_user::open(path);
+        if fd < 0 {
+            continue;
+        }
+        let n = cyber_user::read(fd, buf).max(0) as usize;
+        cyber_user::close(fd);
+        let line = core::str::from_utf8(&buf[..n]).unwrap_or("").lines().nth(3).unwrap_or("");
+        if let Some((name, _)) = line.split_ascii_whitespace().last().and_then(|w| w.split_once(':')).filter(|(n, _)| *n != "-") {
+            words.push("contul ").push(name);
+        }
+        return line.split_ascii_whitespace().count() > 1;
+    }
+    false
+}
+
+/// Whether there is an e-mail account: `email.conf` or (P6-528) only `email-<nume>.conf`, on the stick or in /etc.
+fn has_mail_account() -> bool {
+    let mut buf = [0u8; 8192];
+    ["/usb", "/etc"].iter().any(|dir| {
+        let n = cyber_user::list(dir, &mut buf).max(0) as usize;
+        core::str::from_utf8(&buf[..n]).unwrap_or("").lines().any(|f| f == "email.conf" || f.starts_with("email-") && f.ends_with(".conf"))
+    }) || ["/usb/email.conf", "/etc/email.conf"].iter().any(|p| cyber_user::stat(p) != cyber_user::E_NOT_FOUND)
+}
+
 /// Hour and minute of the computer's clock moved by the time zone from the settings (`settings` app).
 fn local_time() -> Option<(u8, u8)> {
     let mut buf = [0u8; 512];
@@ -519,7 +554,7 @@ fn main() -> i64 {
     }
     // P6-TUF-101: at a real start, with an e-mail account: the look for new mail (`verifica = N` in the account;
     // without it `email veghe` ends at once).
-    if cyber_user::args().nth(1) == Some("pornire") && ["/usb/email.conf", "/etc/email.conf"].iter().any(|p| cyber_user::stat(p) != cyber_user::E_NOT_FOUND) {
+    if cyber_user::args().nth(1) == Some("pornire") && has_mail_account() {
         let r = cyber_user::spawn_with("/bin/email", "veghe");
         if r < 0 {
             println!("desktop: nu pot porni veghea e-mailului ({})", cyber_user::error_text(r));

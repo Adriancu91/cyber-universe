@@ -253,9 +253,19 @@ fn section(t: &mut String, name: &str, f: fn()) {
 }
 
 /// The secret values (key and token files), trimmed; short ones are ignored (they would hide ordinary words).
-pub(super) fn secrets() -> Vec<String> {
+pub(crate) fn secrets() -> Vec<String> {
     let mut v = Vec::new();
-    for f in SECRET_FILES {
+    let mut files: Vec<String> = SECRET_FILES.iter().map(|f| String::from(*f)).collect();
+    // P6-528: the password of every other mail account (`email-<nume>.parola`).
+    for dir in crate::proc::rights::SECRET_DIRS {
+        for (name, _) in fs::list(dir).unwrap_or_default() {
+            let lower = name.to_ascii_lowercase();
+            if lower.starts_with("email-") && lower.ends_with(".parola") {
+                files.push(format!("{}/{}", dir, name));
+            }
+        }
+    }
+    for f in &files {
         if let Ok(bytes) = fs::read_all(f) {
             for line in String::from_utf8_lossy(&bytes).lines() {
                 let s = line.trim();

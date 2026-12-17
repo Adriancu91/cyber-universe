@@ -106,9 +106,10 @@ fn config() -> Result<Config, String> {
     config_named(None)
 }
 
-/// P6-TUF-105: the name of another account, as in `email-<nume>.conf`: small letters, digits and `-`, at most 20.
+/// P6-TUF-105: the name of another account, as in `email-<nume>.conf`: small letters, digits and `-`, at most 20; the first
+/// is no `-` (P6-528: `-` alone stands for the main account in the notice).
 fn good_account_name(n: &str) -> bool {
-    (1..=20).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    (1..=20).contains(&n.len()) && !n.starts_with('-') && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 /// The other accounts: the `email-<nume>.conf` files on the stick, then in /etc (a name once), sorted.
@@ -666,14 +667,32 @@ fn seen_file(c: &Config) -> String {
     if c.account.is_empty() { SEEN_FILE.to_string() } else { format!("email/noi-{}.stare", c.account) }
 }
 
-/// The accounts the notice on the bar speaks for (its 4th line; `-` = the main one; none written = the main one).
-fn notice_accounts() -> Vec<String> {
+/// The accounts the notice on the bar speaks for and how many messages of each (P6-528), from its 4th line
+/// (`-:1 birou:2`; `-` = the main one), the one its text is about last; no 4th line = the main one, with the 3rd.
+fn notice_accounts() -> Vec<(String, usize)> {
     let Ok(t) = read_file(&at_root(NOTICE_FILE), 4096) else { return Vec::new() };
     let t = core::str::from_utf8(&t).unwrap_or("");
-    match t.lines().nth(3) {
-        Some(l) if !l.trim().is_empty() => l.split_ascii_whitespace().map(|w| w.to_string()).collect(),
-        _ => alloc::vec!["-".to_string()],
+    let mut l = t.lines().skip(2);
+    let total = l.next().and_then(|n| n.trim().parse().ok()).unwrap_or(0);
+    match l.next() {
+        Some(l) if !l.trim().is_empty() => {
+            l.split_ascii_whitespace().filter_map(|w| w.split_once(':')).map(|(a, n)| (a.to_string(), n.parse().unwrap_or(0))).collect()
+        }
+        _ => alloc::vec![("-".to_string(), total)],
     }
+}
+
+/// Puts the notice on the bar: `text`, the hour, the total, and the accounts when one is not the main one.
+fn write_notice(text: &str, stamp: &str, accounts: &[(String, usize)]) -> Result<(), String> {
+    let total: usize = accounts.iter().map(|(_, n)| n).sum();
+    // With the main account alone the file stays as before (no 4th line).
+    let who = if accounts.iter().all(|(a, _)| a == "-") {
+        String::new()
+    } else {
+        let w: Vec<String> = accounts.iter().map(|(a, n)| format!("{}:{}", a, n)).collect();
+        format!("{}\n", w.join(" "))
+    };
+    replace_file(NOTICE_FILE, format!("{}\n{}\n{}\n{}", text, stamp, total, who).as_bytes())
 }
 
 fn account_key(c: &Config) -> String {
@@ -730,17 +749,31 @@ fn write_state(c: &Config, validity: u32, next: u32, exists: u32) {
 fn seen_now<C: mail::Conn>(c: &Config, imap: &mail::Imap<C>) {
     if c.folder.eq_ignore_ascii_case("INBOX") {
         write_seen(c, imap);
-        // P6-TUF-105: a notice that also speaks of another account stays until that one is looked at too; this account
-        // leaves its 4th line.
-        let rest: Vec<String> = notice_accounts().into_iter().filter(|a| *a != account_key(c)).collect();
-        if rest.is_empty() {
+        // P6-TUF-105: a notice that also speaks of another account stays until that one is looked at too. An account
+        // that is no longer on the stick cannot be looked at: it does not hold the notice (P6-528).
+        let before = notice_accounts();
+        let names = account_names();
+        let rest: Vec<(String, usize)> = before.iter().filter(|(a, _)| *a != account_key(c) && (a == "-" || names.contains(a))).cloned().collect();
+        if rest.len() == before.len() {
+            return;
+        }
+        let Some((name, n)) = rest.last() else {
             let _ = cyber_user::remove(&at_root(NOTICE_FILE));
-        } else if let Ok(t) = read_file(&at_root(NOTICE_FILE), 4096) {
-            let t = String::from_utf8_lossy(&t).into_owned();
-            let head: Vec<&str> = t.lines().take(3).collect();
-            if head.len() == 3 {
-                let _ = replace_file(NOTICE_FILE, format!("{}\n{}\n", head.join("\n"), rest.join(" ")).as_bytes());
-            }
+            return;
+        };
+        let Ok(t) = read_file(&at_root(NOTICE_FILE), 4096) else { return };
+        let t = String::from_utf8_lossy(&t).into_owned();
+        let mut l = t.lines();
+        let (text, stamp) = (l.next().unwrap_or(""), l.next().unwrap_or(""));
+        // P6-528: the text spoke of the account just looked at: now it speaks of the one that still waits.
+        let text = if before.last().is_some_and(|(a, _)| a == name) {
+            text.to_string()
+        } else {
+            let count = if *n == 1 { "o scrisoare noua".to_string() } else { format!("{} scrisori noi", n) };
+            if name == "-" { count } else { format!("({}) {}", name, count) }
+        };
+        if let Err(e) = write_notice(&text, stamp, &rest) {
+            println!("email: {}", e);
         }
     }
 }
@@ -783,8 +816,8 @@ fn sender_name(from: &str) -> String {
     if name.is_empty() { from.trim().trim_matches(|c| c == '<' || c == '>').to_string() } else { name.to_string() }
 }
 
-/// The text of the bar's notice for `count` new messages, `newest` the last one.
-fn notice_text(count: usize, newest: &mail::Summary) -> String {
+/// The text of the bar's notice for `count` new messages of `account` ("" = the main one), `newest` the last one.
+fn notice_text(account: &str, count: usize, newest: &mail::Summary) -> String {
     let subject = if newest.subject.trim().is_empty() { "(fara subiect)" } else { newest.subject.trim() };
     // An encoded subject may hold a line end: it must not become the notice's second line.
     let t = if count == 1 {
@@ -792,6 +825,7 @@ fn notice_text(count: usize, newest: &mail::Summary) -> String {
     } else {
         format!("{} scrisori noi, ultima de la {}: {}", count, sender_name(&newest.from), subject)
     };
+    let t = if account.is_empty() { t } else { format!("({}) {}", account, t) };
     let t: String = t.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     // At most 90 bytes (a letter with diacritics has two): the bar's line holds 128, with the hour and "clic = deschide".
     if t.len() <= 90 {
@@ -802,12 +836,6 @@ fn notice_text(count: usize, newest: &mail::Summary) -> String {
         end -= 1;
     }
     format!("{}~", &t[..end])
-}
-
-/// How many messages the notice now on the bar stands for (0 = no notice).
-fn on_the_bar() -> usize {
-    let Ok(t) = read_file(&at_root(NOTICE_FILE), 4096) else { return 0 };
-    core::str::from_utf8(&t).ok().and_then(|t| t.lines().nth(2)).and_then(|n| n.trim().parse().ok()).unwrap_or(0)
 }
 
 /// The local "AAAA-LL-ZZ HH:MM" (the zone from the settings).
@@ -845,19 +873,14 @@ fn new_mail(c: &Config, quiet: bool) -> Result<(), String> {
         }
     }
     if let Some(newest) = l.last() {
-        let total = on_the_bar() + count;
+        // P6-528: each account counts its own; the one just found goes last (the text is about it).
         let mut accounts = notice_accounts();
-        if !accounts.contains(&account_key(c)) {
-            accounts.push(account_key(c));
-        }
-        let mut text = notice_text(total, newest);
-        if !c.account.is_empty() {
-            // The bar says which account; the text was cut to fit already, the name is short (<= 20).
-            text = format!("({}) {}", c.account, text);
-        }
-        // The 4th line only when another account is in it: with one account the file stays as before (no line = main).
-        let who = if accounts.iter().all(|a| a == "-") { String::new() } else { format!("{}\n", accounts.join(" ")) };
-        replace_file(NOTICE_FILE, format!("{}\n{}\n{}\n{}", text, local_stamp(), total, who).as_bytes())?;
+        let key = account_key(c);
+        let own = count + accounts.iter().find(|(a, _)| *a == key).map_or(0, |(_, n)| *n);
+        accounts.retain(|(a, _)| *a != key);
+        accounts.push((key, own));
+        let text = notice_text(&c.account, own, newest);
+        write_notice(&text, &local_stamp(), &accounts)?;
         if !quiet {
             println!("email: vestea e pe bara: {}", text);
         }
@@ -868,15 +891,29 @@ fn new_mail(c: &Config, quiet: bool) -> Result<(), String> {
 /// `email veghe [minute]`: a look for new mail now and then every N minutes (from `verifica` in the account), while
 /// the computer runs. The desktop starts it at boot when there is an account; with no `verifica` it ends at once.
 /// A network or server error is said once, and the next round tries again.
-fn watch(c: &Config, minutes: Option<u32>) -> Result<(), String> {
+/// `only` (`email contul <nume> veghe`) = that account alone.
+fn watch(only: Option<&str>, minutes: Option<u32>) -> Result<(), String> {
     // P6-TUF-105: every account with `verifica` is looked at in the same round; the round comes as often as the most
-    // eager of them asks (or as `email veghe N` says).
-    let mut all: Vec<Config> = alloc::vec![c.clone()];
-    for n in account_names() {
-        match config_named(Some(&n)) {
+    // eager of them asks (or as `email veghe N` says). P6-528: one that cannot be read does not stop the others, the
+    // main one neither.
+    let names = account_names();
+    let mut all: Vec<Config> = Vec::new();
+    let wanted: Vec<Option<&str>> = match only {
+        Some(n) => alloc::vec![Some(n)],
+        None => core::iter::once(None).chain(names.iter().map(|n| Some(n.as_str()))).collect(),
+    };
+    let mut first_error = None;
+    for n in wanted {
+        match config_named(n) {
             Ok(a) => all.push(a),
-            Err(e) => println!("email: veghe: {}", e),
+            Err(e) => {
+                println!("email: veghe: {}", e);
+                first_error.get_or_insert(e);
+            }
         }
+    }
+    if let (true, Some(e)) = (all.is_empty(), first_error) {
+        return Err(e);
     }
     let watched: Vec<Config> = all.into_iter().filter(|a| minutes.is_some() || a.check_minutes > 0).collect();
     let m = minutes.or_else(|| watched.iter().map(|a| a.check_minutes).min()).unwrap_or(0);
@@ -985,7 +1022,7 @@ fn usage() {
     println!("          salveaza <nr> <fisier.eml> | trimite <catre> <subiect> <fisier-text> [atasament...] |");
     println!("          dosare | cauta <text> | dosar <nume> <comanda...> | noi | veghe [minute] |");
     println!("          sterge <nr> (in cos) | muta <nr> <dosar> | citita <nr> | necitita <nr> |");
-    println!("          redirectioneaza <nr> <catre> [fisier-text] | conturi | contul <nume> <comanda...>");
+    println!("          redirectioneaza <nr> <catre> [fisier-text] | conturi | contul <nume> [comanda...]");
     println!("contul: /usb/email.conf si parola in /usb/email.parola (vezi: ajutor email)");
 }
 
@@ -993,6 +1030,10 @@ fn main() -> i64 {
     let args: Vec<&str> = cyber_user::args().skip(1).collect();
     // P6-TUF-98: no words = the window; one file = that saved message in the window.
     let Some(&cmd) = args.first() else { return win::run(None) };
+    // P6-528: a program starts another with one argument: the desktop's click on the notice gives "contul birou" as one.
+    if let (1, Some(name)) = (args.len(), cmd.strip_prefix("contul ")) {
+        return win::run_account(name.trim());
+    }
     if args.len() == 1 && (cmd.contains('/') || cmd.ends_with(".eml")) {
         return win::run(Some(cmd));
     }
@@ -1018,6 +1059,23 @@ fn main() -> i64 {
     } else {
         (None, cmd, args)
     };
+    // P6-528: `contul <nume>` alone = the window on that account (the notice on the bar opens it so).
+    if cmd == "contul" && args.len() == 2 {
+        return win::run_account(args[1]);
+    }
+    if cmd == "veghe" && args.len() <= 2 {
+        let r = match args.get(1) {
+            Some(m) => number(m).and_then(|m| watch(named, Some(m.clamp(1, 1440)))),
+            None => watch(named, None),
+        };
+        return match r {
+            Ok(()) => 0,
+            Err(e) => {
+                println!("email: {}", e);
+                1
+            }
+        };
+    }
     let mut c = match config_named(named) {
         Ok(c) => c,
         Err(e) => {
@@ -1081,8 +1139,6 @@ fn main() -> i64 {
             true
         }),
         ("noi", 1) => new_mail(&c, false).map(|_| true),
-        ("veghe", 1) => watch(&c, None).map(|_| true),
-        ("veghe", 2) => number(args[1]).and_then(|m| watch(&c, Some(m.clamp(1, 1440)))).map(|_| true),
         ("cauta", n) if n >= 2 => print_search(&c, &args[1..].join(" ")).map(|_| true),
         _ => {
             usage();

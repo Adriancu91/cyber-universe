@@ -6479,7 +6479,10 @@ fn test_email_accounts() {
     let common = "imap = test.cyber.local\nimap_port = 18453\nsmtp = test.cyber.local\nsmtp_port = 18454\n\
 utilizator = proba@cyber.local\nadresa = 10.0.2.2\nparola = /etc/email.parola\n";
     put("/etc/email.conf", alloc::format!("# test: the test mail server (an invented account)\n{}nume = Proba Cyber\n", common).as_bytes());
-    put("/etc/email-birou.conf", alloc::format!("# test: the same server, another account\n{}nume = Birou\ndosar = Arhiv\u{103}\nverifica = 5\n", common).as_bytes());
+    put("/etc/email-birou.conf", alloc::format!("# test: the same server, another account\n{}nume = Birou\ndosar = Arhiv\u{103}\nverifica = 5\n", common.replace("/etc/email.parola", "/etc/email-birou.parola")).as_bytes());
+    // P6-528: an account written wrong (no servers), after `birou`: Ctrl+K says so and goes on to the main one.
+    put("/etc/email-casa.conf", b"utilizator = casa@cyber.local\n");
+    put("/etc/email-birou.parola", b"parola-de-proba\n");
     put("/etc/email.parola", b"parola-de-proba\n");
     put("/etc/email-text.txt", b"O scrisoare de la al doilea cont.\n");
     let run = |args: &[&str]| -> i64 {
@@ -6502,6 +6505,7 @@ utilizator = proba@cyber.local\nadresa = 10.0.2.2\nparola = /etc/email.parola\n"
     key(Key::Ctrl('k'), 3000); // the account `birou`, its folder Arhivă
     serial_println!("EMAIL-CONTURI: captura");
     sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Ctrl('k'), 1000); // `casa`, which cannot be used
     key(Key::Ctrl('k'), 3000); // the main one again
     key(Key::Escape, 500);
     assert!(proc::wait(app) == 0, "test email-conturi: fereastra nu iese cu 0");
@@ -6514,15 +6518,72 @@ utilizator = proba@cyber.local\nadresa = 10.0.2.2\nparola = /etc/email.parola\n"
     assert!(run(&["email", "contul", "nimeni", "lista"]) == 1, "test email-conturi: cont care nu exista");
     assert!(run(&["email", "contul", "Rau!", "lista"]) == 1, "test email-conturi: nume gresit");
     assert!(run(&["email", "contul", "birou", "trimite", "proba@cyber.local", "Salut de la birou", "/etc/email-text.txt"]) == 0, "test email-conturi: trimite");
+    // P6-528: the second account's password is hidden like the first one's: from other programs and in the reports.
+    let cat = proc::spawn_path("/bin/cat", &["cat", "/etc/email-birou.parola"]).expect("test: /bin/cat");
+    assert!(proc::wait(cat) != 0, "test email-conturi: alt program citeste parola");
+    put("/etc/email-casa.parola", b"alta-parola-secreta\n");
+    assert!(!shell::raport::hide_secrets("x alta-parola-secreta y", &shell::raport::secrets()).contains("alta-parola"), "test email-conturi: parola in raport");
+    serial_println!("test: email-conturi: parolele ascunse");
+
+    // Each account counts its own messages; the text speaks of the last one found.
+    let line4 = || alloc::string::String::from(notice().lines().nth(3).unwrap_or(""));
     assert!(run(&["email", "noi"]) == 0, "test email-conturi: noi");
     assert!(run(&["email", "contul", "birou", "noi"]) == 0, "test email-conturi: noi birou");
-    serial_println!("test: vestea: {}", notice().replace('\n', " | "));
+    assert!(notice().starts_with("(birou) scrisoare noua de la Birou: Salut de la birou\n") && line4() == "-:1 birou:1", "test email-conturi: vestea: {}", notice());
     assert!(run(&["email", "lista", "1"]) == 0, "test email-conturi: lista principal");
-    let n = notice();
-    assert!(n.contains("(birou)") && n.lines().nth(3) == Some("birou"), "test email-conturi: vestea a plecat prea devreme: {}", n);
+    assert!(notice().starts_with("(birou) scrisoare noua") && line4() == "birou:1", "test email-conturi: vestea a plecat prea devreme: {}", notice());
     serial_println!("test: vestea ramane pentru birou");
     assert!(run(&["email", "contul", "birou", "dosar", "INBOX", "lista", "1"]) == 0, "test email-conturi: lista birou INBOX");
     assert!(fs::read_all("/disk/email/veste.txt").is_err(), "test email-conturi: vestea a ramas: {}", notice());
+    // The other order: the text spoke of the main account; once that is looked at, it speaks of `birou`.
+    let long = "\u{218}edin\u{21b}a de m\u{e2}ine \u{219}i m\u{e2}nc\u{103}rurile a\u{219}teptate \u{ee}n sal\u{103}, la etajul \u{ee}nt\u{e2}i, cu to\u{21b}i";
+    assert!(run(&["email", "trimite", "proba@cyber.local", long, "/etc/email-text.txt"]) == 0, "test email-conturi: trimite lung");
+    assert!(run(&["email", "contul", "birou", "noi"]) == 0 && run(&["email", "noi"]) == 0, "test email-conturi: noi, invers");
+    assert!(notice().starts_with("scrisoare noua de la Proba Cyber: ") && line4() == "birou:1 -:1", "test email-conturi: vestea, invers: {}", notice());
+    assert!(run(&["email", "lista", "1"]) == 0, "test email-conturi: lista principal, invers");
+    assert!(notice().starts_with("(birou) o scrisoare noua\n") && line4() == "birou:1", "test email-conturi: vestea lui birou: {}", notice());
+    assert!(run(&["email", "trimite", "proba@cyber.local", long, "/etc/email-text.txt"]) == 0, "test email-conturi: trimite lung 2");
+    assert!(run(&["email", "noi"]) == 0 && run(&["email", "contul", "birou", "noi"]) == 0, "test email-conturi: noi 2");
+    let n = notice();
+    let first = n.lines().next().unwrap_or("");
+    assert!(first.starts_with("(birou) 2 scrisori noi, ultima de la Proba Cyber: ") && first.len() <= 90 && line4() == "-:1 birou:2", "test email-conturi: vestea lunga: {}", n);
+    serial_println!("test: email-conturi: vestea OK");
+
+    // A click on it opens the window on `birou` (its INBOX now); the notice stays for the main account.
+    put("/etc/email-birou.conf", alloc::format!("{}nume = Birou\n", common.replace("/etc/email.parola", "/etc/email-birou.parola")).as_bytes());
+    let desk = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
+    sched::sleep_ms(2500);
+    let (_, h) = ui::screen_size().expect("test: fara ecran");
+    let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+    input::push_mouse(input::MouseEvent { dx: (450 - cx as isize) as i16, dy: ((h - 16) as isize - cy as isize) as i16, buttons: 0 });
+    input::push_mouse(input::MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    input::push_mouse(input::MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    let deadline = arch::x86_64::apic::ticks() + 30 * arch::x86_64::apic::HZ;
+    while line4() != "" || !notice().starts_with("o scrisoare noua\n") {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test email-conturi: vestea dupa clic: {}", notice());
+        sched::sleep_ms(100);
+    }
+    sched::sleep_ms(1500); // the window's list
+    if let Some((app, _)) = ui::top_window().filter(|(o, _)| *o != desk) {
+        push_key(Key::Escape);
+        proc::wait(app);
+    }
+    proc::kill(desk);
+    proc::wait(desk);
+    serial_println!("test: email-conturi: clicul pe veste OK");
+
+    // The watch looks at `birou` even when the main account cannot be read.
+    let _ = fs::remove("/etc/email.conf");
+    let _ = fs::remove("/disk/email/veste.txt");
+    assert!(run(&["email", "contul", "birou", "trimite", "proba@cyber.local", "Doar birou", "/etc/email-text.txt"]) == 0, "test email-conturi: trimite 3");
+    let watch = proc::spawn_path("/bin/email", &["email", "veghe", "5"]).expect("test: email veghe");
+    let deadline = arch::x86_64::apic::ticks() + 30 * arch::x86_64::apic::HZ;
+    while !notice().starts_with("(birou) scrisoare noua de la Birou: Doar birou\n") {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test email-conturi: veghea fara contul principal: {}", notice());
+        sched::sleep_ms(100);
+    }
+    proc::kill(watch);
+    proc::wait(watch);
     serial_println!("test: email-conturi OK");
 }
 

@@ -38,6 +38,10 @@ pub const R_CREATE: u8 = 4;
 /// P6-491: `telecomanda.releu` is no key, but it is the relay's public address, which must not leave the stick.
 /// P6-513 (OS check of P6-TUF-97): `email.parola`, the mail account's password (only `email` asks for it).
 pub const SECRET_NAMES: &[&str] = &["claude.key", "github.token", "remote.cheie", "claude.cheie", "agenda.cheie", "telecomanda.cheie", "telecomanda.releu", "email.parola"];
+/// P6-528 (OS check of P6-TUF-105): also the password of every other mail account, `email-<nume>.parola`.
+pub fn is_secret_name(name: &str) -> bool {
+    SECRET_NAMES.contains(&name) || (name.starts_with("email-") && name.ends_with(".parola"))
+}
 pub const SECRET_DIRS: &[&str] = &["/usb", "/disk", "/etc"];
 /// P6-113 (C-159 note of 21 Nov 13:00): the live channel's keys. Secret anywhere below the hub folders (at any depth),
 /// and kernel-only: no program may ask for them (the kernel's gate is the only reader).
@@ -165,8 +169,8 @@ fn under(path: &str, dir: &str) -> bool {
 
 pub fn is_secret(canon: &str) -> bool {
     canon.rsplit_once('/').is_some_and(|(dir, name)| {
-        (SECRET_DIRS.contains(&dir) && SECRET_NAMES.contains(&name))
-            || ((SECRET_DIRS.contains(&dir) || HUB_DIRS.iter().any(|h| under(dir, h))) && (KERNEL_ONLY_NAMES.contains(&name) || SECRET_NAMES.contains(&name)))
+        (SECRET_DIRS.contains(&dir) && is_secret_name(name))
+            || ((SECRET_DIRS.contains(&dir) || HUB_DIRS.iter().any(|h| under(dir, h))) && (KERNEL_ONLY_NAMES.contains(&name) || is_secret_name(name)))
     })
 }
 
@@ -390,6 +394,13 @@ pub fn self_test() {
     assert!(r.promise(P_STDIO | P_RPATH) == P_STDIO | P_RPATH && r.promise(P_ALL) == P_STDIO | P_RPATH, "drepturi: promisiuni largite");
     assert!(r.check_call(P_INET) == Err(Denied::Promise) && r.check_call(P_RPATH).is_ok());
     // P6-113: the live channel's keys, anywhere below the hub folders, never given to a program.
+    // P6-528: the password of every mail account, not only of the main one; the account itself is no secret.
+    let mut r = Rights::default();
+    for p in ["/usb/email.parola", "/USB/Email-Birou.PAROLA", "/etc/email-a.parola"] {
+        assert!(r.check_path(p, R_READ) == Err(Denied::Hidden), "drepturi: {} vizibil", p);
+        assert!(r.ask_secret(p).is_ok() && r.check_path(p, R_READ).is_ok(), "drepturi: {} refuzat celui care il cere", p);
+    }
+    assert!(!is_secret("/usb/email-birou.conf") && crate::shell::copii::excluded("email-birou.parola") && !crate::shell::copii::excluded("email-birou.conf"));
     let mut r = Rights::default();
     for p in ["/usb/hub/live.cheie", "/USB/Hub/./LIVE.CHEIE", "/etc/hub/live.cheie", "/disk/hub/x/y/live.cheie", "/usb/hub/permite-live-placa", "/usb/live.cheie"] {
         assert!(r.check_path(p, R_READ) == Err(Denied::Hidden), "drepturi: {} vizibil", p);
