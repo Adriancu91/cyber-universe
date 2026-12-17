@@ -504,6 +504,8 @@ fn run_tests() -> ! {
     test_email_move(); // P6-TUF-102
     #[cfg(feature = "test-email-necitite")]
     test_email_unread(); // P6-TUF-103
+    #[cfg(feature = "test-email-redirectionare")]
+    test_email_forward(); // P6-TUF-104
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
@@ -4598,7 +4600,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6389,6 +6391,72 @@ parola = /etc/email.parola\n",
         assert!(run(&["email", "noi"]) == 0, "test email-necitite: noi");
     }
     serial_println!("test: email-necitite OK");
+}
+
+/// P6-TUF-104, scenario `email-redirectionare`: "reply to all" and forwarding. The test server (`--toti`) has a 4th
+/// message, to several people. The window: Enter on 4, Ctrl+A (all of them, without me and without doubles), Ctrl+T;
+/// then message 3 (with a PNG) forwarded with Ctrl+G (screenshot: the attachment going along). The terminal:
+/// `email redirectioneaza` with and without a text of its own, a message and an address that are not good.
+#[cfg(feature = "test-email-redirectionare")]
+fn test_email_forward() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test email: fisier");
+        fs::write(path, 0, data).expect("test email: scriere");
+    };
+    put(
+        "/etc/email.conf",
+        b"# test: the test mail server (an invented account)\nimap = test.cyber.local\nimap_port = 18453\n\
+smtp = test.cyber.local\nsmtp_port = 18454\nutilizator = proba@cyber.local\nadresa_mea = proba@cyber.local\n\
+nume = Proba Cyber\nadresa = 10.0.2.2\nparola = /etc/email.parola\n",
+    );
+    put("/etc/email.parola", b"parola-de-proba\n");
+    put("/etc/email-inainte.txt", "Vezi mai jos factura, te rog.\n".as_bytes());
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/email", args).expect("test: /bin/email");
+        let code = proc::wait(app);
+        serial_println!("test: email {} -> {}", args[1..].join(" "), code);
+        code
+    };
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let app = proc::spawn_path("/bin/email", &["email"]).expect("test: /bin/email");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test email-redirectionare: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(300);
+    // The keys wait in the window's queue while it talks to the server.
+    key(Key::Enter, 100); // 4, to several people
+    key(Key::Ctrl('a'), 100);
+    key(Key::Ctrl('t'), 100); // the reply goes; the list again, 5 = the reply
+    key(Key::Down, 100);
+    key(Key::Down, 100);
+    key(Key::Enter, 100); // 3, Factură, with the PNG
+    key(Key::Ctrl('g'), 3000);
+    for ch in "ana@exemplu.ro".chars() {
+        key(Key::Char(ch), 30);
+    }
+    sched::sleep_ms(300);
+    serial_println!("EMAIL-REDIRECTIONARE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Ctrl('t'), 100);
+    key(Key::Escape, 4000);
+    assert!(proc::wait(app) == 0, "test email-redirectionare: fereastra nu iese cu 0");
+    serial_println!("test: email-redirectionare: fereastra OK");
+
+    assert!(run(&["email", "redirectioneaza", "2", "birou@exemplu.ro"]) == 0, "test email-redirectionare: fara text");
+    assert!(run(&["email", "redirectioneaza", "3", "ana@exemplu.ro", "/etc/email-inainte.txt"]) == 0, "test email-redirectionare: cu text");
+    assert!(run(&["email", "redirectioneaza", "99", "ana@exemplu.ro"]) == 1, "test email-redirectionare: scrisoare care nu exista");
+    assert!(run(&["email", "redirectioneaza", "1", "nu-e-adresa"]) == 1, "test email-redirectionare: adresa gresita");
+    assert!(run(&["email", "lista", "3"]) == 0, "test email-redirectionare: lista");
+    serial_println!("test: email-redirectionare OK");
 }
 
 /// P6-TUF-63 (coada #61), scenario `diferente` (the program; the kernel shell has its own small `compara`): two text files as a unified diff (the same text `diff -u` writes for

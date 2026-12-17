@@ -75,6 +75,10 @@
 - P6-TUF-103 (rândul 10, 5.6): semnul „necitită” — lista cere `FLAGS` (`Summary.seen`); necititele au punct și scris îngroșat
   în fereastră, `*` în `email lista`; deschiderea (`citeste`, Enter) = `SELECT` + `BODY.PEEK[]` + `UID STORE +FLAGS.SILENT (\Seen)`,
   UID-ul verificat; Ctrl+U / `email citita|necitita <nr>` schimbă semnul. Test: scenariul `email-necitite`.
+- P6-TUF-104 (rândul 10, 5.6): răspunsul către toți (Ctrl+A: Reply-To / From + To + Cc, fără adresa mea și fără dubluri) și
+  redirecționarea (Ctrl+G, `email redirectioneaza <nr> <catre> [fisier-text]`: `Fwd:`, antetele vechi, atașamentele duse mai
+  departe); `mail::address_list` (virgulele din ghilimele nu despart), numele cu diacritice în `To` ca encoded-word (RFC 2047).
+  Test: scenariul `email-redirectionare`.
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu
   atașamente; `.eml` se deschide din Fișiere. Test: scenariul `email-fereastra` (+ `tools/after-email-fereastra.sh`).
 - P6-TUF-97 (rândul 10, 5.6): `email` — citirea căsuței poștale (IMAP) și trimiterea (SMTP), cu atașamente, doar prin
