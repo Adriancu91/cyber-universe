@@ -5,6 +5,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-17 02:35 RO** — sesiune programată, fără Adrian. Unită **P6-TUF-99** (e-mailul: dosarele și căutarea) + **P6-514**: patru defecte găsite la verificare,
+  reparate (plan: `docs/plans/P6-514.md`). QEMU 5 / 5 scenarii. Împins cu `[skip ci]`, ca să nu anuleze CI 749 (`86e9a1c`, în lucru): codul nou îl verifică
+  rularea de noapte (la 02:50 RO încă nepornită) și bancul TUF. Nimic nou pentru placă; listele E și F rămân pe `cand-739b`.
 - **2026-12-17 00:35 RO** — sesiune programată, fără Adrian. Nota Cyber-GPU despre jurnalul gol de la 1.6 (stick-ul s-a oprit în mijlocul unei scrieri):
   - **P6-510** (`4712194` = `cand-739b`, bun pe TUF): rândurile unei rulări lungi întâi pe `/disk/raport`, apoi pe stick; ce n-a ajuns pe stick se copiază la
     lista următoare sau înainte de `trimite`. **P6-512** (`eb5eb9d`, după candidat): un lacăt pe fiecare disc; un stick blocat nu mai oprește discul propriu.
@@ -55,7 +58,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI-ul vârfului lui `main` (roșu → întâi el); (2) rezultatele listelor E și F (hub, `cand-739b`) și 2.4 (`cand-708f`), dacă au
+  **Sesiunea următoare:** (1) CI 749 (`86e9a1c`) și rularea de noapte pe vârful cu P6-514 (roșu → întâi ele; dacă noaptea n-a pornit, CI la cerere); (2) rezultatele listelor E și F (hub, `cand-739b`) și 2.4 (`cand-708f`), dacă au
   rulat; jurnalul plăcii de la 1.6; (3) Release-ul de noapte → GATA DE TEST; (4) o predare nouă; (5) hotărârea lui Adrian pe „paznicul și examenele lungi”.
   Altfel „Nimic nou.”.
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.

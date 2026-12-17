@@ -6051,6 +6051,13 @@ parola = /etc/email.parola\n",
     assert!(run(&["email", "dosar", "Arhiv\u{103}", "cauta", "plata"]) == 0, "test email-dosare: dosar Arhiva cauta");
     assert!(run(&["email", "dosar", "Arhiv\u{103}", "citeste", "1"]) == 0, "test email-dosare: dosar Arhiva citeste");
     assert!(run(&["email", "dosar", "Nu-exista", "lista"]) == 1, "test email-dosare: dosar care nu exista");
+    // P6-514: the folders are listed even when the account's folder cannot be opened; and the account may name the
+    // folder as the server writes it (modified UTF-7), the only form that worked before P6-TUF-99.
+    assert!(run(&["email", "dosar", "Nu-exista", "dosare"]) == 0, "test email-dosare: dosarele fara dosarul curent");
+    let conf = fs::read_all("/etc/email.conf").expect("test: email.conf");
+    put("/etc/email.conf", &[&conf[..], b"dosar = Arhiv&AQM-\n"].concat());
+    assert!(run(&["email", "lista"]) == 0, "test email-dosare: dosarul din cont, scris ca pe server");
+    put("/etc/email.conf", &conf);
     serial_println!("test: email-dosare: din terminal OK");
 
     let key = |k: Key, ms: u64| {
@@ -6076,8 +6083,19 @@ parola = /etc/email.parola\n",
     key(Key::Escape, 100); // back to the found list
     key(Key::Escape, 100); // the whole folder again
     key(Key::Ctrl('d'), 3000);
+    // P6-514: down to the last folder (past the first screen); the server refuses to open it: no message of the old
+    // list may stay (Enter opens nothing) and Ctrl+D still lists the folders.
+    for _ in 0..17 {
+        key(Key::Down, 20);
+    }
+    sched::sleep_ms(300);
     serial_println!("EMAIL: captura");
     sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Enter, 100);
+    key(Key::Enter, 100);
+    key(Key::Ctrl('d'), 3000);
+    serial_println!("test: email-dosare: dupa dosarul care nu se deschide");
+    key(Key::Home, 100);
     key(Key::Down, 100);
     key(Key::Enter, 300); // Arhivă
     key(Key::Ctrl('f'), 100);

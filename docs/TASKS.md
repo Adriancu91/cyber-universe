@@ -20,6 +20,9 @@ Reguli:
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
+- [x] **P6-TUF-99 unită, P6-514** (cererea laborator-tuf 17 dec 02:35; PLAN-OS 5.6) e-mailul: dosarele și căutarea. La verificare, patru defecte reparate: lista
+  dosarelor nu derula, nu mai mergea după un dosar care nu se deschide, scrisorile vechi rămâneau sub numele dosarului nou, `dosar = Arhiv&AQM-` din cont nu
+  mai mergea. QEMU 5 / 5. Neprobat pe un cont adevărat. Plan: `docs/plans/P6-514.md`.
 - [x] **P6-TUF-97 + P6-TUF-98 unite, P6-513** (cererea laborator-tuf 17 dec 00:55; PLAN-OS 5.6, D5) e-mailul în OS: `/bin/email` (IMAP + SMTP cu TLS 1.3) și
   fereastra lui. La verificare: parola (`/usb/email.parola`) era citibilă de orice program; acum e ascunsă ca celelalte chei. QEMU 10 / 10. Neprobat pe un
   cont adevărat. Plan: `docs/plans/P6-513.md`.

@@ -133,7 +133,7 @@ fn config() -> Result<Config, String> {
             "adresa_mea" => c.me = v,
             "nume" => c.name = v,
             "adresa" => c.address = Some(v),
-            "dosar" => c.folder = v,
+            "dosar" => c.folder = mail::utf7_decode(&v), // either form: `Arhivă`, or as the server writes it (`Arhiv&AQM-`)
             "parola" => c.password_file = v,
             _ => println!("email: {}: nume necunoscut: {}", c.file, k),
         }
@@ -180,6 +180,14 @@ fn connect<'b>(host: &str, port: u16, address: Option<&str>, buf: &'b mut [u8]) 
 }
 
 fn imap_session<T>(c: &Config, f: impl FnOnce(&mut mail::Imap<TlsConn>) -> Result<T, String>) -> Result<T, String> {
+    imap_login(c, |imap| {
+        imap.examine(&c.folder)?;
+        f(imap)
+    })
+}
+
+/// The same, with no folder opened (the list of folders must work when the current one cannot be opened).
+fn imap_login<T>(c: &Config, f: impl FnOnce(&mut mail::Imap<TlsConn>) -> Result<T, String>) -> Result<T, String> {
     if c.imap.is_empty() {
         return Err(format!("{}: lipseste imap", c.file));
     }
@@ -188,7 +196,6 @@ fn imap_session<T>(c: &Config, f: impl FnOnce(&mut mail::Imap<TlsConn>) -> Resul
     let conn = connect(&c.imap, c.imap_port, c.address.as_deref(), &mut buf)?;
     let mut imap = mail::Imap::start(conn)?;
     imap.login(&c.user, &pass)?;
-    imap.examine(&c.folder)?;
     let r = f(&mut imap);
     imap.logout();
     r
@@ -356,7 +363,7 @@ fn folder_kind(flags: &str) -> &'static str {
 }
 
 fn folders(c: &Config) -> Result<Vec<mail::Folder>, String> {
-    imap_session(c, |imap| imap.folders())
+    imap_login(c, |imap| imap.folders())
 }
 
 fn print_folders(c: &Config) -> Result<(), String> {

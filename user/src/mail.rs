@@ -1084,7 +1084,7 @@ pub fn utf7_decode(s: &str) -> String {
             let bytes = b64_decode(b.replace(',', "/").as_bytes());
             let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
             let text: String = char::decode_utf16(units.iter().copied()).map(|r| r.unwrap_or('\u{fffd}')).collect();
-            if bytes.len() % 2 != 0 || text.contains('\u{fffd}') {
+            if units.is_empty() || bytes.len() % 2 != 0 || text.contains('\u{fffd}') {
                 out.push_str(&rest[p..p + 2 + end]);
             } else {
                 out.push_str(&text);

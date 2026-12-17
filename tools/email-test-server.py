@@ -8,7 +8,7 @@ The account is invented for the test: user `proba@cyber.local`, password `parola
 UTF-8 file name + a Latin-2 text). Only what /bin/email sends is understood (LOGIN, EXAMINE / SELECT, FETCH with
 RFC822.SIZE + BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)] or BODY.PEEK[], LOGOUT); anything else gets BAD.
 P6-TUF-99: LIST "" "*" (INBOX, `Arhivă` as `Arhiv&AQM-` with \Archive and 2 messages, an empty `Trimise` with \Sent,
-and `[Cyber]` with \Noselect) and SEARCH [CHARSET UTF-8] TEXT <string> (a quoted string or a literal), which looks
+`[Cyber]` with \Noselect, `Proiect 01` ... `Proiect 14` empty, `Incuiat` which cannot be opened) and SEARCH [CHARSET UTF-8] TEXT <string> (a quoted string or a literal), which looks
 for the text in the decoded headers and texts, without regard to case.
 SMTP checks what a real server would: AUTH PLAIN first, the envelope, then the message itself with Python's email
 parser (Date, From, To, Subject, Message-ID, MIME-Version present, no defects, lines <= 998 octets, CRLF only, the
@@ -96,6 +96,9 @@ def archive():
 # Name on the wire (modified UTF-7) -> (flags, messages). INBOX is BOX itself (SMTP adds to it).
 FOLDERS = {"INBOX": ("\\HasNoChildren", None), "Arhiv&AQM-": ("\\HasNoChildren \\Archive", archive()),
            "Trimise": ("\\HasNoChildren \\Sent", []), "[Cyber]": ("\\Noselect \\HasChildren", None)}
+# P6-514: more folders than the window shows at once; the last one is listed, but the server refuses to open it.
+FOLDERS.update({f"Proiect {i:02}": ("\\HasNoChildren", []) for i in range(1, 15)})
+FOLDERS["Incuiat"] = ("\\HasNoChildren", None)
 
 
 def folder_box(name):

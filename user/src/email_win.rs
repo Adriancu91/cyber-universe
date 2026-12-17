@@ -30,6 +30,9 @@ const COLS: usize = (W - 24) / CHAR_W;
 const ROW_H: usize = 48;
 /// The search line over the list, when there is one.
 const SEARCH_H: usize = 32;
+/// The rows of the folder list.
+const FOLDER_H: usize = 2 * LINE_H;
+const FOLDER_ROWS: usize = (BAR_Y - TOP) / FOLDER_H;
 const TEXT_ROWS: usize = (BAR_Y - TOP - 8) / LINE_H;
 /// How many of the newest messages are listed.
 const SHOWN: u32 = 50;
@@ -111,6 +114,7 @@ struct App {
     query: String,
     folders: Vec<mail::Folder>,
     fsel: usize,
+    ftop: usize,
     sel: usize,
     top: usize,
     /// The open message: its number (0 = a file), the raw bytes, what is shown.
@@ -199,7 +203,7 @@ impl App {
         };
         match r {
             Ok((total, l)) => {
-                let folder = self.conf.as_ref().map(|c| mail::utf7_decode(&c.folder)).unwrap_or_default();
+                let folder = self.conf.as_ref().map(|c| c.folder.clone()).unwrap_or_default();
                 self.total = total as u32;
                 self.list = l;
                 self.sel = 0;
@@ -215,6 +219,16 @@ impl App {
         }
     }
 
+    /// Loads another list (a folder, a search): the old one goes first, so that when the new one does not come, no
+    /// message of the old list stays under the new name (the numbers would mean other messages there).
+    fn load_other(&mut self) {
+        self.list.clear();
+        self.total = 0;
+        self.sel = 0;
+        self.top = 0;
+        self.load_list();
+    }
+
     fn load_folders(&mut self) {
         if self.conf.is_err() {
             return self.load_list(); // says why
@@ -225,6 +239,7 @@ impl App {
             Ok(f) => {
                 let current = conf.folder.clone();
                 self.fsel = f.iter().position(|d| d.name == current).unwrap_or(0);
+                self.ftop = 0;
                 self.folders = f;
                 self.view = View::Folders;
                 let n = self.folders.len();
@@ -242,7 +257,7 @@ impl App {
         self.query.clear();
         self.typing = None;
         self.view = View::List;
-        self.load_list();
+        self.load_other();
     }
 
     fn show(&mut self, raw: Vec<u8>) {
@@ -512,7 +527,7 @@ impl App {
                     '\n' => {
                         self.query = t.iter().collect::<String>().trim().to_string();
                         self.typing = None;
-                        self.load_list();
+                        self.load_other();
                     }
                     '\u{8}' => {
                         t.pop();
@@ -523,12 +538,14 @@ impl App {
             }
             View::List if k == '\u{1b}' && !self.query.is_empty() => {
                 self.query.clear();
-                self.load_list();
+                self.load_other();
             }
             View::Folders => match k {
                 '\u{1b}' => self.view = View::List,
                 KEY_UP if self.fsel > 0 => self.fsel -= 1,
                 KEY_DOWN if self.fsel + 1 < self.folders.len() => self.fsel += 1,
+                KEY_HOME => self.fsel = 0,
+                KEY_END => self.fsel = self.folders.len().saturating_sub(1),
                 '\n' => self.open_folder(),
                 _ => {}
             },
@@ -659,8 +676,8 @@ impl App {
         }
         match self.view {
             View::Folders if y < BAR_Y => {
-                let i = (y - TOP) / (2 * LINE_H);
-                if i < self.folders.len() {
+                let i = self.ftop + (y - TOP) / FOLDER_H;
+                if i < self.folders.len().min(self.ftop + FOLDER_ROWS) {
                     self.fsel = i;
                     self.open_folder();
                 }
@@ -699,7 +716,7 @@ impl App {
         c.fill(0, 0, W, TOP, HEAD_BG);
         let title = match self.view {
             View::List => match &self.conf {
-                Ok(conf) => cut(&format!("{}  {}", mail::utf7_decode(&conf.folder), if conf.me.is_empty() { &conf.user } else { &conf.me }), 38),
+                Ok(conf) => cut(&format!("{}  {}", conf.folder, if conf.me.is_empty() { &conf.user } else { &conf.me }), 38),
                 Err(_) => "E-mail".to_string(),
             },
             View::Folders => "Dosarele".to_string(),
@@ -739,18 +756,24 @@ impl App {
     }
 
     fn draw_folders(&mut self) {
+        if self.fsel < self.ftop {
+            self.ftop = self.fsel;
+        }
+        if self.fsel >= self.ftop + FOLDER_ROWS {
+            self.ftop = self.fsel + 1 - FOLDER_ROWS;
+        }
         let c = &mut self.c;
-        for (i, f) in self.folders.iter().enumerate().take((BAR_Y - TOP) / (2 * LINE_H)) {
-            let y = TOP + i * 2 * LINE_H;
+        for (i, f) in self.folders.iter().enumerate().skip(self.ftop).take(FOLDER_ROWS) {
+            let y = TOP + (i - self.ftop) * FOLDER_H;
             if i == self.fsel {
-                c.fill(0, y, W, 2 * LINE_H - 1, SEL);
+                c.fill(0, y, W, FOLDER_H - 1, SEL);
             }
             let w = c.text(12, y + 12, &cut(&f.name, 60), TEXT, 2);
             let k = folder_kind(&f.flags);
             if !k.is_empty() {
                 c.text(12 + w + 16, y + 17, &format!("({})", k), SOFT, 1);
             }
-            c.fill(0, y + 2 * LINE_H - 1, W, 1, LINE);
+            c.fill(0, y + FOLDER_H - 1, W, 1, LINE);
         }
     }
 
@@ -878,6 +901,7 @@ pub fn run(file: Option<&str>) -> i64 {
         query: String::new(),
         folders: Vec::new(),
         fsel: 0,
+        ftop: 0,
         sel: 0,
         top: 0,
         number: 0,
