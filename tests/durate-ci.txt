@@ -37,6 +37,7 @@ auto-panica 11
 auto-placa 30
 auto-ramai 35
 auto-reluare 30
+auto-reluare-alt 30
 auto-telecomanda 20
 auto-telecomanda-fara-cheie 11
 auto-urgenta 40

@@ -1,0 +1,6 @@
+# lista de test P6-525 (scenariul auto-reluare-alt): pana inainte de primul punct; pe disc e punctul altui rand
+ceas 5
+reia 2
+uptime
+test-placa-sim --baza --lot-513 6 --pasi-513 400 --punct-513 100
+uptime

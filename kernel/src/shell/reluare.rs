@@ -3,7 +3,7 @@
 //! - **Resume after a cut** (`reia N` in the automatic list): a boot that finds the list cut off (the marker
 //!   `auto/in-lucru.txt`) looks at the command the report says was running (`in lucru (inceput): …`). When it is a #513
 //!   training row with checkpoints (`--pasi-513 N … --punct-513 M`) and the checkpoint on the own disk is unfinished
-//!   (same kind, step 1 … N-1, not stopped at the recipe's budget), the list goes on from that row — the row itself
+//!   (same kind, the signature the row wrote in the report (P6-525), step 1 … N-1, not stopped at the recipe's budget), the list goes on from that row — the row itself
 //!   continues from the checkpoint (P6-426: same weights, m, v, the same batches) — at most N times per list (counted
 //!   in the report, `== RELUARE k din N`). Anything else = the old way: INTRERUPT, list renamed, restart.
 //!   Without `reia` in the list nothing changes (the centre decides per list).
@@ -32,6 +32,8 @@ const STARTED: &str = "in lucru (inceput): ";
 #[derive(Clone, Debug, PartialEq)]
 pub struct Point {
     pub kind_ok: bool,
+    /// P6-525: the row this checkpoint belongs to (`ckpt_513_signature`).
+    pub sig: String,
     pub step: usize,
     pub at_budget: bool,
 }
@@ -42,6 +44,28 @@ pub fn cut_command(report: &str) -> Option<String> {
     let rest = &line[STARTED.len()..];
     let cmd = rest.split(" (de la ").next().unwrap_or(rest).trim();
     (!cmd.is_empty()).then(|| String::from(cmd))
+}
+
+/// P6-525: what a #513 row writes into the report (`auto::progress`) before its first step: the signature of the
+/// checkpoints it takes and writes.
+const SIGNED: &str = "#513: semnatura punctelor de control: ";
+
+/// The text of that row.
+pub fn signed(sig: &str) -> String {
+    format!("{}{}", SIGNED, sig)
+}
+
+/// The signature the report shows for `cmd` (of its last start that got that far; other rows' do not count).
+pub fn row_signature<'a>(report: &'a str, cmd: &str) -> Option<&'a str> {
+    let (mut ours, mut sig) = (false, None);
+    for l in report.lines() {
+        if let Some(rest) = l.strip_prefix(STARTED) {
+            ours = rest.split(" (de la ").next().is_some_and(|c| c.trim() == cmd);
+        } else if ours && l.starts_with("pe parcurs ") {
+            sig = l.split_once(SIGNED).map(|(_, s)| s.trim()).or(sig);
+        }
+    }
+    sig
 }
 
 /// `(steps, every)` of a #513 training row that keeps checkpoints (`--pasi-513 N` … `--punct-513 M`); the test builds'
@@ -79,6 +103,13 @@ pub fn decide(report: &str, commands: &[String], max: usize, point: Option<Point
     if !p.kind_ok {
         return Err(String::from("punctul de pe disc nu e al unei antrenari #513 pe placa"));
     }
+    // P6-525 (probe D, 17 Dec): a row cut before its first checkpoint found the one of another row and the report said
+    // RELUARE from it, while the run itself refused it and started from step 1.
+    match row_signature(report, &cmd) {
+        Some(sig) if sig == p.sig => {}
+        Some(_) => return Err(format!("punctul de pe disc (pasul {}) e al altui rand ({}); randul taiat nu apucase sa scrie unul", p.step, p.sig)),
+        None => return Err(format!("randul a fost taiat inainte de primul pas: punctul de pe disc (pasul {}; {}) nu e scris de el", p.step, p.sig)),
+    }
     if p.at_budget {
         return Err(format!("punctul de pe disc e al unei rulari terminate (oprita la buget dupa pasul {})", p.step));
     }
@@ -95,6 +126,7 @@ pub fn point_on_disk(report: &str) -> Option<Point> {
     let (steps, _) = training_row(&cut_command(report)?)?;
     let h = super::punct_control::head(crate::drivers::gpu_i14::ckpt_513_path_for(steps)).ok()?;
     Some(Point {
+        sig: String::from(h.get("semnatura").unwrap_or("-")),
         kind_ok: h.get("fel") == Some(crate::drivers::gpu_i14::CKPT_513_KIND),
         step: h.get("pas").and_then(|x| x.parse().ok()).unwrap_or(0),
         at_budget: h.get("oprit") == Some("buget"),
@@ -188,22 +220,33 @@ pub fn roteste(args: &[&str]) -> Vec<String> {
 /// Checks without a disk (every `auto` test build): the cut row, the decision, the rotation's choice.
 pub fn self_test() {
     let row = "test-placa-sim --baza --lot-513 6 --pasi-513 400 --punct-513 100";
-    let report = format!("== [1/2] uptime ==\nin lucru: uptime (de la x)\n== [2/2] {} ==\n{}{} (de la 2026-12-14 05:00:00; randurile ...)\npe parcurs: pas 150\n", row, STARTED, row);
+    let report = format!("== [1/2] uptime ==\nin lucru: uptime (de la x)\n== [2/2] {} ==\n{}{} (de la 2026-12-14 05:00:00; randurile ...)\npe parcurs 2026-12-14 05:00:09: {}\npe parcurs: pas 150\n", row, STARTED, row, signed("model; pasi 400"));
     assert_eq!(cut_command(&report).as_deref(), Some(row), "reluare: randul taiat");
     assert_eq!(training_row(row), Some((400, 100)), "reluare: randul de antrenare");
     assert_eq!(training_row("test-placa --baza --lot-513 6 --pasi-513 400"), None, "reluare: fara puncte nu se reia");
     let list = alloc::vec![String::from("uptime"), String::from(row)];
-    let good = Some(Point { kind_ok: true, step: 200, at_budget: false });
+    let point = |step: usize| Point { kind_ok: true, sig: String::from("model; pasi 400"), step, at_budget: false };
+    let good = Some(point(200));
     let d = decide(&report, &list, 2, good.clone());
     assert!(matches!(&d, Ok((1, l)) if l.starts_with("== RELUARE 1 din 2") && l.contains("pasul 200 din 400")), "reluare: {:?}", d);
     assert!(decide(&report, &list, 0, good.clone()).is_err(), "reluare: fara `reia`");
     let twice = format!("{}{}\n{}\n", report, d.as_ref().map(|x| x.1.clone()).unwrap_or_default(), "== RELUARE 2 din 2: x ==");
     assert!(decide(&twice, &list, 2, good.clone()).is_err_and(|e| e.contains("s-au terminat")), "reluare: limita");
     assert!(decide(&report, &list, 2, None).is_err(), "reluare: fara punct");
-    assert!(decide(&report, &list, 2, Some(Point { kind_ok: true, step: 400, at_budget: false })).is_err(), "reluare: punct terminat");
-    assert!(decide(&report, &list, 2, Some(Point { kind_ok: true, step: 200, at_budget: true })).is_err(), "reluare: oprit la buget");
-    assert!(decide(&report, &list, 2, Some(Point { kind_ok: false, step: 200, at_budget: false })).is_err(), "reluare: alt fel");
+    assert!(decide(&report, &list, 2, Some(point(400))).is_err(), "reluare: punct terminat");
+    assert!(decide(&report, &list, 2, Some(Point { at_budget: true, ..point(200) })).is_err(), "reluare: oprit la buget");
+    assert!(decide(&report, &list, 2, Some(Point { kind_ok: false, ..point(200) })).is_err(), "reluare: alt fel");
     assert!(decide(&report, &[String::from("uptime")], 2, good).is_err(), "reluare: randul nu mai e in lista");
+    // P6-525: another row's checkpoint is not this row's, nor one found by a row cut before it said what it writes; a
+    // second cut, before the resumed row says it again, still has the first start's signature.
+    let other = Some(Point { sig: String::from("model; pasi 900"), ..point(200) });
+    assert!(decide(&report, &list, 2, other).is_err_and(|e| e.contains("al altui rand")), "reluare: punctul altui rand");
+    let early = report.replace("semnatura", "-");
+    assert!(decide(&early, &list, 2, Some(point(200))).is_err_and(|e| e.contains("inainte de primul pas")), "reluare: taiat devreme");
+    let again = format!("{}{}{} (de la y)\n", report, STARTED, row);
+    assert!(decide(&again, &list, 2, Some(point(200))).is_ok(), "reluare: taiat a doua oara");
+    let next = format!("{}{}test-placa-sim --pasi-513 900 --punct-513 100 (de la y)\npe parcurs z: {}\n{}{} (de la y)\n", report, STARTED, signed("model; pasi 900"), STARTED, row);
+    assert_eq!(row_signature(&next, row), Some("model; pasi 400"), "reluare: semnatura altui rand nu conteaza");
     // P6-484: the checkpoint looked at is the one the row writes.
     #[cfg(not(feature = "test-gpu-sim"))]
     {

@@ -8,4 +8,5 @@ uptime
 
 == [2/3] test-placa-sim --baza --lot-513 6 --pasi-513 400 --punct-513 100 ==
 in lucru (inceput): test-placa-sim --baza --lot-513 6 --pasi-513 400 --punct-513 100 (de la 2026-12-14 05:00:01; randurile `pe parcurs` de mai jos vin cat ruleaza, restul la sfarsit)
+pe parcurs 2026-12-14 05:00:02: #513: semnatura punctelor de control: proba-reluare
 pe parcurs: pas 200 din 400, punctul de control scris

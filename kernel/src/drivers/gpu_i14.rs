@@ -16708,6 +16708,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     if ckpt_on {
         let _ = crate::fs::create_dirs(ckpt_dir);
+        // P6-525: in the report before any checkpoint is looked at, for the resume after a cut (`reluare::decide`).
+        crate::shell::auto::progress(&crate::shell::reluare::signed(&ckpt_sig));
         match ckpt_513_find(ckpt_path, &ckpt_sig, steps, plan0.n_params) {
             Ok(r) => {
                 params0 = plan0.unflat(&r.w)?;
