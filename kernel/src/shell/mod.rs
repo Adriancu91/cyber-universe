@@ -13,6 +13,7 @@ pub mod antrenare_sim;
 pub mod antrenare_adunare;
 pub mod antrenare_bucati;
 pub mod antrenare_reteta;
+pub mod antrenare_ferestre; // P6-519: the windows of the patch phase
 pub mod antrenare_kronos;
 pub mod antrenare_kronos_date;
 pub mod antrenare_pachet;
@@ -335,6 +336,8 @@ fn dispatch(line: &str) -> bool {
             ["bucati-sim", rest @ ..] => antrenare_bucati::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-378 (C-183 A0): the recipe of a Kronos start package -> the long loop's settings (CPU, read only).
             ["reteta", rest @ ..] => antrenare_reteta::command(rest).iter().for_each(|r| out!("{}\n", r)),
+            // P6-519 (C-198 1.9): the patch phase's windows and the change to tokens, from a package (CPU, read only).
+            ["ferestre-bucati", rest @ ..] => antrenare_ferestre::command(rest).iter().for_each(|r| out!("{}\n", r)),
             ["kronos-sim", rest @ ..] => antrenare_kronos::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-381 (C-183 O1 pasul 2a): checks a Kronos start package (sums, recipe, windows, start keys; CPU, read only).
             ["pachet", rest @ ..] => antrenare_pachet::command(rest).iter().for_each(|r| out!("{}\n", r)),
@@ -342,7 +345,7 @@ fn dispatch(line: &str) -> bool {
             ["date-w2", rest @ ..] => antrenare_date_w2::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-384 (C-183 O1 pasul 3): package + W2 data + the small Kronos run on the real windows, SIMULARE only.
             ["kronos-date", rest @ ..] => antrenare_kronos_date::command(rest).iter().for_each(|r| out!("{}\n", r)),
-            _ => out!("folosire: antrenare proba [dosar] [--salveaza <cale>] (pasul de aur al lui Kronos, pe procesor; implicit {} sau {}) | antrenare control <cale> | antrenare date [dosar] [--tokenizer <cale>] [--felie <inceput> <numar>] (datele lui Kronos pe bucati) | antrenare copiaza-date [sursa] (datele lui Kronos de pe stick pe discul propriu, /disk/antrenare/date) | antrenare copiaza-pachet [sursa] (pachetul de pornire Kronos de pe stick, /usb/antrenare/pachet, pe /disk/antrenare/pachet) | antrenare model-513 [<punct.ck>] [--referinta] (modelul ultimului punct #513 ca KGR1 F32, pentru run kronos --examen) | antrenare mini [dosar] [--pasi N] [--lot B T] [--samanta s] [--lr x] [--salveaza <cale>] [--din <cale>] (o antrenare mica pe datele lui Kronos, pe procesor) | antrenare reteta <reteta.json> [--ferestre <cale>] | antrenare reteta --proba (reteta pachetului Kronos) | antrenare pachet <dosar> (verifica pachetul de pornire Kronos) | antrenare date-w2 <reteta.json> <radacina> (verifica datele W2 cu sumele retetei) | antrenare kronos-date <pachet> <radacina> (pachetul + datele + rularea in mic, SIMULARE)\n", antrenare::DIRS[0], antrenare::DIRS[1]),
+            _ => out!("folosire: antrenare proba [dosar] [--salveaza <cale>] (pasul de aur al lui Kronos, pe procesor; implicit {} sau {}) | antrenare control <cale> | antrenare date [dosar] [--tokenizer <cale>] [--felie <inceput> <numar>] (datele lui Kronos pe bucati) | antrenare copiaza-date [sursa] (datele lui Kronos de pe stick pe discul propriu, /disk/antrenare/date) | antrenare copiaza-pachet [sursa] (pachetul de pornire Kronos de pe stick, /usb/antrenare/pachet, pe /disk/antrenare/pachet) | antrenare model-513 [<punct.ck>] [--referinta] (modelul ultimului punct #513 ca KGR1 F32, pentru run kronos --examen) | antrenare mini [dosar] [--pasi N] [--lot B T] [--samanta s] [--lr x] [--salveaza <cale>] [--din <cale>] (o antrenare mica pe datele lui Kronos, pe procesor) | antrenare reteta <reteta.json> [--ferestre <cale>] | antrenare reteta --proba (reteta pachetului Kronos) | antrenare pachet <dosar> (verifica pachetul de pornire Kronos) | antrenare ferestre-bucati <dosar> [--trecere <pas>] | antrenare ferestre-bucati --proba (ferestrele fazei pe bucati) | antrenare date-w2 <reteta.json> <radacina> (verifica datele W2 cu sumele retetei) | antrenare kronos-date <pachet> <radacina> (pachetul + datele + rularea in mic, SIMULARE)\n", antrenare::DIRS[0], antrenare::DIRS[1]),
         },
         "discuri" => {
             // P6-100 (C-148 point 5): the computer's own disks as seen at start-up (reads only).

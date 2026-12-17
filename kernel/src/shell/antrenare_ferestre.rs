@@ -1,0 +1,222 @@
+//! P6-519 step 1 (C-198 step 1.9): the windows of Kronos's **patch phase** for the #513 run, read from the same
+//! `ferestre.bin` (KFE1) as the token phase. Specification: hub `integrare/kronos/FAZA_PE_BUCATI_OS.md` (S187) §2–§3, §6:
+//! - window i = (step × adunare + micro) × lot + j, the step counted from the start of the run and **on past the change of
+//!   phase**; a window starts at the same symbol in both phases, only its length differs: context + K in patches (the
+//!   input patches 0…n−1 and the target patches 1…n, n = context / K), context + 1 in tokens;
+//! - so after the change at step P, the first window read is `inceput[P × adunare × lot]`, whatever P is.
+//!
+//! [`Bucati513`] gives the patch windows as Cyber-GPU's patch plan takes them (`[lot, (n + 1)·K]`); the token side is
+//! `antrenare_mini::windows_batches_513` with the list's K. `antrenare ferestre-bucati <dosar> [--trecere <pas>]` checks a
+//! real package the way Kronos asks (§6 1–4) and `--proba` does it on a list made in memory. Processor only, read only:
+//! the step on the board still refuses K ≠ 1 (steps 2–5 of `docs/plans/P6-519.md`).
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use gpu_compute::kfe1::Windows;
+use gpu_compute::run_loop::KronosArgs;
+use gpu_compute::train::PatchBatch;
+
+use super::antrenare_mini as am;
+use super::date_bucati::{self, Index, Mt19937};
+
+const NAME: &str = "antrenare ferestre-bucati";
+const USAGE: &str = "folosire: antrenare ferestre-bucati <dosarul pachetului Kronos> [--trecere <pas>] | antrenare ferestre-bucati --proba   (ferestrele fazei pe bucati si trecerea la simboluri; doar citire, pe procesor)";
+
+/// The patch program's limit (`xent_k`: at most 4 targets per row).
+const MAX_K: u32 = 4;
+
+/// The patch-phase windows of a run: `numar` windows per micro-batch, `per_step` micro-batches per step.
+pub struct Bucati513 {
+    ix: Index,
+    pos: Vec<u64>,
+    numar: usize,
+    per_step: usize,
+    window: u64,
+}
+
+impl Bucati513 {
+    /// The windows of steps 0…`steps` of the list `w` over the data `ix`. Refused: K outside 2…4 or not dividing the
+    /// context, and all that `am::window_starts_513` refuses (another shape, too few steps, a window past the end).
+    pub fn new(w: &Windows, ix: Index, numar: usize, context: usize, per_step: usize, steps: usize) -> Result<Self, String> {
+        if !(2..=MAX_K).contains(&w.k) || !context.is_multiple_of(w.k as usize) {
+            return Err(format!("ferestre.bin are K = {} la context {}: faza pe bucati cere K de la 2 la {}, care imparte contextul", w.k, context, MAX_K));
+        }
+        let window = context as u64 + w.k as u64;
+        let (pos, _) = am::window_starts_513(w, ix.total, numar, context, per_step, steps, window)?;
+        Ok(Bucati513 { ix, pos, numar, per_step, window })
+    }
+
+    /// The windows of micro-batch `i` of step `step` (both 0-based), one after another: `numar` × (context + K) symbols.
+    pub fn micro(&self, step: usize, i: usize) -> Result<Vec<u32>, String> {
+        let at = (step * self.per_step + i) * self.numar;
+        let pos = self.pos.get(at..at + self.numar).filter(|_| i < self.per_step);
+        let pos = pos.ok_or_else(|| format!("lotul {} al pasului {} nu exista", i + 1, step))?;
+        let mut out = Vec::with_capacity(self.numar * self.window as usize);
+        for &p in pos {
+            out.extend(date_bucati::slice(&self.ix, p, p + self.window)?);
+        }
+        if out.len() != self.numar * self.window as usize {
+            return Err(format!("pasul {}: o fereastra iese din sir", step));
+        }
+        if let Some(bad) = out.iter().find(|&&s| s as usize >= am::VOCAB) {
+            return Err(format!("pasul {}: simbolul {} e in afara vocabularului ({})", step, bad, am::VOCAB));
+        }
+        Ok(out)
+    }
+}
+
+/// How the board takes Kronos's micro-batch: lot 12 x 2 as lot 6 x 4 (P6-447), any other lot as it is.
+fn split(w: &Windows) -> (usize, usize) {
+    let (lot, acc) = (w.batch as usize, w.accumulation as usize);
+    if lot == 12 { (6, 2 * acc) } else { (lot, acc) }
+}
+
+fn group(w: &Windows, i: usize) -> &str {
+    w.group(i).and_then(|g| w.groups.get(g as usize)).map_or("fara grupa", String::as_str)
+}
+
+/// The whole reading, patches before step `at` and tokens from it on, compared with the list and the data themselves.
+fn check(w: &Windows, ix: &Index, what: &str, at: usize) -> Result<Vec<String>, String> {
+    let (context, k, steps) = (w.context as usize, w.k as usize, w.steps as usize);
+    if at == 0 || at >= steps {
+        return Err(format!("trecerea la pasul {}: lista are pasii 0…{}, trecerea poate fi de la 1 la {}", at, steps.saturating_sub(1), steps.saturating_sub(1)));
+    }
+    let (numar, per_step) = split(w);
+    let a_step = numar * per_step;
+    let patches = Bucati513::new(w, ix.clone(), numar, context, per_step, steps)?;
+    let tokens = am::windows_batches_513(w, ix.clone(), numar, context, per_step, steps, what, w.k)?.with_micro(per_step)?;
+    let start = |i: usize| w.start(i).map_or(0, |s| s as u64);
+    let mut out = Vec::new();
+    out.push(format!("{}: {} pasi x adunare {} x lot {} x context {}, K {}; citite ca {} loturi de {} pe pas", NAME, steps, w.accumulation, w.batch, context, k, per_step, numar));
+    let some: Vec<String> = [0, 1, 2, a_step - 1].iter().filter(|i| **i < w.len()).map(|&i| format!("{} la {} ({})", i, start(i), group(w, i))).collect();
+    out.push(format!("{}: pasul 0: ferestrele {}; pasul 1: fereastra {} la {} ({})", NAME, some.join(", "), a_step, start(a_step), group(w, a_step)));
+
+    let w0 = patches.micro(0, 0)?;
+    let show = |s: &[u32]| s.iter().map(|x| format!("{}", x)).collect::<Vec<_>>().join(" ");
+    let heads: Vec<String> = w0.chunks(k).take(3).map(show).collect();
+    out.push(format!("{}: fereastra 0 pe bucati: {} simboluri; primele bucati {}; ultimele {} simboluri {}", NAME, context + k, heads.join(" | "), k + 1, show(&w0[context - 1..context + k])));
+    // The patch plan's own reading of the same windows: the first input patch, the last target patch.
+    let pb = PatchBatch::new(&w0, numar, k).map_err(|e| format!("forma ferestrelor: {}", e))?;
+    if pb.n != context / k || pb.patch(0, 0) != &w0[..k] || pb.targets().get((pb.n - 1) * k..pb.n * k) != Some(&w0[context..context + k]) {
+        return Err(String::from("fereastra 0: bucatile nu sunt cele din descrierea lui Kronos"));
+    }
+
+    // Both phases, around the change and at the ends of the list: every window is the data at the list's start.
+    let mut compared = 0;
+    for step in [0, at - 1, at, steps - 1] {
+        for m in 0..per_step {
+            let p = patches.micro(step, m)?;
+            let (x, y) = tokens.micro(step, m)?;
+            for j in 0..numar {
+                let s = start((step * per_step + m) * numar + j);
+                let data = date_bucati::slice(ix, s, s + (context + k) as u64)?;
+                if p[j * (context + k)..(j + 1) * (context + k)] != data[..]
+                    || x[j * context..(j + 1) * context] != data[..context]
+                    || y[j * context..(j + 1) * context] != data[1..context + 1]
+                {
+                    return Err(format!("pasul {}, fereastra {}: nu e cea de la {}", step, m * numar + j, s));
+                }
+                compared += 1;
+            }
+        }
+    }
+    let before = (at - 1) * a_step;
+    out.push(format!(
+        "{}: trecerea la pasul {}: ultimul pas pe bucati {} (ferestrele {}…{}, prima la {}, {}); primul pe simboluri {} (ferestrele {}…{}, prima la {}, {}) = inceput[{} x {}]",
+        NAME, at, at - 1, before, before + a_step - 1, start(before), group(w, before), at, at * a_step, (at + 1) * a_step - 1, start(at * a_step), group(w, at * a_step), at, a_step
+    ));
+    out.push(format!("{}: aceleasi inceputuri in ambele faze: {} ferestre comparate cu datele, ACEIASI BITI", NAME, compared));
+    Ok(out)
+}
+
+/// The package in `dir`: `reteta.json` and `ferestre.bin` = `SHA256SUMS`, the list = the recipe's, the recipe has a patch phase.
+fn package(dir: &str) -> Result<(Windows, String), String> {
+    use super::antrenare_pachet as pk;
+    let read = |n: &str| crate::fs::read_all(&format!("{}/{}", dir, n)).map_err(|e| format!("nu pot citi {}/{}: {}", dir, n, e.message()));
+    let sums_b = read("SHA256SUMS")?;
+    let sums = pk::sums(core::str::from_utf8(&sums_b).map_err(|_| String::from("SHA256SUMS nu e text"))?)?;
+    let checked = |n: &str| -> Result<Vec<u8>, String> {
+        let b = read(n)?;
+        let want = sums.iter().find(|(_, x)| x == n).map(|(h, _)| h).ok_or_else(|| format!("{} lipseste din SHA256SUMS", n))?;
+        if super::antrenare::sha256_hex(&b) != *want {
+            return Err(format!("{}: SHA-256 nu e cel din SHA256SUMS", n));
+        }
+        Ok(b)
+    };
+    let r = checked("reteta.json")?;
+    let json = core::str::from_utf8(&r).map_err(|_| String::from("reteta.json nu e text UTF-8"))?;
+    let a = KronosArgs::from_command(super::antrenare_reteta::comanda_windows(json)?).map_err(|e| format!("reteta.json: {}", e))?;
+    let patch_s = gpu_compute::run_loop::RunConfig::from_kronos(&a).patch_s;
+    if a.k_bucata() <= 1 || patch_s <= 0.0 {
+        return Err(format!("reteta {} nu are faza pe bucati (K = {}, {} s)", a.reteta, a.k_bucata(), patch_s));
+    }
+    let w = Windows::parse(&checked("ferestre.bin")?).map_err(|e| format!("ferestre.bin: {}", e))?;
+    a.check_windows(&w).map_err(|e| format!("ferestre.bin nu e al retetei: {}", e))?;
+    Ok((w, format!("{}: pachetul {}: reteta {}, faza pe bucati {} s (trecerea e dupa ceas; pasul de aici e doar pentru verificare)", NAME, dir, a.reteta, patch_s)))
+}
+
+fn run(dir: &str, at: Option<usize>) -> Result<Vec<String>, String> {
+    let (w, line) = package(dir)?;
+    let (ix, what) = am::windows_data_513(true)?;
+    let mut out = alloc::vec![line, format!("{}: {}", NAME, what)];
+    out.extend(check(&w, &ix, &what, at.unwrap_or(w.steps as usize / 2))?);
+    out.push(format!("{}: TRECE", NAME));
+    Ok(out)
+}
+
+/// `--proba`: a list of Kronos's shape (lot 12 x 2, context 512, K 4) made in memory over the data on the disk.
+fn proba() -> Result<Vec<String>, String> {
+    const STEPS: usize = 4;
+    const CONTEXT: usize = 512;
+    let (ix, what) = am::windows_data_513(false)?;
+    let n = STEPS * 24;
+    let room = ix.total.checked_sub(CONTEXT as u64 + 4).filter(|r| *r > 0).ok_or("datele sunt mai scurte decat o fereastra")?;
+    let mut g = Mt19937::new(1163);
+    let starts: Vec<i64> = (0..n).map(|_| g.randint(room) as i64).collect();
+    let groups: Vec<u8> = (0..n).map(|i| (i % 2) as u8).collect();
+    let make = |k: u32, st: &[i64]| -> Result<Windows, String> {
+        let f = gpu_compute::kfe1::write(STEPS as u64, 2, 12, CONTEXT as u32, k, &["en", "ro"], st, &groups).map_err(|e| format!("{}", e))?;
+        Windows::parse(&f).map_err(|e| format!("{}", e))
+    };
+    let w = make(4, &starts)?;
+    let on_patches = |w: &Windows, numar: usize, steps: usize| Bucati513::new(w, ix.clone(), numar, CONTEXT, 4, steps).is_err();
+    let on_tokens = |w: &Windows, k: u32| am::windows_batches_513(w, ix.clone(), 6, CONTEXT, 4, STEPS, &what, k).is_err();
+    // A window 515 symbols before the end: whole in tokens (513), cut in patches (516).
+    let mut edge = starts.clone();
+    edge[n - 1] = ix.total as i64 - 515;
+    let edge = make(4, &edge)?;
+    let refused = [on_patches(&make(1, &starts)?, 6, STEPS), on_patches(&make(3, &starts)?, 6, STEPS), on_patches(&make(8, &starts)?, 6, STEPS), on_patches(&w, 5, STEPS), on_patches(&w, 6, STEPS + 1), on_patches(&edge, 6, STEPS), on_tokens(&w, 1)];
+    if refused.iter().any(|r| !r) || on_tokens(&edge, 4) {
+        return Err(format!("o lista gresita a fost primita (K 1 / K 3 / K 8 / alta forma / prea putini pasi / fereastra taiata / K 4 pe drumul fara bucati refuzate: {:?}) sau una buna refuzata", refused));
+    }
+    // Lot 6 x 4 = Kronos's lot 12 x 2, window after window.
+    let (six, twelve) = (Bucati513::new(&w, ix.clone(), 6, CONTEXT, 4, STEPS)?, Bucati513::new(&w, ix.clone(), 12, CONTEXT, 2, STEPS)?);
+    for step in 0..STEPS {
+        for m in 0..2 {
+            let mut two = six.micro(step, 2 * m)?;
+            two.extend(six.micro(step, 2 * m + 1)?);
+            if two != twelve.micro(step, m)? {
+                return Err(format!("pasul {}: lot 6 x 4 nu are ferestrele lui lot 12 x 2", step));
+            }
+        }
+    }
+    let mut out = check(&w, &ix, &what, 2)?;
+    out.push(format!("{}: proba: refuzate {} din {}; lot 6 x 4 = lot 12 x 2, {} pasi, ACEIASI BITI", NAME, refused.iter().filter(|r| **r).count(), refused.len(), STEPS));
+    out.push(format!("{}: proba: TRECE", NAME));
+    Ok(out)
+}
+
+pub fn command(args: &[&str]) -> Vec<String> {
+    let r = match args {
+        ["--proba"] => proba(),
+        [dir] if !dir.starts_with("--") => run(dir, None),
+        [dir, "--trecere", at] if !dir.starts_with("--") => match at.parse::<usize>() {
+            Ok(at) => run(dir, Some(at)),
+            Err(_) => return alloc::vec![String::from(USAGE)],
+        },
+        _ => return alloc::vec![String::from(USAGE)],
+    };
+    r.unwrap_or_else(|e| alloc::vec![format!("{}: REFUZAT: {}", NAME, e)])
+}
