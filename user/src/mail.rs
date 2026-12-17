@@ -1162,10 +1162,7 @@ impl<C: Conn> Imap<C> {
                     line.extend_from_slice(format!("{{{}}}\r\n", bytes.len()).as_bytes());
                     self.r.send(&line)?;
                     line.clear();
-                    let cont = self.r.line()?;
-                    if !cont.starts_with(b"+") {
-                        return Err(format!("serverul IMAP nu primeste: {}", String::from_utf8_lossy(&cont)));
-                    }
+                    self.wait_go_ahead(&tag)?;
                     line.extend_from_slice(bytes);
                 }
             }
@@ -1198,6 +1195,25 @@ impl<C: Conn> Imap<C> {
                 lines.push(ImapLine { text, literals });
             }
         }
+    }
+
+    /// Waits for the "+" that asks for a literal. The server may say other things first ("* ..." at any time, RFC 3501
+    /// 7), or refuse the command outright (its tagged answer, e.g. NO [TRYCREATE]): then the literal is never sent.
+    fn wait_go_ahead(&mut self, tag: &str) -> Result<(), String> {
+        for _ in 0..1000 {
+            let l = self.r.line()?;
+            if l.starts_with(b"+") {
+                return Ok(());
+            }
+            let text = String::from_utf8_lossy(&l).into_owned();
+            if let Some(answer) = text.strip_prefix(tag).and_then(|t| t.strip_prefix(' ')) {
+                return Err(answer.to_string());
+            }
+            if !text.starts_with("* ") || literal_size(&text).is_some() {
+                return Err(format!("serverul IMAP nu primeste: {}", text));
+            }
+        }
+        Err("serverul IMAP nu cere scrisoarea".to_string())
     }
 
     pub fn login(&mut self, user: &str, password: &str) -> Result<(), String> {

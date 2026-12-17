@@ -20,6 +20,9 @@ Reguli:
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
+- [x] **P6-TUF-100 unită, P6-516** (cererea laborator-tuf 17 dec 04:24; PLAN-OS 5.6) e-mailul: copia scrisorii trimise în dosarul „Trimise”. La verificare,
+  două defecte reparate: copia nu se făcea dacă serverul spunea ceva înainte de „+”; cu IMAP la Gmail și trimiterea prin alt server, copia nu o făcea
+  nimeni. QEMU 5 / 5. Neprobat pe un cont adevărat. Plan: `docs/plans/P6-516.md`.
 - [x] **P6-515** (C-199, a cincisprezecea PREDARE Navigator, hub `a162568b9`) `pagina/` la zi (desenul 3D WebGL, sunetul din scripturi, regulile
   filmelor și subtitrările, filmele pe bucăți); motorul `js/` neschimbat; teste proprii 50 + 73. test262 nerulat de noi. Nelegate de `web/`.
   Plan: `docs/plans/P6-515.md`.

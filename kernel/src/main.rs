@@ -6127,6 +6127,14 @@ parola = /etc/email.parola\n",
     assert!(send() == 0, "test email-dosare: trimite fara copie");
     put("/etc/email.conf", &[&conf[..], b"trimise = Nu-exista\n"].concat());
     assert!(send() == 0, "test email-dosare: copia refuzata nu opreste trimiterea");
+    // P6-516: who keeps the copy, as `email cont` says it: the provider only when both servers are its own.
+    let hosts = |smtp: &str| {
+        let t = alloc::format!("imap = imap.gmail.com\nsmtp = {}\nutilizator = ana\nparola = /etc/email.parola\n", smtp);
+        put("/etc/email.conf", t.as_bytes());
+        assert!(run(&["email", "cont"]) == 0, "test email-dosare: cont");
+    };
+    hosts("smtp.gmail.com");
+    hosts("mail.exemplu.ro");
     put("/etc/email.conf", &conf);
     assert!(run(&["email", "dosar", "Trimise", "lista"]) == 0, "test email-dosare: Trimise tot cu una");
     serial_println!("test: email-dosare: copia trimiselor OK");

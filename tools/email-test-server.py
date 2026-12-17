@@ -184,6 +184,11 @@ def imap_args(c, rest):
                 return out
 
 
+def imap_name(rest):
+    """The folder name at the start of the arguments: a quoted string or an atom."""
+    return (rest.split(b'"')[1] if rest.startswith(b'"') else rest.split(b" ")[0]).decode()
+
+
 def seqset(s, n):
     a, _, b = s.partition(":")
     a = n if a == "*" else int(a)
@@ -232,14 +237,21 @@ def imap(c):
             c.send(f"{t} OK LIST gata\r\n")
             log(f"IMAP LIST ({len(FOLDERS)} dosare)")
         elif cmd == "APPEND" and auth:
+            # P6-516: as real servers do, a missing folder is refused before the literal is asked for (nothing more is
+            # read), and an untagged line may come before the "+".
+            if not rest.endswith(b"}"):
+                c.send(f"{t} BAD APPEND: fara scrisoare\r\n")
+                continue
+            f = FOLDERS.get(imap_name(rest))
+            if f is None or f[1] is None or "Noselect" in f[0]:
+                log(f"IMAP APPEND {imap_name(rest)}: nu exista")
+                c.send(f"{t} NO [TRYCREATE] nu exista dosarul\r\n")
+                continue
+            c.send("* OK inca putin\r\n")
             a = imap_args(c, rest)
             name = a[0].decode() if a else ""
-            f = FOLDERS.get(name)
             if len(a) != 3 or a[1] != b"(\\Seen)":
                 c.send(f"{t} BAD APPEND: doar <dosar> (\\Seen) <scrisoare>\r\n")
-            elif f is None or f[1] is None or "Noselect" in f[0]:
-                log(f"IMAP APPEND {name}: nu exista")
-                c.send(f"{t} NO [TRYCREATE] nu exista dosarul\r\n")
             else:
                 err = check_message(a[2])
                 if err:

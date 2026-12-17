@@ -357,19 +357,26 @@ fn send_message(c: &Config, to: &str, subject: &str, text: &str, atts: &[(String
 /// Mail providers whose SMTP server itself keeps a copy in the sent folder (a second copy would be a double).
 const KEEPS_SENT: [&str; 6] = ["gmail.com", "googlemail.com", "outlook.com", "office365.com", "hotmail.com", "live.com"];
 
+/// Whether the provider keeps the copy: both servers must be its own. (Sending through Gmail for a mailbox kept elsewhere
+/// puts the copy in the Gmail account, not in this one.)
+fn server_keeps_sent(c: &Config) -> bool {
+    let known = |host: &str| {
+        let host = host.to_ascii_lowercase();
+        KEEPS_SENT.iter().any(|d| host == *d || host.ends_with(&format!(".{}", d)))
+    };
+    known(&c.imap) && known(&c.smtp)
+}
+
 /// After a message went out: a copy (marked as read) in the account's sent folder, as other mail programs keep it.
 /// Says what happened; None when the account has no IMAP. A failed copy does not undo the sending.
 fn keep_sent(c: &Config, msg: &[u8]) -> Option<String> {
     if c.imap.is_empty() {
         return None;
     }
-    let host = c.imap.to_ascii_lowercase();
     let named = match c.sent.as_deref() {
         Some(f) if f.eq_ignore_ascii_case("nu") => return Some("fara copie (trimise = nu)".to_string()),
         Some(f) => Some(f.to_string()),
-        None if KEEPS_SENT.iter().any(|d| host == *d || host.ends_with(&format!(".{}", d))) => {
-            return Some("copia o pastreaza serverul".to_string());
-        }
+        None if server_keeps_sent(c) => return Some("copia o pastreaza serverul".to_string()),
         None => None,
     };
     // One IMAP session: the folder list (when the account names none), then the copy.
@@ -488,7 +495,14 @@ fn main() -> i64 {
             println!("email: contul din {}", c.file);
             println!("  IMAP {}:{} (dosar {}), SMTP {}:{}", c.imap, c.imap_port, c.folder, c.smtp, c.smtp_port);
             println!("  utilizator {}, adresa mea {}", c.user, if c.me.is_empty() { "-" } else { &c.me });
-            println!("  copia trimiselor: {}", c.sent.as_deref().unwrap_or("dosarul de trimise al serverului"));
+            let copy = match c.sent.as_deref() {
+                _ if c.imap.is_empty() => "niciuna (contul nu are imap)",
+                Some(f) if f.eq_ignore_ascii_case("nu") => "niciuna (trimise = nu)",
+                Some(f) => f,
+                None if server_keeps_sent(&c) => "o pastreaza serverul singur",
+                None => "dosarul de trimise al serverului",
+            };
+            println!("  copia trimiselor: {}", copy);
             let _ = cyber_user::rights::ask_secret(&c.password_file); // P6-513: hidden otherwise
             let found = cyber_user::stat(&c.password_file) != cyber_user::E_NOT_FOUND;
             println!("  parola: {} ({})", if found { "gasita" } else { "lipseste" }, c.password_file);
