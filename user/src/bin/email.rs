@@ -6,6 +6,9 @@
 //!   email atasamente <nr> <dosar>                  saves the attachments (never over an existing file)
 //!   email salveaza <nr> <fisier.eml>               saves the whole message (never over an existing file)
 //!   email trimite <catre[,catre]> <subiect> <fisier-text> [atasament...]
+//!   email dosare                                   the folders of the account (P6-TUF-99)
+//!   email cauta <text...>                          the messages of the folder with that text (IMAP SEARCH TEXT)
+//!   email dosar <nume> <comanda...>                any command above, in that folder instead of the usual one
 //! The account: /usb/email.conf (else /etc/email.conf), lines `name = value`: imap, imap_port (993), smtp,
 //! smtp_port (465), utilizator, adresa_mea, nume, adresa (connect there instead of resolving the names; the names must
 //! still match the certificates), dosar (INBOX), parola (the password file, /usb/email.parola by default: one line,
@@ -343,9 +346,53 @@ fn send(c: &Config, to: &str, subject: &str, text_file: &str, files: &[&str]) ->
     Ok(())
 }
 
+/// The kind of a folder from its special-use flag (RFC 6154), in Romanian; empty when it has none.
+fn folder_kind(flags: &str) -> &'static str {
+    let f = flags.to_ascii_lowercase();
+    [("\\sent", "trimise"), ("\\drafts", "ciorne"), ("\\trash", "cos"), ("\\junk", "nedorite"), ("\\archive", "arhiva"), ("\\all", "toate"), ("\\flagged", "cu stea")]
+        .iter()
+        .find(|(k, _)| f.split_ascii_whitespace().any(|w| w == *k))
+        .map_or("", |(_, v)| v)
+}
+
+fn folders(c: &Config) -> Result<Vec<mail::Folder>, String> {
+    imap_session(c, |imap| imap.folders())
+}
+
+fn print_folders(c: &Config) -> Result<(), String> {
+    let f = folders(c)?;
+    println!("email: {} dosare", f.len());
+    for d in &f {
+        let k = folder_kind(&d.flags);
+        println!("  {}{}", d.name, if k.is_empty() { String::new() } else { format!("  ({})", k) });
+    }
+    Ok(())
+}
+
+/// The newest `SHOWN` messages of the folder with `text`: (how many matched, their short looks, newest first).
+fn search(c: &Config, text: &str, shown: usize) -> Result<(usize, Vec<mail::Summary>), String> {
+    imap_session(c, |imap| {
+        let found = imap.search(text)?;
+        let last = &found[found.len().saturating_sub(shown)..];
+        let mut l = imap.summaries_of(last)?;
+        l.reverse();
+        Ok((found.len(), l))
+    })
+}
+
+fn print_search(c: &Config, text: &str) -> Result<(), String> {
+    let (n, l) = search(c, text, 50)?;
+    println!("email: {} scrisori cu \"{}\" in {}", n, text, c.folder);
+    for s in &l {
+        println!("{:>5}  {}  {}  --  {}  ({})", s.number, short_date(&s.date), cut(&s.from, 40), cut(&s.subject, 60), size_text(s.size));
+    }
+    Ok(())
+}
+
 fn usage() {
     println!("folosire: email cont | lista [n] | citeste <nr|fisier.eml> | atasamente <nr> <dosar> |");
-    println!("          salveaza <nr> <fisier.eml> | trimite <catre> <subiect> <fisier-text> [atasament...]");
+    println!("          salveaza <nr> <fisier.eml> | trimite <catre> <subiect> <fisier-text> [atasament...] |");
+    println!("          dosare | cauta <text> | dosar <nume> <comanda...>");
     println!("contul: /usb/email.conf si parola in /usb/email.parola (vezi: ajutor email)");
 }
 
@@ -369,12 +416,19 @@ fn main() -> i64 {
             }
         };
     }
-    let c = match config() {
+    let mut c = match config() {
         Ok(c) => c,
         Err(e) => {
             println!("email: {}", e);
             return 1;
         }
+    };
+    // P6-TUF-99: `dosar <nume> <comanda...>` = the command in another folder.
+    let (cmd, args) = if cmd == "dosar" && args.len() >= 3 {
+        c.folder = args[1].to_string();
+        (args[2], args[2..].to_vec())
+    } else {
+        (cmd, args)
     };
     let r: Result<bool, String> = match (cmd, args.len()) {
         ("cont", 1) => {
@@ -398,6 +452,8 @@ fn main() -> i64 {
             true
         }),
         ("trimite", n) if n >= 4 => send(&c, args[1], args[2], args[3], &args[4..]).map(|_| true),
+        ("dosare", 1) => print_folders(&c).map(|_| true),
+        ("cauta", n) if n >= 2 => print_search(&c, &args[1..].join(" ")).map(|_| true),
         _ => {
             usage();
             Ok(false)

@@ -496,6 +496,8 @@ fn run_tests() -> ! {
     test_email(); // P6-TUF-97
     #[cfg(feature = "test-email-fereastra")]
     test_email_window(); // P6-TUF-98
+    #[cfg(feature = "test-email-dosare")]
+    test_email_folders(); // P6-TUF-99
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
@@ -4590,7 +4592,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6013,6 +6015,91 @@ parola = /etc/email.parola\n",
     assert!(proc::wait(app) == 0, "test email-fereastra: fara cont");
     fs::flush("/disk").expect("test: golirea discului");
     serial_println!("test: email-fereastra OK");
+}
+
+/// P6-TUF-99, scenario `email-dosare`: folders and search against the test server: from the terminal (`dosare`, `cauta`
+/// with diacritics, `dosar <nume> ...` in `Arhivă`, a folder that does not exist), then in the window: Ctrl+F finds one
+/// message and opens it, Esc goes back to the whole list, Ctrl+D lists the folders, `Arhivă` opened, searched, and its
+/// message saved as .eml (checked here: it is that folder's message).
+#[cfg(feature = "test-email-dosare")]
+fn test_email_folders() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test email: fisier");
+        fs::write(path, 0, data).expect("test email: scriere");
+    };
+    put(
+        "/etc/email.conf",
+        b"# test: the test mail server (an invented account)\nimap = test.cyber.local\nimap_port = 18453\n\
+smtp = test.cyber.local\nsmtp_port = 18454\nutilizator = proba@cyber.local\nnume = Proba Cyber\nadresa = 10.0.2.2\n\
+parola = /etc/email.parola\n",
+    );
+    put("/etc/email.parola", b"parola-de-proba\n");
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/email", args).expect("test: /bin/email");
+        let code = proc::wait(app);
+        serial_println!("test: email {} -> {}", args[1..].join(" "), code);
+        code
+    };
+    assert!(run(&["email", "dosare"]) == 0, "test email-dosare: dosare");
+    assert!(run(&["email", "cauta", "\u{219}edin\u{21b}\u{103}"]) == 0, "test email-dosare: cauta");
+    assert!(run(&["email", "cauta", "nu-exista-nicaieri"]) == 0, "test email-dosare: cauta fara rezultat");
+    assert!(run(&["email", "dosar", "Arhiv\u{103}", "lista"]) == 0, "test email-dosare: dosar Arhiva lista");
+    assert!(run(&["email", "dosar", "Arhiv\u{103}", "cauta", "plata"]) == 0, "test email-dosare: dosar Arhiva cauta");
+    assert!(run(&["email", "dosar", "Arhiv\u{103}", "citeste", "1"]) == 0, "test email-dosare: dosar Arhiva citeste");
+    assert!(run(&["email", "dosar", "Nu-exista", "lista"]) == 1, "test email-dosare: dosar care nu exista");
+    serial_println!("test: email-dosare: din terminal OK");
+
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let typ = |t: &str| {
+        for ch in t.chars() {
+            key(if ch == '\n' { Key::Enter } else { Key::Char(ch) }, 20);
+        }
+    };
+    let app = proc::spawn_path("/bin/email", &["email"]).expect("test: /bin/email");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test email-dosare: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(300);
+    // The keys wait in the window's queue while it talks to the server.
+    key(Key::Ctrl('f'), 100);
+    typ("\u{219}edin\u{21b}\u{103}\n");
+    key(Key::Enter, 100); // the only one found: 2
+    key(Key::Escape, 100); // back to the found list
+    key(Key::Escape, 100); // the whole folder again
+    key(Key::Ctrl('d'), 3000);
+    serial_println!("EMAIL: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Down, 100);
+    key(Key::Enter, 300); // Arhivă
+    key(Key::Ctrl('f'), 100);
+    typ("plata\n");
+    key(Key::Enter, 100);
+    key(Key::Ctrl('e'), 100);
+    let saved = "/disk/email/scrisoare-2.eml";
+    let deadline = arch::x86_64::apic::ticks() + 40 * arch::x86_64::apic::HZ;
+    while fs::kind(saved).is_err() {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test email-dosare: scrisoarea din Arhiva nu s-a salvat");
+        sched::sleep_ms(100);
+    }
+    sched::sleep_ms(300);
+    let raw = fs::read_all(saved).unwrap_or_default();
+    let has = |needle: &[u8]| raw.windows(needle.len()).any(|w| w == needle);
+    assert!(has(b"Subject: Plata facturii") && has(b"<a2@exemplu.ro>"), "test email-dosare: alta scrisoare salvata");
+    key(Key::Escape, 200);
+    key(Key::Escape, 200);
+    key(Key::Escape, 200);
+    assert!(proc::wait(app) == 0, "test email-dosare: fereastra nu iese cu 0");
+    fs::flush("/disk").expect("test: golirea discului");
+    serial_println!("test: email-dosare OK");
 }
 
 /// P6-TUF-63 (coada #61), scenario `diferente` (the program; the kernel shell has its own small `compara`): two text files as a unified diff (the same text `diff -u` writes for
