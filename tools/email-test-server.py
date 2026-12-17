@@ -14,6 +14,7 @@ APPEND <folder> (\Seen) <literal> (the copy of a sent message, P6-TUF-100): the 
 and goes at the end of the folder.
 P6-TUF-102: CAPABILITY (MOVE), SELECT, UID MOVE; FETCH may ask the UID too; `--cos` adds the trash `Coș` (\Trash).
 P6-520: after SELECT, a FETCH answer also holds the flags of the last message, which nobody asked for.
+P6-TUF-104: `--toti` adds a 4th message to several people (reply to all).
 P6-TUF-103: FETCH may ask the FLAGS too (\Seen: message 1 of INBOX and the archive at the start, what APPEND puts); UID
 STORE <uid> +FLAGS.SILENT / -FLAGS.SILENT (\Seen) after SELECT. P6-524: for the even messages the FLAGS come after the
 headers (RFC 3501 lets a server answer the items in any order).
@@ -81,6 +82,21 @@ def mailbox():
 
 
 BOX = mailbox()
+if "--toti" in sys.argv:
+    # P6-TUF-104: a 4th message to several people (a name with a comma, a double in Cc with other capitals, my own
+    # address), for "reply to all"; only in the scenario `email-redirectionare`.
+    m4 = EmailMessage()
+    m4["From"] = Header("Ștefan Țăran", "utf-8").encode() + " <stefan@exemplu.ro>"
+    m4["To"] = f'{USER}, "Pop, Ion" <ion@exemplu.ro>'
+    # P6-526: the last name in Cc decodes to `Dan, <altul@exemplu.ro>`: the reply must take only dan@exemplu.ro.
+    hidden = "=?utf-8?B?" + base64.b64encode("Dan, <altul@exemplu.ro>".encode()).decode() + "?="
+    m4["Cc"] = "Ana Pop <ana@exemplu.ro>, STEFAN@exemplu.ro"
+    m4["Subject"] = "Proiectul comun"
+    m4["Date"] = "Wed, 16 Dec 2026 13:00:00 +0200"
+    m4["Message-ID"] = "<4@exemplu.ro>"
+    m4.set_content("Salut tuturor, ne vedem joi.\n")
+    raw4 = bytes(m4).replace(b", STEFAN@exemplu.ro", b", STEFAN@exemplu.ro,\n " + hidden.encode() + b" <dan@exemplu.ro>")
+    BOX.append(raw4.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
 UIDS = list(range(1, len(BOX) + 1))  # of BOX; the other folders: UID = position
 NEXT_UID = [len(BOX) + 1]
 LOCK = threading.Lock()
