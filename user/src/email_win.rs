@@ -12,7 +12,7 @@
 //! Nothing is ever written over an existing file, and the mailbox is only read (EXAMINE, BODY.PEEK), as in the terminal.
 //! Inspiration (ideas only): the three screens of phone mail apps (list, message, compose). No code from them.
 
-use super::{Config, cut, fetch, folder_kind, folders, imap_session, mail, read_attachments, read_file, search, seen_now, send_message, short_date, size_text, write_new};
+use super::{Config, cut, fetch, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, search, seen_now, send_message, short_date, size_text, write_new};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -113,6 +113,8 @@ struct App {
     typing: Option<Vec<char>>,
     query: String,
     folders: Vec<mail::Folder>,
+    /// P6-TUF-102: the message being moved (number, UID, the view it came from) while the folders are shown.
+    moving: Option<(u32, u32, View)>,
     fsel: usize,
     ftop: usize,
     sel: usize,
@@ -250,8 +252,22 @@ impl App {
         }
     }
 
+    /// Esc / Inapoi in the folders: a move given up goes back where it started.
+    fn leave_folders(&mut self) {
+        self.view = match self.moving.take() {
+            Some((_, _, back)) => {
+                self.say("mutarea anulata".to_string(), false);
+                back
+            }
+            None => View::List,
+        };
+    }
+
     fn open_folder(&mut self) {
         let Some(name) = self.folders.get(self.fsel).map(|f| f.name.clone()) else { return };
+        if self.moving.is_some() {
+            return self.move_to(Some(name));
+        }
         if let Ok(c) = &mut self.conf {
             c.folder = name;
         }
@@ -309,6 +325,49 @@ impl App {
                 self.say(format!("scrisoarea {}: {} ({} atasamente)", n, subject, atts), false);
             }
             Err(e) => self.say(e, true),
+        }
+    }
+
+    /// The message Delete / Ctrl+M act on: the open one, else the one selected in the list: (number, UID).
+    fn target(&self) -> Option<(u32, u32)> {
+        let n = if self.view == View::Read { self.number } else { self.list.get(self.sel)?.number };
+        let s = self.list.iter().find(|s| s.number == n)?;
+        (s.uid != 0).then_some((n, s.uid))
+    }
+
+    /// P6-TUF-102: the message to `dest` (None = the trash), then the list again, where it was.
+    fn move_to(&mut self, dest: Option<String>) {
+        let Some((n, uid, back)) = self.moving.take().or_else(|| self.target().map(|(n, u)| (n, u, self.view))) else { return };
+        if self.conf.is_err() {
+            return;
+        }
+        self.busy(if dest.is_none() { "Se muta in cos..." } else { "Se muta..." });
+        let Ok(conf) = &self.conf else { return };
+        match move_message(conf, n, Some(uid), dest.as_deref()) {
+            Ok(t) => {
+                let sel = self.sel;
+                self.view = View::List;
+                self.load_list();
+                self.sel = sel.min(self.list.len().saturating_sub(1));
+                self.say(t, false);
+            }
+            Err(e) => {
+                self.view = back;
+                self.say(e, true);
+            }
+        }
+    }
+
+    /// Ctrl+M: the folders, to choose where the message goes.
+    fn start_move(&mut self) {
+        let Some(t) = self.target() else { return };
+        let back = self.view;
+        self.load_folders();
+        if self.view == View::Folders {
+            self.moving = Some((t.0, t.1, back));
+            self.say("alege dosarul si apasa Enter (Esc renunta)".to_string(), false);
+        } else {
+            self.view = back;
         }
     }
 
@@ -471,9 +530,9 @@ impl App {
     /// The buttons of the bar of each view: (label, the Ctrl letter it stands for; 'b' = back).
     fn buttons(&self) -> &'static [(&'static str, char)] {
         match self.view {
-            View::List => &[("Dosare", 'd'), ("Cauta", 'f'), ("Scrie", 'n'), ("Reincarca", 'l')],
+            View::List => &[("Dosare", 'd'), ("Cauta", 'f'), ("Scrie", 'n'), ("Reincarca", 'l'), ("Sterge", 'x'), ("Muta", 'm')],
             View::Folders => &[("Inapoi", 'b')],
-            View::Read => &[("Inapoi", 'b'), ("Raspunde", 'r'), ("Atasamente", 's'), ("Salveaza", 'e')],
+            View::Read => &[("Inapoi", 'b'), ("Raspunde", 'r'), ("Atasamente", 's'), ("Salveaza", 'e'), ("Sterge", 'x'), ("Muta", 'm')],
             View::Write => &[("Renunta", 'b'), ("Trimite", 't')],
         }
     }
@@ -501,7 +560,9 @@ impl App {
             (View::List, 'l') => self.load_list(),
             (View::List, 'd') => self.load_folders(),
             (View::List, 'f') => self.typing = Some(self.query.chars().collect()),
-            (View::Folders, 'b') => self.view = View::List,
+            (View::Folders, 'b') => self.leave_folders(),
+            (View::List | View::Read, 'x') => self.move_to(None),
+            (View::List | View::Read, 'm') => self.start_move(),
             (View::Read, 'r') => self.answer(),
             (View::Read, 's') => self.save_attachments(),
             (View::Read, 'e') => self.save_message(),
@@ -542,7 +603,7 @@ impl App {
                 self.load_other();
             }
             View::Folders => match k {
-                '\u{1b}' => self.view = View::List,
+                '\u{1b}' => self.leave_folders(),
                 KEY_UP if self.fsel > 0 => self.fsel -= 1,
                 KEY_DOWN if self.fsel + 1 < self.folders.len() => self.fsel += 1,
                 KEY_HOME => self.fsel = 0,
@@ -550,6 +611,7 @@ impl App {
                 '\n' => self.open_folder(),
                 _ => {}
             },
+            View::List | View::Read if k == KEY_DELETE => self.move_to(None),
             View::List => match k {
                 '\u{1b}' => return false,
                 KEY_UP if self.sel > 0 => self.sel -= 1,
@@ -720,11 +782,14 @@ impl App {
                 Ok(conf) => cut(&format!("{}  {}", conf.folder, if conf.me.is_empty() { &conf.user } else { &conf.me }), 38),
                 Err(_) => "E-mail".to_string(),
             },
+            View::Folders if self.moving.is_some() => "Muta in...".to_string(),
             View::Folders => "Dosarele".to_string(),
             View::Read => cut(self.msg.as_ref().map_or("", |m| &m.subject), 40),
             View::Write => "Scrisoare noua".to_string(),
         };
-        c.text(12, 10, &title, HEAD_TEXT, 2);
+        // As many letters as fit before the first button.
+        let room = buttons.iter().map(|b| b.0).min().unwrap_or(W).saturating_sub(24) / CHAR_W;
+        c.text(12, 10, &cut(&title, room.max(8)), HEAD_TEXT, 2);
         for &(bx, w, label, _) in &buttons {
             c.fill(bx, 7, w, TOP - 14, BUTTON);
             c.text(bx + 8, 10, label, HEAD_TEXT, 2);
@@ -740,9 +805,10 @@ impl App {
         let help = match self.view {
             View::List if self.typing.is_some() => "Scrie ce cauti, apoi Enter  (Esc renunta)",
             View::List if !self.query.is_empty() => "Enter deschide  Ctrl+F alta cautare  Esc toata lista  Ctrl+D dosare",
-            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+D dosare  Ctrl+L reincarca  Esc inchide",
+            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+D dosare  Ctrl+L reincarca  Delete in cos  Ctrl+M muta  Esc inchide",
+            View::Folders if self.moving.is_some() => "Sus/Jos  Enter muta scrisoarea aici  Esc renunta",
             View::Folders => "Sus/Jos  Enter deschide dosarul  Esc inapoi",
-            View::Read => "Sus/Jos/Spatiu  Ctrl+R raspunde  Ctrl+S atasamente  Ctrl+E .eml  Esc inapoi",
+            View::Read => "Sus/Jos/Spatiu  Ctrl+R raspunde  Ctrl+S atasamente  Ctrl+E .eml  Delete in cos  Ctrl+M muta  Esc inapoi",
             View::Write => "Tab camp  Ctrl+T trimite  Esc renunta (ciorna ramane)",
         };
         c.text(8, BAR_Y + 3, help, SOFT, 1);
@@ -901,6 +967,7 @@ pub fn run(file: Option<&str>) -> i64 {
         typing: None,
         query: String::new(),
         folders: Vec::new(),
+        moving: None,
         fsel: 0,
         ftop: 0,
         sel: 0,

@@ -646,10 +646,49 @@ fn watch(c: &Config, minutes: Option<u32>) -> Result<(), String> {
     }
 }
 
+/// P6-TUF-102: moves message `n` of the open folder to `dest` (None = the account's trash, the folder marked \Trash).
+/// `uid` (from the window's list) makes sure it is still the same message. Nothing is ever deleted for good here: the
+/// trash is emptied on the account's site (or by the server, after its days).
+fn move_message(c: &Config, n: u32, uid: Option<u32>, dest: Option<&str>) -> Result<String, String> {
+    imap_login(c, |imap| {
+        let list = imap.folders()?;
+        let target = match dest {
+            Some(d) => {
+                let d = mail::utf7_decode(d);
+                list.iter().find(|f| f.name == d).or_else(|| list.iter().find(|f| f.name.eq_ignore_ascii_case(&d))).map(|f| f.name.clone()).ok_or(format!("dosarul {} nu exista (vezi: email dosare)", d))?
+            }
+            None => list
+                .iter()
+                .find(|f| folder_kind(&f.flags) == "cos")
+                .map(|f| f.name.clone())
+                .ok_or("contul nu are cos (\\Trash); o poti muta in alt dosar: email muta <nr> <dosar>")?,
+        };
+        let same = |a: &str, b: &str| a == b || a.eq_ignore_ascii_case("INBOX") && b.eq_ignore_ascii_case("INBOX");
+        if same(&target, &c.folder) {
+            return Err(if dest.is_none() {
+                "scrisoarea e deja in cos (golirea lui se face pe site-ul contului)".to_string()
+            } else {
+                format!("scrisoarea e deja in {}", target)
+            });
+        }
+        if !imap.can("MOVE")? {
+            return Err("serverul nu stie sa mute scrisori (MOVE, RFC 6851)".to_string());
+        }
+        imap.select(&c.folder)?;
+        let s = imap.summaries(n, n)?.pop().ok_or(format!("scrisoarea {} nu exista in {}", n, c.folder))?;
+        if s.uid == 0 || uid.is_some_and(|u| u != s.uid) {
+            return Err("lista s-a schimbat intre timp; reincarc-o (Ctrl+L / email lista)".to_string());
+        }
+        imap.move_uid(s.uid, &target)?;
+        Ok(format!("scrisoarea {} mutata in {}: {}", n, target, s.subject))
+    })
+}
+
 fn usage() {
     println!("folosire: email cont | lista [n] | citeste <nr|fisier.eml> | atasamente <nr> <dosar> |");
     println!("          salveaza <nr> <fisier.eml> | trimite <catre> <subiect> <fisier-text> [atasament...] |");
-    println!("          dosare | cauta <text> | dosar <nume> <comanda...> | noi | veghe [minute]");
+    println!("          dosare | cauta <text> | dosar <nume> <comanda...> | noi | veghe [minute] |");
+    println!("          sterge <nr> (in cos) | muta <nr> <dosar>");
     println!("contul: /usb/email.conf si parola in /usb/email.parola (vezi: ajutor email)");
 }
 
@@ -718,6 +757,14 @@ fn main() -> i64 {
         }),
         ("trimite", n) if n >= 4 => send(&c, args[1], args[2], args[3], &args[4..]).map(|_| true),
         ("dosare", 1) => print_folders(&c).map(|_| true),
+        ("sterge", 2) => number(args[1]).and_then(|n| move_message(&c, n, None, None)).map(|t| {
+            println!("email: {}", t);
+            true
+        }),
+        ("muta", 3) => number(args[1]).and_then(|n| move_message(&c, n, None, Some(args[2]))).map(|t| {
+            println!("email: {}", t);
+            true
+        }),
         ("noi", 1) => new_mail(&c, false).map(|_| true),
         ("veghe", 1) => watch(&c, None).map(|_| true),
         ("veghe", 2) => number(args[1]).and_then(|m| watch(&c, Some(m.clamp(1, 1440)))).map(|_| true),
