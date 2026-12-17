@@ -20,19 +20,19 @@ grep -qF -- "-- gpu recupereaza (SIMULARE)" <<<"$all" || { echo "[after-auto-pla
 grep -qF -- "REZULTAT TEST PLACA: testul pe placa nr. 3 in aceasta pornire (cu resetul din interior): rezultat lant: toti pasii au trecut (SIMULARE) (E10 la prima incercare, reincercat o data: rezultat lant: oprit la i7-citit (SIMULARE); E10 recunoscut" <<<"$all" || { echo "[after-auto-placa] EȘUAT: rezultatul testului 3 dupa E10"; grep -F "nr. 3" <<<"$all"; exit 1; }
 rep="$(echo "$files" | grep -E '/raport-[0-9]{8}-[0-9]{4}\.txt$' | head -1)"
 text="$(m mtype -i "$IMG@@1M" "::${rep#::}" 2>/dev/null)"
-for want in "== [2/6] test-placa-sim --gresit ==" "REFUZAT: forma corecta" "== [6/6] test-placa-sim ==" "REFUZAT: placa nu a revenit" \
+for want in "== [2/7] test-placa-sim --gresit ==" "REFUZAT: forma corecta" "== [6/7] test-placa-sim ==" "REFUZAT: placa nu a revenit" \
             "REZULTAT TEST PLACA: testul pe placa nr. 4 in aceasta pornire (cu resetul din interior): rezultat lant: oprit la resetul din interior" \
-            "== REZULTAT: 4 rulate, 2 refuzate" "teste pe placa pornite: 4" \
+            "== REZULTAT: 4 rulate, 3 refuzate" "teste pe placa pornite: 4" \
             "in lucru (inceput): test-placa-sim" "test-placa nr. 1: testul s-a intors (rezultat lant: toti pasii au trecut (SIMULARE)); scriu copia raportului (P6-444)"; do
     grep -qF -- "$want" <<<"$text" || { echo "[after-auto-placa] EȘUAT: raportul listei nu are: $want"; echo "$text" | head -80; exit 1; }
 done
 # P6-236: each refused board line has its own `ciclu-auto-…-refuzat.txt` (it goes to the hub with the others), with why.
 mapfile -t refs < <(echo "$files" | grep -E '/ciclu-auto-[0-9]{8}-[0-9]{4}-refuzat(-[0-9]+)?\.txt$' | sort)
-(( ${#refs[@]} == 2 )) || { echo "[after-auto-placa] EȘUAT: trebuiau 2 rapoarte ciclu-auto-…-refuzat, sunt ${#refs[@]}"; echo "$files"; exit 1; }
+(( ${#refs[@]} == 3 )) || { echo "[after-auto-placa] EȘUAT: trebuiau 3 rapoarte ciclu-auto-…-refuzat, sunt ${#refs[@]}"; echo "$files"; exit 1; }
 rtext=""
 for r in "${refs[@]}"; do rtext+="$(m mtype -i "$IMG@@1M" "::${r#::}" 2>/dev/null)"$'\n'; done
-for want in "randul [2/6]: test-placa-sim --gresit" "de ce: \`--gresit\` nu e o optiune cunoscuta" "randul [6/6]: test-placa-sim" "REFUZAT: placa nu a revenit" "nimic nu s-a scris in placa; restul listei a continuat."; do
+for want in "randul [2/7]: test-placa-sim --gresit" "de ce: \`--gresit\` nu e o optiune cunoscuta" "randul [6/7]: test-placa-sim" "REFUZAT: placa nu a revenit" "randul [7/7]: test-placa-sim --baza" "\`--faza-bucati\` (P6-519) cere \"da\" separat al lui Adrian" "nimic nu s-a scris in placa; restul listei a continuat."; do
     grep -qF -- "$want" <<<"$rtext" || { echo "[after-auto-placa] EȘUAT: rapoartele refuzurilor nu au: $want"; echo "$rtext"; exit 1; }
 done
 grep -qF -- "REFUZAT, de ce: \`--gresit\` nu e o optiune cunoscuta" <<<"$text" || { echo "[after-auto-placa] EȘUAT: raportul listei fără motivul refuzului"; exit 1; }
-echo "[after-auto-placa] ok: 4 teste pe placa intr-o pornire, ${#reps[@]} rapoarte, E10 reincercat o data, al cincilea refuzat"
+echo "[after-auto-placa] ok: 4 teste pe placa intr-o pornire, ${#reps[@]} rapoarte, E10 reincercat o data, al cincilea refuzat, faza pe bucati refuzata (P6-519)"

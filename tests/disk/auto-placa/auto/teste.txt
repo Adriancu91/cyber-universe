@@ -6,3 +6,4 @@ test-placa-sim --colsum
 test-placa-sim --dieta2 --p8 --sim-e10
 test-placa-sim --sim-esuat
 test-placa-sim
+test-placa-sim --baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 2000 --punct-513 1000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati

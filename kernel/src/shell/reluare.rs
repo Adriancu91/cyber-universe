@@ -83,6 +83,26 @@ pub fn training_row(cmd: &str) -> Option<(usize, usize)> {
     (steps > 0 && every > 0).then_some((steps, every))
 }
 
+/// P6-519 step 5: the phase a `--faza-bucati` row runs now: `true` = the tokens (its patch phase ended, or the tokens
+/// already started and were cut), `false` = the patches; and why. `point` = the head of the checkpoint on the disk: (signature,
+/// `oprit`, step); `agreed` = `antrenare punct-nou` was given, so a new run may start. Whether that checkpoint is this very
+/// row's is judged where the run takes it (`gpu_i14::ckpt_513_find`): a stranger's phase end refuses the row.
+pub fn row_phase(point: Option<(&str, Option<&str>, usize)>, steps: usize, agreed: bool) -> (bool, &'static str) {
+    let Some((sig, stopped, step)) = point else { return (false, "niciun punct de control") };
+    if agreed {
+        return (false, "rulare noua, ceruta cu `antrenare punct-nou`");
+    }
+    if stopped == Some(crate::drivers::gpu_i14::CKPT_513_AT_PHASE_END) {
+        return (true, "punctul de pe disc e capatul fazei pe bucati");
+    }
+    let tokens = sig.rsplit_once("; ").is_some_and(|(_, last)| last.starts_with("dupa bucati "));
+    match (tokens, stopped.is_none() && step > 0 && step < steps) {
+        (true, true) => (true, "punctul de pe disc e din faza pe simboluri, neterminata"),
+        (true, false) => (false, "punctul de pe disc e al unei rulari terminate"),
+        (false, _) => (false, "punctul de pe disc nu e al unei faze pe bucati incheiate"),
+    }
+}
+
 /// How many times this report was already resumed.
 pub fn resumes_done(report: &str) -> usize {
     report.lines().filter(|l| l.starts_with(MARK)).count()
@@ -262,6 +282,20 @@ pub fn self_test() {
     }
     let going = Some(Point { sig: String::from(patch_sig), ..point(200) });
     assert!(decide(&says(token_sig), &list, 2, going).is_err(), "reluare: faza pe bucati neincheiata");
+    // P6-519 step 5: the phase of a `--faza-bucati` row.
+    let end = Some(crate::drivers::gpu_i14::CKPT_513_AT_PHASE_END);
+    for (point, agreed, tokens) in [
+        (None, false, false),
+        (Some((patch_sig, None, 200)), false, false),
+        (Some((patch_sig, end, 200)), false, true),
+        (Some((patch_sig, end, 200)), true, false),
+        (Some((token_sig, None, 300)), false, true),
+        (Some((token_sig, Some("buget"), 300)), false, false),
+        (Some((token_sig, None, 400)), false, false),
+        (Some(("model; pasi 400", None, 200)), false, false),
+    ] {
+        assert_eq!(row_phase(point, 400, agreed).0, tokens, "reluare: faza randului --faza-bucati: {:?}", point);
+    }
     let early = report.replace("semnatura", "-");
     assert!(decide(&early, &list, 2, Some(point(200))).is_err_and(|e| e.contains("inainte de primul pas")), "reluare: taiat devreme");
     let again = format!("{}{}{} (de la y)\n", report, STARTED, row);
