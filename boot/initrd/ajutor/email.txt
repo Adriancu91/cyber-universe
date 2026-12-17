@@ -10,7 +10,8 @@ ca email/scrisoare-N.eml; Esc inapoi), scrierea (Catre, Subiect, Atasamente = ca
 Tab trece la campul urmator; Ctrl+T trimite; Esc de doua ori renunta, iar ciorna ramane in email/ciorne/).
 Ciornele: in lista, Ctrl+O arata ciornele pastrate (cea mai noua sus); Enter o deschide si scrii mai departe.
 Dupa trimitere, fisierul ciornei trece in email/ciorne/trimise; daca o lasi iar cu Esc, cea veche trece in
-email/ciorne/vechi. Nu se sterge nimic. In terminal: email ciorne.
+email/ciorne/vechi. Nu se sterge nimic. In terminal: email ciorne. O ciorna pleaca din contul din care a fost scrisa.
+Atasamentele unei scrisori redirectionate nu raman in ciorna: fereastra scrie cu rosu care lipsesc.
 Un fisier .eml se deschide din Fisiere (sau "email <fisier.eml>"), fara cont.
 Din terminal:
   email cont                       contul folosit (parola nu se arata niciodata)

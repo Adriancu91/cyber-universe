@@ -224,7 +224,11 @@ fn signature(c: &Config) -> Result<Vec<String>, String> {
     } else {
         v.replace("\\n", "\n")
     };
-    let mut lines: Vec<String> = text.lines().map(|l| l.trim_end_matches('\r').trim_end().to_string()).collect();
+    let mut lines: Vec<String> = text.trim_start_matches('\u{feff}').lines().map(|l| l.trim_end().to_string()).collect();
+    // P6-532: a file copied with its own `-- ` line on top must not have two.
+    if lines.first().is_some_and(|l| l == "--") {
+        lines.remove(0);
+    }
     while lines.last().is_some_and(|l| l.is_empty()) {
         lines.pop();
     }
@@ -247,7 +251,8 @@ fn signature_block(sig: &[String]) -> Vec<String> {
 /// The text with the signature at its end, unless it already has a signature block (written by hand, or kept so in a
 /// draft): a letter is never signed twice.
 fn signed(text: &str, sig: &[String]) -> String {
-    if sig.is_empty() || text.starts_with("-- \n") || text.contains("\n-- \n") || text.ends_with("\n-- ") {
+    // P6-532: `lines` also takes the \r\n of a text written in Windows.
+    if sig.is_empty() || text.lines().any(|l| l == "-- ") {
         return text.to_string();
     }
     let body = text.trim_end();

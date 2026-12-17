@@ -93,13 +93,17 @@ struct Draft {
     hidden: bool,
     /// P6-TUF-107: the draft file this was opened from (it leaves the list once the letter goes or is kept again).
     file: Option<String>,
+    /// P6-532: how a new letter or an opened draft looked at first; left so, Esc keeps nothing and moves nothing.
+    start: Option<([Vec<char>; 3], Vec<Vec<char>>)>,
+    /// P6-532: the attachments of a forwarded letter that this draft lost when it was kept (their names; "" = none).
+    lost: String,
     /// P6-531: an arrow was used in that list since the last letter typed.
     moved: bool,
 }
 
 impl Draft {
     fn new() -> Draft {
-        Draft { fields: [Vec::new(), Vec::new(), Vec::new()], lines: alloc::vec![Vec::new()], focus: 0, row: 0, col: 0, top: 0, in_reply_to: String::new(), carried: Vec::new(), esc_once: false, pick: 0, hidden: false, moved: false, file: None }
+        Draft { fields: [Vec::new(), Vec::new(), Vec::new()], lines: alloc::vec![Vec::new()], focus: 0, row: 0, col: 0, top: 0, in_reply_to: String::new(), carried: Vec::new(), esc_once: false, pick: 0, hidden: false, moved: false, file: None, start: None, lost: String::new() }
     }
 
     fn text(&self) -> String {
@@ -115,6 +119,15 @@ impl Draft {
 
     fn is_empty(&self) -> bool {
         self.fields.iter().all(|f| f.is_empty()) && self.lines.iter().all(|l| l.is_empty())
+    }
+
+    /// P6-532: nothing written since it was opened.
+    fn untouched(&self) -> bool {
+        self.start.as_ref().is_some_and(|(f, l)| *f == self.fields && *l == self.lines)
+    }
+
+    fn opened(&mut self) {
+        self.start = Some((self.fields.clone(), self.lines.clone()));
     }
 }
 
@@ -185,43 +198,71 @@ fn last_item(f: &[char]) -> usize {
     start
 }
 
-/// P6-TUF-107: a draft file as `give_up` writes it: "Catre:", "Subiect:", "Atasamente:" (maybe "Raspuns la:" and the
-/// note on a forwarded letter's attachments), a blank line, the text. Returns the three fields, In-Reply-To, the note
-/// and the text. A file that does not start so (written by hand) is all text.
-pub fn parse_draft(t: &str) -> ([String; 3], String, Option<String>, String) {
-    let mut fields: [String; 3] = [String::new(), String::new(), String::new()];
-    let (mut reply, mut note) = (String::new(), None);
+/// P6-532: a header's text on one line. An encoded subject may hide a line break; in a draft file what follows it would
+/// read as another line of the head ("Catre: ..."), and the letter would go to whoever the sender chose.
+fn one_line(s: &str) -> String {
+    s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+}
+
+/// What a draft file holds.
+pub struct Kept {
+    /// To, Subject, Attachments.
+    pub fields: [String; 3],
+    reply: String,
+    /// The names of the forwarded letter's attachments, which are not in the file.
+    lost: String,
+    /// P6-532: the account it was written in ("" = the main one); None = a file without a head (written by hand).
+    account: Option<String>,
+    text: String,
+}
+
+/// P6-TUF-107: a draft file as `give_up` writes it: "Catre:", "Subiect:", "Atasamente:" (maybe "Cont:", "Raspuns la:" and
+/// the note on a forwarded letter's attachments), a blank line, the text. A file that does not start so (written by hand)
+/// is all text. P6-532: each line of the head counts once, the first time.
+pub fn parse_draft(t: &str) -> Kept {
+    const HEAD: [&str; 6] = ["Catre:", "Subiect:", "Atasamente:", "Cont:", "Raspuns la:", "Ramase doar in scrisoarea redirectionata:"];
+    let mut found: [Option<String>; 6] = Default::default();
     let mut rest = t;
-    let mut header = false;
-    loop {
+    while !rest.is_empty() {
         let (line, after) = rest.split_once('\n').unwrap_or((rest, ""));
-        let value = |p: &str| line.strip_prefix(p).map(|v| v.strip_prefix(' ').unwrap_or(v).trim_end_matches('\r').to_string());
-        if header && line.trim_end_matches('\r').is_empty() {
+        let line = line.trim_end_matches('\r');
+        let head = found.iter().any(|f| f.is_some());
+        if head && line.is_empty() {
             rest = after;
             break;
         }
-        if let Some(v) = value("Catre:") {
-            fields[0] = v;
-        } else if let Some(v) = value("Subiect:") {
-            fields[1] = v;
-        } else if let Some(v) = value("Atasamente:") {
-            fields[2] = v;
-        } else if let Some(v) = value("Raspuns la:") {
-            reply = v;
-        } else if let Some(v) = value("Ramase doar in scrisoarea redirectionata:") {
-            note = Some(v);
-        } else {
-            if !header {
-                rest = t;
-            }
-            break;
+        let Some((i, v)) = HEAD.iter().enumerate().find_map(|(i, p)| Some((i, line.strip_prefix(p)?))) else { break };
+        if found[i].is_none() {
+            found[i] = Some(v.strip_prefix(' ').unwrap_or(v).to_string());
         }
-        header = true;
         rest = after;
     }
+    let head = found.iter().any(|f| f.is_some());
     let text = rest.strip_suffix('\n').unwrap_or(rest).replace('\r', "");
-    (fields, reply, note, text)
+    let [to, subject, files, account, reply, lost] = found.map(|f| f.unwrap_or_default());
+    Kept { fields: [to, subject, files], reply, lost, account: head.then_some(account), text }
 }
+
+/// P6-532: where the writing goes on in an opened draft: the end of what the person wrote, above the signature, the quoted
+/// letter or the forwarded one (not after them): (row, column).
+fn writing_end(lines: &[Vec<char>]) -> (usize, usize) {
+    let is = |i: usize, p: &str| lines[i].iter().collect::<String>().starts_with(p);
+    let end = (0..lines.len())
+        .find(|&i| {
+            lines[i].iter().copied().eq("-- ".chars())
+                || is(i, "---------- Scrisoare redirectionata")
+                || (i + 1 < lines.len() && is(i + 1, ">") && lines[i].iter().collect::<String>().ends_with(" a scris:"))
+        })
+        .unwrap_or(lines.len());
+    if end == lines.len() {
+        return (end - 1, lines[end - 1].len());
+    }
+    let row = (0..end).rev().find(|&i| !lines[i].is_empty()).unwrap_or(0);
+    (row, if end == 0 { 0 } else { lines[row].len() })
+}
+
+/// A draft is read up to this size.
+const DRAFT_MAX: usize = 1 << 20;
 
 /// P6-TUF-107: the drafts in <stick or disk>/email/ciorne, newest first: (file, To, Subject).
 pub fn draft_files() -> Vec<(String, String, String)> {
@@ -238,9 +279,9 @@ pub fn draft_files() -> Vec<(String, String, String)> {
         .iter()
         .map(|name| {
             let path = format!("{}/{}", dir, name);
-            let raw = read_file(&path, 256 * 1024).unwrap_or_default();
-            let (f, _, _, _) = parse_draft(&String::from_utf8_lossy(&raw));
-            (path, f[0].clone(), f[1].clone())
+            let raw = read_file(&path, DRAFT_MAX).unwrap_or_default();
+            let [to, subject, _] = parse_draft(&String::from_utf8_lossy(&raw)).fields;
+            (path, to, subject)
         })
         .collect()
 }
@@ -256,7 +297,11 @@ fn put_away(path: &str, sub: &str) -> Result<String, String> {
         .find(|p| cyber_user::stat(p) == cyber_user::E_NOT_FOUND)
         .ok_or("prea multe ciorne")?;
     let r = cyber_user::rename(path, &to);
-    if r < 0 { Err(format!("{}: {}", path, error_text(r))) } else { Ok(to) }
+    if r < 0 {
+        return Err(format!("{}: {}", path, error_text(r)));
+    }
+    let _ = cyber_user::sync(&to); // P6-532: a letter sent must not be back among the drafts after a power cut
+    Ok(to)
 }
 
 /// The stick when it is there, else the disk.
@@ -464,8 +509,13 @@ impl App {
             return;
         }
         let next = names.iter().find(|n| self.account.is_empty() || **n > self.account).cloned(); // sorted
-        self.conf = config_named(next.as_deref());
-        self.account = next.unwrap_or_default();
+        self.use_account(next.unwrap_or_default());
+    }
+
+    /// The account `name` ("" = the main one), with its list.
+    fn use_account(&mut self, name: String) {
+        self.conf = config_named(if name.is_empty() { None } else { Some(&name) });
+        self.account = name;
         self.query.clear();
         self.typing = None;
         self.view = View::List;
@@ -595,6 +645,10 @@ impl App {
     }
 
     fn write_new_draft(&mut self) {
+        // P6-532: Ctrl+N while writing threw away what was written, without a word.
+        if self.view == View::Write && !self.draft.is_empty() && !self.draft.untouched() {
+            return self.say("ai o scrisoare inceputa: Ctrl+T o trimite, Esc de doua ori o pastreaza".to_string(), true);
+        }
         // A letter begun while choosing where to move one: the move is given up (P6-520; left waiting, the next Delete
         // would have moved that message, not the one on the screen).
         self.before = match (self.moving.take(), self.view) {
@@ -608,6 +662,7 @@ impl App {
             self.draft.lines.push(Vec::new());
             self.draft.lines.extend(block);
         }
+        self.draft.opened();
         self.view = View::Write;
         if !self.error {
             self.status = "Tab: campul urmator  Ctrl+T: trimite  Esc: renunta".to_string();
@@ -638,9 +693,9 @@ impl App {
             Ok(c) if all => reply_all(c, m),
             _ => reply_one(m),
         };
-        d.fields[0] = to.chars().collect();
+        d.fields[0] = one_line(&to).chars().collect();
         let subject = if m.subject.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("re:")) { m.subject.clone() } else { format!("Re: {}", m.subject) };
-        d.fields[1] = subject.chars().collect();
+        d.fields[1] = one_line(&subject).chars().collect();
         d.in_reply_to = raw_header(m, "message-id");
         let mut lines: Vec<Vec<char>> = alloc::vec![Vec::new(), Vec::new()];
         if !block.is_empty() {
@@ -668,7 +723,7 @@ impl App {
         let block = self.signature_block();
         let Some(m) = &self.msg else { return };
         let mut d = Draft::new();
-        d.fields[1] = forward_subject(m).chars().collect();
+        d.fields[1] = one_line(&forward_subject(m)).chars().collect();
         d.lines = forward_text(m, "").lines().map(|l| l.chars().collect()).collect();
         if !block.is_empty() {
             // A line to write on, the signature, then the forwarded letter (whose text starts with an empty line).
@@ -702,29 +757,43 @@ impl App {
     /// Enter on a draft: it is written again, as it was kept.
     fn open_draft(&mut self) {
         let Some((path, _, _)) = self.drafts.get(self.fsel).cloned() else { return };
-        let raw = match read_file(&path, 256 * 1024) {
+        let raw = match read_file(&path, DRAFT_MAX) {
             Ok(r) => r,
             Err(e) => return self.say(e, true),
         };
-        let (fields, reply, note, text) = parse_draft(&String::from_utf8_lossy(&raw));
+        let kept = parse_draft(&String::from_utf8_lossy(&raw));
+        // P6-532: it goes from the address it was written from, not from the account shown now.
+        let mut other = None;
+        if let Some(a) = kept.account.filter(|a| *a != self.account) {
+            let name = if a.is_empty() { "principal".to_string() } else { a.clone() };
+            match config_named(if a.is_empty() { None } else { Some(&a) }) {
+                Ok(_) => {
+                    self.use_account(a);
+                    other = Some((format!("; din contul {}", name), false));
+                }
+                Err(e) => other = Some((format!("; scrisa in contul {}, care nu merge ({}): ar pleca din cel de acum", name, e), true)),
+            }
+        }
         let mut d = Draft::new();
-        for (f, v) in d.fields.iter_mut().zip(fields.iter()) {
+        for (f, v) in d.fields.iter_mut().zip(kept.fields.iter()) {
             *f = v.chars().collect();
         }
-        d.lines = text.split('\n').map(|l| l.chars().collect()).collect();
-        d.in_reply_to = reply;
+        d.lines = kept.text.split('\n').map(|l| l.chars().collect()).collect();
+        d.in_reply_to = kept.reply;
+        d.lost = kept.lost;
         d.focus = if d.fields[0].is_empty() { 0 } else { 3 };
-        d.row = d.lines.len() - 1;
-        d.col = d.lines[d.row].len();
+        (d.row, d.col) = writing_end(&d.lines);
         d.file = Some(path.clone());
+        d.opened();
+        let mut said = format!("ciorna {}", path);
+        if !d.lost.is_empty() {
+            said.push_str(&format!("; atasamentele scrisorii redirectionate nu mai sunt aici ({})", d.lost));
+        }
         self.draft = d;
         self.before = View::List;
         self.view = View::Write;
-        let mut said = format!("ciorna {}", path);
-        if let Some(n) = note {
-            said.push_str(&format!("; atasamentele scrisorii redirectionate nu mai sunt aici ({})", n));
-        }
-        self.say(said, false);
+        let (more, bad) = other.unwrap_or_default();
+        self.say(said + &more, bad);
     }
 
     /// P6-TUF-106: the people of the address book for the address being typed in "Catre" (empty when another field
@@ -814,8 +883,12 @@ impl App {
 
     /// Esc while writing: the first warns, the second keeps the draft as a file and goes back.
     fn give_up(&mut self) {
-        if self.draft.is_empty() {
+        if self.draft.untouched() || self.draft.is_empty() {
+            // P6-532: nothing written (a new letter holds only the signature; an opened draft stays as it was).
             self.view = self.before;
+            if let Some(f) = self.draft.file.take() {
+                self.say(format!("ciorna a ramas cum era: {}", f), false);
+            }
             return;
         }
         let dir = format!("{}/email/ciorne", root());
@@ -826,24 +899,26 @@ impl App {
         }
         let d = &self.draft;
         let text = format!(
-            "Catre: {}\nSubiect: {}\nAtasamente: {}\n{}{}\n{}\n",
-            d.fields[0].iter().collect::<String>(),
-            d.fields[1].iter().collect::<String>(),
-            d.fields[2].iter().collect::<String>(),
+            "Catre: {}\nSubiect: {}\nAtasamente: {}\n{}{}{}\n{}\n",
+            one_line(&d.fields[0].iter().collect::<String>()),
+            one_line(&d.fields[1].iter().collect::<String>()),
+            one_line(&d.fields[2].iter().collect::<String>()),
+            // P6-532: the account it goes from; the main one has no line.
+            if self.account.is_empty() { String::new() } else { format!("Cont: {}\n", self.account) },
             // P6-TUF-107: an answer stays an answer when the draft is written again.
-            if d.in_reply_to.is_empty() { String::new() } else { format!("Raspuns la: {}\n", d.in_reply_to) },
-            // P6-526: a forwarded letter's attachments are not in the draft file; it says so.
-            if d.carried.is_empty() {
-                String::new()
-            } else {
-                format!("Ramase doar in scrisoarea redirectionata: {}\n", d.carried.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", "))
+            if d.in_reply_to.is_empty() { String::new() } else { format!("Raspuns la: {}\n", one_line(&d.in_reply_to)) },
+            // P6-526: a forwarded letter's attachments are not in the draft file; it says so (P6-532: each time).
+            match (d.carried.is_empty(), d.lost.is_empty()) {
+                (true, true) => String::new(),
+                (true, false) => format!("Ramase doar in scrisoarea redirectionata: {}\n", d.lost),
+                (false, _) => format!("Ramase doar in scrisoarea redirectionata: {}\n", one_line(&d.carried.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", "))),
             },
             d.text()
         );
         let r = ensure_dir(&format!("{}/email", root())).and_then(|_| ensure_dir(&dir)).and_then(|_| {
             // P6-TUF-107: after the newest one, so that the list (newest first) shows it on top.
             let last = draft_files().iter().filter_map(|(p, _, _)| p.rsplit_once("ciorna-")?.1.strip_suffix(".txt")?.parse::<usize>().ok()).max().unwrap_or(0);
-            let name = (last + 1..10000).map(|n| format!("{}/ciorna-{:03}.txt", dir, n)).find(|p| cyber_user::stat(p) == cyber_user::E_NOT_FOUND).ok_or("prea multe ciorne")?;
+            let name = (last + 1..10000).chain(1..10000).map(|n| format!("{}/ciorna-{:03}.txt", dir, n)).find(|p| cyber_user::stat(p) == cyber_user::E_NOT_FOUND).ok_or("prea multe ciorne")?;
             write_new(&name, text.as_bytes())?;
             let _ = cyber_user::sync(&name);
             Ok(name)
@@ -1367,6 +1442,10 @@ impl App {
                 let names: Vec<&str> = d.carried.iter().map(|(n, _)| n.as_str()).collect();
                 let t = format!("+ din scrisoare: {}", names.join(", "));
                 c.text(LABEL_W + 8, y + FIELD_H - 3, &cut(&t, (W - LABEL_W - 24) / 6), SOFT, 1);
+            } else if i == 2 && !d.lost.is_empty() {
+                // P6-532: said as long as the draft is open, so that it does not go without them unnoticed.
+                let t = format!("lipsesc, ramase in scrisoarea redirectionata: {}", d.lost);
+                c.text(LABEL_W + 8, y + FIELD_H - 3, &cut(&t, (W - LABEL_W - 24) / 6), ERROR, 1);
             } else if shown.is_empty() && i == 2 && d.focus != 2 {
                 c.text(LABEL_W + 8, y + 9, "(cai de fisiere, separate prin virgula)", SOFT, 1);
             }
