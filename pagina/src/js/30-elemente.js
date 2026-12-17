@@ -1425,9 +1425,12 @@ function formAttribute(el, local, old, value) {
   if ((local === 'src' || local === 'srcset') && el.local === 'img') imageChanged(el);
   if (ALL && ((el.local === 'video' && local === 'poster') || (el.local === 'input' && local === 'src')) && connected(el)) otherPicture(el);
   if (el.local === 'link' && ['href', 'rel', 'disabled', 'type', 'as', 'crossorigin', 'media', 'imagesrcset', 'imagesizes'].includes(local)) { if (local === 'href' || local === 'rel') { el.loaded = false; el.sheet = null; } linkChanged(el); }
+  if (ALL && MEDIA_NAMES.has(el.local)) {
+    if (isMedia(el)) { if (local === 'src' && value !== null && el.media?.source == null) mediaLoad(el); } else if (el.local === 'track' && local === 'src') trackSource(el);
+  }
   if (local === 'blocking' && el.local === 'link' && connected(el) && blocksRender(el)) linkBlocks(el);
   if (el.local === 'canvas' && (local === 'width' || local === 'height') && canvasParts) canvasParts.resetDrawing(el);
-  if (X.policed && local === 'src' && MEDIA.has(el.local)) mediaArrived(el);
+  if (!ALL && X.policed && local === 'src' && MEDIA.has(el.local)) mediaArrived(el);
   if (local === 'async' && el.local === 'script') el.forceAsync = false;
   if (local === 'src' && el.local === 'script' && value !== null && old === null && connected(el)) runInsertedScript(el);
 }

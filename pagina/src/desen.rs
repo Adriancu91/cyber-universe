@@ -1828,6 +1828,8 @@ pub struct Drawings {
     pub canvases: BTreeMap<u32, Canvas>,
     pub pictures: BTreeMap<u32, Rc<Picture>>,
     pub paths: BTreeMap<u32, Path>,
+    /// The WebGL contexts, by the number of their canvas.
+    pub gls: BTreeMap<u32, alloc::boxed::Box<crate::webgl::Gl>>,
     /// The paths of SVG elements measured last, by their text.
     pub traces: Vec<(alloc::string::String, Path, Option<crate::traseu::Measured>)>,
     last: u32,

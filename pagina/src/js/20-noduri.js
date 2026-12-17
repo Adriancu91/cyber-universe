@@ -226,7 +226,7 @@ function textsIn(id) {
 const inclusiveDescendants = (id) => { const l = hElements(id); if (hKind(id) === ELEMENT) l.unshift(id); return l; };
 
 /** May nodes of `s` (itself too, with `self`) go away without telling anyone? Then the page does it in one step. */
-const quiet = (s, self) => X.observing === 0 && !X.animates && !X.openUsed && (!X.shadowsUsed || hLight(s.id)) && liveRanges.length === 0 && liveIterators.length === 0 && (!X.customElementsUsed || noCustom(s))
+const quiet = (s, self) => X.observing === 0 && !X.animates && !X.openUsed && (!X.shadowsUsed || hLight(s.id)) && liveRanges.length === 0 && liveIterators.length === 0 && (!X.customElementsUsed || noCustom(s)) && (!X.mediaUsed || !mediaNear(s))
   && (!X.framed || ((!self || !['iframe', 'frame', 'object', 'embed'].includes(s.local)) && hByTags(s.id, 'iframe frame object embed').length === 0));
 const noCustom = (s) => faces.size === 0 && customIn(s.id).length === 0;
 /** A style or a script got other children. */
@@ -263,6 +263,7 @@ function insertNode(node, parent, before, silent) {
 /** What happens after nodes got a new parent: custom elements, scripts. */
 function inserted(ids, parent) {
   childrenChanged(parent);
+  if (ALL && (X.mediaUsed || isMedia(parent))) mediaInserted(ids, parent);
   if (!X.customElementsUsed && !X.shadowsUsed && ids.length === 1 && hFirst(ids[0]) === null) {
     // One node alone, the usual case: only a script or a frame has something to do.
     const w = wrappers[ids[0]], l = w ? S(w).local : undefined;
@@ -333,6 +334,7 @@ function removeNode(node, silent) {
   if (X.shadowsUsed && node.k === ELEMENT && rootState(S(wrap(parent))).host) slotsRemoved(node);
   if (X.focused !== null) focusGone();
   if (X.framed) framesRemoved(id);
+  if (X.mediaUsed) mediaRemoved(id, S(wrap(parent)), next);
   if (X.openUsed) openRemoved(id, hOwner(parent));
   if (wasConnected) { reactDisconnected(id); if (X.backup.length) settleReactions(); }
   childrenChanged(S(wrap(parent)), true);
@@ -345,7 +347,7 @@ function preInsert(node, parent, child) {
     if (done !== 0) {
       X.version++;
       if (X.observing) queueTree(parent, [node.self], [], wrap(hPrev(node.id)), child === null ? null : child.self);
-      if (done === 2 || (custom && (node.is ?? null) !== null)) { inserted([node.id], parent); if (X.backup.length) settleReactions(); } else oddParent(parent);
+      if (done === 2 || (custom && (node.is ?? null) !== null)) { inserted([node.id], parent); if (X.backup.length) settleReactions(); } else { oddParent(parent); if (ALL && isMedia(parent)) mediaInserted([node.id], parent); }
       return node.self;
     }
   }
@@ -375,7 +377,7 @@ function replaceChild(parent, node, child) {
 function replaceAll(node, parent) {
   if ((node === null || node.k === FRAGMENT) && parent.k !== DOCUMENT && quiet(parent, false) && (node === null || !X.customElementsUsed || customIn(node.id).length === 0)) {
     // (Nothing to run inside: the parser's scripts never do, and there are no frames.)
-    const odd = node !== null && (hByTags(node.id, ALL ? 'script iframe frame link meta object embed' : 'script iframe frame meta').length !== 0 || (X.policed && hUnderPolicy(node.id).length !== 0));
+    const odd = node !== null && (hByTags(node.id, ALL ? 'script iframe frame link meta object embed audio video source track' : 'script iframe frame meta').length !== 0 || (X.policed && hUnderPolicy(node.id).length !== 0));
     if (!odd && hPour(node === null ? null : node.id, parent.id)) { X.version++; oddParent(parent); return; }
   }
   const removed = hChildren(parent.id);

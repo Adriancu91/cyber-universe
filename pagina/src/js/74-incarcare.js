@@ -560,9 +560,9 @@ const sheetDecode = (b, label, or = 'UTF-8') => {
   return textOf(b, (label && hEncoding(lower(label.trim()))) ?? (said?.startsWith('UTF-16') ? 'UTF-8' : said) ?? or);
 };
 /** The images of nodes just made from text or by copying: they are brought even if they are not in the page. */
-function filesIn(id) { for (const x of [...(hKind(id) === ELEMENT && hName(id)[2] === 'img' ? [id] : []), ...hByTags(id, 'img')]) fileArrived(S(wrap(x))); }
+function filesIn(id) { for (const x of [...(hKind(id) === ELEMENT && ['img', 'audio', 'video'].includes(hName(id)[2]) ? [id] : []), ...hByTags(id, 'img audio video')]) fileArrived(S(wrap(x))); }
 /** The parser or a script has put an element with a file of its own into the page. */
-function fileArrived(s, byParser = false) { if (s.local === 'link') linkChanged(s, byParser); else if (s.local === 'img') { if (!s.image) imageChanged(s); } else if (s.local === 'video' || s.local === 'input' || s.local === 'image') otherPicture(s); }
+function fileArrived(s, byParser = false) { if (s.local === 'link') linkChanged(s, byParser); else if (s.local === 'img') { if (!s.image) imageChanged(s); } else { if (s.local === 'video' || s.local === 'input' || s.local === 'image') otherPicture(s); if (MEDIA_NAMES.has(s.local)) mediaCame(s); } }
 // The headers of the page itself.
 if (!frame) {
   const s = S(document);

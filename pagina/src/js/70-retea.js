@@ -17,12 +17,13 @@ class URL {
   static canParse(url, base = undefined) { if (arguments.length < 1) few(1, arguments.length); return hUrlParse(usv(url), base === undefined ? null : usv(base)) !== null; }
   static createObjectURL(blob) {
     if (arguments.length < 1) few(1, arguments.length);
+    if (typeof blob === 'object' && blob !== null && branded(blob) && S(blob).mediaSource) { const id = `blob:${originText(S(document))}/${uuid()}`; (X.sources ??= new Map()).set(id, S(blob)); return id; }
     const s = blobArg(blob), id = `blob:${originText(S(document))}/${uuid()}`;
     X.blobs.set(id, X.policed ? { ...s, by: { csp: copyPolicies(S(document)) } } : s);
     hBlobKeep(id, s.type, s.bytes.slice().buffer);
     return id;
   }
-  static revokeObjectURL(url) { if (arguments.length < 1) few(1, arguments.length); const u = str(url); if (X.blobs.delete(u)) { if (!X.dropped) { X.dropped = []; addTimer(() => { for (const x of X.dropped) hBlobDrop(x); X.dropped = null; }, 0, false, []); } X.dropped.push(u); } }
+  static revokeObjectURL(url) { if (arguments.length < 1) few(1, arguments.length); const u = str(url); if (X.sources?.delete(u)) return; if (X.blobs.delete(u)) { if (!X.dropped) { X.dropped = []; addTimer(() => { for (const x of X.dropped) hBlobDrop(x); X.dropped = null; }, 0, false, []); } X.dropped.push(u); } }
   get href() { return S(this).parts[HREF]; }
   set href(v) { const s = S(this), p = hUrlParse(usv(v), null); if (p === null) throw new TypeError(`'${str(v)}' is not a valid address`); s.parts = p; refreshParams(s); }
   get origin() { return S(this).parts[ORIGIN]; }

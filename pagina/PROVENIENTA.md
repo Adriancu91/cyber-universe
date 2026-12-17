@@ -55,3 +55,12 @@ Aceleași reguli ca la motor (`navigator/CLAUDE.md` §3): scriem după standarde
 | 2026-12-16 | `src/js/34-svg.js`, `35-svg-text.js`, `src/traseu.rs` (obiectele SVG) | W3C SVG 2, SVG Paths, Filter Effects 1 (numele și atributele filtrelor), CSS Transforms 1 | W3C Document License | regulile și tabelele de atribute; lungimea unei curbe se socotește cu metoda Gauss–Legendre (matematică generală, scrisă de noi) |
 | 2026-12-16 | `src/js/36-smil.js` (animațiile scrise în SVG) | W3C SVG Animations 2, SMIL 3.0 (timpii și evenimentele) | W3C Document License | algoritmii |
 | 2026-12-16 | `fetchLater`, `textStream` (`70-retea.js`); sloturile (`30-elemente.js`) | WHATWG Fetch („deferred fetching”), DOM 4.2.2 | CC BY 4.0 | algoritmii |
+| 2026-12-17 | `src/webgl/`, `src/js/87-webgl.js` (WebGL 1 și 2) | Khronos: WebGL 1.0.3 și 2.0, OpenGL ES 2.0 și 3.0, GLSL ES 1.00 și 3.00, extensiile WebGL (S3TC și celelalte) | specificații publice Khronos | regulile, limbajul, formulele de umplere și filtrare; compilatorul și desenul sunt scrise de la zero |
+| 2026-12-17 | `src/js/87-webgl-nume.js` (generat cu `tools/gen_webgl.py`) | listele de nume din WPT, `interfaces/webgl1.idl` și `webgl2.idl` | BSD 3-Clause (WPT); Khronos | date: numele și numerele constantelor |
+| 2026-12-17 | rădăcina inversă rapidă din `src/webgl/run.rs` | C. Lomont, „Fast Inverse Square Root”, 2003 | articol public | algoritmul |
+| 2026-12-17 | `src/sunet.rs`, `src/js/87-sunet.js`, `98-sunet-lucratori.js` | W3C Web Audio API 1.1; R. Bristow-Johnson, „Audio EQ Cookbook” (filtrele, prin standard) | W3C; public | algoritmii și formulele |
+| 2026-12-17 | `src/js/87-media.js` | WHATWG HTML 4.8.11 (elementele media, subtitrările) | CC BY 4.0 | algoritmii |
+| 2026-12-17 | `src/js/87-vtt.js` | W3C WebVTT 1 | W3C Document License | algoritmii de citire |
+| 2026-12-17 | `src/js/87-sursa-media.js` | W3C Media Source Extensions 2 și formatele de bucăți (MP4, WebM, MPEG audio) | W3C Document License | algoritmii |
+| 2026-12-17 | `src/media.rs` | ISO 14496-12 (MP4), RFC 9559 (Matroska), RFC 3533 (Ogg), RFC 9639 (FLAC), antetele MP3 și ADTS | specificații publice | formatele |
+| 2026-12-17 | probele cu three.js, Babylon.js, PixiJS, hls.js, Shaka Player, video.js, Howler | pachetele publice npm | MIT; Apache-2.0 | doar rulate, ca pagini de probă; nimic copiat în hub |

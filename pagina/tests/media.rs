@@ -1,0 +1,117 @@
+//! Films and sounds: pages that check themselves (`tests/media/`), files whose length is read, and broken files.
+
+use cyber_pagina::arbore::Arbore;
+use cyber_pagina::media::{self, Feed, Piece};
+use cyber_pagina::{Limits, Page};
+
+thread_local!(static CLOCK: std::cell::Cell<f64> = const { std::cell::Cell::new(1e6) });
+
+fn run(html: &str) -> Vec<String> {
+    let html = html.to_string();
+    let work = move || {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/film.html".into();
+        tree.world.all = true;
+        tree.world.now_ms = Some(|| CLOCK.get());
+        tree.open(&html);
+        let mut p = Page::new(tree, Limits { max_steps: 2_000_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        for _ in 0..3000 {
+            let Some(ms) = p.next_timer() else { break };
+            CLOCK.set(CLOCK.get() + ms);
+            p.run_timer();
+        }
+        p.page_mut().world.lines.drain(..).collect()
+    };
+    std::thread::Builder::new().stack_size(16 << 20).spawn(work).unwrap().join().unwrap()
+}
+
+#[test]
+fn films_and_subtitles() {
+    assert_eq!(run(include_str!("media/film.html")), ["ok 16"]);
+}
+
+#[test]
+fn sounds_made_by_scripts() {
+    assert_eq!(run(include_str!("media/sunet.html")), ["ok 6"]);
+}
+
+fn head(id: &[u8], body: Vec<u8>) -> Vec<u8> {
+    let mut v = id.to_vec();
+    v.push(0x40 | (body.len() >> 8) as u8);
+    v.push(body.len() as u8);
+    v.extend(body);
+    v
+}
+/// A WebM with one picture track: 4 clusters of 5 frames, 40 ms apart.
+fn webm() -> Vec<u8> {
+    let mut track = head(&[0xD7], vec![1]);
+    track.extend(head(&[0x83], vec![1]));
+    track.extend(head(&[0x86], b"V_VP9".to_vec()));
+    track.extend(head(&[0xE0], [head(&[0xB0], vec![64]), head(&[0xBA], vec![48])].concat()));
+    let mut inside = head(&[0x15, 0x49, 0xA9, 0x66], head(&[0x44, 0x89], 800f64.to_be_bytes().to_vec()));
+    inside.extend(head(&[0x16, 0x54, 0xAE, 0x6B], head(&[0xAE], track)));
+    for c in 0..4u32 {
+        let mut cluster = head(&[0xE7], vec![(c * 200 >> 8) as u8, (c * 200) as u8]);
+        for f in 0..5u8 {
+            cluster.extend(head(&[0xA3], vec![0x81, 0, f * 40, if f == 0 { 0x80 } else { 0 }, 7, 7, 7]));
+        }
+        inside.extend(head(&[0x1F, 0x43, 0xB6, 0x75], cluster));
+    }
+    [head(&[0x1A, 0x45, 0xDF, 0xA3], vec![]), head(&[0x18, 0x53, 0x80, 0x67], inside)].concat()
+}
+
+#[test]
+fn lengths_and_pieces() {
+    let b = webm();
+    let m = media::read(&b).expect("a film");
+    assert_eq!((m.duration, m.width, m.height, m.video, m.audio), (0.8, 64, 48, true, false));
+    // However it is cut, the same frames come out.
+    for cut in [1, 3, 50, b.len()] {
+        let mut f = Feed::new("video/webm").unwrap();
+        let mut all = Vec::new();
+        for x in b.chunks(cut) {
+            let (l, ok) = f.push(x);
+            assert!(ok);
+            all.extend(l);
+        }
+        let frames: Vec<_> = all.iter().flat_map(|p| if let Piece::Frames(1, l) = p { l.clone() } else { vec![] }).collect();
+        assert_eq!(frames.len(), 20);
+        assert_eq!((frames[19].pts, frames[15].key, frames[19].key), (0.76, true, false));
+    }
+    assert_eq!((media::known("video/mp4; codecs=\"avc1.4d400d, mp4a.40.2\""), media::known("audio/mpeg"), media::known("video/mp4; codecs=\"altceva\""), media::known("text/html")), (2, 1, 0, 0));
+}
+
+/// Broken files are refused or read in part; nothing falls.
+#[test]
+fn broken_files() {
+    let mut seed = 0x9E37_79B9u32;
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed
+    };
+    let good = [webm(), [b"OggS\0\x02".to_vec(), vec![0; 20], vec![1, 30], b"\x01vorbis".to_vec(), vec![1; 40]].concat(), b"RIFF\x20\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\x10\0\0\0aaaaaaaaaaaaaaaa".to_vec(), [&b"fLaC\0\0\0\x22"[..], &[9; 40]].concat(), [0xFF, 0xFB, 0x90, 0x64].repeat(400)];
+    let (mut whole, mut parts) = (0, 0);
+    for round in 0..40_000 {
+        let mut b = good[round % good.len()].clone();
+        for _ in 0..1 + next() % 6 {
+            let i = next() as usize % b.len();
+            b[i] = if next() % 3 == 0 { 0xFF } else { next() as u8 };
+        }
+        b.truncate(1 + next() as usize % (b.len() * 2));
+        whole += media::read(&b).is_some() as u32;
+        for kind in ["video/webm", "video/mp4", "audio/mpeg"] {
+            let mut f = Feed::new(kind).unwrap();
+            for x in b.chunks(1 + next() as usize % 200) {
+                let (l, ok) = f.push(x);
+                parts += l.len();
+                if !ok {
+                    break;
+                }
+            }
+        }
+    }
+    assert!(whole > 5_000 && parts > 10_000, "{whole} {parts}");
+}

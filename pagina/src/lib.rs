@@ -27,12 +27,15 @@ mod loading;
 mod local;
 pub mod selectors;
 mod serialize;
+pub mod media;
 mod sha2;
 mod stil;
+pub mod sunet;
 mod traseu;
 pub mod tree;
 mod unused;
 pub mod url;
+mod webgl;
 pub mod xml;
 
 pub use bridge::{Bridge, Page};

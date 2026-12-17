@@ -1,0 +1,68 @@
+<video id=v muted></video><audio id=a></audio><script>
+let ok = 0;
+const want = (name, got, good) => { if (JSON.stringify(got) === JSON.stringify(good)) ok++; else console.log(`${name}: ${JSON.stringify(got)} instead of ${JSON.stringify(good)}`); };
+const when = (o, type) => new Promise((r) => o.addEventListener(type, r, { once: true }));
+const n = (v, size = 4) => Array.from({ length: size }, (_, i) => Math.floor(v / 2 ** (8 * (size - 1 - i))) & 255);
+const box = (name, ...l) => { const b = l.flat(Infinity); return [...n(b.length + 8), ...[...name].map((c) => c.charCodeAt(0)), ...b]; };
+const zero = (k) => new Array(k).fill(0);
+// A film without pictures in it, only with what is said about them: 10 frames a second, each tenth stands by itself.
+const moov = (w, h) => box('moov', box('mvhd', zero(12), n(1000), n(0), zero(80)),
+  box('trak', box('tkhd', zero(12), n(1), zero(60), n(w * 65536), n(h * 65536)), box('mdia', box('mdhd', zero(12), n(1000), n(0), n(0x55c4, 2), zero(2)), box('hdlr', zero(8), [...'vide'].map((c) => c.charCodeAt(0)), zero(12)), box('minf', box('stbl', box('stsd', zero(4), n(1), box('avc1', zero(78))))))),
+  box('mvex', box('trex', zero(4), n(1), n(1), n(100), n(5), n(0x10000))));
+const piece = (from, frames) => [...box('moof', box('traf', box('tfhd', zero(4), n(1)), box('tfdt', zero(4), n(from)), box('trun', n(4), n(frames), n(0)))), ...box('mdat', zero(frames * 5))];
+const wav = (seconds) => { const size = Math.round(seconds * 8000); return new Blob([new Uint8Array([...'RIFF'].map((c) => c.charCodeAt(0)).concat([36 + size, 0, 0, 0], [...'WAVEfmt '].map((c) => c.charCodeAt(0)), [16, 0, 0, 0, 1, 0, 1, 0, 64, 31, 0, 0, 64, 31, 0, 0, 1, 0, 8, 0], [...'data'].map((c) => c.charCodeAt(0)), [size & 255, size >> 8, 0, 0], new Array(size).fill(128)))], { type: 'audio/wav' }); };
+(async () => {
+  // A sound, from its beginning to its end.
+  const said = [];
+  for (const x of 'loadstart durationchange loadedmetadata loadeddata canplay canplaythrough play playing pause ended'.split(' ')) a.addEventListener(x, () => said.push(x));
+  want('empty', [a.paused, a.duration !== a.duration, a.readyState, a.networkState, a.canPlayType('audio/wav'), a.canPlayType('video/none')], [true, true, 0, 0, 'maybe', '']);
+  const t = a.addTextTrack('subtitles', 'ro', 'ro'), cue = new VTTCue(0.05, 0.1, '<b>bună</b> &lt;ziua&gt;');
+  t.addCue(cue);
+  const seen = [];
+  cue.onenter = () => seen.push(t.activeCues.length); cue.onexit = () => seen.push('exit');
+  want('cue', [...cue.getCueAsHTML().childNodes].map((x) => x.textContent), ['bună', ' <ziua>']);
+  a.src = URL.createObjectURL(wav(0.4));
+  const p = a.play();
+  want('asked', [a.paused, a.networkState], [false, 3]);
+  await p;
+  want('length', [a.duration, a.readyState, a.seekable.end(0)], [0.4, 4, 0.4]);
+  await when(a, 'ended');
+  want('order', said.join(' '), 'play loadstart durationchange loadedmetadata loadeddata canplay canplaythrough playing pause ended'.replace('canplay canplaythrough playing', 'canplay playing canplaythrough'));
+  want('subtitle', seen, [1, 'exit']);
+  want('end', [a.ended, a.paused, a.currentTime, a.played.length], [true, true, 0.4, 1]);
+  a.src = 'data:audio/wav,x';
+  want('bad', await a.play().catch((e) => [e.name, a.error.code]), ['NotSupportedError', 4]);
+  // Subtitles from a file.
+  const track = document.createElement('track');
+  track.default = true;
+  track.src = 'data:text/vtt,' + encodeURIComponent('WEBVTT\n\nREGION\nid:jos\nlines:2\n\nunu\n00:01.000 --> 00:02.500 align:end position:20% region:jos\nprimul\nrând\n\n00:03.000 --> 01:00:04.000 line:-1\ndoi\n');
+  v.append(track);
+  await when(track, 'load');
+  want('vtt', [...track.track.cues].map((c) => [c.id, c.startTime, c.endTime, c.text, c.align, c.position, c.line, c.region?.id ?? null]), [['unu', 1, 2.5, 'primul\nrând', 'end', 20, 'auto', 'jos'], ['', 3, 3604, 'doi', 'center', 'auto', -1, null]]);
+  // A film brought in pieces.
+  const m = new MediaSource();
+  v.src = URL.createObjectURL(m);
+  await when(m, 'sourceopen');
+  want('types', ['video/mp4; codecs="avc1.4d400d"', 'video/webm; codecs="nimic"', 'text/plain'].map((x) => MediaSource.isTypeSupported(x)), [true, false, false]);
+  const b = m.addSourceBuffer('video/mp4; codecs="avc1.4d400d"');
+  const ranges = () => Array.from(b.buffered, () => 0) && Array.from({ length: b.buffered.length }, (_, i) => [+b.buffered.start(i).toFixed(3), +b.buffered.end(i).toFixed(3)]);
+  const add = async (bytes) => { b.appendBuffer(new Uint8Array(bytes)); await when(b, 'updateend'); };
+  const first = moov(64, 48);
+  await add(first.slice(0, 50)); await add(first.slice(50));
+  want('head', [v.videoWidth, v.videoHeight, v.readyState, m.duration], [64, 48, 1, null]);
+  await add(piece(0, 10)); await add(piece(2000, 10));
+  want('two parts', ranges(), [[0, 1], [2, 3]]);
+  await add(piece(1000, 10));
+  want('whole', ranges(), [[0, 3]]);
+  v.currentTime = 2.8;
+  await when(v, 'seeked');
+  b.remove(0.5, 2); await when(b, 'updateend');
+  want('cut', ranges(), [[0, 0.5], [2, 3]]);
+  m.endOfStream();
+  want('closed', [m.readyState, v.duration], ['ended', 3]);
+  v.play();
+  await when(v, 'ended');
+  want('film end', [v.currentTime, v.ended], [3, true]);
+  console.log(`ok ${ok}`);
+})().catch((e) => console.log(`${e} ${e.stack}`));
+</script>

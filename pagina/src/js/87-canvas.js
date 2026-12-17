@@ -800,9 +800,14 @@ const contextOptions = (v) => { const d = typeof v === 'object' && v !== null ? 
 const CONTEXT_KINDS = ['2d', 'bitmaprenderer', 'webgl', 'webgl2', 'webgpu'];
 function contextOf(s, Class, kind, options) {
   if (s.detached || s.givenAway) fail('InvalidStateError', 'The canvas was given away');
-  const k = str(kind);
-  if (k !== '2d' && k !== 'bitmaprenderer') return null;
+  const asked = str(kind), k = asked === 'experimental-webgl' ? 'webgl' : asked;
+  if (k !== '2d' && k !== 'bitmaprenderer' && k !== 'webgl' && k !== 'webgl2') return null;
   if (s.context) return s.contextKind === k ? s.context : null;
+  if (k === 'webgl' || k === 'webgl2') {
+    const gl = webglKit().newGl(s, k, options);
+    if (gl !== null) { s.contextKind = k; s.context = gl; }
+    return s.contextKind === k ? s.context : null;
+  }
   const context = k === '2d' ? newContext(Class, s, contextOptions(options)) : newRenderer(s, typeof options === 'object' && options !== null ? options : {});
   s.contextKind = k;
   return (s.context = context);
@@ -894,5 +899,5 @@ function cloneDrawn(s) {
   if (s.point) return brand(oCreate((s.point === 2 ? DOMPoint : DOMPointReadOnly).prototype), { ...s });
   return null;
 }
-return { contextOf, canvasFile, resetDrawing, cloneDrawn, Context2D: CanvasRenderingContext2D };
+return { contextOf, canvasFile, resetDrawing, cloneDrawn, isSource, sourceOf, sourceNumber, bytesOf, canvasSize, keptNumber, oneOf, Context2D: CanvasRenderingContext2D };
 }

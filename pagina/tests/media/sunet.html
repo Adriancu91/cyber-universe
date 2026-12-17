@@ -1,0 +1,32 @@
+<script>
+let ok = 0;
+const want = (name, got, good) => { if (JSON.stringify(got) === JSON.stringify(good)) ok++; else console.log(`${name}: ${JSON.stringify(got)} instead of ${JSON.stringify(good)}`); };
+const round = (l) => Array.from(l, (x) => Math.round(x * 1000) / 1000);
+(async () => {
+  // Two sources into one volume that grows.
+  const c = new OfflineAudioContext(2, 1000, 8000), g = new GainNode(c, { gain: 0 }), states = [];
+  c.onstatechange = () => states.push(c.state);
+  g.gain.setValueAtTime(0, 0); g.gain.linearRampToValueAtTime(1, 0.1);
+  const s = new ConstantSourceNode(c, { offset: 0.5 }), o = new OscillatorNode(c, { frequency: 2000 });
+  s.connect(g); g.connect(c.destination); s.start(); s.stop(0.11);
+  let ended = 0; s.onended = () => ended++;
+  o.connect(new GainNode(c, { gain: 0 })).connect(c.destination); o.start();
+  const b = await c.startRendering();
+  want('shape', [b.numberOfChannels, b.length, b.sampleRate, b.duration], [2, 1000, 8000, 0.125]);
+  want('ramp', round([0, 400, 800, 879, 880].map((i) => b.getChannelData(1)[i])), [0, 0.25, 0.5, 0.5, 0]);
+  want('told', [ended, states, c.state], [1, ['running'], 'closed']);
+  // A filter forgets the fast part, an echo comes later.
+  const f = new OfflineAudioContext(1, 4000, 8000), n = new OscillatorNode(f, { frequency: 3000 }), d = new DelayNode(f, { delayTime: 0.25 });
+  n.connect(new BiquadFilterNode(f, { type: 'lowpass', frequency: 100 })).connect(d).connect(f.destination); n.start();
+  const r = (await f.startRendering()).getChannelData(0), loud = (a, z) => Math.max(...r.slice(a, z).map(Math.abs));
+  want('filter', [loud(0, 1990) === 0, loud(3000, 4000) < 0.01, loud(2000, 4000) > 0], [true, true, true]);
+  want('wrong', (() => { try { c.createBuffer(0, 1, 8000); } catch (e) { return e.name; } })(), 'NotSupportedError');
+  // One's own processor.
+  const w = new OfflineAudioContext(1, 256, 8000);
+  await w.audioWorklet.addModule(URL.createObjectURL(new Blob(['registerProcessor("plus", class extends AudioWorkletProcessor { process(i, [o]) { o[0].fill(currentFrame / 128 + 1); return true; } })'], { type: 'text/javascript' })));
+  new AudioWorkletNode(w, 'plus').connect(w.destination);
+  const x = (await w.startRendering()).getChannelData(0);
+  want('worklet', [x[0], x[127], x[128], x[255]], [1, 1, 2, 2]);
+  console.log(`ok ${ok}`);
+})().catch((e) => console.log(`${e} ${e.stack}`));
+</script>

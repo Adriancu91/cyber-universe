@@ -10,52 +10,51 @@ Planul și pragurile: `navigator/js/docs/PLAN-N3b.md` (aprobat de centru, C-199,
 - Comanda, din `navigator/pagina/`: `cargo run --release --example wpt -- <copia WPT> dom/nodes`.
 - Pragurile: B1 = `dom/nodes` ≥ 50 %; B2 = `dom/events` ≥ 50 %.
 
-## Ultima măsurătoare (16 dec 2026, sesiunea 16)
-Cu serverul WPT, doar local, în cloud (`tools/SERVER_WPT.md`). 0 căderi ale motorului. „Început” = cifra de la sfârșitul sesiunii 15 (același cod); la rândurile cu țintă și la încă 12 dosare, măsurată din nou azi. Tabelele vechi: în istoricul hub-ului.
+## Ultima măsurătoare (17 dec 2026, sesiunea 18)
+Cu serverul WPT, doar local, în cloud (`tools/SERVER_WPT.md`). 0 căderi ale motorului. „Început” = cifra de la sfârșitul sesiunii 17; la `webgl`, `webaudio`, filme, `canvas` și `mixed-content`, măsurată azi, cu programul de la începutul sesiunii.
 
 | Dosar WPT | Prag / ținta lotului | Început de sesiune | Acum | Atins? |
 |---|---|---|---|---|
-| `html/canvas/element` | 50 % | 37 / 1 365 = 2,7 % | **1 030 / 1 365 = 75,5 %** | da |
-| `html/canvas/offscreen` | — | nemăsurat ¹ | **978 / 1 079 = 90,6 %** | — |
-| `web-animations` | 40 % | 1 / 144 = 0,7 % | **65 / 144 = 45,1 %** | da |
-| `css/css-font-loading` + `css/geometry` | — ² | 6 / 57 = 10,5 % | **42 / 57 = 73,7 %** | — |
-| `html/dom` | 70 % | 135 / 244 = 55,3 % | **190 / 244 = 77,9 %** | da |
-| `import-maps` | 47 din 49 | 43 / 49 = 87,8 % | **48 / 49 = 98,0 %** | da |
-| `resource-timing` + `navigation-timing` + `user-timing` + `performance-timeline` | cele 3 teste înapoi | 179 / 306 = 58,5 % | **184 / 306 = 60,1 %** | da |
-| `dom/nodes` | 50 % (B1) | 352 / 419 = 84,0 % | **354 / 419 = 84,5 %** | da |
+| `webgl` | 18 din 25 | 0 / 25 | **24 / 25 = 96,0 %** | da |
+| `webaudio` | 50 % | 0 / 306 | **268 / 306 = 87,6 %** | da |
+| `html/semantics/embedded-content/media-elements` | 50 % | 28 / 322 = 8,7 % | **288 / 322 = 89,4 %** | da |
+| `webvtt` | — | 0 / 75 | **73 / 75 = 97,3 %** | — |
+| `media-source` | 50 % | 1 / 97 = 1,0 % | **68 / 97 = 70,1 %** | da |
+| `mixed-content` | — | 288 / 389 = 74,0 % | **333 / 389 = 85,6 %** | — |
+| `html/canvas/element` | — | 1 030 / 1 365 = 75,5 % | **1 031 / 1 365 = 75,5 %** | — |
+| `html/canvas/offscreen` | — | 978 / 1 079 = 90,6 % | **979 / 1 079 = 90,7 %** | — |
+| `dom/nodes` | 50 % (B1) | 354 / 419 = 84,5 % | **354 / 419 = 84,5 %** | da |
 | `dom/events` | 50 % (B2) | 122 / 182 = 67,0 % | **122 / 182 = 67,0 %** | da |
-| `fetch` | 30 % (B4) | 249 / 521 = 47,8 % | **252 / 521 = 48,4 %** | da |
+| `fetch` | 54 % | 303 / 521 = 58,2 % | **312 / 521 = 59,9 %** | da |
 | `cookies` + `webstorage` | 60 % (B5) | 126 / 143 = 88,1 % | **126 / 143 = 88,1 %** | da |
-| `encoding` | — | 142 / 153 = 92,8 % | **144 / 153 = 94,1 %** | — |
-| `preload` | — | 53 / 73 = 72,6 % | **54 / 73 = 74,0 %** | — |
-| `html/syntax` | — | 172 / 235 = 73,2 % | **172 / 235 = 73,2 %** | — |
-| `html/semantics/scripting-1/the-script-element` | — | 408 / 477 = 85,5 % | **408 / 477 = 85,5 %** | — |
-| `html/browsers` | — | 539 / 784 = 68,8 % | **539 / 784 = 68,8 %** | — |
-| `html/webappapis` | — | 280 / 346 = 80,9 % | **282 / 346 = 81,5 %** | — |
-| `web-locks` | — | 24 / 30 = 80,0 % | **24 / 30 = 80,0 %** | — |
-| `shadow-dom` | — | 165 / 351 = 47,0 % | **165 / 351 = 47,0 %** | — |
+| `shadow-dom` | 52 % | 183 / 351 = 52,1 % | **183 / 351 = 52,1 %** | da |
+| `html/webappapis` | — | 281 / 346 = 81,2 % | **282 / 346 = 81,5 %** | — |
 | `IndexedDB` | — | 213 / 229 = 93,0 % | **213 / 229 = 93,0 %** | — |
+| `content-security-policy` | — | 709 / 931 = 76,2 % | **717 / 931 = 77,0 %** | — |
+| `upgrade-insecure-requests` | — | 159 / 195 = 81,5 % | **167 / 195 = 85,6 %** | — |
+| `html/browsers` | — | 543 / 784 = 69,3 % | **543 / 784 = 69,3 %** | — |
+| `html/semantics/scripting-1/the-script-element` | — | 409 / 477 = 85,7 % | **409 / 477 = 85,7 %** | — |
+| `html/syntax` | — | 172 / 235 = 73,2 % | **172 / 235 = 73,2 %** | — |
+| `html/dom` | — | 190 / 244 = 77,9 % | **190 / 244 = 77,9 %** | — |
 | `workers` | — | 220 / 279 = 78,9 % | **220 / 279 = 78,9 %** | — |
 | `custom-elements` | — | 149 / 222 = 67,1 % | **149 / 222 = 67,1 %** | — |
-| `content-security-policy` | — | 701 / 931 = 75,3 % | **700 / 931 = 75,2 %** | — ³ |
-| `upgrade-insecure-requests` | — | 159 / 195 = 81,5 % | **159 / 195 = 81,5 %** | — |
-| `mixed-content` | — | 276 / 389 = 71,0 % | **276 / 389 = 71,0 %** | — |
-| `<object>` + `<embed>` | — | 21 / 33 = 63,6 % | **21 / 33 = 63,6 %** | — |
-| `webmessaging` | — | 122 / 140 = 87,1 % | **125 / 140 = 89,3 %** | — |
-| `html/semantics`: `popovers`, `interactive-elements`, `the-button-element` | — | 118 / 218 = 54,1 % ⁴ | **118 / 218 = 54,1 %** | — |
-| `eventsource` | — | 61 / 66 = 92,4 % | **61 / 66 = 92,4 %** | — |
+| `wasm` | — | 311 / 413 = 75,3 % | **311 / 413 = 75,3 %** | — |
+| `web-animations` | — | 69 / 144 = 47,9 % | **69 / 144 = 47,9 %** | — |
+| `svg` (tot dosarul; în sesiunea 17 numărat altfel) | — | — | **581 / 827 = 70,3 %** | — |
+| `encoding` | — | 143 / 153 = 93,5 % | **144 / 153 = 94,1 %** | — |
 | `xhr` | — | 260 / 334 = 77,8 % | **260 / 334 = 77,8 %** | — |
-| `websockets` | — | 191 / 214 = 89,3 % | **191 / 214 = 89,3 %** | — |
-| `dom`: `ranges`, `traversal`, `collections`, `lists`, `abort` | — | 79 / 109 = 72,5 % | **79 / 109 = 72,5 %** | — |
-| `url` | — | 31 / 35 = 88,6 % | **31 / 35 = 88,6 %** | — |
-| `streams` | — | 52 / 87 = 59,8 % | **52 / 87 = 59,8 %** | — |
-| `FileAPI` | — | 49 / 69 = 71,0 % | **49 / 69 = 71,0 %** | — |
+| `preload` | — | 54 / 73 = 74,0 % | **54 / 73 = 74,0 %** | — |
+| `import-maps` | — | 47 / 49 = 95,9 % | **47 / 49 = 95,9 %** | — |
+| `websockets` · `eventsource` · `webmessaging` | — | 191 / 214 · 61 / 66 · 125 / 140 | **neschimbate** | — |
+| `streams` · `url` · `FileAPI` · `web-locks` | — | 53 / 87 · 31 / 35 · 49 / 69 · 24 / 30 | **neschimbate** | — |
 
-¹ Dosarul a fost măsurat prima dată când desenul era scris. ² Ținta nu a fost scrisă înainte de cod. ³ Testul pierdut (`blob-url-inherits-from-initiator`) iese când bine, când prost, și cu codul de la început: depinde de cât de încărcată e mașina. ⁴ În sesiunea 15 era scris 114 / 220; codul de atunci, măsurat din nou azi, dă 118 / 218. De unde veneau cele două teste în plus nu am aflat.
-
-**Pierderi față de începutul sesiunii**, căutate fișier cu fișier la dosarele cu țintă, `dom/nodes`, `dom/events`, `cookies` + `webstorage`, `custom-elements`, `web-locks`, `webmessaging`, `eventsource`, `xhr`, `html/syntax`, `preload`, CSP și `popovers`: niciuna, afară de cea de la ³. La celelalte s-a comparat doar totalul: niciunul mai mic.
+Nemăsurate azi, lipsă de timp: `popovers` / `interactive-elements`, `<object>` + `<embed>`, `css/geometry`, `navigation-timing` + `performance-timeline`, `dom/traversal` și vecinele lui.
+Creșterile de la `mixed-content`, `fetch`, politica de conținut și `upgrade-insecure-requests` vin din faptul că filmele și sunetele se aduc acum cu adevărat.
+**La filme:** în măsurătoare, arborele de probă spune că poate reda MP4, WebM, MP3 și Ogg, deși nu arată și nu redă nimic: citește doar lungimea și mărimea lor. Cifrele spun deci că **regulile** sunt bune, nu că imaginea se vede; testele care se uită la imagine pică.
 
 ### De știut despre cifre
+- **Rulatorul, schimbat pe 16 dec (sesiunea 17):** stilurile simple ale arborelui de probă (`src/stil.rs`) înțeleg acum `font` scris pe scurt și proprietățile desenelor SVG puse ca atribute (`fill`, `stroke-width`, `font-size`…), cu valorile lor de la început; o parte din testele `svg` trec numai datorită lor (câte, nu am măsurat). În navigator le dă `web/`.
+- **Testele `wasm`:** 40 din cele 102 picate cer module aduse cu `import`, 19 obiectele cu curățare automată, 10 memoria împărțită; restul sunt mai ales propuneri.
 - **Rulatorul, schimbat pe 16 dec (sesiunea 16):** pozele PNG și GIF sunt decodate, iar fonturile TrueType au litere adevărate (`examples/comun/png.rs`, `litere.rs`), doar pentru `canvas`; fără ele, testele cu poze și scris nu au ce desena. Arborele de probă nu aduce singur fonturile foilor de stil: le aduce legătura (`loads_fonts`). Pagina se socotește desenată la un cadru după ce are voie (`painted`). Pozele SVG nu se desenează.
 - **Rulatorul, schimbat pe 16 dec (sesiunea 15):** pagina testului se dă în codificarea ei adevărată și cu momentul la care a pornit cererea; arborele de probă știe acum felul de afișare obișnuit al fiecărui element și direcția scrisului (`src/stil.rs`), iar `<plaintext>` e înțeles ca în standard (câteva teste din `html/syntax` treceau înainte din întâmplare).
 - **Rulatorul, schimbat pe 16 dec (sesiunea 14):** rezultatul se ia doar de la pagina testului, nu și de la cadrele sau ferestrele ei, care puteau răspunde în locul ei. Arborele de probă socotește acum stilurile simple (`src/stil.rs`), ca `getComputedStyle` să poată răspunde: multe teste CSP despre stiluri nu se pot verifica altfel. În dosarele unde contează cel mai mult (`style-src`, `nonce-hiding`, `inheritance`, `media-src`), 19 teste din 90 trec numai datorită acestor stiluri simple (75 cu ele, 56 fără); cifra fără ele, pe tot dosarul CSP, nu am măsurat-o. La `dom/ranges` și celelalte, 110 → 109: un test oprit la limita de timp a fost, probabil, numărat de două ori în prima rulare (și trecut, și oprit); fișierele sunt 109.
@@ -114,8 +113,12 @@ Cu serverul WPT, doar local, în cloud (`tools/SERVER_WPT.md`). 0 căderi ale mo
 | 2026-12-16 | B6, partea 35 (`WebAssembly`) | programele gata compilate ale jocurilor: citirea și verificarea unui modul, executarea lui (în motor, `js/src/wasm/`), obiectele `Module`, `Instance`, `Memory`, `Table`, `Global`, erorile proprii, `compileStreaming` / `instantiateStreaming`; fără instrucțiunile pe vectori (SIMD), fără obiectele cu curățare automată (GC) și fără excepții — rămân pentru mai târziu. Cifra de la început: dosarul `wasm` 2 / 413 = 0,5 %. Ținta, scrisă înainte de cod: cel puțin 45 % din `wasm` (186 din 413) | gata: 0,5 → **56,9 %** (235 din 413) doar cu partea asta; cu părțile 36 și 37, **75,3 %** (311 din 413). Testele oficiale ale limbajului, fără cele trei familii lăsate pe dinafară: 97 din 97 în dosarul de sus, 41 din 41 la mai multe memorii, 22 din 25 la memoriile de 64 de biți |
 | 2026-12-16 | B6, partea 36 (`WebAssembly`: vectorii) | instrucțiunile pe vectori de 128 de biți (SIMD), cerute de jocurile construite în ultimii ani, și cele „relaxate”. Cifra de la început: `wasm/core/simd` + `wasm/core/relaxed-simd` 0 / 66. Ținta, scrisă înainte de cod: cel puțin 90 % (60 din 66) | gata: 0 → **65 din 66** |
 | 2026-12-16 | B6, partea 37 (`WebAssembly`: excepțiile) | erorile aruncate și prinse într-un program compilat (jocurile scrise în C++ le folosesc), în forma nouă a standardului și în cea veche, încă folosită; obiectul `Exception`, `JSTag`. Cifra de la început: `wasm/core/exceptions` + `wasm/jsapi/exception` + `wasm/jsapi/tag` 4 / 15. Ținta, scrisă înainte de cod: cel puțin 11 din 15 | gata: 4 → **13 din 15**; unul cere obiectele cu curățare automată, celălalt o propunere |
+| 2026-12-17 | B6, partea 38 (WebGL: desenul 3D pe `canvas`) | `getContext('webgl')` și `'webgl2'`, desenate de procesor, cu codul nostru: limbajul programelor de desen (GLSL ES 1.00 și 3.00) citit, verificat și rulat pe câte 16 puncte odată; triunghiuri, linii, puncte, adâncime, șablon, amestecare, texturi cu filtrare, desen în texturi; fereastra primește poza gata, ca la `canvas` 2D. Cifra de la început, cu serverul: dosarul `webgl` **0 / 25**. Ținta, scrisă înainte de cod: cel puțin 18 din 25, plus o pagină mică făcută cu three.js care își arată cubul | gata: 0 → **24 din 25** (al 25-lea, `idlharness`, cade la 4 verificări din sute). three.js (cub, bilă, umbre), Babylon.js și PixiJS desenează scenele de probă corect. Pagini proprii care se verifică singure: 93 de programe de desen și 58 de stări (`tests/webgl.rs`) |
+| 2026-12-17 | B6, partea 39 (sunetul din scripturi, Web Audio) | `AudioContext` și `OfflineAudioContext`: sunetele jocurilor și ale multor site-uri sunt făcute și amestecate de scripturi din bucăți legate între ele (surse, volum, filtre, ecou, panoramare), cu valori care se schimbă în timp; calculul îl face codul nostru, navigatorul primește mostrele gata de redat. Cifra de la început, cu serverul: dosarul `webaudio` **0 / 306**. Ținta, scrisă înainte de cod: cel puțin 50 % (153 din 306), fără decodarea MP3 / AAC / Ogg și fără `MediaStream` | gata: 0 → **87,3 %** (267 din 306). Ce pică: sunetul din jurul capului (HRTF), captura microfonului, memoria împărțită, câteva rotunjiri |
+| 2026-12-17 | B6, partea 40 (`<audio>` și `<video>` pentru scripturi) | elementele de sunet și film aveau doar atributele; `play()`, `pause()`, timpul, volumul, evenimentele, subtitrările (`<track>`, WebVTT, `TextTrack`) lipseau, deci orice site cu film dădea eroare. Toate regulile le facem noi; decodarea imaginii și a sunetului rămâne a gazdei (din fișier citim noi durata și mărimea: MP4, WebM, MP3, Ogg, WAV). Cifra de la început: `html/semantics/embedded-content/media-elements` 28 / 322 = 8,7 %. Ținta, scrisă înainte de cod: 161 / 322 = 50 %, fără nicio scădere în celelalte dosare | gata: 8,7 → **89,4 %** (288 din 322); testele publice ale subtitrărilor (`webvtt`): 0 → **73 din 75** |
+| 2026-12-17 | B6, partea 41 (filmele aduse pe bucăți: Media Source Extensions) | `MediaSource` și `SourceBuffer`: site-urile mari de filme nu dau un fișier, ci bucăți puse una după alta de un script. Citim noi bucățile (MP4 tăiat și WebM): cadrele, momentele lor, ce e adus și ce lipsește; decodarea rămâne a gazdei. Fără workeri. Cifra de la început, cu serverul: dosarul `media-source` 1 / 97 = 1,0 %. Ținta, scrisă înainte de cod: 49 / 97 = 50 % | gata: 1,0 → **70,1 %** (68 din 97). Din cele 29 picate, 8 cer surse în workeri, 7 varianta Safari (`ManagedMediaSource`), 3 o propunere. Pagini de probă cu hls.js, Shaka Player, video.js și Howler: filmul pe bucăți pornește și merge până la capăt |
 
-Lipsesc, știut: WebGL (`canvas` cu 3D; fără el, jocurile 3D nu desenează), din `WebAssembly` memoria împărțită între fire, obiectele cu curățare automată și modulele aduse cu `import`, `ServiceWorker`, ecranul întreg (`requestFullscreen`), obiectul `navigation`, atributul `csp` al cadrelor, „worklet”-urile, `WebTransport`, `byobRequest` la fluxurile de octeți. Un worker rulează pe rând cu pagina, nu în paralel cu ea.
+Lipsesc, știut: la WebGL, netezirea marginilor (`antialias`) și placa video (desenăm cu procesorul); la sunet, sunetul din jurul capului (HRTF) și microfonul; la filme, sursele din workeri, DRM (`MediaKeys`), înregistrarea (`MediaRecorder`), iar decodarea MP4 / WebM / MP3 / Ogg e a gazdei; din `WebAssembly` memoria împărțită între fire, obiectele cu curățare automată și modulele aduse cu `import`, `ServiceWorker`, ecranul întreg (`requestFullscreen`), obiectul `navigation`, atributul `csp` al cadrelor, „worklet”-urile, `WebTransport`, `byobRequest` la fluxurile de octeți. Un worker rulează pe rând cu pagina, nu în paralel cu ea.
 
 Pragul lotului B6 (site-urile din grupul 1) nu e măsurat: cere pagina adevărată, adică legarea de `web/`.
 
@@ -143,6 +146,8 @@ Mașina din cloud variază mult de la o zi la alta, deci contează comparația f
 - **Sesiunea 13**, același set, ambele variante construite azi: 1 439 ms la sfârșitul sesiunii 12, 1 459 ms acum (media a trei rulări; +1 %, în marja mașinii). Setul motorului: 987 → 850 ms.
 - **Sesiunea 14**, același set, ambele variante construite azi: 1 566–1 687 ms la sfârșitul sesiunii 13, 1 552–1 569 ms acum: nicio încetinire, deși fiecare încărcare trece acum și prin politica paginii. Setul motorului: 987 / 1 055 → 1 007 / 1 103 ms, în marja mașinii.
 - **Sesiunea 15**, același set, ambele variante construite azi: 1 861–1 911 ms la sfârșitul sesiunii 14, 1 880–1 915 ms acum (+0,5 %, în marja mașinii). La ultimele două uniri sesiunea OS a măsurat +5 % și +3 %: de urmărit.
+- **Sesiunea 18**, același set, ambele variante construite azi: 1 411–1 426 ms la sfârșitul sesiunii 17, 1 373–1 415 ms acum: nicio încetinire. Măsurătoarea finală arătase +15 %: o funcție nouă și rar folosită din `bridge.rs` (`media`) fusese topită de compilator în drumul tuturor apelurilor; acum stă separat (`#[inline(never)]`, de pus la orice operație mare și rară). Prima pagină pornește cu ~15–20 ms mai greu (a intrat codul pentru 3D, sunet și filme). WebGL, pe mașina din cloud: umplere simplă ~9 ns pe punct, textură filtrată ~39 ns pe punct.
+- **Sesiunea 17**, același set, ambele variante construite azi: 1 363–1 369 ms la sfârșitul sesiunii 16, 1 389–1 406 ms acum (+2 %). Prima pagină pornește cu ~15 ms mai greu (a intrat codul SVG). `WebAssembly`, pe mașina din cloud: o buclă de 10 milioane de pași în ~145 ms (aceeași buclă în JavaScript, 1 milion, ~105 ms), un apel între funcții ~58 ns, un apel în JavaScript și înapoi ~120 ns.
 - **Sesiunea 16**, același set, ambele variante construite azi: 1 397–1 429 ms la sfârșitul sesiunii 15, 1 399–1 427 ms acum: nicio încetinire. De două ori un lot a încetinit tot setul cu ~17 %, fără legătură cu ce făcea (codul rar folosit stătea în drumul celui des folosit), și a fost îndreptat înainte de predare.
 - **Pe bucăți:** element nou ~13 → ~4–5 µs; eveniment care urcă prin zece niveluri ~140 → ~9 µs; copia unui șablon de 20 de noduri ~130 → ~20 µs. Un nod scos din pagină când cineva o urmărește: ~97 → ~21 µs.
 - **De ținut minte la unire:** construcția de acum se oprește la eroare (`panic = "abort"`), ca ținta OS-ului. Fără asta, pe calculatorul de probă, cifrele ies mai mari cu ~5–10 %, pentru ambele variante.

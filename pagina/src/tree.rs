@@ -436,6 +436,42 @@ pub trait Pagina {
     fn loads_fonts(&self) -> bool {
         true
     }
+    /// Samples to be heard, made by a script (Web Audio): its context, how many a second, and for each channel (left, right)
+    /// numbers between -1 and 1. They come about 50 ms before they are to be heard, piece after piece.
+    fn play_sound(&mut self, _context: u32, _rate: f64, _channels: &[Vec<f32>]) {}
+    /// The context is gone: forget what it has not played yet.
+    fn stop_sound(&mut self, _context: u32) {}
+    /// How many samples a second the sound card takes.
+    fn sound_rate(&self) -> f64 {
+        48000.0
+    }
+    /// May pages be heard before the user has clicked or pressed a key?
+    fn may_sound(&self) -> bool {
+        true
+    }
+    /// The sound in a file (MP3, AAC, Ogg, Opus, FLAC …); WAV is read without asking. `None` = not known.
+    fn decode_sound(&mut self, _file: &[u8]) -> Option<crate::sunet::Sound> {
+        None
+    }
+    /// "canPlayType" of films and sounds: 0 = no, 1 = maybe, 2 = probably ([`crate::media::known`] knows the usual types). A page
+    /// engine that plays nothing leaves it at 0: pages then offer something else.
+    fn can_play(&self, _mime: &str) -> u8 {
+        0
+    }
+    /// The file of an `<audio>` or `<video>` has come: can it be played? ([`crate::media::read`] reads its length and its size.)
+    fn open_media(&mut self, _el: Node, _url: &str, _file: &[u8]) -> Option<crate::media::Media> {
+        None
+    }
+    /// A film or a sound was started, stopped, moved, made louder … `None` = its file is not used any more. Between two calls it
+    /// goes on by itself: at `at + rate · (seconds since the call)`.
+    fn media_state(&mut self, _el: Node, _now: Option<&crate::media::Playing>) {}
+    /// A film brought in pieces by a script (Media Source Extensions): the bytes of the piece, and how many seconds later than
+    /// they say its frames are. The numbers of the readers of one film (picture, sound) come with `media_feeds`.
+    fn feed_media(&mut self, _feed: u32, _piece: &[u8], _offset: f64) {}
+    /// The frames between these moments are gone.
+    fn unfeed_media(&mut self, _feed: u32, _from: f64, _to: f64) {}
+    /// The element plays what comes through these readers.
+    fn media_feeds(&mut self, _el: Node, _feeds: &[u32]) {}
     /// A script has brought a font (`new FontFace(…)`, `document.fonts.load(…)`): its number, its family in small letters, its
     /// descriptors as in `@font-face` (`font-style: normal; font-weight: bold …`), its file (TTF, OTF, WOFF, WOFF2).
     /// `false` = the file is no font. It counts until `drop_font`.

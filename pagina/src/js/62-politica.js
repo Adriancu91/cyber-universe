@@ -266,7 +266,7 @@ function policedElement(s) {
   parsedAttributes(s);
   if (s.local === 'base') { baseUrl(d); return; }
   if (s.local === 'style') styleArrived(s);
-  if (MEDIA.has(s.local)) mediaArrived(s);
+  if (!ALL && MEDIA.has(s.local)) mediaArrived(s);
   if (s.styleSeen !== hAttr(s.id, 'style')) attrStyle(s);
   hideNonce(s);
 }
