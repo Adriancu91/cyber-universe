@@ -70,6 +70,8 @@
 - P6-TUF-101 (rândul 10, 5.6): scrisorile noi — `email noi` (după UIDNEXT / `SEARCH UID n:*`, starea în `email/noi.stare`),
   vestea în `email/veste.txt`, arătată de `desktop` pe bară (clic = `/bin/email`); `email veghe [minute]` pornit de desktop
   la pornire când există contul (`verifica = N` în cont, altfel iese). Lista INBOX ia vestea. Test: scenariul `email-noi`.
+- P6-TUF-102 (rândul 10, 5.6): `email sterge <nr>` (în dosarul `\Trash`) și `email muta <nr> <dosar>` — `SELECT` + `UID MOVE`
+  (RFC 6851), UID-ul luat din listă și verificat; în fereastră Delete / Ctrl+M. Nimic nu se șterge de tot. Test: `email-mutare`.
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu
   atașamente; `.eml` se deschide din Fișiere. Test: scenariul `email-fereastra` (+ `tools/after-email-fereastra.sh`).
 - P6-TUF-97 (rândul 10, 5.6): `email` — citirea căsuței poștale (IMAP) și trimiterea (SMTP), cu atașamente, doar prin

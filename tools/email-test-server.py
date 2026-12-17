@@ -12,6 +12,8 @@ P6-TUF-99: LIST "" "*" (INBOX, `Arhivă` as `Arhiv&AQM-` with \Archive and 2 mes
 for the text in the decoded headers and texts, without regard to case.
 APPEND <folder> (\Seen) <literal> (the copy of a sent message, P6-TUF-100): the message gets the same checks as SMTP
 and goes at the end of the folder.
+P6-TUF-102: CAPABILITY (MOVE), SELECT, UID MOVE; FETCH may ask the UID too; `--cos` adds the trash `Coș` (\Trash).
+P6-520: after SELECT, a FETCH answer also holds the flags of the last message, which nobody asked for.
 P6-TUF-101: EXAMINE also says UIDNEXT; SEARCH UID <a>:<b> (the new mail). P6-517: a message sent with "Stearsa" at the
 start of its subject takes a UID but is gone at once, as one deleted from the phone before the next look.
 SMTP checks what a real server would: AUTH PLAIN first, the envelope, then the message itself with Python's email
@@ -105,6 +107,10 @@ FOLDERS = {"INBOX": ("\\HasNoChildren", None), "Arhiv&AQM-": ("\\HasNoChildren \
 # P6-514: more folders than the window shows at once; the last one is listed, but the server refuses to open it.
 FOLDERS.update({f"Proiect {i:02}": ("\\HasNoChildren", []) for i in range(1, 15)})
 FOLDERS["Incuiat"] = ("\\HasNoChildren", None)
+# P6-TUF-102 (`--cos`, scenario `email-mutare`): a trash, `Coș` as `Co&Ahk-`, marked \Trash.
+if "--cos" in sys.argv:
+    FOLDERS["Co&Ahk-"] = ("\\HasNoChildren \\Trash", [])
+FUIDS = {}  # the folders other than INBOX: name -> [their UIDs, UIDNEXT]; at the start UID = position
 
 
 def folder_box(name):
@@ -120,8 +126,35 @@ def folder_uids(name):
     if name.upper() == "INBOX":
         with LOCK:
             return list(UIDS), NEXT_UID[0]
-    n = len(folder_box(name))
-    return list(range(1, n + 1)), n + 1
+    box = folder_box(name)
+    with LOCK:
+        st = FUIDS.setdefault(name, [list(range(1, len(box) + 1)), len(box) + 1])
+        while len(st[0]) < len(box):  # added by APPEND or MOVE
+            st[0].append(st[1])
+            st[1] += 1
+        return list(st[0]), st[1]
+
+
+def move_out(src, uid, dest):
+    """Takes the message with `uid` out of `src` and puts it at the end of `dest` (UID MOVE); False if there is none."""
+    uids = folder_uids(src)[0]
+    if uid not in uids:
+        return False
+    i = uids.index(uid)
+    with LOCK:
+        if src.upper() == "INBOX":
+            m = BOX.pop(i)
+            UIDS.pop(i)
+        else:
+            m = FOLDERS[src][1].pop(i)
+            FUIDS[src][0].pop(i)
+        if dest.upper() == "INBOX":
+            BOX.append(m)
+            UIDS.append(NEXT_UID[0])
+            NEXT_UID[0] += 1
+        else:
+            FOLDERS[dest][1].append(m)
+    return True
 
 
 def searchable(raw):
@@ -211,7 +244,7 @@ def seqset(s, n):
 
 def imap(c):
     c.send("* OK [CAPABILITY IMAP4rev1 IMAP4rev2] serverul de proba Cyber\r\n")
-    auth = sel = False
+    auth = sel = writable = False
     while True:
         l = c.line()
         tag, _, rest = l.partition(b" ")
@@ -232,7 +265,7 @@ def imap(c):
             name = a[0].decode() if a else ""
             box = folder_box(name) if a else None
             if box is not None:
-                sel = name
+                sel, writable = name, cmd == "SELECT"
                 n = len(box)
                 c.send(f"* {n} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen)\r\n* OK [UIDVALIDITY 7] ok\r\n* OK [UIDNEXT {folder_uids(name)[1]}] ok\r\n")
                 c.send(f"{t} OK [{'READ-ONLY' if cmd == 'EXAMINE' else 'READ-WRITE'}] {cmd} gata\r\n")
@@ -300,7 +333,9 @@ def imap(c):
             s, _, items = rest.decode().partition(" ")
             box = folder_box(sel)
             nums = sorted({i for part in s.split(",") for i in seqset(part, len(box)) if 1 <= i <= len(box)})
-            if items == "(RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])":
+            with_uid = items == "(UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])"
+            if with_uid or items == "(RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])":
+                uids = folder_uids(sel)[0]
                 for i in nums:
                     m = box[i - 1]
                     head = m.split(b"\r\n\r\n", 1)[0].split(b"\r\n")
@@ -314,7 +349,10 @@ def imap(c):
                         if on:
                             keep.append(h)
                     hb = b"\r\n".join(keep) + b"\r\n\r\n"
-                    c.send(f"* {i} FETCH (RFC822.SIZE {len(m)} BODY[HEADER.FIELDS (DATE FROM SUBJECT)] {{{len(hb)}}}\r\n".encode() + hb + b")\r\n")
+                    u = f"UID {uids[i - 1]} " if with_uid else ""
+                    c.send(f"* {i} FETCH ({u}RFC822.SIZE {len(m)} BODY[HEADER.FIELDS (DATE FROM SUBJECT)] {{{len(hb)}}}\r\n".encode() + hb + b")\r\n")
+                if writable and box:  # P6-520: a server may speak of another message at any time (RFC 3501 7)
+                    c.send(f"* {len(box)} FETCH (UID {uids[-1]} FLAGS (\\Seen))\r\n")
                 c.send(f"{t} OK FETCH gata\r\n")
                 log(f"IMAP FETCH antete {s}")
             elif items == "BODY.PEEK[]":
@@ -325,6 +363,23 @@ def imap(c):
                 log(f"IMAP FETCH scrisoarea {s}")
             else:
                 c.send(f"{t} BAD FETCH necunoscut: {items}\r\n")
+        elif cmd == "CAPABILITY":
+            c.send(f"* CAPABILITY IMAP4rev1 IMAP4rev2 MOVE UIDPLUS\r\n{t} OK CAPABILITY gata\r\n")
+        elif cmd == "UID" and sel and rest.upper().startswith(b"MOVE "):
+            # P6-TUF-102: UID MOVE <uid> <folder> (RFC 6851), one message at a time, only after SELECT.
+            uid_s, _, r3 = rest[5:].partition(b" ")
+            a = imap_args(c, r3)
+            dest = a[0].decode() if a else ""
+            d = FOLDERS.get(dest) if dest.upper() != "INBOX" else ("", [])
+            if not writable:
+                c.send(f"{t} NO [READ-ONLY] dosarul e deschis doar pentru citire (EXAMINE)\r\n")
+            elif d is None or d[1] is None or "Noselect" in d[0]:
+                c.send(f"{t} NO [TRYCREATE] nu exista dosarul\r\n")
+            elif not uid_s.isdigit() or not move_out(sel, int(uid_s), dest):
+                c.send(f"{t} NO nu exista scrisoarea\r\n")
+            else:
+                c.send(f"* OK [COPYUID 7 {uid_s.decode()} {folder_uids(dest)[1] - 1}] mutata\r\n{t} OK MOVE gata\r\n")
+                log(f"IMAP UID MOVE {uid_s.decode()} din {sel} in {dest} ({len(folder_box(sel))} raman, {len(folder_box(dest))} acolo)")
         elif cmd == "LOGOUT":
             c.send(f"* BYE la revedere\r\n{t} OK LOGOUT gata\r\n")
             return

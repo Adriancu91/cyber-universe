@@ -21,6 +21,9 @@ Din terminal:
   email cauta <text>               scrisorile care au textul (in antete sau in text; mari / mici nu conteaza)
   email dosar <nume> <comanda>     o comanda de mai sus in alt dosar, de ex.: email dosar Arhivă lista
   email noi                        ce a venit in INBOX de la ultima privire; vestea apare pe bara de jos
+  email sterge <nr>                muta scrisoarea in Cos (de acolo o poti aduce inapoi: email dosar Coș muta <nr> INBOX)
+  email muta <nr> <dosar>          muta scrisoarea in alt dosar, de ex.: email muta 3 Arhivă
+In fereastra: Delete = in Cos, Ctrl+M = muta (alegi dosarul, Enter), pe scrisoarea deschisa sau cea aleasa din lista.
 Contul se scrie pe stick, in /usb/email.conf, cate un rand "nume = valoare":
   imap = imap.gmail.com         smtp = smtp.gmail.com
   utilizator = eu@gmail.com     nume = Numele Meu
@@ -31,4 +34,5 @@ pe bara de jos ("E-mail: scrisoare noua de la ..."); un clic pe ea deschide e-ma
 deschizi lista scrisorilor. Fara "verifica", nu se uita singur.
 Parola sta in /usb/email.parola (un singur rand). La Gmail, Outlook si Yahoo trebuie o "parola de aplicatie",
 facuta din contul tau de pe site; parola obisnuita nu merge.
-Ce nu face (inca): porturile fara criptare de la inceput (143 / 587); stergerea scrisorilor. Scrisorile nu se marcheaza citite.
+Ce nu face: golirea Cosului (se face pe site-ul contului; nimic nu se pierde din OS); porturile fara criptare de la
+inceput (143 / 587). Scrisorile nu se marcheaza citite.

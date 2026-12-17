@@ -1001,6 +1001,8 @@ pub struct ImapLine {
 /// A short look at one message in the mailbox.
 pub struct Summary {
     pub number: u32,
+    /// Its UID (fixed while the folder's UIDVALIDITY stays; the number moves when a message before it goes).
+    pub uid: u32,
     pub size: u64,
     pub from: String,
     pub subject: String,
@@ -1236,8 +1238,36 @@ impl<C: Conn> Imap<C> {
 
     /// Selects a mailbox (read-only, EXAMINE: nothing gets marked); returns the number of messages.
     pub fn examine(&mut self, folder: &str) -> Result<u32, String> {
+        self.open(folder, "EXAMINE ")
+    }
+
+    /// The same, for writing (SELECT): only to move a message out (P6-TUF-102).
+    pub fn select(&mut self, folder: &str) -> Result<u32, String> {
+        self.open(folder, "SELECT ")
+    }
+
+    /// Whether the server says it can do `name` (CAPABILITY, asked after the login: the list may change with it).
+    pub fn can(&mut self, name: &str) -> Result<bool, String> {
+        let (_, lines) = self.command(&[Ok("CAPABILITY")]).map_err(|e| format!("CAPABILITY: {}", e.trim()))?;
+        Ok(lines.iter().any(|l| {
+            let mut w = l.text.split_ascii_whitespace();
+            w.next() == Some("*") && w.next().is_some_and(|k| k.eq_ignore_ascii_case("CAPABILITY")) && w.any(|c| c.eq_ignore_ascii_case(name))
+        }))
+    }
+
+    /// Moves the message with UID `uid` of the selected folder to `folder` (UID MOVE, RFC 6851); the server keeps it
+    /// whole there (a move to the trash can be undone from the trash). Returns where it went, (UIDVALIDITY, UID) in
+    /// `folder`, when the server says it (COPYUID, RFC 4315, in an untagged or in the tagged OK).
+    pub fn move_uid(&mut self, uid: u32, folder: &str) -> Result<Option<(u32, u32)>, String> {
         let q = imap_quoted(&utf7_encode(folder)).ok_or("numele dosarului nu se poate scrie")?;
-        let (_, lines) = self.command(&[Ok("EXAMINE "), Ok(&q)]).map_err(|e| format!("dosarul {}: {}", folder, e.trim()))?;
+        let u = format!("UID MOVE {} ", uid);
+        let (done, lines) = self.command(&[Ok(&u), Ok(&q)]).map_err(|e| format!("mutarea in {}: {}", folder, e.trim()))?;
+        Ok(lines.iter().map(|l| l.text.as_str()).chain([done.as_str()]).find_map(copy_uid))
+    }
+
+    fn open(&mut self, folder: &str, verb: &str) -> Result<u32, String> {
+        let q = imap_quoted(&utf7_encode(folder)).ok_or("numele dosarului nu se poate scrie")?;
+        let (_, lines) = self.command(&[Ok(verb), Ok(&q)]).map_err(|e| format!("dosarul {}: {}", folder, e.trim()))?;
         (self.uid_next, self.uid_validity) = (0, 0);
         for l in &lines {
             let mut w = l.text.split(' ');
@@ -1341,17 +1371,22 @@ impl<C: Conn> Imap<C> {
     }
 
     fn summaries_set(&mut self, range: &str) -> Result<Vec<Summary>, String> {
-        let (_, lines) = self.command(&[Ok("FETCH "), Ok(range), Ok(" (RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])")])?;
+        let (_, lines) = self.command(&[Ok("FETCH "), Ok(range), Ok(" (UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])")])?;
         let mut out = Vec::new();
         for l in &lines {
             let Some(number) = fetch_number(&l.text) else { continue };
             let size = l.text.find("RFC822.SIZE ").and_then(|p| {
                 l.text[p + 12..].split(|c: char| !c.is_ascii_digit()).next().and_then(|d| d.parse().ok())
             });
+            // The server may speak of any message at any time ("* 9 FETCH (FLAGS ...)"): that is not an answer to us.
+            if size.is_none() && l.literals.is_empty() {
+                continue;
+            }
             let head = l.literals.first().map(|v| v.as_slice()).unwrap_or(b"");
             let (h, _) = split_head(head);
             let get = |n: &str| header(&h, n).map(decode_words).unwrap_or_default();
-            out.push(Summary { number, size: size.unwrap_or(0), from: get("From"), subject: get("Subject"), date: get("Date") });
+            let uid = fetch_item(&l.text, "UID").unwrap_or(0);
+            out.push(Summary { number, uid, size: size.unwrap_or(0), from: get("From"), subject: get("Subject"), date: get("Date") });
         }
         out.sort_by_key(|s| s.number);
         Ok(out)
@@ -1383,6 +1418,27 @@ fn literal_size(line: &str) -> Option<usize> {
         return None;
     }
     n.parse().ok()
+}
+
+/// (UIDVALIDITY, the new UID) in "... [COPYUID 38505 304 3956] ..." (one message moved).
+fn copy_uid(line: &str) -> Option<(u32, u32)> {
+    let p = line.to_ascii_uppercase().find("[COPYUID ")?;
+    let mut w = line.get(p + 9..)?.split(']').next()?.split_ascii_whitespace();
+    let validity = w.next()?.parse().ok()?;
+    Some((validity, w.nth(1)?.parse().ok()?))
+}
+
+/// A number item of a FETCH line: `UID 12` in `* 3 FETCH (UID 12 RFC822.SIZE ...`.
+fn fetch_item(line: &str, name: &str) -> Option<u32> {
+    let up = line.to_ascii_uppercase();
+    let p = up.find('(')?;
+    let mut w = up[p + 1..].split(|c: char| c == ' ' || c == '(' || c == ')').filter(|w| !w.is_empty());
+    while let Some(k) = w.next() {
+        if k == name {
+            return w.next()?.parse().ok();
+        }
+    }
+    None
 }
 
 /// The sequence number in "* N FETCH (".

@@ -9,10 +9,11 @@
 //!   writing     To, Subject, Attachments (paths, separated by commas), the text (Tab moves between them;
 //!               Ctrl+T send; Esc twice gives up and keeps the draft in <stick or disk>/email/ciorne)
 //! `email <file.eml>` opens a saved message straight away, without an account (Files opens `.eml` files this way).
-//! Nothing is ever written over an existing file, and the mailbox is only read (EXAMINE, BODY.PEEK), as in the terminal.
+//! Nothing is ever written over an existing file. The mailbox is only read (EXAMINE, BODY.PEEK), as in the terminal,
+//! except when a message is moved (P6-TUF-102: to the trash or another folder; nothing is deleted for good).
 //! Inspiration (ideas only): the three screens of phone mail apps (list, message, compose). No code from them.
 
-use super::{Config, cut, fetch, folder_kind, folders, imap_session, mail, read_attachments, read_file, search, seen_now, send_message, short_date, size_text, write_new};
+use super::{Config, cut, fetch, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, search, seen_now, send_message, short_date, size_text, write_new};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -102,6 +103,9 @@ impl Draft {
     }
 }
 
+/// What the button "Sterge" stands for in `ctrl`: no key sends it (Ctrl+X, the habit for "cut", must not move mail).
+const TRASH: char = '\u{7f}';
+
 struct App {
     conf: Result<Config, String>,
     view: View,
@@ -113,6 +117,8 @@ struct App {
     typing: Option<Vec<char>>,
     query: String,
     folders: Vec<mail::Folder>,
+    /// P6-TUF-102: the message being moved (number, UID, the view it came from) while the folders are shown.
+    moving: Option<(u32, u32, View)>,
     fsel: usize,
     ftop: usize,
     sel: usize,
@@ -242,6 +248,7 @@ impl App {
                 self.fsel = f.iter().position(|d| d.name == current).unwrap_or(0);
                 self.ftop = 0;
                 self.folders = f;
+                self.moving = None;
                 self.view = View::Folders;
                 let n = self.folders.len();
                 self.say(format!("{} dosare", n), false);
@@ -250,8 +257,22 @@ impl App {
         }
     }
 
+    /// Esc / Inapoi in the folders: a move given up goes back where it started.
+    fn leave_folders(&mut self) {
+        self.view = match self.moving.take() {
+            Some((_, _, back)) => {
+                self.say("mutarea anulata".to_string(), false);
+                back
+            }
+            None => View::List,
+        };
+    }
+
     fn open_folder(&mut self) {
         let Some(name) = self.folders.get(self.fsel).map(|f| f.name.clone()) else { return };
+        if self.moving.is_some() {
+            return self.move_to(Some(name));
+        }
         if let Ok(c) = &mut self.conf {
             c.folder = name;
         }
@@ -312,6 +333,57 @@ impl App {
         }
     }
 
+    /// The message Delete / Ctrl+M act on: the open one, else the one selected in the list: (number, UID).
+    fn target(&self) -> Option<(u32, u32)> {
+        let n = if self.view == View::Read { self.number } else { self.list.get(self.sel)?.number };
+        let s = self.list.iter().find(|s| s.number == n)?;
+        (s.uid != 0).then_some((n, s.uid))
+    }
+
+    fn no_target(&mut self) {
+        if self.from_file {
+            self.say("scrisoarea e deschisa dintr-un fisier, nu din casuta postala".to_string(), true);
+        }
+    }
+
+    /// P6-TUF-102: the message to `dest` (None = the trash), then the list again, where it was.
+    fn move_to(&mut self, dest: Option<String>) {
+        let Some((n, uid, back)) = self.moving.take().or_else(|| self.target().map(|(n, u)| (n, u, self.view))) else {
+            return self.no_target();
+        };
+        if self.conf.is_err() {
+            return;
+        }
+        self.busy(if dest.is_none() { "Se muta in cos..." } else { "Se muta..." });
+        let Ok(conf) = &self.conf else { return };
+        match move_message(conf, n, Some(uid), dest.as_deref()) {
+            Ok(t) => {
+                let sel = self.sel;
+                self.view = View::List;
+                self.load_list();
+                self.sel = sel.min(self.list.len().saturating_sub(1));
+                self.say(t, false);
+            }
+            Err(e) => {
+                self.view = back;
+                self.say(e, true);
+            }
+        }
+    }
+
+    /// Ctrl+M: the folders, to choose where the message goes.
+    fn start_move(&mut self) {
+        let Some(t) = self.target() else { return self.no_target() };
+        let back = self.view;
+        self.load_folders();
+        if self.view == View::Folders {
+            self.moving = Some((t.0, t.1, back));
+            self.say("alege dosarul si apasa Enter (Esc renunta)".to_string(), false);
+        } else {
+            self.view = back;
+        }
+    }
+
     fn save_attachments(&mut self) {
         let Some(m) = &self.msg else { return };
         if m.attachments.is_empty() {
@@ -360,7 +432,13 @@ impl App {
     }
 
     fn write_new_draft(&mut self) {
-        self.before = if self.view == View::Write { self.before } else { self.view };
+        // A letter begun while choosing where to move one: the move is given up (P6-520; left waiting, the next Delete
+        // would have moved that message, not the one on the screen).
+        self.before = match (self.moving.take(), self.view) {
+            (Some((_, _, back)), _) => back,
+            (None, View::Write) => self.before,
+            (None, v) => v,
+        };
         self.draft = Draft::new();
         self.view = View::Write;
         self.status = "Tab: campul urmator  Ctrl+T: trimite  Esc: renunta".to_string();
@@ -471,9 +549,9 @@ impl App {
     /// The buttons of the bar of each view: (label, the Ctrl letter it stands for; 'b' = back).
     fn buttons(&self) -> &'static [(&'static str, char)] {
         match self.view {
-            View::List => &[("Dosare", 'd'), ("Cauta", 'f'), ("Scrie", 'n'), ("Reincarca", 'l')],
+            View::List => &[("Dosare", 'd'), ("Cauta", 'f'), ("Scrie", 'n'), ("Reincarca", 'l'), ("Sterge", TRASH), ("Muta", 'm')],
             View::Folders => &[("Inapoi", 'b')],
-            View::Read => &[("Inapoi", 'b'), ("Raspunde", 'r'), ("Atasamente", 's'), ("Salveaza", 'e')],
+            View::Read => &[("Inapoi", 'b'), ("Raspunde", 'r'), ("Atasamente", 's'), ("Salveaza", 'e'), ("Sterge", TRASH), ("Muta", 'm')],
             View::Write => &[("Renunta", 'b'), ("Trimite", 't')],
         }
     }
@@ -497,11 +575,15 @@ impl App {
             self.draft.esc_once = false;
         }
         match (self.view, k) {
+            // While the search is being typed, its text is what the keys are about.
+            (View::List, TRASH | 'm') if self.typing.is_some() => {}
             (_, 'n') => self.write_new_draft(),
             (View::List, 'l') => self.load_list(),
             (View::List, 'd') => self.load_folders(),
             (View::List, 'f') => self.typing = Some(self.query.chars().collect()),
-            (View::Folders, 'b') => self.view = View::List,
+            (View::Folders, 'b') => self.leave_folders(),
+            (View::List | View::Read, TRASH) => self.move_to(None),
+            (View::List | View::Read, 'm') => self.start_move(),
             (View::Read, 'r') => self.answer(),
             (View::Read, 's') => self.save_attachments(),
             (View::Read, 'e') => self.save_message(),
@@ -542,7 +624,7 @@ impl App {
                 self.load_other();
             }
             View::Folders => match k {
-                '\u{1b}' => self.view = View::List,
+                '\u{1b}' => self.leave_folders(),
                 KEY_UP if self.fsel > 0 => self.fsel -= 1,
                 KEY_DOWN if self.fsel + 1 < self.folders.len() => self.fsel += 1,
                 KEY_HOME => self.fsel = 0,
@@ -550,6 +632,7 @@ impl App {
                 '\n' => self.open_folder(),
                 _ => {}
             },
+            View::List | View::Read if k == KEY_DELETE => self.move_to(None),
             View::List => match k {
                 '\u{1b}' => return false,
                 KEY_UP if self.sel > 0 => self.sel -= 1,
@@ -720,11 +803,14 @@ impl App {
                 Ok(conf) => cut(&format!("{}  {}", conf.folder, if conf.me.is_empty() { &conf.user } else { &conf.me }), 38),
                 Err(_) => "E-mail".to_string(),
             },
+            View::Folders if self.moving.is_some() => "Muta in...".to_string(),
             View::Folders => "Dosarele".to_string(),
             View::Read => cut(self.msg.as_ref().map_or("", |m| &m.subject), 40),
             View::Write => "Scrisoare noua".to_string(),
         };
-        c.text(12, 10, &title, HEAD_TEXT, 2);
+        // As many letters as fit before the first button.
+        let room = buttons.iter().map(|b| b.0).min().unwrap_or(W).saturating_sub(24) / CHAR_W;
+        c.text(12, 10, &cut(&title, room.max(8)), HEAD_TEXT, 2);
         for &(bx, w, label, _) in &buttons {
             c.fill(bx, 7, w, TOP - 14, BUTTON);
             c.text(bx + 8, 10, label, HEAD_TEXT, 2);
@@ -740,9 +826,10 @@ impl App {
         let help = match self.view {
             View::List if self.typing.is_some() => "Scrie ce cauti, apoi Enter  (Esc renunta)",
             View::List if !self.query.is_empty() => "Enter deschide  Ctrl+F alta cautare  Esc toata lista  Ctrl+D dosare",
-            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+D dosare  Ctrl+L reincarca  Esc inchide",
+            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+D dosare  Ctrl+L reincarca  Delete in cos  Ctrl+M muta  Esc inchide",
+            View::Folders if self.moving.is_some() => "Sus/Jos  Enter muta scrisoarea aici  Esc renunta",
             View::Folders => "Sus/Jos  Enter deschide dosarul  Esc inapoi",
-            View::Read => "Sus/Jos/Spatiu  Ctrl+R raspunde  Ctrl+S atasamente  Ctrl+E .eml  Esc inapoi",
+            View::Read => "Sus/Jos/Spatiu  Ctrl+R raspunde  Ctrl+S atasamente  Ctrl+E .eml  Delete in cos  Ctrl+M muta  Esc inapoi",
             View::Write => "Tab camp  Ctrl+T trimite  Esc renunta (ciorna ramane)",
         };
         c.text(8, BAR_Y + 3, help, SOFT, 1);
@@ -901,6 +988,7 @@ pub fn run(file: Option<&str>) -> i64 {
         typing: None,
         query: String::new(),
         folders: Vec::new(),
+        moving: None,
         fsel: 0,
         ftop: 0,
         sel: 0,
@@ -932,8 +1020,11 @@ pub fn run(file: Option<&str>) -> i64 {
         None => app.load_list(),
     }
     app.draw();
+    let mut waiting: Option<Event> = None;
     loop {
-        let go_on = match app.win.wait_event() {
+        let event = waiting.take().or_else(|| app.win.wait_event());
+        let trashing = matches!(event, Some(Event::Key(KEY_DELETE))) && matches!(app.view, View::List | View::Read) && app.typing.is_none();
+        let go_on = match event {
             None => break,
             Some(Event::Key(k)) => app.key(k),
             Some(Event::Ctrl(k)) => app.ctrl(k),
@@ -944,6 +1035,15 @@ pub fn run(file: Option<&str>) -> i64 {
             break;
         }
         app.draw();
+        // Delete held down repeats, and the repeats wait while the server answers: one press moves one message, so they
+        // are dropped until the key has been up for 300 ms (P6-520).
+        while trashing && waiting.is_none() {
+            match app.win.wait_event_for(300) {
+                Ok(Some(Event::Key(KEY_DELETE))) => {}
+                Ok(Some(e)) => waiting = Some(e),
+                Ok(None) | Err(()) => break,
+            }
+        }
     }
     println!("email: fereastra inchisa");
     0
