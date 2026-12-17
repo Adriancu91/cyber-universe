@@ -704,6 +704,52 @@ pub fn addr_spec(s: &str) -> Option<String> {
     }
 }
 
+/// The items of an address list (`To`, `Cc`, the "Catre" field): split at the commas that are not inside quotes or
+/// `<...>` (`"Pop, Ion" <ion@x.ro>, ana@y.ro`), trimmed, the empty ones left out. P6-TUF-104.
+pub fn address_list(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let (mut quoted, mut angle, mut esc) = (false, false, false);
+    for c in s.chars() {
+        match c {
+            _ if esc => esc = false,
+            '\\' if quoted => esc = true,
+            '"' if !angle => quoted = !quoted,
+            '<' if !quoted => angle = true,
+            '>' if !quoted => angle = false,
+            ',' if !quoted && !angle => {
+                if !cur.trim().is_empty() {
+                    out.push(cur.trim().to_string());
+                }
+                cur.clear();
+                continue;
+            }
+            _ => {}
+        }
+        cur.push(c);
+    }
+    if !cur.trim().is_empty() {
+        out.push(cur.trim().to_string());
+    }
+    out
+}
+
+/// One address as it goes in a header: a name with letters outside ASCII (`Ștefan Țăran <stefan@x.ro>`) as an encoded
+/// word (RFC 2047), since 8-bit headers are not allowed without SMTPUTF8 (P6-TUF-104; before, they went raw).
+fn address_header(t: &str) -> String {
+    let t = t.trim();
+    if t.is_ascii() {
+        return t.to_string();
+    }
+    match t.rfind('<') {
+        Some(p) => {
+            let name = t[..p].trim().trim_matches('"').replace("\\\"", "\"");
+            format!("{} {}", encode_words(&name).replace("\r\n ", " "), t[p..].trim())
+        }
+        None => t.to_string(), // a bare address with 8-bit letters: addr_spec refused it already
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Writing a message
 // ---------------------------------------------------------------------------------------------------------------
@@ -792,7 +838,7 @@ pub fn compose(o: &Outgoing) -> Result<Vec<u8>, String> {
     let mut m = String::new();
     m.push_str(&format!("Date: {}\r\n", o.date));
     m.push_str(&format!("From: {}\r\n", o.from.trim()));
-    m.push_str(&format!("To: {}\r\n", o.to.iter().map(|t| t.trim()).collect::<Vec<_>>().join(",\r\n ")));
+    m.push_str(&format!("To: {}\r\n", o.to.iter().map(|t| address_header(t)).collect::<Vec<_>>().join(",\r\n ")));
     m.push_str(&format!("Subject: {}\r\n", encode_words(o.subject.trim())));
     m.push_str(&format!("Message-ID: <{}@{}>\r\n", id, domain));
     let answered = o.in_reply_to.trim();

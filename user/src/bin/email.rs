@@ -386,7 +386,7 @@ fn send_message(c: &Config, to: &str, subject: &str, text: &str, atts: &[(String
     if c.me.is_empty() {
         return Err(format!("{}: lipseste adresa_mea", c.file));
     }
-    let to: Vec<String> = to.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+    let to = mail::address_list(to); // P6-TUF-104: a comma inside "Pop, Ion" does not split
     let Some(t) = cyber_user::time() else { return Err("ceasul nu e disponibil".to_string()) };
     let mut sbuf = [0u8; 4096];
     let settings = cyber_user::settings::read(&mut sbuf);
@@ -414,6 +414,85 @@ fn send_message(c: &Config, to: &str, subject: &str, text: &str, atts: &[(String
         done.push_str(&note);
     }
     Ok(done)
+}
+
+/// A header of the raw message, as written (a Message-ID, the raw To / Cc).
+fn raw_header(m: &mail::Message, name: &str) -> String {
+    m.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string()).unwrap_or_default()
+}
+
+/// P6-TUF-104: the subject of a forward ("Fwd: ..." once).
+fn forward_subject(m: &mail::Message) -> String {
+    let s = m.subject.trim();
+    if s.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("fwd:")) || s.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("fw:")) {
+        s.to_string()
+    } else {
+        format!("Fwd: {}", s)
+    }
+}
+
+/// The text of a forward: `intro`, then the old message's headers and its text as it was (not quoted with `>`).
+fn forward_text(m: &mail::Message, intro: &str) -> String {
+    let mut t = String::new();
+    if !intro.trim().is_empty() {
+        t.push_str(intro.trim_end());
+        t.push('\n');
+    }
+    t.push_str("\n---------- Scrisoare redirectionata ----------\n");
+    for (label, v) in [("De la", &m.from), ("Data", &m.date), ("Subiect", &m.subject), ("Catre", &m.to), ("Cc", &m.cc)] {
+        if !v.is_empty() {
+            t.push_str(&format!("{}: {}\n", label, v));
+        }
+    }
+    t.push('\n');
+    for l in m.text.trim_end().lines() {
+        t.push_str(l.trim_end_matches('\r'));
+        t.push('\n');
+    }
+    t
+}
+
+/// The attachments of a message, to go along with its forward.
+fn carried(m: &mail::Message) -> Vec<(String, Vec<u8>)> {
+    m.attachments.iter().map(|a| (a.name.clone(), a.data.clone())).collect()
+}
+
+/// P6-TUF-104, "reply to all": the one who wrote (Reply-To, else From), then everyone in To and Cc, without my own
+/// address and without doubles; as a "Catre" field. A name that would not survive the field (a comma, a quote) goes as
+/// the bare address.
+fn reply_all(c: &Config, m: &mail::Message) -> String {
+    let mut seen: Vec<String> = Vec::new();
+    let mut out: Vec<String> = Vec::new();
+    let first = [raw_header(m, "reply-to"), raw_header(m, "from")].into_iter().find(|v| !v.is_empty()).unwrap_or_default();
+    for list in [first, raw_header(m, "to"), raw_header(m, "cc")] {
+        for item in mail::address_list(&list) {
+            let Some(a) = mail::addr_spec(&item) else { continue };
+            let key = a.to_ascii_lowercase();
+            if key == c.me.to_ascii_lowercase() || key == c.user.to_ascii_lowercase() || seen.contains(&key) {
+                continue;
+            }
+            seen.push(key);
+            let shown = mail::decode_words(&item);
+            let name = shown.split('<').next().unwrap_or("");
+            out.push(if !shown.contains('<') || name.contains(',') || name.contains('"') { a } else { shown });
+        }
+    }
+    out.join(", ")
+}
+
+/// `email redirectioneaza <nr> <catre> [fisier-text]`: message `n` to someone else, with its attachments.
+fn forward(c: &Config, n: u32, to: &str, intro_file: Option<&str>) -> Result<(), String> {
+    let intro = match intro_file {
+        Some(f) => {
+            let b = read_file(f, 1024 * 1024)?;
+            String::from_utf8(b).map_err(|_| format!("{}: nu e text UTF-8", f))?
+        }
+        None => String::new(),
+    };
+    let raw = fetch(c, n)?;
+    let m = mail::parse(&raw);
+    println!("email: {}", send_message(c, to, &forward_subject(&m), &forward_text(&m, &intro), &carried(&m), "")?);
+    Ok(())
 }
 
 /// Mail providers whose SMTP server itself keeps a copy in the sent folder (a second copy would be a double).
@@ -743,7 +822,8 @@ fn usage() {
     println!("folosire: email cont | lista [n] | citeste <nr|fisier.eml> | atasamente <nr> <dosar> |");
     println!("          salveaza <nr> <fisier.eml> | trimite <catre> <subiect> <fisier-text> [atasament...] |");
     println!("          dosare | cauta <text> | dosar <nume> <comanda...> | noi | veghe [minute] |");
-    println!("          sterge <nr> (in cos) | muta <nr> <dosar> | citita <nr> | necitita <nr>");
+    println!("          sterge <nr> (in cos) | muta <nr> <dosar> | citita <nr> | necitita <nr> |");
+    println!("          redirectioneaza <nr> <catre> [fisier-text]");
     println!("contul: /usb/email.conf si parola in /usb/email.parola (vezi: ajutor email)");
 }
 
@@ -817,6 +897,8 @@ fn main() -> i64 {
             println!("email: salvat {}", args[2]);
             true
         }),
+        ("redirectioneaza", 3) => number(args[1]).and_then(|n| forward(&c, n, args[2], None)).map(|_| true),
+        ("redirectioneaza", 4) => number(args[1]).and_then(|n| forward(&c, n, args[2], Some(args[3]))).map(|_| true),
         ("trimite", n) if n >= 4 => send(&c, args[1], args[2], args[3], &args[4..]).map(|_| true),
         ("dosare", 1) => print_folders(&c).map(|_| true),
         ("sterge", 2) => number(args[1]).and_then(|n| move_message(&c, n, None, None)).map(|t| {
