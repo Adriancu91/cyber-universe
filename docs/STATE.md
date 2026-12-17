@@ -5,11 +5,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-17 12:35 RO** — sesiune programată, fără Adrian. **P6-525** (`9ed5bee`): reluarea după pană compară semnătura punctului. **Proba D nu a probat 3.2**: rularea a
-  pornit de la pasul 1, fiindcă pe disc era punctul altui rând; raportul spunea greșit `RELUARE`. D2 cerută în hub. Unită **P6-TUF-104** + **P6-526** (`52f27f9`; QEMU 7 / 7).
-  **P6-519 pasul 2** (planul pe bucăți, predarea Cyber-GPU `e475dbb`): gata în SIMULARE, aceiași biți cu două locuri + RAM ca
-  prin fereastră; pe placă refuzat. **P6-527**: a șaptesprezecea predare Navigator. **`os-752`** = GATA DE TEST. CI 754 verde; **CI 756** (cu P6-519) în lucru, conține și CI 755. Rândul 1.7, neschimbat:
+- **2026-12-17 16:35 RO** — sesiune programată, fără Adrian. Unită **P6-TUF-105** (mai multe conturi de e-mail) + **P6-528**: parolele conturilor noi nu erau ascunse de
+  celelalte programe, plus alte șase defecte; QEMU 15 / 15 scenarii. **P6-529**: a optsprezecea predare Navigator. **P6-519 pasul 3**: faza pe bucăți se oprește
+  singură când trece durata din rețetă (doar SIMULARE; pe placă refuzată). **Proba D2 = 3.2 TRECE** pe `cand-739c` (reluat de la pasul 1500, aceiași biți la 2000 și
+  8000). **1.7 rulează** de la 17:03, pe `cand-739c`, până la ~22:30: nu cere nimic de la noi. Rândul lui, neschimbat:
   `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 72819 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
+- 2026-12-17 12:35 RO — **P6-525** (`9ed5bee`, reluarea compară semnătura punctului), **P6-TUF-104** + **P6-526**, **P6-519 pasul 2**, **P6-527**, `os-752` = GATA DE TEST. Detalii: jurnal.
 - 2026-12-17 10:35 RO — unită **P6-TUF-103** + **P6-524** (`29695d5`). Detalii: jurnal.
 - 2026-12-17 08:35 RO — unită **P6-TUF-102** + **P6-520**; **P6-521**, **P6-522** (`7edb295` = **`cand-739c`**, bun pe TUF: 384 MiB sub 4 GiB păstrați pentru plăci; jurnalul
   plăcii nu mai crește). 1.7: DA de la noi, **numai pe `cand-739c`**; listele D și 1.7 în starea din hub. **P6-519 pasul 1** gata. **C-202** (P6-523): planul scris, codul așteaptă
@@ -61,9 +62,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI 756 și rularea de noapte (roșu → întâi ele); (2) rezultatele D2 și 1.7, dacă au rulat; (3) Release-ul de noapte →
-  GATA DE TEST; (4) C-202 după răspunsul centrului; (5) **P6-519 pasul 3** (oprirea fazei după `bucati_secunde`, apoi pasul 4: semnătura și trecerea la
-  simboluri). Pe placă faza rămâne refuzată: 4 programe noi cer „da”. Scenariile ei: `kronos-gpu-antrenare-513-bucati` și `-bucati-fereastra`.
+  **Sesiunea următoare:** (1) CI pe ultimul commit de cod și rularea de noapte (roșu → întâi ele); (2) rezultatul lui 1.7; (3) Release-ul de noapte →
+  GATA DE TEST; (4) C-202 după răspunsul centrului; (5) **P6-519 pasul 4** (trecerea la simboluri din punctul fazei pe bucăți: semnătura și pornirea). Pe placă faza
+  rămâne refuzată: 4 programe noi cer „da”. Scenariile ei: `kronos-gpu-antrenare-513-bucati`, `-bucati-fereastra`, `-bucati-capat` (30–70 min fiecare).
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
   C-198 **4.6 gata** (P6-475;
   „gata când” = folosit de Adrian). Din „Pe sesiuni” e liber doar 1.9 (P6-519): 4.5 cere 3.5, 3.5 cere ca centrul să
@@ -83,11 +84,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   **P6-432 b** în cod (11 dec); rămân textele pe stick (Kronos) și cheile `kronos.*` pentru drumul înapoi în Windows.
   Proba `paznic proba-nucleu` o pornește centrul pe **`os-665`** (GATA DE TEST din 11 dec 13:10).
 - **C-189 (prioritatea a doua):** proba `telecomanda 30` o pornește centrul (cheia e pe stick); nu e cod de scris.
-- Proba pe placă a celor 3 rânduri de mai sus: `CERERE DE PROBĂ` în hub (o pornește doar centrul, după candidatul verde al
-  commit-ului P6-410). Predicția: martorul pașii 1–10 = os-630/631 bit cu bit (pierderea pasul 1 1,019073 pe 8 biți, P6-431);
-  ~70 ms pe pas pe placă → 1 000 de pași ≈ 70–90 s + ~10 × 1–3 s pentru copiile gradientului; F7 ~64 ms pe pas;
-  10 rânduri `norme-grupuri` pe fiecare din primele două rânduri, verificarea față de `res[0]` ≤ 1e-4 (MERGE);
-  verdictele (LL și cauza) le scrie Cyber-GPU cu `f7_long` (predicțiile lor §30.4: cauza Atenție 60 % / AltGrup 25 % / Nimic 15 %).
 - **E10 (P6-413):** e în `os-647` (GATA DE TEST în hub). La primul E10 prins pe placă, în raport: `E10 recunoscut …` și
   `(E10 la prima incercare, reincercat o data: …)`. Abia după o reîncercare reușită poate centrul ridica limita SG-2
   (martor + 2 → martor + 4). Cauza din firmware (cuvintele LOGINIT) rămâne la Cyber-GPU.
@@ -104,9 +100,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Adrian (3.3, P6-461) — aștept „da”:** cheia `/usb/hub/permite-windows-o-data` pe stick + sarcina programată
   `CyberInapoi` în Windows (comanda în `docs/BUCLA_AUTOMATA.md`); apoi centrul pune un rând `windows · <minute>` în coadă
   și urmărește o plecare și o întoarcere. Fără cheie nu se schimbă nimic.
-- **Centrul + Adrian (3.2, P6-459):** proba pe placă a reluării (lista din „Ultima sesiune”, o oprire în mijlocul rândului,
-  apoi pornirea din nou în OS). **Adrian:** „da” pentru ștergerea modelelor vechi = cheia `/usb/hub/permite-rotire`
-  (fără ea `antrenare roteste` doar arată). Reluarea după o pană reală cere ca mașina să pornească iar în OS (BIOS, 3.4).
+- **Adrian (3.2, gata pe placă):** „da” pentru ștergerea modelelor vechi = cheia `/usb/hub/permite-rotire` (fără ea `antrenare roteste` doar arată). Reluarea după
+  o pană reală cere ca mașina să pornească iar în OS (BIOS, 3.4).
 - **Centrul → Cyber-GPU (2.4, P6-458):** proba `--ecran-ab` (~1 min de pași + pornirea) pe candidatul P6-458; rândurile `ecran in antrenare` copiate neschimbate, verdictul E1–E3 = Cyber-GPU (`c198_ecran::judge`).
 - **Centrul:** proba treptei 1 (C191-7, P6-423) pe **`os-654`**: întâi `antrenare copiaza-date`, apoi rândul #513 de 4 000
   de pași (sus). Apoi, fiecare doar după cea dinainte curată, tot pe `os-654`: treapta 2 (P6-425, ~35 min), treapta 3

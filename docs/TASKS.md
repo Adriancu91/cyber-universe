@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-528**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-530**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -22,11 +22,15 @@ Reguli:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
 - [~] **P6-523** (C-202, prioritar în etapa 3) puntea Claude ↔ OS, conector MCP propriu: **planul e scris**, `docs/plans/P6-523.md`; codul **așteaptă** citirea de către
   centru și răspunsurile din §7.
-- [~] **P6-519** (C-198 pasul 1.9, partea OS) faza „pe bucăți” în rularea #513: **pașii 1 și 2 din 5 gata** (datele; planul, pe predarea Cyber-GPU `e475dbb`: două
-  locuri de lot, lotul prin RAM, capul pe `xent_ko16`; `gpu bucati513-sim`, doar în build-ul de test). **Pasul 3** e liber: oprirea fazei după ceas. Pe placă refuzat: cere „da” (4 programe noi).
+- [~] **P6-519** (C-198 pasul 1.9, partea OS) faza „pe bucăți” în rularea #513: **pașii 1–3 din 5 gata** (datele; planul, pe predarea Cyber-GPU `e475dbb`: două
+  locuri de lot, lotul prin RAM, capul pe `xent_ko16`; `gpu bucati513-sim`, doar în build-ul de test). Pasul 3: faza se oprește singură la durata din rețetă. **Pasul 4** e liber: trecerea la simboluri din punctul fazei. Pe placă refuzat: cere „da” (4 programe noi).
   Plan: `docs/plans/P6-519.md`.
+- [x] **P6-TUF-105 unită, P6-528** (cererea laborator-tuf 17 dec 16:30; PLAN-OS 5.6) e-mailul: mai multe conturi. La verificare, șapte defecte reparate, între care:
+  parola unui cont în plus era citibilă de orice program; un cont scris greșit bloca Ctrl+K; vestea aduna scrisorile altor conturi, iar clicul pe ea deschidea alt
+  cont. QEMU 15 / 15. Neprobat pe un cont adevărat. Plan: `docs/plans/P6-528.md`.
+- [x] **P6-529** (C-199) a optsprezecea predare Navigator: `pagina/` = hub `b32e7415a`, motorul neschimbat. Plan: `docs/plans/P6-529.md`.
 - [x] **P6-525** (cererea centrului 17 dec 11:28, C-198 3.2) reluarea după pană nu mai ia punctul altui rând: compară semnătura. QEMU 4 / 4, cu scenariul nou
-  `auto-reluare-alt`. Pe placă: proba D2. Plan: `docs/plans/P6-525.md`.
+  `auto-reluare-alt`. **Pe placă: D2 TRECE** (17 dec 17:02, `cand-739c`). Plan: `docs/plans/P6-525.md`.
 - [x] **P6-TUF-104 unită, P6-526** (cererea laborator-tuf 17 dec 11:38; PLAN-OS 5.6) e-mailul: răspunsul către toți și redirecționarea. La verificare: un nume ascuns în
   scrisoare putea schimba destinatarul; reparat. QEMU 7 / 7. Neprobat pe un cont adevărat. Plan: `docs/plans/P6-526.md`.
 - [x] **P6-527** (C-199) a șaptesprezecea predare Navigator: `js/` + `pagina/` = hub `c00feb815`. Plan: `docs/plans/P6-527.md`.

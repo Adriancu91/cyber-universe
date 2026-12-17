@@ -14319,6 +14319,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     "{}: kronos --gpu: {}: rata dupa ceasul retetei Kronos (--rata-kronos, P6-435, C-197 nota 08:20): {} ({}): varf {:e}, incalzire {} s, racire {} s, buget {} s; rata fiecarui pas = ClockLr::at(secundele de la pasul 1, bugetul), aritmetica lui Kronos (rata_dupa_ceas); in locul ratei constante {:e}; restul retetei (startul, ferestrele, lotul, faza pe bucati) NU e inca al lui Kronos (P6-435 b-e)",
                     p, tag, c.name, c.source, c.lr.peak, c.lr.warmup_s, c.lr.cooldown_s, c.budget_s, lr
                 ));
+                // P6-519 step 3: a patch run on the recipe's clock ends where the recipe's patch phase ends.
+                if patch_k > 0 {
+                    if !(c.patch_s > 0.0) || c.patch_k != patch_k as u64 {
+                        lines.push(format!(
+                            "{}: kronos --gpu: {}: faza pe bucati (P6-519 pasul 3) REFUZATA: reteta are K = {} si {} s pe bucati, rularea K = {}; nimic trimis",
+                            p, tag, c.patch_k, c.patch_s, patch_k
+                        ));
+                        return Ok(false);
+                    }
+                    lines.push(format!(
+                        "{}: kronos --gpu: {}: faza pe bucati (P6-519 pasul 3): tine cat reteta: {} s din {} s; ultimul pas pe bucati e cel inceput inainte de {} s",
+                        p, tag, c.patch_s, c.budget_s, c.patch_s
+                    ));
+                }
                 Some(c)
             }
             Err(e) => {
@@ -17156,7 +17170,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             Some(_) if budget_sim > 0 => done >= budget_sim,
             Some(c) => {
                 let now = run_secs();
-                now >= c.budget_s || now.is_nan()
+                now >= c.end_s(patch_k > 0) || now.is_nan()
             }
             None => false,
         }
@@ -18608,7 +18622,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 let at_budget = budget_last.get() == Some(step as usize) && !urgent_stop.get();
                 // P6-471 (C-201 p.1 c): the end of a run that counts (finished, stopped at the budget, or stopped safely
                 // from the hub / by `ore-max`) also writes its model, next to the checkpoint, before the checkpoint.
-                if !probe && step as usize == last_step() && bad_n == 0 {
+                // P6-519 step 3: not at the end of the patch phase: the run goes on from this checkpoint (w, m and v), and a
+                // model next to it would let another run write over it (`ckpt_513_guard`).
+                if !probe && step as usize == last_step() && bad_n == 0 && !(patch_k > 0 && at_budget) {
                     let mut mrows = Vec::new();
                     let m0 = crate::time::since_boot_us().unwrap_or(0);
                     let got = crate::shell::antrenare_model513::write_model("model", ckpt_dir, step as usize, &ckpt_sig, &w, &mut mrows);
@@ -18622,7 +18638,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     }
                     ckpt_rows.push(row);
                 }
-                let ck = ckpt_513_checkpoint(&ckpt_sig, step as usize, bsz, tl, w, m, v, &losses, &norms, run_secs(), at_budget);
+                let ck = ckpt_513_checkpoint(&ckpt_sig, step as usize, bsz, tl, w, m, v, &losses, &norms, run_secs(), at_budget.then_some(if patch_k > 0 { CKPT_513_AT_PHASE_END } else { CKPT_513_AT_BUDGET }));
                 let saved = crate::shell::punct_control::save_with(ckpt_path, &ck, crate::fs::bucati::CHUNK_MAX);
                 drop(ck);
                 let c_k2 = crate::time::since_boot_us().unwrap_or(0);
@@ -18870,7 +18886,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
         // P6-435 f: the stop at the recipe's budget (or why the clock did not reach it).
         if let Some(c) = lr_clock.as_ref().filter(|_| !urgent_stop.get()) {
-            lines.push(budget_513_line(p, tag, budget_last.get(), steps, c.budget_s, run_secs(), budget_sim));
+            if patch_k > 0 {
+                let next = budget_last.get().and_then(|b| data.first_window(b));
+                lines.push(phase_513_line(p, tag, budget_last.get(), steps, c.patch_s, run_secs(), budget_sim, next));
+            } else {
+                lines.push(budget_513_line(p, tag, budget_last.get(), steps, c.budget_s, run_secs(), budget_sim));
+            }
         }
         // P6-435: the rates the recipe's clock gave (first, highest, last step of this start) and the clock at the end.
         if let Some(c) = lr_clock.as_ref() {
@@ -19926,7 +19947,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         format!(
             "; rularea lunga (--pasi-513 {}, P6-431): {} / {} pasi{}, toate pierderile si normele numere: {}; pierderea medie pe ferestre de {}: prima {:.4}, ultima {:.4}",
             steps, losses.len(), steps_run,
-            if urgent_stop.get() { format!(" (oprita de urgenta din hub dupa pasul {} din {}, C-200)", steps_run, steps) } else if budget_last.get().is_some() { format!(" (oprita la bugetul retetei dupa pasul {} din {}, P6-435 f)", steps_run, steps) } else { String::new() },
+            if urgent_stop.get() { format!(" (oprita de urgenta din hub dupa pasul {} din {}, C-200)", steps_run, steps) } else if budget_last.get().is_some() && patch_k > 0 { format!(" (faza pe bucati incheiata dupa pasul {} din {}, P6-519)", steps_run, steps) } else if budget_last.get().is_some() { format!(" (oprita la bugetul retetei dupa pasul {} din {}, P6-435 f)", steps_run, steps) } else { String::new() },
             if long_513_whole(&losses, &norms, steps_run) { "DA" } else { "NU" }, w,
             mean_f32(&losses[..w.min(losses.len())]), mean_f32(&losses[tail.min(losses.len())..])
         )
@@ -20299,10 +20320,32 @@ fn budget_513_line(p: &str, tag: &str, last: Option<usize>, steps: usize, budget
     }
 }
 
+/// P6-519 step 3: the line of the end of the patch phase: after which step, the clock against the recipe's
+/// `bucati_secunde`, and the window the token phase starts with (`next` = its index in the list and where it starts: the
+/// index goes on past the change of phase, FAZA_PE_BUCATI_OS.md §2); or that the rows' steps ended before the phase did.
+#[allow(clippy::too_many_arguments)]
+fn phase_513_line(p: &str, tag: &str, last: Option<usize>, steps: usize, patch_s: f64, now_s: f64, sim_step: usize, next: Option<(usize, u64)>) -> String {
+    let clock = if sim_step > 0 { format!("SIMULARE: ceasul socotit la capatul fazei dupa pasul {}", sim_step) } else { format!("ceasul {:.1} s, faza {} s", now_s, patch_s) };
+    match last {
+        Some(b) => format!(
+            "{}: kronos --gpu: {}: capatul fazei pe bucati (P6-519 pasul 3): ultimul pas pe bucati {} din cei {} ceruti ({}); primul pas pe simboluri {}, {}",
+            p, tag, b, steps, clock, b + 1,
+            next.map_or(String::from("dupa ultima fereastra a listei"), |(i, s)| format!("prima lui fereastra = inceput[{}] = {}", i, s))
+        ),
+        None => format!(
+            "{}: kronos --gpu: {}: capatul fazei pe bucati (P6-519 pasul 3): NEATINS: toti cei {} pasi ceruti au rulat pe bucati ({}); randul cere mai multi pasi",
+            p, tag, steps, clock
+        ),
+    }
+}
+
 /// P6-435: the learning rate after a Kronos recipe's clock (`ClockLr`, the recipe's budget) and where it came from.
 struct LrClock513 {
     lr: gpu_compute::run_loop::ClockLr,
     budget_s: f64,
+    /// P6-519 step 3: the patch phase of the recipe: its seconds from the start (0 = none) and its K.
+    patch_s: f64,
+    patch_k: u64,
     name: String,
     source: &'static str,
 }
@@ -20311,6 +20354,12 @@ impl LrClock513 {
     /// The rate of a step that starts `secs` seconds after step 1 started (Kronos's `rata_dupa_ceas`, same bits).
     fn at(&self, secs: f64) -> f64 {
         self.lr.at(secs, self.budget_s)
+    }
+
+    /// P6-519 step 3: the clock at which this run starts no new step: the end of the patch phase for a patch run
+    /// (Kronos: a step is on patches if it starts while `now < bucati_secunde`, at most the budget), else the budget.
+    fn end_s(&self, patches: bool) -> f64 {
+        if patches { self.patch_s } else { self.budget_s }
     }
 }
 
@@ -20330,7 +20379,7 @@ fn lr_clock_513(board: bool) -> Result<LrClock513, String> {
     if !(c.lr.peak > 0.0 && c.lr.peak.is_finite() && c.budget_s > 0.0) {
         return Err(format!("reteta.json: rata {} / bugetul {} s nu sunt bune", c.lr.peak, c.budget_s));
     }
-    Ok(LrClock513 { lr: c.lr, budget_s: c.budget_s, name: format!("reteta {}", a.reteta), source })
+    Ok(LrClock513 { lr: c.lr, budget_s: c.budget_s, patch_s: c.patch_s, patch_k: a.k_bucata(), name: format!("reteta {}", a.reteta), source })
 }
 
 /// P6-484: where a run of `steps` steps on the board keeps its checkpoint: the rule the run itself uses (P6-471), for the
@@ -20469,10 +20518,12 @@ fn ckpt_513_signature(a: &gpu_compute::train::Arch, steps: usize, bsz: usize, tl
 
 /// P6-435 f: the `oprit` value of the last checkpoint of a run stopped at the recipe's budget.
 const CKPT_513_AT_BUDGET: &str = "buget";
+/// P6-519 step 3: the same for the last checkpoint of the patch phase.
+pub const CKPT_513_AT_PHASE_END: &str = "faza pe bucati incheiata";
 
 /// P6-426: the checkpoint after `done` steps (meta first, so `punct_control::head` reads it without the GiB behind).
 #[allow(clippy::too_many_arguments)]
-fn ckpt_513_checkpoint(sig: &str, done: usize, bsz: usize, tl: usize, w: Vec<f32>, m: Vec<f32>, v: Vec<f32>, losses: &[f32], norms: &[f32], secs: f64, at_budget: bool) -> crate::shell::punct_control::Checkpoint {
+fn ckpt_513_checkpoint(sig: &str, done: usize, bsz: usize, tl: usize, w: Vec<f32>, m: Vec<f32>, v: Vec<f32>, losses: &[f32], norms: &[f32], secs: f64, ended: Option<&str>) -> crate::shell::punct_control::Checkpoint {
     let kv = |k: &str, v: String| (String::from(k), v);
     let mut meta = alloc::vec![
         // P6-435: the run's clock at the checkpoint (seconds since step 1; f64 bits, so a resumed run continues on
@@ -20487,8 +20538,9 @@ fn ckpt_513_checkpoint(sig: &str, done: usize, bsz: usize, tl: usize, w: Vec<f32
         kv("pierdere_ultima", losses.last().map_or(String::from("-"), |l| format!("{:.6}", l))),
     ];
     // P6-435 f: the last checkpoint of a run the recipe's clock stopped: a finished run, not one to continue.
-    if at_budget {
-        meta.push(kv("oprit", String::from(CKPT_513_AT_BUDGET)));
+    // P6-519 step 3: or of its patch phase (the run itself goes on in tokens, step 4 of the plan).
+    if let Some(why) = ended {
+        meta.push(kv("oprit", String::from(why)));
     }
     crate::shell::punct_control::Checkpoint {
         meta,
@@ -20520,6 +20572,9 @@ fn ckpt_513_find(path: &str, sig: &str, steps: usize, n_params: usize) -> Result
     // P6-435 f: a run stopped at the recipe's budget is finished too.
     if h.get("oprit") == Some(CKPT_513_AT_BUDGET) {
         return Err(format!("punctul de pe disc e al unei rulari terminate: oprita la buget dupa pasul {} (P6-435 f); il rescriu", done));
+    }
+    if h.get("oprit") == Some(CKPT_513_AT_PHASE_END) {
+        return Err(format!("punctul de pe disc e al fazei pe bucati incheiate dupa pasul {} (P6-519 pasul 3): nu mai are pasi pe bucati de facut", done));
     }
     let mut c = pc::load(path).map_err(|e| format!("punctul de pe disc nu se poate citi: {}", e))?;
     let mut take = |name: &str, n: usize| -> Result<Vec<f32>, String> {

@@ -111,7 +111,7 @@ pub fn decide(report: &str, commands: &[String], max: usize, point: Option<Point
         None => return Err(format!("randul a fost taiat inainte de primul pas: punctul de pe disc (pasul {}; {}) nu e scris de el", p.step, p.sig)),
     }
     if p.at_budget {
-        return Err(format!("punctul de pe disc e al unei rulari terminate (oprita la buget dupa pasul {})", p.step));
+        return Err(format!("punctul de pe disc e al unei rulari terminate (oprita la buget sau la capatul fazei pe bucati dupa pasul {})", p.step));
     }
     if p.step == 0 || p.step >= steps {
         return Err(format!("punctul de pe disc e la pasul {} din {}: nimic de reluat", p.step, steps));
@@ -129,7 +129,8 @@ pub fn point_on_disk(report: &str) -> Option<Point> {
         sig: String::from(h.get("semnatura").unwrap_or("-")),
         kind_ok: h.get("fel") == Some(crate::drivers::gpu_i14::CKPT_513_KIND),
         step: h.get("pas").and_then(|x| x.parse().ok()).unwrap_or(0),
-        at_budget: h.get("oprit") == Some("buget"),
+        // P6-519 step 3: nor a patch phase that came to its end (its row has no more steps to do).
+        at_budget: matches!(h.get("oprit"), Some("buget" | crate::drivers::gpu_i14::CKPT_513_AT_PHASE_END)),
     })
 }
 

@@ -224,6 +224,14 @@ impl Loturi513 {
         }
     }
 
+    /// P6-519 step 3: the first window of step `step` (0-based) of a patch list: (its index, where it starts).
+    pub fn first_window(&self, step: usize) -> Option<(usize, u64)> {
+        match &self.from {
+            Sursa513::Bucati(w) => w.start_of(step * self.per_step),
+            _ => None,
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.len
     }

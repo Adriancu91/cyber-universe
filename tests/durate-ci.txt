@@ -119,6 +119,7 @@ kronos-gpu-antrenare-513-doua-locuri 649
 kronos-gpu-antrenare-513-dw-lat 745
 kronos-gpu-antrenare-513-ecran-ab 1300
 kronos-gpu-antrenare-513-bucati 4400
+kronos-gpu-antrenare-513-bucati-capat 2700
 kronos-gpu-antrenare-513-bucati-fereastra 4400
 kronos-gpu-antrenare-513-ferestre 3600
 kronos-gpu-antrenare-513-gelu-inainte 713

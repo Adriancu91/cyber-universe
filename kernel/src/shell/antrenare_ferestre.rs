@@ -53,6 +53,13 @@ impl Bucati513 {
         self.pos.len() / self.numar.max(1)
     }
 
+    /// The first window of micro-batch `k` of the run: (its index in the list, the symbol it starts at), the same in both
+    /// phases.
+    pub fn start_of(&self, k: usize) -> Option<(usize, u64)> {
+        let i = k * self.numar;
+        self.pos.get(i).map(|s| (i, *s))
+    }
+
     /// The `k`-th micro-batch of the run (0-based), whatever the step.
     pub fn batch(&self, k: usize) -> Result<Vec<u32>, String> {
         self.micro(k / self.per_step.max(1), k % self.per_step.max(1))
