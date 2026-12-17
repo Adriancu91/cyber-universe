@@ -5878,6 +5878,10 @@ parola = /etc/email.parola\n",
         serial_println!("test: email {} -> {}", args[1..].join(" "), code);
         code
     };
+    // P6-513: only `email` sees the password's file; another program is told it does not exist.
+    let cat = proc::spawn_path("/bin/cat", &["cat", "/etc/email.parola"]).expect("test: /bin/cat");
+    assert!(proc::wait(cat) != 0, "test email: alt program citeste parola");
+    serial_println!("test: email: parola ascunsa de celelalte programe");
     let png = "/disk/primite/poză factură.png";
     assert!(run(&["email", "cont"]) == 0, "test email: cont");
     assert!(run(&["email", "lista"]) == 0, "test email: lista");

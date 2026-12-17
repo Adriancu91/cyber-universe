@@ -5,19 +5,18 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-17 00:35 RO** — sesiune programată, fără Adrian. Nota Cyber-GPU despre jurnalul gol de la 1.6 (stick-ul s-a oprit în mijlocul unei scrieri):
+  - **P6-510** (`4712194` = `cand-739b`, bun pe TUF): rândurile unei rulări lungi întâi pe `/disk/raport`, apoi pe stick; ce n-a ajuns pe stick se copiază la
+    lista următoare sau înainte de `trimite`. **P6-512** (`eb5eb9d`, după candidat): un lacăt pe fiecare disc; un stick blocat nu mai oprește discul propriu.
+  - **P6-511**: a paisprezecea predare Navigator (hub `ebab16237`), teste proprii 50 + 66; test262 nerulat de noi.
+  - Unite **P6-TUF-97 / P6-TUF-98** (e-mailul în OS) + **P6-513**: parola lui ascunsă de celelalte programe și din rapoarte.
+  - CI 746 (`cc38aab`) VERDE; 747 / 748 anulate de împingerile noastre. CI-ul ultimului push și rularea de noapte (00:41 UTC) verifică tot ce e nou.
+  - Listele E și F: pe `cand-739b` (în hub, cu predicțiile). Rândul al doilea din F:
+    `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 400 --punct-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
 - **2026-12-16 22:35 RO** — sesiune programată, fără Adrian. **P6-509**: roșurile bancului TUF `telecomanda-reporneste` (`e598741`) și `inregistrare` (`bbbfde1`) reparate;
   QEMU 5 / 5 scenarii. Împins cu `[skip ci]`, ca să nu anuleze CI 746 (`cc38aab`, în lucru): îl verifică rularea de noapte și bancul TUF.
-- **2026-12-16 20:35 RO** — sesiune programată, fără Adrian. Cererea centrului după 1.6 (C-201, 20:25: OS-ul s-a oprit după antrenare, înainte de raport):
-  - **P6-506** (`6934539` = `cand-708g`, bun pe TUF): raportul nu mai stă după ecran. Cauza probabilă, **nedovedită**: 5 010 rânduri scrise pe ecran de două ori,
-    pe un nucleu lent (~103 ms un rând la proba 2.4), peste ceasul de 5 minute de la ultimul pas. Nu explică de ce a tăcut și agentul.
-  - **P6-507** (`fb965e5`, `[candidat]`): rândurile rulării pe stick înainte de eliberarea memoriei (`ciclu-auto-<data>-randuri-513.txt`, nota Cyber-GPU).
-  - Raportul 1.6 (hub): ultimul pas la 18:49:29, deci și ceasul listei, și paznicul (~300 s) cad la ~18:54:30: nu deosebesc scrisul lent de un blocaj.
-  - **De confirmat, doar citire:** ultimul `D:\raport\gpu-jurnal-NNN.txt` al rulării 1.6; se copiază pe stick după eliberare și înaintea rândurilor.
-  - Listele E (nota română + K4 din modelul scris) și F (proba reparației + G1; `cand-739a`) sunt în hub, cu predicțiile. Rândul nou din F:
-    `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 400 --punct-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
-  - **`os-739`** (`39bb476`, CI 739 43 / 43) = Release oficial, anunțat `GATA DE TEST`; nu are P6-506 / P6-507. `cand-739a` = `fb965e5`, bun pe TUF.
-  - **P6-508** (`dd5c293`): a treisprezecea predare Navigator (hub `b312797f3`), teste proprii 41 + 63; test262 nerulat de noi.
-  - Unite: **P6-TUF-95** (documentele suitei office în OS) și **P6-TUF-96** (`/bin/diapozitive`, vederea `.pptx`).
+- **2026-12-16 20:35 RO** — **P6-506** (raportul nu mai stă după ecran), **P6-507** (`fb965e5` = `cand-739a`), **P6-508**, **P6-TUF-95 / 96** unite,
+  **`os-739`** (`39bb476`) = Release oficial, fără P6-506 / P6-507. Detalii: jurnal.
 - 2026-12-16 18:35 RO — **P6-TUF-89 pasul 6** unit, **P6-505**, **P6-504** (a douăsprezecea predare Navigator). Detalii: jurnal.
 - 2026-12-16 12:35 RO — după proba 1.6 care n-a pornit: **P6-498** (`d94c6dc` = `cand-708e`, rezerva de RAM la 6 × 4), **P6-499**, **P6-500**, **P6-501**
   (toate nucleele scriu ecranul *write-combining*, `39bb476` = `cand-708f`), **P6-TUF-89 pasul 4**. Detalii: jurnal.
@@ -56,7 +55,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI-ul vârfului lui `main` (roșu → întâi el); (2) rezultatele listelor E și F (hub) și 2.4 (`cand-708f`), dacă au
+  **Sesiunea următoare:** (1) CI-ul vârfului lui `main` (roșu → întâi el); (2) rezultatele listelor E și F (hub, `cand-739b`) și 2.4 (`cand-708f`), dacă au
   rulat; jurnalul plăcii de la 1.6; (3) Release-ul de noapte → GATA DE TEST; (4) o predare nouă; (5) hotărârea lui Adrian pe „paznicul și examenele lungi”.
   Altfel „Nimic nou.”.
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.

@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-513**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-514**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -20,6 +20,9 @@ Reguli:
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
+- [x] **P6-TUF-97 + P6-TUF-98 unite, P6-513** (cererea laborator-tuf 17 dec 00:55; PLAN-OS 5.6, D5) e-mailul în OS: `/bin/email` (IMAP + SMTP cu TLS 1.3) și
+  fereastra lui. La verificare: parola (`/usb/email.parola`) era citibilă de orice program; acum e ascunsă ca celelalte chei. QEMU 10 / 10. Neprobat pe un
+  cont adevărat. Plan: `docs/plans/P6-513.md`.
 - [x] **P6-510** (predarea PRIORITARĂ Cyber-GPU, nota `C-201_jurnalul_gol`) rândurile unei rulări lungi întâi pe discul propriu (`/disk/raport`), apoi pe
   stick; semnele de după și ele; ce n-a ajuns pe stick se copiază la lista următoare sau înainte de `trimite`. QEMU `auto-randuri` (stick-ul refuză
   scrierile, două porniri) + 12. Plan: `docs/plans/P6-510.md`.

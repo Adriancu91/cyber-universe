@@ -36,7 +36,8 @@ pub const R_CREATE: u8 = 4;
 /// FAT). The real ones live on the stick; /disk and /etc are covered too (a copy there, and the QEMU tests).
 /// P6-TUF-60: `agenda.cheie`, the agenda's key, lives only in the vault (never as a plain file).
 /// P6-491: `telecomanda.releu` is no key, but it is the relay's public address, which must not leave the stick.
-pub const SECRET_NAMES: &[&str] = &["claude.key", "github.token", "remote.cheie", "claude.cheie", "agenda.cheie", "telecomanda.cheie", "telecomanda.releu"];
+/// P6-513 (OS check of P6-TUF-97): `email.parola`, the mail account's password (only `email` asks for it).
+pub const SECRET_NAMES: &[&str] = &["claude.key", "github.token", "remote.cheie", "claude.cheie", "agenda.cheie", "telecomanda.cheie", "telecomanda.releu", "email.parola"];
 pub const SECRET_DIRS: &[&str] = &["/usb", "/disk", "/etc"];
 /// P6-113 (C-159 note of 21 Nov 13:00): the live channel's keys. Secret anywhere below the hub folders (at any depth),
 /// and kernel-only: no program may ask for them (the kernel's gate is the only reader).

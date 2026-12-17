@@ -145,6 +145,8 @@ fn config() -> Result<Config, String> {
 }
 
 fn password(c: &Config) -> Result<String, String> {
+    // P6-513: the kernel hides this file from every program that does not ask for it by name.
+    let _ = cyber_user::rights::ask_secret(&c.password_file);
     let p = read_file(&c.password_file, 4096).map_err(|_| format!("nu am gasit parola: {} (un singur rand)", c.password_file))?;
     let p = core::str::from_utf8(&p).map_err(|_| "parola nu e text UTF-8".to_string())?;
     let p = p.lines().next().unwrap_or("").trim_end_matches('\r');
@@ -379,6 +381,7 @@ fn main() -> i64 {
             println!("email: contul din {}", c.file);
             println!("  IMAP {}:{} (dosar {}), SMTP {}:{}", c.imap, c.imap_port, c.folder, c.smtp, c.smtp_port);
             println!("  utilizator {}, adresa mea {}", c.user, if c.me.is_empty() { "-" } else { &c.me });
+            let _ = cyber_user::rights::ask_secret(&c.password_file); // P6-513: hidden otherwise
             let found = cyber_user::stat(&c.password_file) != cyber_user::E_NOT_FOUND;
             println!("  parola: {} ({})", if found { "gasita" } else { "lipseste" }, c.password_file);
             Ok(found)
