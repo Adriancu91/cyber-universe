@@ -16,7 +16,7 @@
 //! the mark "read" (P6-TUF-103: opening a message sets it, Ctrl+U changes it).
 //! Inspiration (ideas only): the three screens of phone mail apps (list, message, compose). No code from them.
 
-use super::{Config, account_names, book_matches, read_book, carried, config_named, cut, forward_subject, forward_text, raw_header, reply_all, reply_one, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, read_message, search, seen_now, send_message, set_seen, short_date, size_text, unread_text, write_new};
+use super::{Config, account_names, book_matches, book_shown, read_book, carried, config_named, cut, forward_subject, forward_text, raw_header, reply_all, reply_one, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, read_message, search, seen_now, send_message, set_seen, short_date, size_text, unread_text, write_new};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -88,11 +88,13 @@ struct Draft {
     /// P6-TUF-106: the chosen row of the address book's list under "Catre", and whether Esc hid the list.
     pick: usize,
     hidden: bool,
+    /// P6-531: an arrow was used in that list since the last letter typed.
+    moved: bool,
 }
 
 impl Draft {
     fn new() -> Draft {
-        Draft { fields: [Vec::new(), Vec::new(), Vec::new()], lines: alloc::vec![Vec::new()], focus: 0, row: 0, col: 0, top: 0, in_reply_to: String::new(), carried: Vec::new(), esc_once: false, pick: 0, hidden: false }
+        Draft { fields: [Vec::new(), Vec::new(), Vec::new()], lines: alloc::vec![Vec::new()], focus: 0, row: 0, col: 0, top: 0, in_reply_to: String::new(), carried: Vec::new(), esc_once: false, pick: 0, hidden: false, moved: false }
     }
 
     fn text(&self) -> String {
@@ -152,6 +154,9 @@ struct App {
 
 /// P6-TUF-106: the most people of the address book shown under "Catre".
 const BOOK_ROWS: usize = 5;
+/// Where that list is drawn: right under the "Catre" field.
+const BOOK_Y: usize = TOP + 10 + FIELD_H - 4;
+const BOOK_ROW_H: usize = LINE_H + 4;
 
 /// Where the address being typed starts: after the last comma outside quotes and `<>` (as `mail::address_list` splits).
 fn last_item(f: &[char]) -> usize {
@@ -573,20 +578,29 @@ impl App {
         let start = last_item(&d.fields[0]);
         let typed: String = d.fields[0][start..].iter().collect();
         let before: String = d.fields[0][..start].iter().collect();
-        let taken: Vec<String> = mail::address_list(&before).iter().filter_map(|i| mail::addr_spec(i)).collect();
+        let mut taken: Vec<String> = mail::address_list(&before).iter().filter_map(|i| mail::addr_spec(i)).collect();
+        taken.extend(mail::addr_spec(&typed)); // P6-531: already written whole, nothing to propose
         book_matches(&self.book, &typed, &taken, BOOK_ROWS)
+    }
+
+    /// P6-531: the row Tab / Enter would take. None when the address typed is already a whole one (`ana@firma.ro` while the
+    /// book has `ana@firma.ro.com`): Tab then goes to the next field, as it always did; an arrow still chooses.
+    fn chosen(&self, found: usize) -> Option<usize> {
+        let d = &self.draft;
+        let typed: String = d.fields[0][last_item(&d.fields[0])..].iter().collect();
+        if found == 0 || (!d.moved && mail::addr_spec(&typed).is_some()) { None } else { Some(d.pick.min(found - 1)) }
     }
 
     /// The chosen person takes the place of what was typed; ", " after it, for the next one.
     fn take_suggestion(&mut self, entry: &str) {
         let f = &mut self.draft.fields[0];
         f.truncate(last_item(f));
-        if !f.is_empty() {
+        if f.last().is_some_and(|&c| c != ' ') {
             f.push(' ');
         }
         f.extend(entry.chars());
         f.extend(", ".chars());
-        self.draft.pick = 0;
+        (self.draft.pick, self.draft.moved) = (0, false);
         self.say(format!("din agenda: {}", entry), false);
     }
 
@@ -790,13 +804,14 @@ impl App {
             View::Write => {
                 let found = self.suggestions();
                 if !found.is_empty() {
+                    let chosen = self.chosen(found.len());
                     let d = &mut self.draft;
-                    let pick = d.pick.min(found.len() - 1);
-                    match k {
-                        '\u{1b}' => d.hidden = true,
-                        KEY_DOWN => d.pick = (pick + 1).min(found.len() - 1),
-                        KEY_UP => d.pick = pick.saturating_sub(1),
-                        '\t' | '\n' => self.take_suggestion(&found[pick]),
+                    match (k, chosen) {
+                        ('\u{1b}', _) => d.hidden = true,
+                        (KEY_DOWN | KEY_UP, None) => (d.pick, d.moved) = (0, true),
+                        (KEY_DOWN, Some(p)) => (d.pick, d.moved) = ((p + 1).min(found.len() - 1), true),
+                        (KEY_UP, Some(p)) => (d.pick, d.moved) = (p.saturating_sub(1), true),
+                        ('\t' | '\n', Some(p)) => self.take_suggestion(&found[p]),
                         _ => {
                             self.draft.esc_once = false;
                             self.edit(k);
@@ -828,11 +843,11 @@ impl App {
                 KEY_UP if d.focus > 0 => d.focus -= 1,
                 '\u{8}' => {
                     f.pop();
-                    (d.pick, d.hidden) = (0, false);
+                    (d.pick, d.hidden, d.moved) = (0, false, false);
                 }
                 c if !c.is_control() && !('\u{F700}'..='\u{F8FF}').contains(&c) && f.len() < 1000 => {
                     f.push(c);
-                    (d.pick, d.hidden) = (0, false);
+                    (d.pick, d.hidden, d.moved) = (0, false, false);
                 }
                 _ => {}
             }
@@ -904,6 +919,13 @@ impl App {
     }
 
     /// Returns false when the window should close.
+    /// The row of the address book's list at this point.
+    fn book_row(&self, x: usize, y: usize) -> Option<usize> {
+        let n = self.suggestions().len();
+        let inside = (LABEL_W..W - 12).contains(&x) && (BOOK_Y..BOOK_Y + n * BOOK_ROW_H + 4).contains(&y);
+        (n > 0 && inside).then(|| (y.saturating_sub(BOOK_Y + 2) / BOOK_ROW_H).min(n - 1))
+    }
+
     fn click(&mut self, x: usize, y: usize) -> bool {
         if y < TOP {
             if let Some(&(_, _, _, k)) = self.button_xs().iter().find(|(bx, w, _, _)| (*bx..bx + w).contains(&x)) {
@@ -924,6 +946,12 @@ impl App {
                 if i < self.list.len() {
                     self.sel = i;
                     self.open_selected();
+                }
+            }
+            // P6-531: the address book's list lies over the fields and the text; a click there is for it.
+            View::Write if self.book_row(x, y).is_some() => {
+                if let Some(e) = self.book_row(x, y).and_then(|i| self.suggestions().get(i).cloned()) {
+                    self.take_suggestion(&e);
                 }
             }
             View::Write if y < ED_Y => {
@@ -1096,6 +1124,7 @@ impl App {
 
     fn draw_write(&mut self) {
         let found = self.suggestions();
+        let chosen = self.chosen(found.len());
         let d = &mut self.draft;
         if d.row < d.top {
             d.top = d.row;
@@ -1142,17 +1171,15 @@ impl App {
         }
         // P6-TUF-106: the address book's people under "Catre", over the fields below it.
         if !found.is_empty() {
-            let (x, y, w) = (LABEL_W, TOP + 10 + FIELD_H - 4, W - LABEL_W - 12);
-            let rh = LINE_H + 4;
-            let pick = d.pick.min(found.len() - 1);
+            let (x, y, w, rh) = (LABEL_W, BOOK_Y, W - LABEL_W - 12, BOOK_ROW_H);
             c.fill(x, y, w, found.len() * rh + 4, FOCUS);
             c.fill(x + 2, y + 2, w - 4, found.len() * rh, FIELD_BG);
             for (i, e) in found.iter().enumerate() {
                 let ry = y + 2 + i * rh;
-                if i == pick {
+                if chosen == Some(i) {
                     c.fill(x + 2, ry, w - 4, rh, SEL);
                 }
-                c.text(x + 8, ry + 4, &cut(e, (w - 16) / CHAR_W), TEXT, 2);
+                c.text(x + 8, ry + 4, &book_shown(e, (w - 16) / CHAR_W), TEXT, 2);
             }
         }
     }

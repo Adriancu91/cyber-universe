@@ -478,22 +478,44 @@ fn send_message(c: &Config, to: &str, subject: &str, text: &str, atts: &[(String
 pub const BOOK_FILE: &str = "email/adrese.txt";
 const BOOK_MAX: usize = 500;
 
+/// The book; empty when it cannot be read (to show or to choose from; `remember` must not write over such a book).
 fn read_book() -> Vec<String> {
-    let t = read_file(&at_root(BOOK_FILE), 256 * 1024).unwrap_or_default();
-    String::from_utf8_lossy(&t).lines().map(|l| l.trim()).filter(|l| mail::addr_spec(l).is_some()).map(|l| l.to_string()).collect()
+    load_book().unwrap_or_default()
 }
 
-/// One item of a "Catre" field as the book keeps it: as written, when it reads back as exactly this one address; else bare.
+/// P6-531: the book, empty only when there is none. A file that is there but cannot be read is an error, so that one bad
+/// read of the stick does not end with the whole book replaced by the last letter's addresses.
+fn load_book() -> Result<Vec<String>, String> {
+    let path = at_root(BOOK_FILE);
+    // `replace_file` was cut between removing the old file and renaming the new one: the new one is whole.
+    let new = format!("{}.nou", path);
+    let path = if cyber_user::stat(&path) == cyber_user::E_NOT_FOUND { new } else { path };
+    if cyber_user::stat(&path) == cyber_user::E_NOT_FOUND {
+        return Ok(Vec::new());
+    }
+    let t = read_file(&path, 1 << 20)?;
+    // A line edited by hand may hold several addresses.
+    let mut book: Vec<String> = Vec::new();
+    for item in String::from_utf8_lossy(&t).lines().flat_map(mail::address_list) {
+        if let Some(bare) = mail::addr_spec(&item) {
+            book.push(book_entry(&item, &bare));
+        }
+    }
+    Ok(book)
+}
+
+/// One item of a "Catre" field as the book keeps it: as written, when it reads back as exactly this one address, also with
+/// another one after it (P6-531: after a name with one quote only, the next address would vanish inside the quotes); else bare.
 fn book_entry(item: &str, bare: &str) -> String {
     let item = item.trim();
-    let one = mail::address_list(item);
-    if one.len() == 1 && !item.chars().any(|c| c.is_control()) && item.chars().count() <= 200 { item.to_string() } else { bare.to_string() }
+    let two = mail::address_list(&format!("{}, x@y.ro", item));
+    if two.len() == 2 && two[0] == item && !item.chars().any(|c| c.is_control()) && item.chars().count() <= 200 { item.to_string() } else { bare.to_string() }
 }
 
 /// Puts these at the top of the book, in this order; my own address is left out. A known address keeps the name it had
 /// when it now comes bare, and takes the new one when it comes with a name. Returns how many were not there before.
 fn remember(me: &str, items: &[String]) -> Result<usize, String> {
-    let mut book = read_book();
+    let mut book = load_book()?;
     let before = book.clone();
     let mut added = 0;
     for item in items.iter().rev() {
@@ -558,6 +580,17 @@ fn book_matches(book: &[String], typed: &str, taken: &[String], max: usize) -> V
         .collect()
 }
 
+/// P6-531: an entry in `n` columns: the name is cut, never the address (a long name must not hide who gets the letter).
+fn book_shown(e: &str, n: usize) -> String {
+    match mail::addr_spec(e) {
+        Some(bare) if e.chars().count() > n && bare.len() + 6 <= n => {
+            let name = e.rfind('<').map_or("", |p| e[..p].trim());
+            format!("{} <{}>", cut(name, n - bare.len() - 3), bare)
+        }
+        _ => cut(e, n),
+    }
+}
+
 /// `email adrese [text]` and `email adrese adauga <adresa...>`.
 fn book_command(args: &[&str]) -> Result<bool, String> {
     if args.first() == Some(&"adauga") {
@@ -574,7 +607,7 @@ fn book_command(args: &[&str]) -> Result<bool, String> {
         println!("email: agenda: {} adrese noi, {} cunoscute ({})", n, items.len() - n, at_root(BOOK_FILE));
         return Ok(true);
     }
-    let book = read_book();
+    let book = load_book()?;
     if book.is_empty() {
         println!("email: agenda e goala ({}); se umple singura cu cei carora le scrii", at_root(BOOK_FILE));
         return Ok(true);

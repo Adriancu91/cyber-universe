@@ -37,7 +37,8 @@ In scrisoarea deschisa: Ctrl+R raspunde celui care a scris, Ctrl+A raspunde tutu
 Ctrl+G o redirectioneaza (scrii destinatarul; atasamentele ei merg si ele, plus ce mai adaugi).
 Agenda de adrese: fiecare om caruia ii scrii intra singur in agenda (in email/adrese.txt, pe stick). Cand scrii la
 "Catre" primele litere ale numelui sau ale adresei, apare lista celor potriviti: Jos / Sus alegi, Tab sau Enter il
-pune, Esc ascunde lista. Diacriticele nu conteaza ("s" gaseste si "Stefan" scris cu S-virgula).
+pune (sau un clic pe el), Esc ascunde lista. O adresa scrisa intreaga ramane cum ai scris-o. Diacriticele nu
+conteaza ("s" gaseste si "Stefan" scris cu S-virgula).
 Contul se scrie pe stick, in /usb/email.conf, cate un rand "nume = valoare":
   imap = imap.gmail.com         smtp = smtp.gmail.com
   utilizator = eu@gmail.com     nume = Numele Meu

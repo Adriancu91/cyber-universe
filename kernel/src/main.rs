@@ -6629,6 +6629,25 @@ nume = Proba Cyber\nadresa = 10.0.2.2\nparola = /etc/email.parola\n",
     assert!(run(&["email", "adrese"]) == 0, "test email-agenda: lista");
     assert!(run(&["email", "adrese", "taran"]) == 0, "test email-agenda: cautare fara diacritice");
     assert!(run(&["email", "adrese", "zzz"]) == 1, "test email-agenda: nimic gasit");
+    // P6-531: a name with one quote only would swallow the next address: kept bare.
+    assert!(run(&["email", "adrese", "adauga", "\"Radu <radu@exemplu.ro>"]) == 0, "test email-agenda: ghilimele");
+    assert!(book().starts_with("radu@exemplu.ro\n"), "test email-agenda: ghilimele: {}", book());
+    // A book that cannot be read is not written over.
+    let good = book();
+    let file = "/disk/email/adrese.txt";
+    let big = good.repeat((1 << 20) / good.len() + 2);
+    put(file, big.as_bytes());
+    assert!(run(&["email", "adrese", "adauga", "nou@exemplu.ro"]) == 1, "test email-agenda: agenda necitita");
+    assert!(book() == big, "test email-agenda: agenda necitita a fost rescrisa");
+    // The power went between removing the old file and renaming the new one; two addresses on a line edited by hand.
+    fs::remove(file).expect("test email-agenda: sters");
+    put("/disk/email/adrese.txt.nou", (good + "Vlad <vlad@exemplu.ro>, Dan <dan@exemplu.roma>\n").as_bytes());
+    assert!(run(&["email", "adrese", "adauga", "Radu <radu@exemplu.ro>"]) == 0, "test email-agenda: dupa pana");
+    assert!(
+        book().starts_with("Radu <radu@exemplu.ro>\n") && book().ends_with("\nVlad <vlad@exemplu.ro>\nDan <dan@exemplu.roma>\n") && book().lines().count() == 8,
+        "test email-agenda: dupa pana: {}",
+        book()
+    );
     serial_println!("test: email-agenda: terminal OK");
 
     let key = |k: Key, ms: u64| {
@@ -6660,6 +6679,17 @@ nume = Proba Cyber\nadresa = 10.0.2.2\nparola = /etc/email.parola\n",
     typed("i");
     key(Key::Escape, 200); // hides the list: not a give-up
     key(Key::Backspace, 200);
+    // P6-531: a click on the second row of the list (Simona is in the field already: Ștefan, Sorin).
+    typed("s");
+    let (_, (ox, oy)) = ui::top_window().expect("test email-agenda: fereastra");
+    let (cx, cy) = ui::cursor().expect("test email-agenda: cursorul");
+    let (x, y) = (ox + 300, oy + 76 + 26 + 12);
+    input::push_mouse(input::MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+    input::push_mouse(input::MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    input::push_mouse(input::MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    sched::sleep_ms(300);
+    // A whole address that another one in the book begins with: Tab leaves it alone and goes to the subject.
+    typed("dan@exemplu.ro");
     key(Key::Tab, 100);
     typed("Din agenda");
     key(Key::Tab, 100);
@@ -6668,7 +6698,7 @@ nume = Proba Cyber\nadresa = 10.0.2.2\nparola = /etc/email.parola\n",
     key(Key::Ctrl('t'), 6000);
     key(Key::Escape, 500);
     assert!(proc::wait(app) == 0, "test email-agenda: fereastra nu iese cu 0");
-    assert!(book().starts_with("Simona Stan <simona@exemplu.ro>\nAna Pop <ana@exemplu.ro>\n"), "test email-agenda: dupa fereastra: {}", book());
+    assert!(book().starts_with("Simona Stan <simona@exemplu.ro>\nAna Pop <ana@exemplu.ro>\nSorin <sorin@exemplu.ro>\ndan@exemplu.ro\n"), "test email-agenda: dupa fereastra: {}", book());
     serial_println!("test: email-agenda OK");
 }
 

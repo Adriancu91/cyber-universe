@@ -25,6 +25,11 @@ Reguli:
 - [~] **P6-519** (C-198 pasul 1.9, partea OS) faza „pe bucăți” în rularea #513: **pașii 1–3 din 5 gata** (datele; planul, pe predarea Cyber-GPU `e475dbb`: două
   locuri de lot, lotul prin RAM, capul pe `xent_ko16`; `gpu bucati513-sim`, doar în build-ul de test). Pasul 3: faza se oprește singură la durata din rețetă. **Pasul 4** e liber: trecerea la simboluri din punctul fazei. Pe placă refuzat: cere „da” (4 programe noi).
   Plan: `docs/plans/P6-519.md`.
+- [x] **P6-TUF-106 unită, P6-531** (cererea laborator-tuf 17 dec 18:30; PLAN-OS 5.6) e-mailul: agenda de adrese, cu lista celor potriviți la „Catre”. La verificare, șapte
+  defecte reparate, între care: Tab putea înlocui o adresă scrisă întreagă cu alta din agendă; agenda necitită o dată era rescrisă goală. QEMU 10 / 10. Neprobat pe un
+  cont adevărat. Plan: `docs/plans/P6-531.md`.
+- [x] **P6-530** (C-199) a nouăsprezecea predare Navigator: `js/` + `pagina/` = hub `1d7480820`; motorul nu mai curăță memoria prea devreme; test262 rulat și de noi,
+  48 954 / 48 974. Plan: `docs/plans/P6-530.md`.
 - [x] **P6-TUF-105 unită, P6-528** (cererea laborator-tuf 17 dec 16:30; PLAN-OS 5.6) e-mailul: mai multe conturi. La verificare, șapte defecte reparate, între care:
   parola unui cont în plus era citibilă de orice program; un cont scris greșit bloca Ctrl+K; vestea aduna scrisorile altor conturi, iar clicul pe ea deschidea alt
   cont. QEMU 15 / 15. Neprobat pe un cont adevărat. Plan: `docs/plans/P6-528.md`.
