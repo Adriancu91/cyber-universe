@@ -101,6 +101,8 @@ struct Desktop {
     pal: cyber_user::tema::Palette,
     /// P6-TUF-64: a reminder of the scheduled tasks is on the bar (a click hides it).
     reminder: bool,
+    /// P6-TUF-101: the notice of new mail (`email noi` / `email veghe`) is on the bar (a click opens the e-mail).
+    mail: bool,
 }
 
 /// P6-TUF-48: the bar and menu sizes for normal or big text.
@@ -274,8 +276,14 @@ impl Desktop {
         // P6-TUF-64: a reminder of the scheduled tasks, after the crash and refusal notices.
         let mut rem_buf = [0u8; 256];
         let reminder = if line.as_str().is_empty() { reminder(&mut rem_buf) } else { None };
+        // P6-TUF-101: new mail, after a reminder.
+        let mut mail_buf = [0u8; 256];
+        let mail = if line.as_str().is_empty() && reminder.is_none() { mail_notice(&mut mail_buf) } else { None };
         if let Some((text, when)) = reminder {
             line.push("Amintire (").push(when.get(11..).unwrap_or(when)).push("): ").push(text).push(" - clic = ascunde");
+            colour = REMINDER;
+        } else if let Some((text, when)) = mail {
+            line.push("E-mail (").push(when.get(11..).unwrap_or(when)).push("): ").push(text).push(" - clic = deschide");
             colour = REMINDER;
         } else if let (true, Some((running, new))) = (line.as_str().is_empty(), restart) {
             line.push("Repornire necesara: pe stick e ").push(new).push(" (merge ").push(running).push(")");
@@ -285,6 +293,13 @@ impl Desktop {
                 println!("desktop: amintire pe bara: {}", text);
             }
             self.reminder = reminder.is_some();
+        }
+        if mail.is_some() != self.mail {
+            if mail.is_some() {
+                // P6-517: not the text: this line may land in a report that goes to the hub.
+                println!("desktop: e-mail nou pe bara");
+            }
+            self.mail = mail.is_some();
         }
         // P6-TUF-25 step 3: after the crash and the restart notices, a release waiting for Adrian's click.
         let mut ann_buf = [0u8; 512];
@@ -363,6 +378,15 @@ impl Desktop {
             }
             println!("desktop: amintirea ascunsa");
             self.draw_bar();
+        } else if y >= self.bar_y() && x >= l.notice_x - 8 && x < l.notice_x + 600 && self.mail && !self.reminder && self.refusal.is_none() {
+            // The window shows INBOX, which takes the notice away (`email.rs`, seen_now); removed here too, so that it
+            // goes even when the window cannot reach the server.
+            for path in MAIL_NOTICES {
+                let _ = cyber_user::remove(path);
+            }
+            let r = spawn("/bin/email");
+            println!("desktop: vestea e-mailului -> email{}", if r < 0 { " (nu porneste)" } else { "" });
+            self.draw_bar();
         } else if y >= self.bar_y() && x >= l.notice_x - 8 && x < l.notice_x + 600 && self.refusal.is_some() {
             self.refusal = None;
             let r = cyber_user::spawn_with("/bin/settings", "drepturi");
@@ -424,6 +448,25 @@ fn reminder(buf: &mut [u8]) -> Option<(&str, &str)> {
     None
 }
 
+/// P6-TUF-101: where `email noi` / `email veghe` put the notice of new mail (text, date; `user/src/bin/email.rs`).
+const MAIL_NOTICES: [&str; 2] = ["/usb/email/veste.txt", "/disk/email/veste.txt"];
+
+/// The notice of new mail: (text, "AAAA-LL-ZZ HH:MM").
+fn mail_notice(buf: &mut [u8]) -> Option<(&str, &str)> {
+    for path in MAIL_NOTICES {
+        let fd = cyber_user::open(path);
+        if fd < 0 {
+            continue;
+        }
+        let n = cyber_user::read(fd, buf).max(0) as usize;
+        cyber_user::close(fd);
+        let mut lines = core::str::from_utf8(&buf[..n]).ok()?.lines();
+        let text = lines.next().filter(|t| !t.is_empty())?;
+        return Some((text, lines.next().unwrap_or("")));
+    }
+    None
+}
+
 /// Hour and minute of the computer's clock moved by the time zone from the settings (`settings` app).
 fn local_time() -> Option<(u8, u8)> {
     let mut buf = [0u8; 512];
@@ -440,7 +483,7 @@ fn main() -> i64 {
         }
     };
     println!("desktop: pornit ({}x{})", win.width, win.height);
-    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, announced: false, crashes: 0, crashes_seen: 0, power: "", refusals_seen: 0, notified: [[0; 32]; 16], notified_n: 0, refusal: None, look: (false, false), pal: cyber_user::tema::DARK, reminder: false };
+    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, announced: false, crashes: 0, crashes_seen: 0, power: "", refusals_seen: 0, notified: [[0; 32]; 16], notified_n: 0, refusal: None, look: (false, false), pal: cyber_user::tema::DARK, reminder: false, mail: false };
     // P6-TUF-48: the theme of the settings, before the first drawing.
     d.look = cyber_user::tema::current();
     d.pal = cyber_user::tema::palette(d.look.0);
@@ -472,6 +515,14 @@ fn main() -> i64 {
         let r = cyber_user::spawn_with("/bin/seif", "fereastra");
         if r < 0 {
             println!("desktop: nu pot porni fereastra seifului ({})", cyber_user::error_text(r));
+        }
+    }
+    // P6-TUF-101: at a real start, with an e-mail account: the look for new mail (`verifica = N` in the account;
+    // without it `email veghe` ends at once).
+    if cyber_user::args().nth(1) == Some("pornire") && ["/usb/email.conf", "/etc/email.conf"].iter().any(|p| cyber_user::stat(p) != cyber_user::E_NOT_FOUND) {
+        let r = cyber_user::spawn_with("/bin/email", "veghe");
+        if r < 0 {
+            println!("desktop: nu pot porni veghea e-mailului ({})", cyber_user::error_text(r));
         }
     }
     loop {

@@ -12,6 +12,8 @@ P6-TUF-99: LIST "" "*" (INBOX, `Arhivă` as `Arhiv&AQM-` with \Archive and 2 mes
 for the text in the decoded headers and texts, without regard to case.
 APPEND <folder> (\Seen) <literal> (the copy of a sent message, P6-TUF-100): the message gets the same checks as SMTP
 and goes at the end of the folder.
+P6-TUF-101: EXAMINE also says UIDNEXT; SEARCH UID <a>:<b> (the new mail). P6-517: a message sent with "Stearsa" at the
+start of its subject takes a UID but is gone at once, as one deleted from the phone before the next look.
 SMTP checks what a real server would: AUTH PLAIN first, the envelope, then the message itself with Python's email
 parser (Date, From, To, Subject, Message-ID, MIME-Version present, no defects, lines <= 998 octets, CRLF only, the
 attachments decodable). A good message is put at the end of the mailbox, so IMAP shows it next; a bad one gets 554 and
@@ -74,6 +76,8 @@ def mailbox():
 
 
 BOX = mailbox()
+UIDS = list(range(1, len(BOX) + 1))  # of BOX; the other folders: UID = position
+NEXT_UID = [len(BOX) + 1]
 LOCK = threading.Lock()
 
 
@@ -109,6 +113,15 @@ def folder_box(name):
             return list(BOX)
     f = FOLDERS.get(name)
     return None if f is None or "Noselect" in f[0] else f[1]
+
+
+def folder_uids(name):
+    """(the UIDs of the folder's messages, its UIDNEXT)"""
+    if name.upper() == "INBOX":
+        with LOCK:
+            return list(UIDS), NEXT_UID[0]
+    n = len(folder_box(name))
+    return list(range(1, n + 1)), n + 1
 
 
 def searchable(raw):
@@ -221,7 +234,7 @@ def imap(c):
             if box is not None:
                 sel = name
                 n = len(box)
-                c.send(f"* {n} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen)\r\n* OK [UIDVALIDITY 7] ok\r\n")
+                c.send(f"* {n} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen)\r\n* OK [UIDVALIDITY 7] ok\r\n* OK [UIDNEXT {folder_uids(name)[1]}] ok\r\n")
                 c.send(f"{t} OK [{'READ-ONLY' if cmd == 'EXAMINE' else 'READ-WRITE'}] {cmd} gata\r\n")
                 log(f"IMAP {cmd} {name} ({n} scrisori)")
             else:
@@ -264,6 +277,14 @@ def imap(c):
                 c.send(f"{t} OK APPEND gata\r\n")
         elif cmd == "SEARCH" and sel:
             a = imap_args(c, rest)
+            if len(a) == 2 and a[0].upper() == b"UID":
+                # As RFC 3501 6.4.8 / 9: `*` is the largest UID there is, so `n:*` always holds the last message.
+                uids = folder_uids(sel)[0]
+                wanted = seqset(a[1].decode(), max(uids, default=0))
+                found = [i + 1 for i, u in enumerate(uids) if u in wanted]
+                c.send(f"* SEARCH{''.join(' ' + str(i) for i in found)}\r\n{t} OK SEARCH gata\r\n")
+                log(f"IMAP SEARCH UID {a[1].decode()} in {sel}: {found}")
+                continue
             if len(a) == 4 and a[0].upper() == b"CHARSET" and a[1].upper() == b"UTF-8" and a[2].upper() == b"TEXT":
                 text = a[3].decode("utf-8")
             elif len(a) == 2 and a[0].upper() == b"TEXT":
@@ -384,8 +405,12 @@ def smtp(c):
                 log("SMTP scrisoare refuzata: " + err)
                 c.send(f"554 5.6.0 scrisoare gresita: {err}\r\n")
             else:
+                subject = str(email.message_from_bytes(data, policy=email.policy.default)["Subject"])
                 with LOCK:
-                    BOX.append(data)
+                    if not subject.startswith("Stearsa"):
+                        BOX.append(data)
+                        UIDS.append(NEXT_UID[0])
+                    NEXT_UID[0] += 1
                 log(f"SMTP primit de la {mail_from} pentru {','.join(rcpt)} ({len(data)} octeti, sha {hashlib.sha256(data).hexdigest()[:16]})")
                 c.send(f"250 2.0.0 primit ca {len(BOX)}\r\n")
             mail_from, rcpt = None, []

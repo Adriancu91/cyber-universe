@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-517**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-519**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -20,6 +20,11 @@ Reguli:
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
+- [x] **P6-518** CI 750 roșu la `teste-24`: un refuz de moment al GitHub la citirea lui `cyber-gpu`, nu un test picat. Accesul se încearcă acum de 4 ori.
+  Plan: `docs/plans/P6-518.md`.
+- [x] **P6-TUF-101 unită, P6-517** (cererea laborator-tuf 17 dec 06:21; PLAN-OS 5.6) e-mailul: vestea scrisorilor noi pe bara de jos. La verificare, șase
+  defecte reparate, între care: expeditorul și subiectul ajungeau în rapoarte, o scrisoare veche anunțată ca nouă, vestea goală la un subiect lung cu
+  diacritice. QEMU 7 / 7. Neprobat pe un cont adevărat. Plan: `docs/plans/P6-517.md`.
 - [x] **P6-TUF-100 unită, P6-516** (cererea laborator-tuf 17 dec 04:24; PLAN-OS 5.6) e-mailul: copia scrisorii trimise în dosarul „Trimise”. La verificare,
   două defecte reparate: copia nu se făcea dacă serverul spunea ceva înainte de „+”; cu IMAP la Gmail și trimiterea prin alt server, copia nu o făcea
   nimeni. QEMU 5 / 5. Neprobat pe un cont adevărat. Plan: `docs/plans/P6-516.md`.

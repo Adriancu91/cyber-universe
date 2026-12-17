@@ -38,7 +38,11 @@ impl Line {
         self
     }
     pub fn as_str(&self) -> &str {
-        core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
+        // P6-517: `push` may cut a letter with diacritics in two at the end; the rest of the line stays.
+        match core::str::from_utf8(&self.buf[..self.len]) {
+            Ok(s) => s,
+            Err(e) => core::str::from_utf8(&self.buf[..e.valid_up_to()]).unwrap_or(""),
+        }
     }
 }
 

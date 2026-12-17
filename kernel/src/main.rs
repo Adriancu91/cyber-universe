@@ -498,6 +498,8 @@ fn run_tests() -> ! {
     test_email_window(); // P6-TUF-98
     #[cfg(feature = "test-email-dosare")]
     test_email_folders(); // P6-TUF-99
+    #[cfg(feature = "test-email-noi")]
+    test_email_new(); // P6-TUF-101
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
@@ -4592,7 +4594,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6140,6 +6142,98 @@ parola = /etc/email.parola\n",
     serial_println!("test: email-dosare: copia trimiselor OK");
     fs::flush("/disk").expect("test: golirea discului");
     serial_println!("test: email-dosare OK");
+}
+
+/// P6-TUF-101, scenario `email-noi`: the new mail. `email noi` notes INBOX the first time, then says what came (a
+/// message sent to the account itself, which the test server puts in INBOX) and puts the notice on the desktop's
+/// bar; a click on it opens the window, whose list takes the notice away; `email veghe` finds two more by itself, and
+/// `email lista` takes that notice away too.
+#[cfg(feature = "test-email-noi")]
+fn test_email_new() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test email: fisier");
+        fs::write(path, 0, data).expect("test email: scriere");
+    };
+    put(
+        "/etc/email.conf",
+        b"# test: the test mail server (an invented account)\nimap = test.cyber.local\nimap_port = 18453\n\
+smtp = test.cyber.local\nsmtp_port = 18454\nutilizator = proba@cyber.local\nnume = Proba Cyber\nadresa = 10.0.2.2\n\
+parola = /etc/email.parola\n",
+    );
+    put("/etc/email.parola", b"parola-de-proba\n");
+    put("/etc/scrisoare.txt", b"O scrisoare pentru vestea de pe bara.\n");
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/email", args).expect("test: /bin/email");
+        let code = proc::wait(app);
+        serial_println!("test: email {} -> {}", args[1..].join(" "), code);
+        code
+    };
+    let notice = "/disk/email/veste.txt";
+    let to_self = |subject: &str| run(&["email", "trimite", "proba@cyber.local", subject, "/etc/scrisoare.txt"]) == 0;
+    assert!(run(&["email", "noi"]) == 0 && fs::kind(notice).is_err(), "test email-noi: prima verificare");
+    assert!(run(&["email", "noi"]) == 0 && fs::kind(notice).is_err(), "test email-noi: nimic nou");
+    assert!(to_self("Factura de iarna"), "test email-noi: trimite");
+    assert!(run(&["email", "noi"]) == 0, "test email-noi: una noua");
+    let text = fs::read_all(notice).unwrap_or_default();
+    assert!(text.starts_with(b"scrisoare noua de la Proba Cyber: Factura de iarna\n"), "test email-noi: vestea {:?}", core::str::from_utf8(&text));
+    assert!(run(&["email", "noi"]) == 0, "test email-noi: a doua oara nimic");
+    // P6-517: one that came and was deleted elsewhere before the look: UIDNEXT moved, yet nothing is new (a search up to
+    // `*` would give the last old one).
+    assert!(to_self("Stearsa de pe telefon"), "test email-noi: trimite cea stearsa");
+    assert!(run(&["email", "noi"]) == 0 && fs::read_all(notice).unwrap_or_default() == text, "test email-noi: una stearsa nu e noua");
+    // P6-517: the notice counts everything since INBOX was last shown, and a long subject with diacritics fits the bar.
+    assert!(to_self("Ședința de mâine și mâncărurile așteptate în sală, la etajul întâi"), "test email-noi: trimite a doua");
+    assert!(run(&["email", "noi"]) == 0, "test email-noi: a doua scrisoare");
+    let text = fs::read_all(notice).unwrap_or_default();
+    assert!(text.starts_with("2 scrisori noi, ultima de la Proba Cyber: Ședința de mâine și mâncărurile așteptat~\n".as_bytes()) && text.ends_with(b"\n2\n"), "test email-noi: vestea adunata {:?}", core::str::from_utf8(&text));
+    serial_println!("test: email-noi: din terminal OK");
+
+    // The desktop shows the notice; a click on it opens the window, whose INBOX list takes it away.
+    let desk = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: /bin/desktop");
+    sched::sleep_ms(2500);
+    serial_println!("EMAIL-NOI: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    let (_, h) = ui::screen_size().expect("test: fara ecran");
+    let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+    push_mouse(MouseEvent { dx: (450 - cx as isize) as i16, dy: ((h - 16) as isize - cy as isize) as i16, buttons: 0 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    let deadline = arch::x86_64::apic::ticks() + 30 * arch::x86_64::apic::HZ;
+    while fs::kind(notice).is_ok() {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test email-noi: vestea nu a plecat dupa clic");
+        sched::sleep_ms(100);
+    }
+    sched::sleep_ms(1500); // the window's list
+    if let Some((app, _)) = ui::top_window().filter(|(o, _)| *o != desk) {
+        push_key(Key::Escape);
+        proc::wait(app);
+    }
+    proc::kill(desk);
+    proc::wait(desk);
+    serial_println!("test: email-noi: bara si fereastra OK");
+
+    // The watch: two more came; it looks at once when it starts.
+    assert!(to_self("Prima din doua") && to_self("A doua din doua"), "test email-noi: trimite doua");
+    let watch = proc::spawn_path("/bin/email", &["email", "veghe", "5"]).expect("test: email veghe");
+    let deadline = arch::x86_64::apic::ticks() + 30 * arch::x86_64::apic::HZ;
+    while fs::kind(notice).is_err() {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test email-noi: veghea nu a gasit nimic");
+        sched::sleep_ms(100);
+    }
+    sched::sleep_ms(300);
+    proc::kill(watch);
+    proc::wait(watch);
+    let text = fs::read_all(notice).unwrap_or_default();
+    assert!(text.starts_with(b"2 scrisori noi, ultima de la Proba Cyber: A doua din doua\n"), "test email-noi: vestea veghii {:?}", core::str::from_utf8(&text));
+    assert!(run(&["email", "lista", "3"]) == 0 && fs::kind(notice).is_err(), "test email-noi: lista ia vestea");
+    assert!(run(&["email", "noi"]) == 0, "test email-noi: dupa lista nimic nou");
+    fs::flush("/disk").expect("test: golirea discului");
+    serial_println!("test: email-noi OK");
 }
 
 /// P6-TUF-63 (coada #61), scenario `diferente` (the program; the kernel shell has its own small `compara`): two text files as a unified diff (the same text `diff -u` writes for
