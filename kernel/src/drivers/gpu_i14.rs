@@ -14177,9 +14177,17 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let board = permit.is_some();
     // P6-519 step 2 (C-198 step 1.9): Kronos's patch phase, K symbols per position (0 = the token step of today).
     let patch_k = super::gpu_tur::TRAIN_513_PATCH_K.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-519 step 4: this run is the token phase that continues a patch phase (the K of that phase; 0 = not asked).
+    let phase_change = super::gpu_tur::TRAIN_513_PHASE_CHANGE.load(core::sync::atomic::Ordering::SeqCst);
+    let after_k = if phase_change && patch_k == 0 { 4usize } else { 0 };
     let rec_cap = ((ctx.rec.size / 16) as usize).saturating_sub(1).min(STRIDE as usize - 1);
     let (a, mut bsz, tl, steps, piece, split) = if board {
         (train::M513, 2usize, 512usize, 10usize, PIECE_513, rec_cap)
+    } else if phase_change {
+        // P6-519 step 4: one model for both phases, as at #513 (the same weights): context 64, windows of 64 symbols,
+        // read as 16 patches of 4 or as 64 tokens.
+        let t = if patch_k > 0 { 16usize } else { 64 };
+        (train::Arch { n_emb: 128, heads: 2, ..am::arch(am::VOCAB, 64) }, 2usize, t, 2usize, 1u64 << 20, 32usize.min(rec_cap))
     } else if patch_k > 0 {
         // P6-519: Cyber-GPU's mini model in shape (T430 / T485f: E 128, 2 heads, 64 positions = windows of 256 + K symbols).
         (train::Arch { n_emb: 128, heads: 2, ..am::arch(am::VOCAB, 64) }, 2usize, 64usize, 2usize, 1u64 << 20, 32usize.min(rec_cap))
@@ -14204,13 +14212,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     journal.push(Event::Value { what: KT_513_PASS, value: 0 });
     // P6-519: refused by name before anything is mapped or sent. On the board always: four programs that never ran there
     // (`emb_fwd_k`, `xent_k`, `emb_back_k`, `xent_ko16`) need Adrian's separate "da".
-    if patch_k > 0 {
+    if patch_k > 0 || after_k > 0 {
         use core::sync::atomic::Ordering::SeqCst;
         let on = |a: &core::sync::atomic::AtomicBool| a.load(SeqCst);
         let why = if board {
             Some("pe placa cere \"da\" separat al lui Adrian (4 programe noi)")
-        } else if patch_k != 4 {
+        } else if patch_k != 4 && after_k == 0 {
             Some("doar K = 4")
+        } else if after_k > 0 && (!on(&super::gpu_tur::TRAIN_513_LR_KRONOS) || super::gpu_tur::TRAIN_513_CKPT_EVERY.load(SeqCst) == 0) {
+            Some("trecerea la simboluri cere ceasul retetei (--rata-kronos) si punctele de control (--punct-513 M)")
         } else if !long || !on(&super::gpu_tur::TRAIN_513_WINDOWS_PACKAGE) {
             Some("cere o rulare lunga (--pasi-513 N) pe ferestrele pachetului (--ferestre-pachet)")
         } else if !on(&super::gpu_tur::TRAIN_513_TILES3_IN_CYCLE) || !on(&super::gpu_tur::TRAIN_513_Q8_IN_CYCLE) {
@@ -14320,14 +14330,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     p, tag, c.name, c.source, c.lr.peak, c.lr.warmup_s, c.lr.cooldown_s, c.budget_s, lr
                 ));
                 // P6-519 step 3: a patch run on the recipe's clock ends where the recipe's patch phase ends.
-                if patch_k > 0 {
-                    if !(c.patch_s > 0.0) || c.patch_k != patch_k as u64 {
+                if patch_k > 0 || after_k > 0 {
+                    if !(c.patch_s > 0.0) || c.patch_k != patch_k.max(after_k) as u64 {
                         lines.push(format!(
                             "{}: kronos --gpu: {}: faza pe bucati (P6-519 pasul 3) REFUZATA: reteta are K = {} si {} s pe bucati, rularea K = {}; nimic trimis",
-                            p, tag, c.patch_k, c.patch_s, patch_k
+                            p, tag, c.patch_k, c.patch_s, patch_k.max(after_k)
                         ));
                         return Ok(false);
                     }
+                }
+                if patch_k > 0 {
                     lines.push(format!(
                         "{}: kronos --gpu: {}: faza pe bucati (P6-519 pasul 3): tine cat reteta: {} s din {} s; ultimul pas pe bucati e cel inceput inainte de {} s",
                         p, tag, c.patch_s, c.budget_s, c.patch_s
@@ -14404,7 +14416,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else if pkg_windows {
         // P6-435 c: the package's windows (on the board the file in `PACHET_513_DIR`, the data = W2; in SIMULARE a list
         // made in memory over the test disk's data, with its refusals checked first).
-        let got = if patch_k > 0 { am::sim_package_patches_513(bsz, tl * patch_k, per_step, steps, patch_k) } else if board { am::package_windows_513(bsz, tl, per_step, steps) } else { am::sim_package_windows_513(bsz, tl, per_step, steps) };
+        let got = if patch_k > 0 { am::sim_package_patches_513(bsz, tl * patch_k, per_step, steps, patch_k) } else if after_k > 0 { am::sim_package_after_patches_513(bsz, tl, per_step, steps, after_k) } else if board { am::package_windows_513(bsz, tl, per_step, steps) } else { am::sim_package_windows_513(bsz, tl, per_step, steps) };
         match got.and_then(|(d, line)| micro_of(Ok(d)).map(|d| (d, line))) {
             Ok((d, line)) => {
                 lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, line));
@@ -16764,6 +16776,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     if patch_k > 0 {
         ckpt_sig.push_str(&format!("; bucati {}", patch_k));
     }
+    // P6-519 step 4: nor is one of a token run from the start one of a run that began on patches.
+    if after_k > 0 {
+        ckpt_sig.push_str(&format!("; dupa bucati {}", after_k));
+    }
+    if after_k > 0 && !ckpt_on {
+        lines.push(format!("{}: kronos --gpu: {}: trecerea la simboluri (P6-519 pasul 4) REFUZATA inainte de primul pas: {}; nimic trimis", p, tag, ckpt_off_why.unwrap_or("fara puncte de control")));
+        return Ok(false);
+    }
     let mut resume: Option<Resume513> = None;
     if let Some(why) = ckpt_off_why.filter(|w| !w.is_empty()) {
         lines.push(format!("{}: kronos --gpu: {}: punctele de control (--punct-513, P6-426) NU se fac: {}", p, tag, why));
@@ -16775,11 +16795,26 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         match ckpt_513_find(ckpt_path, &ckpt_sig, steps, plan0.n_params) {
             Ok(r) => {
                 params0 = plan0.unflat(&r.w)?;
+                if r.from_patches {
+                    lines.push(format!(
+                        "{}: kronos --gpu: {}: trecerea la simboluri (P6-519 pasul 4): faza pe bucati incheiata dupa pasul {}, ceasul {:.1} s; primul pas pe simboluri {}, {}; m, v, pasul AdamW si ceasul merg mai departe",
+                        p, tag, r.done, r.secs, r.done + 1,
+                        data.first_window(r.done).map_or(String::from("dupa ultima fereastra a listei"), |(i, s)| format!("prima lui fereastra = inceput[{}] = {}", i, s))
+                    ));
+                }
                 lines.push(format!(
                     "{}: kronos --gpu: {}: punctele de control (--punct-513 {}, P6-426): REIAU de la punctul din {} (dupa pasul {} din {}, pierderea {:.6}): greutatile urca cu arena, m si v imediat dupa, pasii continua de la {} cu aceleasi loturi",
                     p, tag, ckpt_every, ckpt_path, r.done, steps, r.losses.last().copied().unwrap_or(f32::NAN), r.done + 1
                 ));
                 resume = Some(r);
+            }
+            // P6-519 step 4: the second phase has no start of its own.
+            Err(why) if after_k > 0 => {
+                lines.push(format!(
+                    "{}: kronos --gpu: {}: trecerea la simboluri (P6-519 pasul 4) REFUZATA inainte de primul pas: in {} nu e punctul fazei pe bucati incheiate a aceleiasi retete: {}; nimic trimis, punctul neatins",
+                    p, tag, ckpt_path, why
+                ));
+                return Ok(false);
             }
             Err(why) => {
                 // P6-471 (C-201 p.1 a): a run that counts never writes over another run's checkpoint whose model is not out.
@@ -17333,7 +17368,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                             // P6-259: with `--pas-v8`, v7 / v8 / v8n picked by shape (`pack_mixed_fast_attn8`); P6-260: the rates measured in os-500.
                             // P6-519 (SIMULARE only): the patch phase's small model counts the waves of one SM, as Cyber-GPU's
                             // T430 / T485f, so the head's dW goes on the wide `mm_tc_v9_tn` and the f16 head takes it, as at #513.
-                            let rule_sms = if patch_k > 0 && !board { 1 } else { nvidia_ga104::wave_model::SMS };
+                            let rule_sms = if (patch_k > 0 || after_k > 0) && !board { 1 } else { nvidia_ga104::wave_model::SMS };
                             let v8p = v8_maps.as_ref().map(|(a, b)| ts::V8Programs { v8: a.va, v8n: b.va, sms: rule_sms, rates: nvidia_ga104::mm_tc_v8::RATES_OS500 });
                             // P6-264 / P6-265: the long-sum guard and `attn_fwd_tc` (`pack_mixed_fast_attn9`; both 0 = `attn8`).
                             let fwd_va = fwd_map.as_ref().map_or(0, |m| m.va);
@@ -20444,6 +20479,21 @@ struct Resume513 {
     norms: Vec<f32>,
     /// P6-435: the run's clock at the checkpoint (0 for a checkpoint without it).
     secs: f64,
+    /// P6-519 step 4: it is the end of the patch phase, continued on tokens.
+    from_patches: bool,
+}
+
+/// P6-519 step 4: the signature of the token run that continues a patch phase whose checkpoints are signed `patch`: the
+/// same row, its batches counted in symbols instead of patches of K; `None` = not a patch phase's signature. The one rule
+/// of the change of phase, for the run itself (`ckpt_513_find`) and for the resume after a cut (`shell::reluare`).
+pub fn ckpt_513_after_patches(patch: &str) -> Option<String> {
+    let (row, k) = patch.rsplit_once("; bucati ")?;
+    let k: usize = k.parse().ok().filter(|k| *k > 1)?;
+    let (head, rest) = row.split_once("; lot ")?;
+    let (lot, rest) = rest.split_once(" x ")?;
+    let (n, tail) = rest.split_once(';')?;
+    let n: usize = n.parse().ok()?;
+    Some(format!("{}; lot {} x {};{}; dupa bucati {}", head, lot, n.checked_mul(k)?, tail, k))
 }
 
 /// P6-519 step 2: what a step needs from its batch, on a token plan (x = inputs, y = targets) or on a patch plan (x = the
@@ -20562,7 +20612,11 @@ fn ckpt_513_find(path: &str, sig: &str, steps: usize, n_params: usize) -> Result
         Ok(h) => h,
         Err(_) => return Err(String::from("niciun punct pe disc")),
     };
-    if h.get("fel") != Some(CKPT_513_KIND) || h.get("semnatura") != Some(sig) {
+    let theirs = h.get("semnatura").unwrap_or("?");
+    // P6-519 step 4: the end of the patch phase of the same row, for the token run that asks to continue it (its own
+    // signature says so). Once: the run's first checkpoint takes its place.
+    let from_patches = h.get("oprit") == Some(CKPT_513_AT_PHASE_END) && ckpt_513_after_patches(theirs).as_deref() == Some(sig);
+    if h.get("fel") != Some(CKPT_513_KIND) || !(theirs == sig || from_patches) {
         return Err(format!("punctul de pe disc e al altui rand ({})", h.get("semnatura").unwrap_or("?")));
     }
     let done = h.get("pas").and_then(|x| x.parse::<usize>().ok()).unwrap_or(0);
@@ -20573,7 +20627,7 @@ fn ckpt_513_find(path: &str, sig: &str, steps: usize, n_params: usize) -> Result
     if h.get("oprit") == Some(CKPT_513_AT_BUDGET) {
         return Err(format!("punctul de pe disc e al unei rulari terminate: oprita la buget dupa pasul {} (P6-435 f); il rescriu", done));
     }
-    if h.get("oprit") == Some(CKPT_513_AT_PHASE_END) {
+    if h.get("oprit") == Some(CKPT_513_AT_PHASE_END) && !from_patches {
         return Err(format!("punctul de pe disc e al fazei pe bucati incheiate dupa pasul {} (P6-519 pasul 3): nu mai are pasi pe bucati de facut", done));
     }
     let mut c = pc::load(path).map_err(|e| format!("punctul de pe disc nu se poate citi: {}", e))?;
@@ -20590,7 +20644,7 @@ fn ckpt_513_find(path: &str, sig: &str, steps: usize, n_params: usize) -> Result
         return Err(String::from("punctul de pe disc are valori care nu sunt numere"));
     }
     let secs = h.get("secunde").and_then(|x| u64::from_str_radix(x, 16).ok()).map(f64::from_bits).filter(|x| x.is_finite() && *x >= 0.0).unwrap_or(0.0);
-    Ok(Resume513 { done, w, m, v, losses, norms, secs })
+    Ok(Resume513 { done, w, m, v, losses, norms, secs, from_patches })
 }
 
 /// P6-409: the LL rule of Cyber-GPU (§29.3 of their plan, written before the board; note C-192_F7_pachet, `ab1478c`;
