@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-534**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-535**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -25,6 +25,9 @@ Reguli:
 - [~] **P6-519** (C-198 pasul 1.9, partea OS) faza „pe bucăți” în rularea #513: **pașii 1–4 din 5 gata** (datele; planul; oprirea la durata din rețetă; trecerea la
   simboluri numai din punctul fazei aceluiași rând). Doar SIMULARE. **Pasul 5** e liber: opțiunea `--faza-bucati` în rândul `test-placa` și citirea pachetului cu K = 4
   de pe disc, refuzată pe placă până la „da”-ul lui Adrian (4 programe noi). Plan: `docs/plans/P6-519.md`.
+- [x] **P6-534** (PREDARE Cyber-GPU 18 dec 00:12; PLAN-OS 3.8) rândurile procesorului unei nopți întregi ajung și într-un fișier mic, `…-procesorul-513.txt`: la 1.7
+  se pierduseră la trimitere (fișierul mare trece de 1 MiB) și viteza rămăsese nejudecată. QEMU `auto-randuri`, `auto-randuri-blocat`, `antrenare-model-513`. Nimic nou
+  pentru placă. Plan: `docs/plans/P6-534.md`.
 - [x] **P6-TUF-107 + P6-TUF-108 unite, P6-532** (cererea laborator-tuf 17 dec 22:00; PLAN-OS 5.6) e-mailul: ciornele redeschise și semnătura. La verificare, șapte defecte
   reparate, între care: ciorna unui răspuns putea pleca la altcineva (un rând ascuns în subiect); ciorna celui de-al doilea cont pleca din contul de pe ecran. QEMU 13 / 13.
   Neprobat pe un cont adevărat. Plan: `docs/plans/P6-532.md`.

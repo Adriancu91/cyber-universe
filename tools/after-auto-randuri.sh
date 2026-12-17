@@ -15,14 +15,21 @@ get() { m mcopy -n -i "$1@@1M" "::/raport/$2" "$3"; }
 
 # 1. After the first boot.
 d="$(names "$IMG")"
-rows="$(grep -E '^ciclu-auto-[0-9]{8}-[0-9]{4}-randuri-513\.txt$' <<<"$d")"; signs="${rows%.txt}-semne.txt"
+rows="$(grep -E '^ciclu-auto-[0-9]{8}-[0-9]{4}-randuri-513\.txt$' <<<"$d")"; signs="${rows%.txt}-semne.txt"; cpu="${rows/-randuri-/-procesorul-}"
 [[ -n "$rows" ]] || die "rândurile nu sunt pe discul propriu: $d"
 grep -qx "$signs" <<<"$d" || die "semnele nu sunt pe discul propriu: $d"
+grep -qx "$cpu" <<<"$d" || die "rândurile procesorului nu sunt separat pe discul propriu: $d"
 grep -q 'copiat$' <<<"$d" && die "fișierele sunt trecute drept copiate, dar stick-ul a refuzat"
-names "$STICK" | grep -q 'randuri-513' && die "stick-ul trebuia să refuze scrierile"
-get "$IMG" "$rows" "$W/rows" && get "$IMG" "$signs" "$W/signs" || die "nu pot citi fișierele de pe disc"
+names "$STICK" | grep -qE '(randuri|procesorul)-513' && die "stick-ul trebuia să refuze scrierile"
+get "$IMG" "$rows" "$W/rows" && get "$IMG" "$signs" "$W/signs" && get "$IMG" "$cpu" "$W/cpu" || die "nu pot citi fișierele de pe disc"
 [[ "$(grep -c 'pas-lung ' "$W/rows")" == 5010 ]] || die "rânduri lipsă: $(grep -c 'pas-lung ' "$W/rows") din 5010"
 grep -q 'pas-lung 50100: ' "$W/rows" || die "ultimul rând lipsește"
+# P6-534: the rows file is over what gh-trimite sends whole (1 MiB), the processor's file under it, with every row unchanged.
+(( $(stat -c %s "$W/rows") > 1048576 )) || die "fișierul rândurilor nu trece de 1 MiB: $(stat -c %s "$W/rows")"
+(( $(stat -c %s "$W/cpu") < 1048576 )) || die "fișierul procesorului trece de 1 MiB"
+[[ "$(grep -c 'procesorul in pasul ' "$W/cpu")" == 675 ]] || die "rândurile procesorului: $(grep -c 'procesorul in pasul ' "$W/cpu") din 675"
+tail -1 "$W/cpu" | grep -q 'procesorul in pasul 66480 ' || die "ultimul pas lipsește din fișierul procesorului"
+cmp -s <(grep 'procesorul in pas' "$W/rows") "$W/cpu" || die "rândurile procesorului diferă de cele din fișierul întreg"
 wants=("urmeaza copia pe stick" "copia pe stick NU s-a scris" "eliberez memoria pasilor" "memoria pasilor eliberata" "testul s-a intors (rezultat lant: toti pasii au trecut")
 [[ -n "$BLOCAT" ]] && wants=("urmeaza copia pe stick" "alt fir: discul propriu raspunde, desi stick-ul e blocat")
 for want in "${wants[@]}"; do
@@ -54,7 +61,7 @@ args+=(-device qemu-xhci -drive "if=none,id=stk,format=raw,snapshot=off,file=$ST
 python3 "$ROOT/tools/qemutest.py" --iso "$iso" --log "$W/serial-2.log" --timeout 120 --expect-exit reset \
     "${expects[@]}" --expect "auto: repornesc" \
     -- "${args[@]}" || die "a doua pornire"
-for f in "$rows" "$signs"; do
+for f in "$rows" "$signs" "$cpu"; do
     get "$STICK" "$f" "$W/stick" 2>/dev/null || die "$f nu a ajuns pe stick"
     get "$IMG" "$f" "$W/disk"; cmp -s "$W/stick" "$W/disk" || die "$f diferă pe stick"
     names "$IMG" | grep -qx "${f%.txt}.copiat" || die "$f nu e trecut drept copiat"
@@ -64,4 +71,4 @@ reps="$(m mdir -b -i "$IMG@@1M" ::/auto 2>/dev/null | tr -d '\r' | grep -E '/rap
 found=0; while read -r r; do m mtype -i "$IMG@@1M" "::${r#::}" | grep -qF "inainte de lista: randuri ramase pe discul propriu, copiate acum" && found=1; done <<<"$reps"
 [[ -n "$BLOCAT" ]] || (( found )) || die "raportul celei de-a doua liste nu spune de copiere"
 [[ -n "$BLOCAT" ]] && { echo "$t ok: stick-ul blocat nu a oprit discul propriu; 5010 rânduri întregi, copiate pe stick la pornirea următoare"; exit 0; }
-echo "$t ok: 5010 rânduri întregi pe discul propriu cu stick-ul blocat, lista la REZULTAT, copiate pe stick la pornirea următoare"
+echo "$t ok: 5010 rânduri întregi pe discul propriu cu stick-ul blocat, 675 ale procesorului și separat, lista la REZULTAT, copiate pe stick la pornirea următoare"

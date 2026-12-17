@@ -816,10 +816,17 @@ fn sim_chain(i9: &str, nth: usize) -> (String, String) {
             progress("#513: pasii s-au oprit (SIMULARE); de aici stick-ul refuza orice scriere");
             crate::drivers::usb::storage::test_refuse_writes(true);
         }
-        let mut rows: Vec<String> = (1..=5010).map(|k| format!("gpu0: kronos --gpu: antrenare #513 (SIMULARE): pas-lung {}: pierderea 1.{:04}", k * 10, k)).collect();
-        let saved = super::randuri::save(true, &rows);
-        progress(&format!("#513: {}", saved));
-        rows.push(saved);
+        let mut rows: Vec<String> = (1..=5010).map(|k| format!("gpu0: kronos --gpu: antrenare #513 (SIMULARE): pas-lung {}: pierderea 1.{:04} norma 0.2500 (randul umplut, ca fisierul sa treaca de 1 MiB, ca la o noapte intreaga; P6-534)", k * 10, k)).collect();
+        // P6-534: the processor's rows as at 1.7 (675, up to step 66 480), between the others and the closing ones.
+        rows.push(String::from("gpu0: kronos --gpu: antrenare #513 (SIMULARE): procesorul in pasi (P6-396): heap-ul inainte de pasi: folosit 26 MiB din 27 MiB mapati"));
+        rows.extend((1..=10).chain((1..=664).map(|k| k * 100)).chain([66_480]).map(|s| format!(
+            "gpu0: kronos --gpu: antrenare #513 (SIMULARE): procesorul in pasul {} (us): pregatit aici 0, partile lui trimise aici 0, pasul urmator pregatit 21988, asteptarea partilor 67839, partile urmatoare trimise 5688, tabloul sub sarcina 59, rezultatele + jurnalul + randul 47, tabloul dupa pas 55; alocatorul a parcurs 0 noduri", s
+        )));
+        rows.push(String::from("gpu0: kronos --gpu: antrenare #513 (SIMULARE): rularea lunga incheiata"));
+        for saved in super::randuri::save(true, &rows) {
+            progress(&format!("#513: {}", saved));
+            rows.push(saved);
+        }
         progress(&format!("#513: rezumatul gata ({} randuri); eliberez memoria pasilor", rows.len()));
         drop(rows);
         progress("#513: memoria pasilor eliberata (SIMULARE)");
