@@ -79,6 +79,10 @@
   redirecționarea (Ctrl+G, `email redirectioneaza <nr> <catre> [fisier-text]`: `Fwd:`, antetele vechi, atașamentele duse mai
   departe); `mail::address_list` (virgulele din ghilimele nu despart), numele cu diacritice în `To` ca encoded-word (RFC 2047).
   Test: scenariul `email-redirectionare`.
+- P6-TUF-105 (rândul 10, 5.6): mai multe conturi — `email-<nume>.conf` (+ `.parola`) lângă `email.conf`; `email conturi`,
+  `email contul <nume> <comanda...>` (și cu `dosar`), Ctrl+K în fereastră; „ultima privire” pe cont (`noi-<nume>.stare`),
+  veghea pe toate conturile cu `verifica`, vestea spune contul și pleacă abia după ce toate conturile ei au fost văzute.
+  Test: scenariul `email-conturi`.
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu
   atașamente; `.eml` se deschide din Fișiere. Test: scenariul `email-fereastra` (+ `tools/after-email-fereastra.sh`).
 - P6-TUF-97 (rândul 10, 5.6): `email` — citirea căsuței poștale (IMAP) și trimiterea (SMTP), cu atașamente, doar prin

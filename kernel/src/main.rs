@@ -506,6 +506,8 @@ fn run_tests() -> ! {
     test_email_unread(); // P6-TUF-103
     #[cfg(feature = "test-email-redirectionare")]
     test_email_forward(); // P6-TUF-104
+    #[cfg(feature = "test-email-conturi")]
+    test_email_accounts(); // P6-TUF-105
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
@@ -4600,7 +4602,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6458,6 +6460,70 @@ nume = Proba Cyber\nadresa = 10.0.2.2\nparola = /etc/email.parola\n",
     assert!(run(&["email", "redirectioneaza", "1", "nu-e-adresa"]) == 1, "test email-redirectionare: adresa gresita");
     assert!(run(&["email", "lista", "3"]) == 0, "test email-redirectionare: lista");
     serial_println!("test: email-redirectionare OK");
+}
+
+/// P6-TUF-105, scenario `email-conturi`: a second account (`email-birou.conf`: the same test server, its own name,
+/// folder Arhivă, `verifica`). The window: Ctrl+K to it and back (screenshot: its list). The terminal: `email conturi`,
+/// `email contul birou ...` (also with `dosar`), names that are not good or not there; each account its own "last look",
+/// and the bar's notice stays until both accounts that it speaks for were looked at.
+#[cfg(feature = "test-email-conturi")]
+fn test_email_accounts() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test email: fisier");
+        fs::write(path, 0, data).expect("test email: scriere");
+    };
+    let common = "imap = test.cyber.local\nimap_port = 18453\nsmtp = test.cyber.local\nsmtp_port = 18454\n\
+utilizator = proba@cyber.local\nadresa = 10.0.2.2\nparola = /etc/email.parola\n";
+    put("/etc/email.conf", alloc::format!("# test: the test mail server (an invented account)\n{}nume = Proba Cyber\n", common).as_bytes());
+    put("/etc/email-birou.conf", alloc::format!("# test: the same server, another account\n{}nume = Birou\ndosar = Arhiv\u{103}\nverifica = 5\n", common).as_bytes());
+    put("/etc/email.parola", b"parola-de-proba\n");
+    put("/etc/email-text.txt", b"O scrisoare de la al doilea cont.\n");
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/email", args).expect("test: /bin/email");
+        let code = proc::wait(app);
+        serial_println!("test: email {} -> {}", args[1..].join(" "), code);
+        code
+    };
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let app = proc::spawn_path("/bin/email", &["email"]).expect("test: /bin/email");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test email-conturi: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(3000); // INBOX of the main account
+    key(Key::Ctrl('k'), 3000); // the account `birou`, its folder Arhivă
+    serial_println!("EMAIL-CONTURI: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Ctrl('k'), 3000); // the main one again
+    key(Key::Escape, 500);
+    assert!(proc::wait(app) == 0, "test email-conturi: fereastra nu iese cu 0");
+    serial_println!("test: email-conturi: fereastra OK");
+
+    let notice = || alloc::string::String::from_utf8_lossy(&fs::read_all("/disk/email/veste.txt").unwrap_or_default()).into_owned();
+    assert!(run(&["email", "conturi"]) == 0, "test email-conturi: conturi");
+    assert!(run(&["email", "contul", "birou", "lista"]) == 0, "test email-conturi: lista birou");
+    assert!(run(&["email", "contul", "birou", "dosar", "INBOX", "lista"]) == 0, "test email-conturi: contul + dosar");
+    assert!(run(&["email", "contul", "nimeni", "lista"]) == 1, "test email-conturi: cont care nu exista");
+    assert!(run(&["email", "contul", "Rau!", "lista"]) == 1, "test email-conturi: nume gresit");
+    assert!(run(&["email", "contul", "birou", "trimite", "proba@cyber.local", "Salut de la birou", "/etc/email-text.txt"]) == 0, "test email-conturi: trimite");
+    assert!(run(&["email", "noi"]) == 0, "test email-conturi: noi");
+    assert!(run(&["email", "contul", "birou", "noi"]) == 0, "test email-conturi: noi birou");
+    serial_println!("test: vestea: {}", notice().replace('\n', " | "));
+    assert!(run(&["email", "lista", "1"]) == 0, "test email-conturi: lista principal");
+    let n = notice();
+    assert!(n.contains("(birou)") && n.lines().nth(3) == Some("birou"), "test email-conturi: vestea a plecat prea devreme: {}", n);
+    serial_println!("test: vestea ramane pentru birou");
+    assert!(run(&["email", "contul", "birou", "dosar", "INBOX", "lista", "1"]) == 0, "test email-conturi: lista birou INBOX");
+    assert!(fs::read_all("/disk/email/veste.txt").is_err(), "test email-conturi: vestea a ramas: {}", notice());
+    serial_println!("test: email-conturi OK");
 }
 
 /// P6-TUF-63 (coada #61), scenario `diferente` (the program; the kernel shell has its own small `compara`): two text files as a unified diff (the same text `diff -u` writes for

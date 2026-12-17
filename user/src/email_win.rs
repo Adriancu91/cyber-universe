@@ -14,7 +14,7 @@
 //! the mark "read" (P6-TUF-103: opening a message sets it, Ctrl+U changes it).
 //! Inspiration (ideas only): the three screens of phone mail apps (list, message, compose). No code from them.
 
-use super::{Config, carried, cut, forward_subject, forward_text, raw_header, reply_all, reply_one, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, read_message, search, seen_now, send_message, set_seen, short_date, size_text, unread_text, write_new};
+use super::{Config, account_names, carried, config_named, cut, forward_subject, forward_text, raw_header, reply_all, reply_one, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, read_message, search, seen_now, send_message, set_seen, short_date, size_text, unread_text, write_new};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -338,6 +338,30 @@ impl App {
         }
     }
 
+    /// Ctrl+K: the next account (the main one, then `email-<nume>.conf` by name, then the main one again), its INBOX.
+    fn next_account(&mut self) {
+        let names = account_names();
+        if names.is_empty() {
+            self.say("un singur cont (altul: /usb/email-<nume>.conf, vezi ajutor email)".to_string(), false);
+            return;
+        }
+        let current = self.conf.as_ref().map(|c| c.account.clone()).ok();
+        let next = match current.as_deref() {
+            Some("") => Some(names[0].clone()),
+            Some(n) => names.iter().position(|x| x == n).and_then(|i| names.get(i + 1)).cloned(),
+            None => Some(names[0].clone()), // the main one is missing: the first other
+        };
+        self.conf = config_named(next.as_deref());
+        self.query.clear();
+        self.typing = None;
+        self.view = View::List;
+        if let Ok(c) = &self.conf {
+            let who = if c.account.is_empty() { "principal".to_string() } else { c.account.clone() };
+            println!("email: fereastra: contul {} ({})", who, c.user);
+        }
+        self.load_other();
+    }
+
     /// Ctrl+U: read <-> unread for the open message or the selected one (P6-TUF-103).
     fn toggle_seen(&mut self) {
         let Some((n, uid)) = self.target() else { return self.no_target() };
@@ -629,6 +653,7 @@ impl App {
             (_, 'n') => self.write_new_draft(),
             (View::List, 'l') => self.load_list(),
             (View::List, 'd') => self.load_folders(),
+            (View::List, 'k') => self.next_account(),
             (View::List, 'f') => self.typing = Some(self.query.chars().collect()),
             (View::Folders, 'b') => self.leave_folders(),
             (View::List | View::Read, TRASH) => self.move_to(None),
@@ -852,6 +877,8 @@ impl App {
         c.fill(0, 0, W, TOP, HEAD_BG);
         let title = match self.view {
             View::List => match &self.conf {
+                // P6-TUF-105: another account says its name first (two accounts may share an address).
+                Ok(conf) if !conf.account.is_empty() => cut(&format!("[{}] {}  {}", conf.account, conf.folder, if conf.me.is_empty() { &conf.user } else { &conf.me }), 38),
                 Ok(conf) => cut(&format!("{}  {}", conf.folder, if conf.me.is_empty() { &conf.user } else { &conf.me }), 38),
                 Err(_) => "E-mail".to_string(),
             },
@@ -878,7 +905,7 @@ impl App {
         let help = match self.view {
             View::List if self.typing.is_some() => "Scrie ce cauti, apoi Enter  (Esc renunta)",
             View::List if !self.query.is_empty() => "Enter deschide  Ctrl+F alta cautare  Esc toata lista  Ctrl+D dosare",
-            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+D dosare  Ctrl+L reincarca  Delete in cos  Ctrl+M muta  Ctrl+U necitita  Esc inchide",
+            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+D dosare  Ctrl+L reincarca  Ctrl+K cont  Delete in cos  Ctrl+M muta  Ctrl+U necitita  Esc inchide",
             View::Folders if self.moving.is_some() => "Sus/Jos  Enter muta scrisoarea aici  Esc renunta",
             View::Folders => "Sus/Jos  Enter deschide dosarul  Esc inapoi",
             View::Read => "Sus/Jos/Spatiu  Ctrl+R raspunde  Ctrl+A tuturor  Ctrl+G redirectioneaza  Ctrl+S atasamente  Ctrl+E .eml  Delete in cos  Ctrl+M muta  Ctrl+U necitita  Esc inapoi",

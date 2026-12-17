@@ -37,6 +37,7 @@ use cyber_tls::Tls;
 cyber_user::entry!(main);
 cyber_user::heap_mare!(4 * 1024 * 1024);
 
+#[derive(Clone)]
 struct Config {
     imap: String,
     imap_port: u16,
@@ -52,7 +53,9 @@ struct Config {
     /// `verifica = N`: every N minutes `email veghe` looks for new mail (0 = it does not run).
     check_minutes: u32,
     password_file: String,
-    file: &'static str,
+    file: String,
+    /// P6-TUF-105: "" = the main account (`email.conf`), else the name of `email-<nume>.conf`.
+    account: String,
 }
 
 fn read_file(path: &str, max: usize) -> Result<Vec<u8>, String> {
@@ -100,6 +103,46 @@ fn write_new(path: &str, data: &[u8]) -> Result<(), String> {
 }
 
 fn config() -> Result<Config, String> {
+    config_named(None)
+}
+
+/// P6-TUF-105: the name of another account, as in `email-<nume>.conf`: small letters, digits and `-`, at most 20.
+fn good_account_name(n: &str) -> bool {
+    (1..=20).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// The other accounts: the `email-<nume>.conf` files on the stick, then in /etc (a name once), sorted.
+fn account_names() -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut buf = alloc::vec![0u8; 16 * 1024];
+    for dir in ["/usb", "/etc"] {
+        let n = cyber_user::list(dir, &mut buf);
+        if n <= 0 {
+            continue;
+        }
+        for name in core::str::from_utf8(&buf[..n as usize]).unwrap_or("").lines() {
+            let Some(a) = name.strip_prefix("email-").and_then(|r| r.strip_suffix(".conf")) else { continue };
+            if good_account_name(a) && !out.iter().any(|o| o == a) {
+                out.push(a.to_string());
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The account `name` (None = the main one): `email[-<nume>].conf` from the stick, else from /etc; the password file
+/// next to it (`email[-<nume>].parola`) unless `parola =` says another.
+fn config_named(name: Option<&str>) -> Result<Config, String> {
+    if let Some(n) = name {
+        if !good_account_name(n) {
+            return Err(format!("numele contului nu e bun: {} (litere mici, cifre si -)", n));
+        }
+    }
+    let base = match name {
+        Some(n) => format!("email-{}", n),
+        None => "email".to_string(),
+    };
     let mut c = Config {
         imap: String::new(),
         imap_port: 993,
@@ -112,14 +155,19 @@ fn config() -> Result<Config, String> {
         folder: "INBOX".to_string(),
         sent: None,
         check_minutes: 0,
-        password_file: "/usb/email.parola".to_string(),
-        file: "/usb/email.conf",
+        password_file: format!("/usb/{}.parola", base),
+        file: format!("/usb/{}.conf", base),
+        account: name.unwrap_or("").to_string(),
     };
-    let text = match read_file(c.file, 16 * 1024) {
+    let text = match read_file(&c.file, 16 * 1024) {
         Ok(t) => t,
         Err(_) => {
-            c.file = "/etc/email.conf";
-            read_file(c.file, 16 * 1024).map_err(|_| "nu am gasit contul: /usb/email.conf (vezi: ajutor email)".to_string())?
+            c.file = format!("/etc/{}.conf", base);
+            c.password_file = format!("/etc/{}.parola", base);
+            read_file(&c.file, 16 * 1024).map_err(|_| match name {
+                Some(n) => format!("nu am gasit contul {}: /usb/{}.conf (vezi: email conturi)", n, base),
+                None => "nu am gasit contul: /usb/email.conf (vezi: ajutor email)".to_string(),
+            })?
         }
     };
     for line in core::str::from_utf8(&text).unwrap_or("").lines() {
@@ -612,6 +660,25 @@ fn print_search(c: &Config, text: &str) -> Result<(), String> {
 /// P6-TUF-101: the new mail. What was last seen in INBOX (`noi.stare`) and the notice for the desktop's bar
 /// (`veste.txt`: the text, "AAAA-LL-ZZ HH:MM", how many messages it stands for), both in <stick or disk>/email/.
 const SEEN_FILE: &str = "email/noi.stare";
+
+/// P6-TUF-105: each account has its own last look (`noi.stare`, `noi-<nume>.stare`).
+fn seen_file(c: &Config) -> String {
+    if c.account.is_empty() { SEEN_FILE.to_string() } else { format!("email/noi-{}.stare", c.account) }
+}
+
+/// The accounts the notice on the bar speaks for (its 4th line; `-` = the main one; none written = the main one).
+fn notice_accounts() -> Vec<String> {
+    let Ok(t) = read_file(&at_root(NOTICE_FILE), 4096) else { return Vec::new() };
+    let t = core::str::from_utf8(&t).unwrap_or("");
+    match t.lines().nth(3) {
+        Some(l) if !l.trim().is_empty() => l.split_ascii_whitespace().map(|w| w.to_string()).collect(),
+        _ => alloc::vec!["-".to_string()],
+    }
+}
+
+fn account_key(c: &Config) -> String {
+    if c.account.is_empty() { "-".to_string() } else { c.account.clone() }
+}
 pub const NOTICE_FILE: &str = "email/veste.txt";
 
 fn at_root(name: &str) -> String {
@@ -633,7 +700,7 @@ fn replace_file(name: &str, data: &[u8]) -> Result<(), String> {
 
 /// The last look at INBOX for this account: (UIDVALIDITY, UIDNEXT, messages).
 fn read_seen(c: &Config) -> Option<(u32, u32, u32)> {
-    let t = read_file(&at_root(SEEN_FILE), 4096).ok()?;
+    let t = read_file(&at_root(&seen_file(c)), 4096).ok()?;
     let t = core::str::from_utf8(&t).ok()?;
     let mut w = t.split_ascii_whitespace();
     if w.next()? != c.user {
@@ -653,7 +720,7 @@ fn write_seen<C: mail::Conn>(c: &Config, imap: &mail::Imap<C>) {
 
 fn write_state(c: &Config, validity: u32, next: u32, exists: u32) {
     let line = format!("{} {} {} {}\n", c.user, validity, next, exists);
-    if let Err(e) = replace_file(SEEN_FILE, line.as_bytes()) {
+    if let Err(e) = replace_file(&seen_file(c), line.as_bytes()) {
         println!("email: {}", e);
     }
 }
@@ -663,7 +730,18 @@ fn write_state(c: &Config, validity: u32, next: u32, exists: u32) {
 fn seen_now<C: mail::Conn>(c: &Config, imap: &mail::Imap<C>) {
     if c.folder.eq_ignore_ascii_case("INBOX") {
         write_seen(c, imap);
-        let _ = cyber_user::remove(&at_root(NOTICE_FILE));
+        // P6-TUF-105: a notice that also speaks of another account stays until that one is looked at too; this account
+        // leaves its 4th line.
+        let rest: Vec<String> = notice_accounts().into_iter().filter(|a| *a != account_key(c)).collect();
+        if rest.is_empty() {
+            let _ = cyber_user::remove(&at_root(NOTICE_FILE));
+        } else if let Ok(t) = read_file(&at_root(NOTICE_FILE), 4096) {
+            let t = String::from_utf8_lossy(&t).into_owned();
+            let head: Vec<&str> = t.lines().take(3).collect();
+            if head.len() == 3 {
+                let _ = replace_file(NOTICE_FILE, format!("{}\n{}\n", head.join("\n"), rest.join(" ")).as_bytes());
+            }
+        }
     }
 }
 
@@ -768,8 +846,18 @@ fn new_mail(c: &Config, quiet: bool) -> Result<(), String> {
     }
     if let Some(newest) = l.last() {
         let total = on_the_bar() + count;
-        let text = notice_text(total, newest);
-        replace_file(NOTICE_FILE, format!("{}\n{}\n{}\n", text, local_stamp(), total).as_bytes())?;
+        let mut accounts = notice_accounts();
+        if !accounts.contains(&account_key(c)) {
+            accounts.push(account_key(c));
+        }
+        let mut text = notice_text(total, newest);
+        if !c.account.is_empty() {
+            // The bar says which account; the text was cut to fit already, the name is short (<= 20).
+            text = format!("({}) {}", c.account, text);
+        }
+        // The 4th line only when another account is in it: with one account the file stays as before (no line = main).
+        let who = if accounts.iter().all(|a| a == "-") { String::new() } else { format!("{}\n", accounts.join(" ")) };
+        replace_file(NOTICE_FILE, format!("{}\n{}\n{}\n{}", text, local_stamp(), total, who).as_bytes())?;
         if !quiet {
             println!("email: vestea e pe bara: {}", text);
         }
@@ -781,11 +869,25 @@ fn new_mail(c: &Config, quiet: bool) -> Result<(), String> {
 /// the computer runs. The desktop starts it at boot when there is an account; with no `verifica` it ends at once.
 /// A network or server error is said once, and the next round tries again.
 fn watch(c: &Config, minutes: Option<u32>) -> Result<(), String> {
-    let m = minutes.unwrap_or(c.check_minutes);
-    if m == 0 {
+    // P6-TUF-105: every account with `verifica` is looked at in the same round; the round comes as often as the most
+    // eager of them asks (or as `email veghe N` says).
+    let mut all: Vec<Config> = alloc::vec![c.clone()];
+    for n in account_names() {
+        match config_named(Some(&n)) {
+            Ok(a) => all.push(a),
+            Err(e) => println!("email: veghe: {}", e),
+        }
+    }
+    let watched: Vec<Config> = all.into_iter().filter(|a| minutes.is_some() || a.check_minutes > 0).collect();
+    let m = minutes.or_else(|| watched.iter().map(|a| a.check_minutes).min()).unwrap_or(0);
+    if m == 0 || watched.is_empty() {
         return Ok(());
     }
-    println!("email: veghe: la fiecare {} minute", m);
+    if watched.len() == 1 {
+        println!("email: veghe: la fiecare {} minute", m);
+    } else {
+        println!("email: veghe: {} conturi, la fiecare {} minute", watched.len(), m);
+    }
     // The desktop starts it before DHCP gave an address: without this, the first look fails and the next is m minutes away.
     for _ in 0..120 {
         if cyber_user::net::info().is_some_and(|i| i.ip != [0; 4]) {
@@ -793,15 +895,17 @@ fn watch(c: &Config, minutes: Option<u32>) -> Result<(), String> {
         }
         cyber_user::sleep_ms(500);
     }
-    let mut last_error = String::new();
+    let mut last_error: Vec<String> = alloc::vec![String::new(); watched.len()];
     loop {
-        match new_mail(c, true) {
-            Ok(_) => last_error.clear(),
-            Err(e) if e != last_error => {
-                println!("email: veghe: {} (incerc iar peste {} minute)", e, m);
-                last_error = e;
+        for (a, last) in watched.iter().zip(last_error.iter_mut()) {
+            match new_mail(a, true) {
+                Ok(_) => last.clear(),
+                Err(e) if e != *last => {
+                    println!("email: veghe: {} (incerc iar peste {} minute)", e, m);
+                    *last = e;
+                }
+                Err(_) => {}
             }
-            Err(_) => {}
         }
         cyber_user::sleep_ms(m as u64 * 60 * 1000);
     }
@@ -853,12 +957,35 @@ fn move_message(c: &Config, n: u32, uid: Option<u32>, dest: Option<&str>) -> Res
     })
 }
 
+/// `email conturi`: the main account and the others, with their user (never a password).
+fn list_accounts() -> i64 {
+    let mut any = false;
+    match config() {
+        Ok(c) => {
+            println!("email: principal: {} ({})", c.user, c.file);
+            any = true;
+        }
+        Err(e) => println!("email: principal: {}", e),
+    }
+    for n in account_names() {
+        match config_named(Some(&n)) {
+            Ok(c) => {
+                println!("email: {}: {} ({})", n, c.user, c.file);
+                any = true;
+            }
+            Err(e) => println!("email: {}: {}", n, e),
+        }
+    }
+    println!("email: alt cont = alt fisier, /usb/email-<nume>.conf (si parola in /usb/email-<nume>.parola); email contul <nume> <comanda>");
+    if any { 0 } else { 1 }
+}
+
 fn usage() {
     println!("folosire: email cont | lista [n] | citeste <nr|fisier.eml> | atasamente <nr> <dosar> |");
     println!("          salveaza <nr> <fisier.eml> | trimite <catre> <subiect> <fisier-text> [atasament...] |");
     println!("          dosare | cauta <text> | dosar <nume> <comanda...> | noi | veghe [minute] |");
     println!("          sterge <nr> (in cos) | muta <nr> <dosar> | citita <nr> | necitita <nr> |");
-    println!("          redirectioneaza <nr> <catre> [fisier-text]");
+    println!("          redirectioneaza <nr> <catre> [fisier-text] | conturi | contul <nume> <comanda...>");
     println!("contul: /usb/email.conf si parola in /usb/email.parola (vezi: ajutor email)");
 }
 
@@ -882,7 +1009,16 @@ fn main() -> i64 {
             }
         };
     }
-    let mut c = match config() {
+    if cmd == "conturi" && args.len() == 1 {
+        return list_accounts();
+    }
+    // P6-TUF-105: `contul <nume> <comanda...>` = the command with another account (`email-<nume>.conf`).
+    let (named, cmd, args) = if cmd == "contul" && args.len() >= 3 {
+        (Some(args[1]), args[2], args[2..].to_vec())
+    } else {
+        (None, cmd, args)
+    };
+    let mut c = match config_named(named) {
         Ok(c) => c,
         Err(e) => {
             println!("email: {}", e);
