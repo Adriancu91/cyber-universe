@@ -1,7 +1,7 @@
 //! Our own tests of the bridge: small pages, what they log, and that nothing a page does can bring the engine down.
 
 use cyber_pagina::arbore::Arbore;
-use cyber_pagina::{Limits, Node, Page, Pagina, Request, Resource, Response, SocketEvent};
+use cyber_pagina::{Opened, Navigation, Limits, Node, Page, Pagina, Request, Resource, Response, SocketEvent};
 use std::cell::Cell;
 
 // (Each test has its own clock.)
@@ -367,7 +367,7 @@ fn scrolling_resizing_and_media_queries() {
         console.log(q('screen and (min-width: 1000px)'), q('print'), q('not print'), q('(400px <= width <= 2000px)'), q('(width < 10em)'), q('(min-width: 5px) and (orientation: portrait)'), q('(min-width: 9999px), (hover)'), q('not (hover)'), q('(nimic)'), q('((min-width: 1px) or (grid)) and (color)'));\
         performance.mark('a'); performance.measure('b', 'a'); console.log(performance.getEntriesByType('measure')[0].name, performance.getEntries().map(e => e.entryType).length);\
         d.ariaLabel = 'x'; d.role = null; console.log(d.outerHTML)</script>");
-    assert_eq!(lines(&mut p), ["true false true true false false true false false true", "b 3", "<div id=\"d\" aria-label=\"x\"></div>"]);
+    assert_eq!(lines(&mut p), ["true false true true false false true false false true", "b 4", "<div id=\"d\" aria-label=\"x\"></div>"]);
     p.page_mut().world.window = Some((500.0, 400.0));
     p.resized();
     p.page_mut().set_scroll(None, 0.0, 50.0);
@@ -1521,5 +1521,304 @@ fn a_page_without_the_network() {
         assert_eq!(log, ["a.js", "activated", "/date.txt datele", "/facut din lucrător", "/altele TypeError", "true"]);
         let (log, ..) = visit(kept, "<script>console.log(navigator.serviceWorker.controller); caches.match('/date.txt').then((r) => r.text()).then(console.log);</script>", false);
         assert_eq!(log, ["null", "datele"]);
+    });
+}
+
+/// The page itself brought by the service worker of its site: the second visit begins without the network.
+#[test]
+fn a_site_that_starts_without_the_network() {
+    run(|| {
+        const SW: &str = "const own = { '/vechi': () => Response.redirect('/nou', 302), '/refuz': () => Promise.reject(1), '/strain': () => fetch('https://alt.ro/', { mode: 'no-cors' }), '/retea': null };\
+            oninstall = (e) => { skipWaiting(); e.waitUntil(caches.open('v1').then((c) => c.addAll(['/', '/a.js']))); };\
+            onactivate = (e) => e.waitUntil(clients.claim());\
+            onfetch = (e) => { const p = new URL(e.request.url).pathname, f = own[p]; if (f === null) return; if (f) { e.respondWith(f()); return; }\
+              if (p === '/spune') { e.respondWith((async () => new Response(`<p>${e.request.method} ${e.request.mode} ${e.request.destination} ${e.request.isReloadNavigation} ${e.request.referrer} ${await e.request.text()} ${(await clients.matchAll({ includeUncontrolled: true })).length}</p><script>console.log(document.querySelector('p').textContent, document.referrer)</script>`, { headers: { 'Content-Type': 'text/html', 'Content-Security-Policy': \"img-src 'none'\" } }))()); return; }\
+              e.respondWith(caches.match(e.request).then((r) => r ?? fetch(e.request))); };\
+            onmessage = (e) => e.source.postMessage('înapoi: ' + e.data);";
+        const HOME: &str = "<title>Acasă</title><script src=/a.js></script><script>const s = navigator.serviceWorker; s.onmessage = (e) => console.log(e.data);\
+            console.log(document.title, location.href, s.controller?.state ?? null, document.characterSet); if (s.controller) s.controller.postMessage('salut'); else s.register('/sw.js').then((r) => console.log(r.scope));\
+            onload = () => console.log('load', performance.getEntriesByType('navigation').length);</script>";
+        let visit = |kept, n: Navigation, net: bool| {
+            let mut tree = Arbore::new(true);
+            tree.world.url = n.url.clone();
+            tree.world.now_ms = Some(now);
+            tree.world.all = true;
+            tree.world.services = true;
+            tree.world.databases = kept;
+            let through = Page::has_service(&mut tree, &n.url);
+            let mut p = Page::new(tree, Limits { max_steps: 50_000_000, ..Limits::default() }).expect("the prelude runs");
+            let mut said = Opened::Network;
+            let mut waits = through && p.open_through(&n, false);
+            if !waits {
+                p.page_mut().open(HOME);
+                p.load();
+            }
+            let (mut log, mut asked) = (Vec::new(), Vec::new());
+            for _ in 0..60 {
+                log.extend(lines(&mut p));
+                p.page_mut().world.lines.clear();
+                if waits {
+                    if let Some(o) = p.opened() {
+                        waits = false;
+                        said = o;
+                        if let Opened::Page(r) = &said {
+                            p.page_mut().world.headers = r.headers.clone();
+                            p.page_mut().open(&String::from_utf8_lossy(&r.body));
+                            p.arrived();
+                            p.load();
+                        }
+                    }
+                }
+                let now: Vec<Request> = p.page_mut().world.requests.drain(..).collect();
+                for r in now {
+                    asked.push(r.url.trim_start_matches("https://exemplu.ro").to_string());
+                    if let Some(h) = r.headers.iter().find(|h| h.0 == "Sec-Fetch-Site" && r.url.ends_with("/proaspat")) {
+                        log.push(format!("{} {:?} {:?}", h.1, r.from, r.headers.iter().find(|h| h.0 == "Referer").map(|h| h.1.as_str())));
+                    }
+                    let (kind, body) = match r.url.trim_start_matches("https://exemplu.ro") {
+                        "/sw.js" => ("text/javascript", SW),
+                        "/" => ("text/html; charset=utf-8", HOME),
+                        "/a.js" => ("text/javascript", "console.log('a.js')"),
+                        _ => ("text/plain", "din rețea"),
+                    };
+                    let a = Response { status: 200, status_text: "OK".into(), headers: vec![("Content-Type".into(), kind.into())], body: body.into() };
+                    p.response(r.id, if net { Ok(a) } else { Err("no network".into()) });
+                }
+            }
+            let kind = match said {
+                Opened::Page(_) => "page".to_string(),
+                Opened::Network => if through { "network" } else { "none" }.to_string(),
+                Opened::Redirect(u) => u,
+                Opened::Failed(_) => "failed".to_string(),
+            };
+            (kind, log, asked, std::mem::take(&mut p.page_mut().world.databases))
+        };
+        let to = |path: &str| Navigation { url: format!("https://exemplu.ro{path}"), method: "GET".into(), by_user: true, ..Navigation::default() };
+        let (kind, log, _, kept) = visit(Default::default(), to("/"), true);
+        assert_eq!((kind.as_str(), log), ("none", ["a.js", "Acasă https://exemplu.ro/ null UTF-8", "load 1", "https://exemplu.ro/"].map(String::from).to_vec()));
+        // The cable is out from the beginning.
+        let (kind, log, asked, kept) = visit(kept, to("/#sus"), false);
+        assert_eq!((kind.as_str(), log), ("page", ["a.js", "Acasă https://exemplu.ro/#sus activated UTF-8", "load 1", "înapoi: salut"].map(String::from).to_vec()), "{asked:?}");
+        assert_eq!(asked, ["/sw.js"], "only a newer script is looked for");
+        let (kind, _, _, kept) = visit(kept, to("/vechi"), false);
+        assert_eq!(kind, "https://exemplu.ro/nou");
+        let (kind, _, _, kept) = visit(kept, to("/refuz"), false);
+        assert_eq!(kind, "failed");
+        let (kind, _, _, kept) = visit(kept, to("/strain"), true);
+        assert_eq!(kind, "failed", "what cannot be read of another site is not shown as a page of this one");
+        let (kind, _, _, kept) = visit(kept, to("/retea"), true);
+        assert_eq!(kind, "network");
+        // Sent on by the worker, the request is still of the page that has the link: its cookies, what is said about it.
+        let link = Navigation { from: cyber_pagina::cookies::From::OtherSiteLink, referrer: "https://alt.ro/".into(), ..to("/proaspat") };
+        let (kind, log, _, kept) = visit(kept, link, true);
+        assert_eq!((kind.as_str(), log[0].as_str()), ("page", "cross-site OtherSiteLink Some(\"https://alt.ro/\")"));
+        let form = Navigation { method: "POST".into(), body: Some(b"a=1".to_vec()), content_type: "application/x-www-form-urlencoded".into(), referrer: "https://exemplu.ro/".into(), ..to("/spune") };
+        let (kind, log, _, _) = visit(kept, form, false);
+        assert_eq!((kind.as_str(), log), ("page", vec!["POST navigate document false https://exemplu.ro/ a=1 0 ".to_string()]));
+    });
+}
+
+/// What the page, the site or the server say about a file is checked before it is used.
+#[test]
+fn files_are_checked() {
+    run(|| {
+        const CSS: &str = "p { color: red }";
+        const JS: &str = "console.log('rulează', document.currentScript.id)";
+        const SUM: &str = "ngewhhP73WDIbgwseeu52VAAJgKdGUsu1IUQQsAm8m4=";
+        const JS_SUM: &str = "o9r8z3HoSD3XQLknVvbU0mwYmTTenjqIsWV+uSWfmqY=";
+        // (The key and the signature of WPT `subresource-integrity/signatures`, RFC 9421 B.1.4.)
+        const KEY: &str = "JrQLj5P/89iXES9+vFgrIy29clF9CC/oPPsw3c5D0bs=";
+        let visit = |html: &str, policy: &str| {
+            let mut tree = Arbore::new(true);
+            tree.world.url = "https://exemplu.ro/pagina.html".into();
+            tree.world.now_ms = Some(now);
+            tree.world.all = true;
+            if !policy.is_empty() {
+                tree.world.headers = vec![("Integrity-Policy".into(), policy.into())];
+            }
+            tree.open(html);
+            let mut p = Page::new(tree, Limits::default()).expect("the prelude runs");
+            p.load();
+            let mut log = Vec::new();
+            let mut asked = String::new();
+            for _ in 0..20 {
+                log.extend(lines(&mut p).into_iter().filter(|l| !l.starts_with("http") && !l.starts_with("script not") && !l.starts_with("Integrity")));
+                let now: Vec<Request> = p.page_mut().world.requests.drain(..).collect();
+                for r in now {
+                    let mut headers = Vec::new();
+                    let body = if r.url.ends_with(".css") { CSS } else if r.url.contains("semnat") { "window.hello = `world`;" } else { JS };
+                    headers.push(("Content-Type".to_string(), if r.url.ends_with(".css") { "text/css" } else { "text/javascript" }.to_string()));
+                    headers.push(("Access-Control-Allow-Origin".into(), "*".into()));
+                    match r.url.rsplit('/').next().unwrap_or("") {
+                        "bun.js" => headers.push(("Unencoded-Digest".into(), format!("sha-256=:{JS_SUM}:"))),
+                        "schimbat.js" => headers.push(("Unencoded-Digest".into(), format!("sha-256=:{SUM}:"))),
+                        n @ ("semnat.js" | "semnat-prost.js") => {
+                            headers.push(("Unencoded-Digest".into(), "sha-256=:PZJ+9CdAAIacg7wfUe4t/RkDQJVKM0mCZ2K7qiRhHFc=:".into()));
+                            headers.push(("Signature-Input".into(), format!("s=(\"unencoded-digest\";sf); keyid=\"{KEY}\"; tag=\"ed25519-integrity\"")));
+                            let mark = if n == "semnat.js" { "c7bMDgqzbSrojbHC0ewzJBqcI7i0b/KgVFZFIOCS49mrSyxJj+Fqq0ioPySY4fvnq79rGpphAZ+9rYBW83vTCw==" } else { "d7bMDgqzbSrojbHC0ewzJBqcI7i0b/KgVFZFIOCS49mrSyxJj+Fqq0ioPySY4fvnq79rGpphAZ+9rYBW83vTCw==" };
+                            headers.push(("Signature".into(), format!("s=:{mark}:")));
+                        }
+                        _ => {}
+                    }
+                    if let Some(h) = r.headers.iter().find(|h| h.0 == "Accept-Signature") {
+                        asked = h.1.clone();
+                    }
+                    p.response(r.id, Ok(Response { status: 200, status_text: "OK".into(), headers, body: body.into() }));
+                }
+            }
+            (log, asked)
+        };
+        let tell = "onload=\"console.log(id, 'da')\" onerror=\"console.log(id, 'nu')\"";
+        let sheet = |id: &str, href: &str, sum: &str, more: &str| format!("<link rel=stylesheet id={id} href=\"{href}\" integrity=\"{sum}\" {more} {tell}>");
+        let html = sheet("a", "/x.css", &format!("sha256-{SUM}"), "") + &sheet("b", "/x.css", &format!("sha256-{JS_SUM}"), "") + &sheet("c", "/x.css", "sha256-...", "")
+            + &sheet("d", "https://alt.ro/x.css", &format!("sha256-{SUM}"), "") + &sheet("e", "https://alt.ro/x.css", &format!("sha256-{SUM}"), "crossorigin");
+        let mut log = visit(&html, "").0;
+        log.sort();
+        assert_eq!(log, ["a da", "b nu", "c da", "d nu", "e da"], "a style sheet is checked as a script is; one of another site only if it can be read");
+        let script = |id: &str, src: &str, sum: &str, more: &str| format!("<script id={id} src=\"{src}\" integrity=\"{sum}\" {more} {tell}></script>");
+        let (log, _) = visit(&(script("a", "/bun.js", "", "") + &script("b", "/schimbat.js", "", "") + &script("c", "/semnat-prost.js", "", "")), "");
+        assert_eq!(log, ["rulează a", "a da", "b nu", "c nu"], "a file that is not the one its server announced");
+        let other = "xDnP380zcL4rJ76rXYjeHlfMyPZEOqpJYjsjEppbuXE=";
+        let (log, asked) = visit(&(script("a", "/semnat.js", &format!("ed25519-{other} ed25519-{KEY}"), "") + &script("b", "/semnat.js?2", &format!("ed25519-{other}"), "") + &script("c", "/x.js", &format!("ed25519-{KEY}"), "")), "");
+        assert_eq!(log, ["a da", "b nu", "c nu"]);
+        assert_eq!(asked, format!("sig0=(\"unencoded-digest\";sf);keyid=\"{KEY}\";tag=\"ed25519-integrity\""));
+        let html = script("a", "/x.js", "", "") + &script("b", "/x.js?2", &format!("sha256-{JS_SUM}"), "") + &script("c", "/x.js?3", &format!("sha256-{JS_SUM}"), "crossorigin") + "<script>console.log('din pagină')</script>";
+        let (log, _) = visit(&html, "blocked-destinations=(script)");
+        assert_eq!(log, ["a nu", "b nu", "rulează c", "c da", "din pagină"], "a site that wants all its scripts checked");
+    });
+}
+
+/// When something is seen, how long an answer takes; what the keyboard does is the user's work.
+#[test]
+fn what_the_user_waits_for() {
+    run(|| {
+        let html = "<body style='margin: 0'><div id=gol></div><button id=b style='display: block; width: 100px; height: 30px'>Apasă</button><script>\
+            const tell = (l) => l.getEntries().forEach((e) => console.log(e.entryType, e.name, e.duration, e.interactionId > 0, e.target?.id));\
+            new PerformanceObserver(tell).observe({ type: 'event', durationThreshold: 16 });\
+            new PerformanceObserver(tell).observe({ type: 'first-input', buffered: true });\
+            new PerformanceObserver((l) => l.getEntries().forEach((e) => console.log(e.entryType, e.element.id, e.url))).observe({ type: 'largest-contentful-paint', buffered: true });\
+            b.onclick = (e) => console.log('click', e.isTrusted); console.log(performance.eventCounts.get('click'), performance.interactionCount);</script>";
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        (tree.world.styled, tree.world.laid) = (true, true);
+        tree.open(html);
+        let mut p = Page::new(tree, Limits::default()).expect("the prelude runs");
+        p.load();
+        let first = lines(&mut p);
+        assert_eq!(first[0], "0 0");
+        p.painted(true);
+        let l = lines(&mut p);
+        assert!(l.contains(&"largest-contentful-paint b ".to_string()), "{l:?}");
+        let b = by_id(&p, "b");
+        p.mouse("down", Some(b), 5.0, 5.0, 0);
+        p.mouse("up", Some(b), 5.0, 5.0, 0);
+        p.page_mut().world.lines.clear();
+        // (The frame that shows the answer comes late.)
+        pass(200);
+        let l = lines(&mut p);
+        assert!(l.iter().any(|x| x.starts_with("event pointerdown 2") && x.ends_with("true b")), "{l:?}");
+        assert!(l.iter().any(|x| x.starts_with("event click 2") && x.ends_with("true b")), "{l:?}");
+        assert!(l.iter().any(|x| x.starts_with("event mousedown 2") && x.ends_with("false b")), "{l:?}");
+        assert_eq!(l.iter().filter(|x| x.starts_with("first-input pointerdown")).count(), 1, "{l:?}");
+        p.run_script("b.focus(); b.click()", "").unwrap();
+        p.key(true, "Enter", "Enter");
+        p.run_script("console.log(performance.eventCounts.get('click'), performance.interactionCount)", "").unwrap();
+        let l = lines(&mut p);
+        assert_eq!(l[..3], ["click false", "click true", "2 2"], "a click made by a script is not one of the user");
+        // After he has pressed something, what is drawn is no longer what he waited for.
+        p.run_script("gol.innerHTML = '<p>Un text mult mai lung decât ce era pe buton, pe un rând întreg</p>'", "").unwrap();
+        p.painted(true);
+        let l = lines(&mut p);
+        assert!(!l.iter().any(|x| x.starts_with("largest")), "{l:?}");
+    });
+}
+
+/// The focus goes through frames and windows: who hears of it, where Tab goes, what is inert.
+#[test]
+fn the_focus_and_frames() {
+    run(|| {
+        let mut p = open("<input id=a><iframe id=f srcdoc=\"<button id=x>x</button><input id=y><script>onfocus = () => parent.log('cadru+'); onblur = () => parent.log('cadru-')</script>\"></iframe><input id=b><div inert><input id=c><iframe id=g srcdoc='<input>'></iframe></div><input id=d>\
+            <script>const l = []; function log(x) { l.push(x) } onfocus = () => log('pagina+'); onblur = () => log('pagina-'); for (const i of [a, b]) { i.onfocus = () => log(i.id + '+'); i.onblur = () => log(i.id + '-') }\
+            const now = () => [document.activeElement.id, f.contentDocument.activeElement.id, document.hasFocus(), f.contentDocument.hasFocus()].join(); const tell = () => { console.log(l.splice(0).join(' '), '|', now()) }</script>");
+        assert!(lines(&mut p).is_empty());
+        let mut key = |p: &mut Page<Arbore>, shift: bool| {
+            if shift {
+                p.key(true, "Shift", "ShiftLeft");
+            }
+            p.key(true, "Tab", "Tab");
+            p.key(false, "Tab", "Tab");
+            if shift {
+                p.key(false, "Shift", "ShiftLeft");
+            }
+            p.run_script("tell()", "").unwrap();
+            lines(p).join("")
+        };
+        p.run_script("a.focus(); tell()", "").unwrap();
+        assert_eq!(lines(&mut p), ["a+ | a,,true,false"]);
+        assert_eq!(key(&mut p, false), "a- pagina- cadru+ | f,x,true,true");
+        assert_eq!(key(&mut p, false), " | f,y,true,true");
+        assert_eq!(key(&mut p, false), "cadru- pagina+ b+ | b,,true,false", "out of the frame, after it");
+        assert_eq!(key(&mut p, true), "b- pagina- cadru+ | f,y,true,true");
+        assert_eq!(key(&mut p, false), "cadru- pagina+ b+ | b,,true,false");
+        assert_eq!(key(&mut p, false), "b- | d,,true,false", "what is inert is passed by");
+        p.run_script("c.focus(); console.log(document.activeElement.id); f.contentWindow.focus(); tell(); f.blur(); tell(); console.log(find('nimic'))", "").unwrap();
+        assert_eq!(lines(&mut p), ["d", "pagina- cadru+ | f,,true,true", "cadru- pagina+ | ,,true,false", "false"]);
+        // What the keys write goes to the frame.
+        p.run_script("f.contentDocument.getElementById('y').focus()", "").unwrap();
+        p.key(true, "ă", "");
+        p.run_script("console.log(f.contentDocument.getElementById('y').value); f.remove(); console.log(document.activeElement === document.body, document.hasFocus())", "").unwrap();
+        assert!(lines(&mut p).ends_with(&["ă".to_string(), "true true".to_string()]));
+    });
+}
+
+/// The user leaves his account: the site wants nothing to be left of it here. And a page that nobody sees waits.
+#[test]
+fn a_site_that_is_forgotten() {
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/cont".into();
+        tree.world.now_ms = Some(now);
+        tree.world.all = true;
+        tree.world.databases.insert(("https://alt.ro".into(), "m/x".into()), b"{}".to_vec());
+        tree.open("<script>localStorage.a = 1; sessionStorage.b = 2; caches.open('v').then((c) => c.put('/x', new Response('x'))).then(() => { const r = indexedDB.open('baza'); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => console.log('gata'); });\
+            const out = () => fetch('/iesire', { method: 'POST' }).then(async () => { console.log(localStorage.length, sessionStorage.length, (await caches.keys()).length, (await indexedDB.databases()).length); localStorage.a = 3; console.log(localStorage.a); });\
+            document.onvisibilitychange = () => console.log(document.visibilityState, document.hidden);</script>");
+        let mut p = Page::new(tree, Limits::default()).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["gata"]);
+        let mine = |p: &Page<Arbore>| p.page().world.databases.keys().filter(|k| k.0 == "https://exemplu.ro").count();
+        assert!(mine(&p) > 0);
+        p.run_script("out()", "").unwrap();
+        lines(&mut p);
+        let id = p.page_mut().world.requests.remove(0).id;
+        let headers = vec![("Clear-Site-Data".to_string(), "\"cookies\", \"cache\", \"storage\"".to_string())];
+        p.response(id, Ok(Response { status: 200, status_text: "OK".into(), headers, body: Vec::new() }));
+        assert_eq!(lines(&mut p), ["0 0 0 0", "3"]);
+        assert_eq!((mine(&p), p.page().world.databases.len()), (0, 1), "what another site has kept stays");
+        assert_eq!(p.page().world.cleared, [("https://exemplu.ro/iesire".to_string(), true, Some("https://exemplu.ro".to_string()))]);
+        p.visible(0, false);
+        p.run_script("requestAnimationFrame(() => console.log('cadru')); setTimeout(() => console.log('ceas'), 100)", "").unwrap();
+        assert_eq!(lines(&mut p), ["hidden true", "ceas"]);
+        p.visible(0, false);
+        p.visible(0, true);
+        assert_eq!(lines(&mut p), ["visible false", "cadru"]);
+    });
+}
+
+/// A job that runs between two listeners: what native code (`flatMap`, `map`, `sort`) is working on there must not be taken away
+/// by the collector. (It was, until 17 Dec 2026.)
+#[test]
+fn the_collector_between_listeners() {
+    run(|| {
+        let mut p = open("<button id=b>b</button><script>\
+            const heap = () => { let a; for (let i = 0; i < 300; i++) a = { i, l: [i, { i }] }; return a.i; };\
+            const work = () => { const r = Array.from({ length: 600 }, (x, i) => i).flatMap((i) => { heap(); return [i, { i }]; }), m = r.map((x) => { heap(); return typeof x; });\
+              console.log(Array.isArray(r), r.length, r[0], r[1]?.i, r[1199]?.i, Array.isArray(m), m.length, m[0], m[1199]); };\
+            addEventListener('click', () => { Promise.resolve().then(work); }); addEventListener('click', () => console.log('al doilea'));</script>");
+        let b = by_id(&p, "b");
+        p.mouse("down", Some(b), 5.0, 5.0, 0);
+        p.mouse("up", Some(b), 5.0, 5.0, 0);
+        assert_eq!(lines(&mut p), ["true 1200 0 0 599 true 1200 number object", "al doilea"]);
     });
 }

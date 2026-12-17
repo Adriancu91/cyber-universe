@@ -470,7 +470,20 @@ class Navigator {
   get pdfViewerEnabled() { return false; } get doNotTrack() { return null; }
   get permissions() { return permissions; } get userActivation() { return userActivation; }
   javaEnabled() { return false; } vibrate() { return false; }
-  sendBeacon(url, data = undefined) { if (arguments.length < 1) few(1, arguments.length); try { fetch(url, { method: 'POST', body: data ?? undefined, keepalive: true, credentials: 'include', mode: 'no-cors' }).catch(() => {}); return true; } catch (x) { if (x instanceof TypeError) throw x; return false; } }
+  sendBeacon(url, data = undefined) {
+    S(this);
+    if (arguments.length < 1) few(1, arguments.length);
+    const u = hUrlParse(usv(url), baseUrl(S(document)));
+    if (u === null || !/^https?:$/.test(u[PROTOCOL])) throw new TypeError(`'${str(url)}' is not an address for a beacon`);
+    // What is sent in other ways than a form could do needs the other site's permission (CORS).
+    const q = new Request(u[HREF], { method: 'POST', body: data ?? undefined, keepalive: true, credentials: 'include' }), type = headerOf(S(S(q).headers).list, 'content-type'), size = S(q).body?.bytes?.length ?? 0;
+    if (type === null || safelisted('content-type', type)) S(q).mode = 'no-cors';
+    // (64 KB for all that is on its way.)
+    if (size + (S(win).beacons ?? 0) > 65536) return false;
+    S(win).beacons = (S(win).beacons ?? 0) + size;
+    fetch(q).catch(() => {}).then(() => { S(win).beacons -= size; });
+    return true;
+  }
 }
 idl(Navigator);
 
@@ -552,7 +565,7 @@ brand(win, {
     /** A script of the page, as text: where it comes from (else this page), its line there. */
     run(text, from = S(document).url, line = 1, tag = 0) { const r = X.running; X.running = win; X.depth++; try { newRealm.script(text, win, from, line, tag); } catch (x) { reportException(x); } finally { X.running = r; } cleanUp(); },
     evaluate(text) { const r = X.running; X.running = win; X.compiling = true; try { return runText(text); } catch (x) { reportException(x); } finally { X.running = r; X.compiling = false; } },
-    mayCompile, byDefault, optionsByDefault, installTrust, violation: tellViolation, painted: paintEntry, reportOf: newReport, later: (f) => addTimer(f, 0, false, []), beforeFrame, permissionsChanged, viewSize: () => hViewport(), pageKey: () => pageKey(),
+    mayCompile, byDefault, optionsByDefault, installTrust, violation: tellViolation, painted: frameDrawn, eventDone, moment: (at) => performanceNow(at), reportOf: newReport, later: (f) => addTimer(f, 0, false, []), beforeFrame, permissionsChanged, viewSize: () => hViewport(), pageKey: () => pageKey(),
     event: (name, type, init) => makeEvent(win[name], type, init),
     get document() { return document; },
     /** A "secure context": brought safely, like all the pages around it. A page without an address of its own is like the one that made it. */
@@ -587,7 +600,7 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
       // The next time the screen is drawn (every 16 ms).
       // (Asked for by the events that come just before a frame: in that one.)
       const now = hNow(), id = pageTimer(addTimer(f, X.early === undefined ? (Math.floor(now / 16) + 1) * 16 - now : 0, false, [])), t = timers.get(id), n = ++lastFrame;
-      t.at = X.early ?? Math.round(t.at); t.frame = true; planTimer(t.at, t);
+      t.at = X.early ?? Math.round(t.at); t.frame = true; unseenFrame(t); if (t.at !== Infinity) planTimer(t.at, t);
       frames.set(n, id);
       lookSoon();
       if (frames.size > 100) for (const [k, v] of frames) if (!timers.has(v)) frames.delete(k);
@@ -601,9 +614,9 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
     getComputedStyle(el) { if (arguments.length < 1) few(1, arguments.length); const s = E(el); if (!computed.has(s)) computed.set(s, styleObject({ computed: s })); return computed.get(s); },
     getSelection() { return selection; },
     matchMedia,
-    alert(t) { hLog(`[alert] ${t === undefined ? '' : str(t)}`); }, confirm() { return false; }, prompt() { return null; },
+    alert(t) { if (X.input) X.input.shown ??= hNow(); hLog(`[alert] ${t === undefined ? '' : str(t)}`); }, confirm() { return false; }, prompt() { return null; },
     scroll(...a) { return scrollPage(a, false); }, scrollTo(...a) { return scrollPage(a, false); }, scrollBy(...a) { return scrollPage(a, true); },
-    focus() {}, blur() {}, close() { const t = S(win).tab; if (t && t.tab) closeTab(t); }, stop() { if (!S(win).dead) stopLoading(win); }, print() {}, moveTo() {}, moveBy() {}, resizeTo() {}, resizeBy() {},
+    focus() { focusWindow(win, caller()); }, blur() {}, close() { const t = S(win).tab; if (t && t.tab) closeTab(t); }, stop() { if (!S(win).dead) stopLoading(win); }, print() {}, moveTo() {}, moveBy() {}, resizeTo() {}, resizeBy() {},
     open(url = '', target = '_blank', features = '') { return openWindow(usv(url), str(target), strNullEmpty(features)); },
     postMessage(message, target, transfer) {
       if (arguments.length < 1) few(1, arguments.length);
@@ -619,6 +632,7 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
         dispatch(S(win), win, e);
       }, 0, false, []);
     },
+    find(string = '', caseSensitive = false, backwards = false, wrap = false, wholeWord = false, searchInFrames = false, showDialog = false) { return S(win).dead ? false : findText(str(string), !!caseSensitive, !!backwards, !!wrap); },
     fetch,
     structuredClone(v, options = undefined) { if (arguments.length < 1) few(1, arguments.length); return receiveMessage(cloneMessage(v, { transfer: dict(options).transfer })).data; },
     btoa(text) { if (arguments.length < 1) few(1, arguments.length); const t = str(text); for (let i = 0; i < t.length; i++) if (t.charCodeAt(i) > 255) fail('InvalidCharacterError', 'Only Latin-1 text'); return Uint8Array.from(t, (c) => c.charCodeAt(0)).toBase64(); },
@@ -637,7 +651,7 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
   // What this window is for scripts (`S(win).outer`).
   let me = win;
   Object.assign(S(win).api, {
-    media: (q) => matchMedia(q).matches, standsFor: (w) => { me = w; }, setTimeout: functions.setTimeout, setInterval: functions.setInterval, post: functions.postMessage, close: functions.close, closed: () => S(win).dead || !!S(win).tab?.closing,
+    media: (q) => matchMedia(q).matches, standsFor: (w) => { me = w; }, focus: functions.focus, setTimeout: functions.setTimeout, setInterval: functions.setInterval, post: functions.postMessage, close: functions.close, closed: () => S(win).dead || !!S(win).tab?.closing,
     opener: () => { const o = tabHolder(win)?.opener ?? null; return o === null || o.gone || !o.frame || S(o.frame).dead ? null : o.frame; },
     keepSession: () => { if (!originOf(S(document)).startsWith('null:')) area('session'); },
   });
@@ -884,7 +898,7 @@ if (!frame) {
   on('state', pageState);
   on('loadSoon', (id) => { addTimer(() => hDue(id), 0, false, []); });
   on('resized', () => { for (const f of [...X.resized]) f(); });
-  on('scrolled', (id) => scrolled(id));
+  on('scrolled', (id) => { X.userScrolled = true; scrolled(id); });
   on('permissions', () => { const tell = (w) => { S(w).api.permissionsChanged(); for (const s of S(w).workers ?? []) if (s.w) tell(s.w); }; X.windows.forEach(tell); });
   on('frameOpen', openFrame);
   on('frameLoaded', frameLoaded);

@@ -26,6 +26,7 @@ function relation(o, urls) {
 }
 /** Whose cookies go (cookies.rs, `From`): 0 = those of the same site, 1 = a link followed from another site, 3 = a form sent by one, 2 = any other request of another site. */
 function cookieSide(r, urls) {
+  if (r.side !== undefined) return r.side;
   const far = (o) => !o.startsWith('file:') && urls.some((u) => !sameSiteOrigins(o, originOfUrl(u))), d = r.doc;
   if (d === null) return 0;
   if (r.top) return !far(originOf(d)) ? 0 : r.method === 'GET' || r.method === 'HEAD' ? 1 : 3;
@@ -104,7 +105,7 @@ function contextHeaders(sent, r, { p, urls, origin, method, cors, policy }) {
 function fetchMetadata(sent, r, urls) {
   const u = urls[urls.length - 1];
   if (!trustworthy(u)) return;
-  sent.push(['Sec-Fetch-Dest', r.dest || 'empty'], ['Sec-Fetch-Mode', r.mode], ['Sec-Fetch-Site', r.doc ? relation(originOf(r.doc), urls) : 'none']);
+  sent.push(['Sec-Fetch-Dest', r.dest || 'empty'], ['Sec-Fetch-Mode', r.mode], ['Sec-Fetch-Site', r.doc ? relation(originOf(r.doc), urls) : r.side ? 'cross-site' : r.from ? relation(r.from, urls) : 'none']);
   if (r.mode === 'navigate' && r.user) sent.push(['Sec-Fetch-User', '?1']);
 }
 const ACCEPT = { document: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', image: 'image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5', style: 'text/css,*/*;q=0.1' };
@@ -128,6 +129,7 @@ const nosniff = (headers) => { const v = headerOf(headers, 'x-content-type-optio
 
 /** Brings a whole file: `done` gets { error } or the answer with all its bytes. */
 function bringFile(r, done) {
+  if (r.wants) { const tell = done; done = (a) => tell(a.error === undefined && a.checked !== r.wants && !fitsWants(r.wants, a, r.module) ? { error: 'the content is not the expected one (integrity)' } : a); }
   return doFetch({ method: 'GET', headers: [], bytes: null, redirect: 'follow', credentials: 'include', inner: true, ...r }, (a) => {
     if (a.error !== undefined) { done(a); return; }
     if (a.feed) gather(a.feed, (bytes, error) => done(error === null ? { ...a, feed: undefined, bytes } : { error }));
@@ -205,7 +207,7 @@ if (!frame) hOn('bring', (id, kind, url, a, b, el, tag) => {
   if (outer !== null) el = null;
   const s = el === null || el === undefined ? null : S(wrap(el)), cors = s ? hAttr(s.id, 'crossorigin') : null, policy = s ? lower(hAttr(s.id, 'referrerpolicy') ?? '') : '';
   const r = { url, doc: outer !== null ? S(S(S(a).parent).api.document) : kind === 'module' ? S(S(a).api.document) : docState(s), referrerPolicy: REFERRER_POLICIES.has(policy) ? policy : '', ...(s ? scriptFacts(s) : X.facts[tag] ?? {}) };
-  if (kind === 'module') Object.assign(r, { mode: 'cors', dest: b === 1 ? 'json' : b === 5 ? 'style' : b === 2 ? 'text' : 'script', credentials: cors !== null && lower(cors) === 'use-credentials' ? 'include' : 'same-origin' });
+  if (kind === 'module') Object.assign(r, { module: true, wants: (s && url === docResolve(scriptSource(s) ?? '', r.doc) ? r.wants : '') || (outer === null && hExpectedHash(r.doc.view, url)) || '', mode: 'cors', dest: b === 1 ? 'json' : b === 5 ? 'style' : b === 2 ? 'text' : 'script', credentials: cors !== null && lower(cors) === 'use-credentials' ? 'include' : 'same-origin' });
   else Object.assign(r, { mode: cors === null ? 'no-cors' : 'cors', dest: 'script', credentials: credentialsOf(s, cors) });
   r.blocking = s !== null && isBlocking(s, docState(s));
   if (outer !== null) {
@@ -281,11 +283,11 @@ if (!frame) hOn('mayPaint', (doc) => !renderBlocked(doc === null ? S(document) :
 if (!frame) hOn('painted', (content) => {
   const d = S(document);
   if (!d.view || S(d.view).dead) return;
-  for (const k of content ? ['first-paint', 'first-contentful-paint'] : ['first-paint']) S(d.view).api.painted(k);
+  for (const w of [...X.windows]) if (!S(w).dead && (w === d.view || S(S(w).api.document).readyState !== 'loading' || S(S(w).api.document).self.body !== null)) S(w).api.painted(content);
 });
 
 /** What the policy wants to know of the element that asks for a file. */
-const scriptFacts = (s) => ({ ...(X.services ? { wants: hAttr(s.id, 'integrity') ?? '' } : {}), ...(X.policed ? { nonce: nonceOf(s), integrity: hAttr(s.id, 'integrity') ?? '', byParser: !!s.byParser } : {}) });
+const scriptFacts = (s) => ({ wants: s.wanted ?? hAttr(s.id, 'integrity') ?? '', ...(X.policed ? { nonce: nonceOf(s), integrity: hAttr(s.id, 'integrity') ?? '', byParser: !!s.byParser } : {}) });
 /** A script or a module at an address that does not go over the network (`data:`, `blob:`). */
 if (!frame) hOn('mayBring', (kind, url, a, b, el, tag) => {
   if (!X.policed || kind === 'frame') return true;
@@ -360,6 +362,7 @@ function loadImage(s) {
     if (s.image !== im) { go(); return; }
     im.stop = undefined;
     const size = x.error === undefined && !NULL_BODY.has(x.status) ? hShowImage(s.id, x.url, typeOf(x.headers)?.essence ?? '', x.bytes.slice().buffer) : null;
+    im.at = performanceNow();
     im.foreign = x.type === 'opaque' || x.type === 'opaqueredirect';
     resourceLoaded(s.id, size !== null, size?.[0] ?? 0, size?.[1] ?? 0);
     go();
@@ -511,7 +514,8 @@ function otherPicture(s) {
   const stop = bringFile({ url, mode: cors === null ? 'no-cors' : 'cors', dest: 'image', credentials: credentialsOf(s, cors), doc: d, origin: originText(d), by: s.local }, (x) => {
     s.pictureStop = undefined;
     const size = x.error === undefined && !NULL_BODY.has(x.status) ? hShowImage(s.id, x.url, typeOf(x.headers)?.essence ?? '', x.bytes.slice().buffer) : null;
-    if (s.local === 'image') s.image = { done: true, broken: size === null, w: size?.[0] ?? 0, h: size?.[1] ?? 0, foreign: x.type === 'opaque', url };
+    if (s.local === 'image') s.image = { done: true, broken: size === null, w: size?.[0] ?? 0, h: size?.[1] ?? 0, foreign: x.type === 'opaque', url, at: performanceNow() };
+    if (s.local === 'video') { s.poster = { done: true, broken: size === null, w: size?.[0] ?? 0, h: size?.[1] ?? 0, url, at: performanceNow() }; X.brought = (X.brought ?? 0) + 1; }
     tell(size !== null);
     go();
   });
@@ -547,7 +551,7 @@ function linkChanged(s, byParser = false) {
   if (sheet && (byParser || blocksRender(s)) && !rel.includes('alternate') && (hAttr(s.id, 'media') === null || asciiTrim(hAttr(s.id, 'media')) === '' || S(d.view).api.media(hAttr(s.id, 'media')))) blockRender(s, d, byParser, byParser);
   const go = () => { letGo(); unblockRender(s, d); if (blocks) hSheetWaits(d.id, false); };
   const stop = bringFile({
-    ...(X.policed ? { nonce: nonceOf(s), integrity: as === 'script' || rel.includes('modulepreload') ? hAttr(s.id, 'integrity') ?? '' : '', early: later } : {}), ...(X.services ? { wants: hAttr(s.id, 'integrity') ?? '' } : {}),
+    ...(X.policed ? { nonce: nonceOf(s), integrity: as === 'script' || rel.includes('modulepreload') ? hAttr(s.id, 'integrity') ?? '' : '', early: later } : {}), wants: hAttr(s.id, 'integrity') ?? '',
     blocking: isBlocking(s, d), url, mode: cors === null ? 'no-cors' : 'cors', dest: sheet ? 'style' : '', by: 'link', credentials: credentialsOf(s, cors), doc: d, origin: originText(d),
     referrerPolicy: REFERRER_POLICIES.has(policy) ? policy : '', headers: later ? [['Sec-Purpose', 'prefetch'], ...(as === 'document' ? [['Accept', ACCEPT.document]] : [])] : [],
   }, (x) => {
@@ -574,8 +578,8 @@ const sheetDecode = (b, label, or = 'UTF-8') => {
 function filesIn(id) { for (const x of [...(hKind(id) === ELEMENT && ['img', 'audio', 'video'].includes(hName(id)[2]) ? [id] : []), ...hByTags(id, 'img audio video')]) fileArrived(S(wrap(x))); }
 /** The parser or a script has put an element with a file of its own into the page. */
 function fileArrived(s, byParser = false) { if (s.local === 'link') linkChanged(s, byParser); else if (s.local === 'img') { if (!s.image) imageChanged(s); } else { if (s.local === 'video' || s.local === 'input' || s.local === 'image') otherPicture(s); if (MEDIA_NAMES.has(s.local)) mediaCame(s); } }
-// The headers of the page itself.
-if (!frame) {
+/** The headers of the page itself. */
+function pageHeaders() {
   const s = S(document);
   const headers = hHeaders() === '' ? [] : headerList(hHeaders());
   s.charset = hPageEncoding();
@@ -583,12 +587,25 @@ if (!frame) {
   s.policy = headerPolicy(headerOf(headers, 'referrer-policy')); s.modified = headerOf(headers, 'last-modified'); s.refresh = headerOf(headers, 'refresh');
   s.keyed = /^\s*\?1\s*(?:;|$)/.test(headerOf(headers, 'origin-agent-cluster') ?? '') && /^https:/.test(s.url);
   s.endpoints = endpointsIn(headers, s.url);
+  s.sumRules = sumRulesIn(headers);
   const list = policiesFrom(headers, s.url);
+  s.cspBox = undefined;
   for (const p of list) if (p.dirs.sandbox && !p.report) s.cspBox = boxWith(s.cspBox, p.dirs.sandbox);
   setPolicies(s, list);
   if (s.cspBox) putSandbox(s, s.cspBox);
   givePermissions(null, s, headers);
+  s.links = headerOf(headers, 'link'); s.clears = headerOf(headers, 'clear-site-data');
+}
+if (!frame) {
+  pageHeaders();
   // (When everything here is ready.)
-  const links = headerOf(headers, 'link');
-  if (links !== null) hOn('begin', () => linkHeader(s, links));
+  hOn('begin', () => { const d = S(document); linkHeader(d, d.links); clearSite(d.clears, d.url, partitionOf(d)); X.services?.begins(d); });
+  /** The page was asked for through the engine that shows it (`Page::open_through`), and is here now: what is said about it counts from now on. */
+  hOn('arrived', () => {
+    const s = S(document);
+    if (!hIsHtml(0)) { oSetProto(document, XMLDocument.prototype); s.contentType = 'application/xhtml+xml'; s.html = undefined; }
+    pageHeaders();
+    pageBegins(null, startTime, 'navigate');
+    if (S(win).client) S(win).client.reserved = false;
+  });
 }

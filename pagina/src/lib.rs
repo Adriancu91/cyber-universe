@@ -42,7 +42,7 @@ pub mod url;
 mod webgl;
 pub mod xml;
 
-pub use bridge::{Bridge, Page};
+pub use bridge::{Bridge, Opened, Page};
 pub use cyber_js::{HostValue, JsError, Limits, Prelude};
 pub use local::LocalData;
 pub use tree::{AttrRef, HistoryChange, Navigation, NewNode, Node, NodeKind, Pagina, ParserStop, Place, Rect, Request, Resource, Response, SocketEvent, TextHighlight, TextShape, Whereabouts};

@@ -235,6 +235,7 @@ function imageChanged(s) {
 function resourceLoaded(id, ok, w, h) {
   const s = S(wrap(id));
   X.imagesLoading.delete(s);
+  X.brought = (X.brought ?? 0) + 1;
   if (s.local === 'img' || s.local === 'image') {
     const im = (s.image ??= { waiting: [], url: s.self.src });
     Object.assign(im, { done: true, broken: !ok, w: ok ? w : 0, h: ok ? h : 0 });

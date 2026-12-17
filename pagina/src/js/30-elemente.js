@@ -60,14 +60,14 @@ function attrDone(el, ns, local, old, value) {
   if (ns === null && !X.customElementsUsed) {
     const m = knownAttrs.get(local) ?? attrMatters(local);
     if (m === 0) { if (!X.animates || el.ns !== SVG) return; }
-    else if (m === 2) { if (faces.size) X.facesDirty = true; if (local !== 'id' && el.local === 'input' && el.ns === HTML) fieldAttribute(el, local, old, value); if (local === 'disabled' && X.focused?.active) focusMayGo(); return; }
+    else if (m === 2) { if (faces.size) X.facesDirty = true; if (local !== 'id' && el.local === 'input' && el.ns === HTML) fieldAttribute(el, local, old, value); if (local === 'disabled' && X.focusCount) focusMayGo(); return; }
     else if (m === 3) { if (X.policed) styleChanged(el, value); if (el.style && !el.styleWriting) el.style.map = null; return; }
   }
   attributeChanged(el, ns, local, old, value);
 }
 /** Attributes that something else depends on; the others are only kept. */
 const MATTERS = { __proto__: null };
-for (const k of ['slot', 'name', 'selected', 'src', 'srcdoc', 'srcset', 'href', 'rel', 'async', 'open', 'type', 'popover', 'popovertarget', 'commandfor', 'inert', 'nonce', 'blocking', 'media', 'width', 'height', 'data', 'classid', 'checked', 'value', 'multiple', 'min', 'max', 'step', 'alpha', 'colorspace', 'size', 'required', 'pattern', 'readonly', 'tabindex', 'contenteditable', 'hidden', 'autofocus']) MATTERS[k] = 1;
+for (const k of ['slot', 'name', 'selected', 'src', 'srcdoc', 'srcset', 'href', 'rel', 'async', 'open', 'type', 'popover', 'popovertarget', 'commandfor', 'inert', 'nonce', 'blocking', 'media', 'width', 'height', 'data', 'classid', 'checked', 'value', 'multiple', 'min', 'max', 'step', 'alpha', 'colorspace', 'size', 'required', 'pattern', 'readonly', 'tabindex', 'contenteditable', 'hidden', 'autofocus', 'poster', 'as', 'crossorigin', 'imagesrcset', 'imagesizes']) MATTERS[k] = 1;
 // (Only for form-associated custom elements; only for `style` objects.)
 for (const k of ['disabled', 'form', 'id']) MATTERS[k] = 2;
 MATTERS.style = 3;
@@ -102,7 +102,7 @@ function attributeChanged(el, ns, local, old, value) {
   if (local.length > 2 && local.startsWith('on')) handlerAttribute(el, local.slice(2), value);
   if (local === 'style') { if (X.policed) styleChanged(el, value); if (el.style && !el.styleWriting) el.style.map = null; }
   if (local === 'nonce') el.nonce = value ?? '';
-  if (X.focused?.active && (local === 'tabindex' || local === 'contenteditable' || local === 'hidden' || local === 'disabled')) focusMayGo();
+  if (X.focusCount && (local === 'tabindex' || local === 'contenteditable' || local === 'hidden' || local === 'disabled' || local === 'inert')) focusMayGo();
   if (local === 'autofocus' && value !== null && el.ns === HTML) { X.autoSeen = true; if (connected(el)) autoArrived([el.id]); }
   formAttribute(el, local, old, value);
 }
@@ -475,7 +475,7 @@ function hitsFrom(root, x, y) {
   x = finite(x); y = finite(y);
   const out = [], [w, h] = viewOfState(root);
   if (x < 0 || y < 0 || x > w || y > h) return out;
-  for (const id of hHitIn(docState(root).id, x, y)) { const n = X.shadowsUsed ? retarget(wrap(id), root.self) : wrap(id); if (n !== null && branded(n) && S(n).k === ELEMENT && !out.includes(n)) out.push(n); }
+  for (const id of hHitIn(docState(root).id, x, y)) { const n = X.shadowsUsed ? retarget(wrap(id), root.self) : wrap(id); if (n !== null && branded(n) && S(n).k === ELEMENT && !out.includes(n) && !maybeInert(S(n))) out.push(n); }
   return out;
 }
 class ShadowRoot extends DocumentFragment {
@@ -780,7 +780,8 @@ const commonElement = {
     if (X.framed && !mayFocus(caller())) return;
     X.ring = seen === undefined ? undefined : !!seen;
     try { focusElement(s); } finally { X.ring = undefined; }
-    if (!stay && docState(s).active === s) s.self.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // (What is not seen whole comes to the middle.)
+    if (!stay && docState(s).active === s) { const r = hRects(s.id), [w, h] = viewOfState(s), out = r.length > 0 && (r[0] < 0 || r[1] < 0 || r[0] + r[2] > w || r[1] + r[3] > h); s.self.scrollIntoView({ block: out ? 'center' : 'nearest', inline: out ? 'center' : 'nearest' }); }
   },
   blur() { const s = E(this), a = docState(s).active; if (a && (a === s || (s.shadow && S(s.shadow).delegatesFocus && includesShadow(S(s.shadow), a)))) focusElement(null, docState(s)); },
 };
@@ -805,10 +806,13 @@ function displayOf(id) {
   const [ns, , n] = hName(id);
   return ns !== HTML ? 'inline' : UNSEEN.has(n) || hAttr(id, 'hidden') !== null ? 'none' : TABLE_DISPLAY[n] ?? (BLOCKS.has(n) ? 'block' : 'inline');
 }
-function seenText(s) {
+/** `only` = a part of it: { el(id): is something of this element in it?, text(id): from where to where of this text, or null }. */
+function seenText(s, only = null) {
   // Without a place on the screen: all its text.
-  if (!connected(s)) return hText(s.id);
-  for (let x = s.id; x !== null && hKind(x) === ELEMENT; x = hParent(x)) if (displayOf(x) === 'none') return hText(s.id);
+  if (only === null) {
+    if (!connected(s)) return hText(s.id);
+    for (let x = s.id; x !== null && hKind(x) === ELEMENT; x = hParent(x)) if (displayOf(x) === 'none') return hText(s.id);
+  }
   // Pieces of text, and numbers: that many line ends are needed there.
   const out = [];
   let space = false, start = true;
@@ -816,6 +820,7 @@ function seenText(s) {
   const line = (n) => { space = false; start = true; if (n > 0) out.push(n); };
   const text = (id, ws, change) => {
     let t = hData(id);
+    if (only !== null) { const c = only.text(id); if (c === null) return; t = t.slice(c[0], c[1]); }
     if (change === 'uppercase') t = t.toUpperCase(); else if (change === 'lowercase') t = t.toLowerCase(); else if (change === 'capitalize') t = t.replace(/(^|[^\p{L}\p{N}'’])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
     if (ws === 'pre' || ws === 'pre-wrap' || ws === 'break-spaces') { if (t === '') return; if (space && !start) put(' '); space = false; put(t); start = t.endsWith('\n'); return; }
     const keep = ws === 'pre-line';
@@ -833,7 +838,7 @@ function seenText(s) {
   };
   const walk = (id, item) => {
     const display = displayOf(id), [ns, , n] = hName(id), html = ns === HTML;
-    if (display === 'none') return;
+    if (display === 'none' || (only !== null && !only.el(id))) return;
     const seen = !/^(?:hidden|collapse)$/.test(hStyle(id, 'visibility') ?? '');
     if (ns === SVG && ['defs', 'stop', 'linearGradient', 'radialGradient', 'clipPath', 'mask', 'marker', 'pattern', 'symbol', 'metadata', 'title', 'desc'].includes(n)) return;
     if (html && n === 'noscript') return;
@@ -1674,13 +1679,15 @@ function interactive(s) {
 }
 const firstSummary = (d) => { for (const c of hChildren(S(d).id)) if (hKind(c) === ELEMENT) { const x = S(wrap(c)); if (x.local === 'summary' && x.ns === HTML) return x.self; } return null; };
 const COPIED = ['clientX', 'clientY', 'screenX', 'screenY', 'ctrlKey', 'shiftKey', 'altKey', 'metaKey', 'button', 'buttons', 'detail', 'pointerId', 'pointerType', 'isPrimary', 'width', 'height', 'pressure'];
+/** `from` = the event that has caused it, `null` = the keyboard; nothing = a script. */
 function clickElement(s, from) {
   if (isDisabled(s) || s.clicking) return;
   s.clicking = true;
   try {
     const o = from ? S(from) : null, e = makeEvent(PointerEvent, 'click', { bubbles: true, cancelable: true, composed: true, view: docState(s).view, pointerId: -1 });
     if (o && o.trusted) for (const k of COPIED) if (o[k] !== undefined) S(e)[k] = o[k];
-    S(e).trusted = !!(o && o.trusted);
+    S(e).trusted = from === null || !!(o && o.trusted);
+    if (o) S(e).passedOn = true;
     S(e).labelTarget = s.self;
     dispatch(s, s.self, e);
   } finally { s.clicking = false; }
@@ -1702,50 +1709,3 @@ function focusInside(s) {
   return first;
 }
 const canFocus = (s) => (focusable(s) || (tabPlace(s) !== null && !isDisabled(s)) || (s.ns === HTML && hAttr(s.id, 'contenteditable') !== null && editWord(s.id) !== 'false' && editWord(s.id) !== null)) && (s.ns !== SVG || !svgHidden(s));
-function focusElement(s, doc = docState(s)) {
-  if (s && s.shadow && S(s.shadow).delegatesFocus) {
-    const a = doc.active;
-    if (a && includesShadow(S(s.shadow), a)) return;
-    s = focusInside(s);
-    if (s === null) return;
-  }
-  const here = s?.focusHere;
-  if (here) s.focusHere = false;
-  if (s && (!connected(s) || !(here || canFocus(s)) || maybeInert(s))) return;
-  const old = doc.active ?? null;
-  const was = s && X.framed && X.focused && X.focused !== doc && X.focused.view && !S(X.focused.view).dead ? X.focused : null;
-  if (old === s && !was) return;
-  const tell = (d, x, type, bubbles, other) => dispatch(x, x.self, makeEvent(FocusEvent, type, { bubbles, composed: true, view: d.view ?? null, relatedTarget: other ? other.self : null }));
-  if (X.spaceOn && X.spaceOn === old) { X.spaceOn = undefined; hFull('pressed'); }
-  const around = new Set();
-  if (s) for (let f = frameOf(doc); f; f = frameOf(docState(f))) around.add(f);
-  if (was) {
-    // From one document to another: what had the focus there loses it, but stays the active element of its document.
-    const a = was.active;
-    if (a) commitChange(a);
-    if (a && connected(a) && !around.has(a)) { tell(was, a, 'blur', false); tell(was, a, 'focusout', true); }
-    if (was.view) dispatch(S(was.view), was.view, S(was.view).api.event('FocusEvent', 'blur', { view: was.view, composed: true }));
-  }
-  if (old && old !== s) {
-    commitChange(old);
-    // While `blur` is told nothing has the focus; a listener may give it to something else.
-    doc.active = null; X.focused = doc;
-    hFocus(null, false);
-    if (connected(old)) { tell(doc, old, 'blur', false, s); tell(doc, old, 'focusout', true, s); }
-    if (doc.active !== null || (s && (!connected(s) || !(here || canFocus(s))))) return;
-  }
-  doc.active = s;
-  X.focusCount = (X.focusCount ?? 0) + 1;
-  const hosts = [];
-  if (s && X.shadowsUsed) for (let r = rootState(s); r.host; r = rootState(S(r.host))) hosts.push(S(r.host).id, true);
-  // The ring around it is for who uses the keys, and for what is written in.
-  if (s) X.ringOn = X.ring ?? (isEditable(s) || (hAttr(s.id, 'contenteditable') !== null) || (X.byKeys ?? true));
-  hFocus(s ? s.id : null, s ? X.ringOn : false, ...hosts);
-  doc.lastAt = undefined;
-  X.focused = doc;
-  // The frames around this document have the focus in theirs.
-  for (const f of around) { const p = docState(f), b = p.active; p.active = f; if (b && b !== f && b !== was?.active && connected(b)) tell(p, b, 'blur', false); }
-  if (was && doc.view) dispatch(S(doc.view), doc.view, S(doc.view).api.event('FocusEvent', 'focus', { view: doc.view, composed: true }));
-  if (s && s.ns === HTML && doc.active === s && hAttr(s.id, 'contenteditable') !== null) caretInside(s, doc);
-  if (s && doc.active === s) { tell(doc, s, 'focus', false, old === s ? null : old); tell(doc, s, 'focusin', true, old === s ? null : old); }
-}

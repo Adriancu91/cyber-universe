@@ -791,6 +791,12 @@ pub static TRAIN_513_WINDOWS_PACKAGE: core::sync::atomic::AtomicBool = core::syn
 /// never ran there: Adrian's separate "da").
 pub static TRAIN_513_PATCH_K: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
+/// P6-519 step 4: the change of phase. The next #513 run on tokens must continue the checkpoint its recipe's patch phase
+/// ended with (`gpu_i14::ckpt_513_after_patches`); without exactly that checkpoint it is refused before its first step.
+/// SIMULARE only, as [`TRAIN_513_PATCH_K`]: set by `gpu bucati513-sim trecere <0|1>` in the test build (there it also
+/// gives both phases the same small model); refused on the board.
+pub static TRAIN_513_PHASE_CHANGE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-261 (C-168 p.2): #513's step on Kronos's real data (`test-placa … --antrenare-513 … --date-reale`): #513's own start
 /// weights from the stick (`antrenare_mini::REAL_513_DIR`), the batches drawn with seed 1134 as oracle S141, AdamW lr 5e-5,
 /// judged against S141 on steps 1–10. Without the weights or the data the step does not run (the reason by name). Set

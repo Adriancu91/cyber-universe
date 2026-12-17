@@ -1938,7 +1938,12 @@ fn gpu(args: &[&str]) {
                     }
                     out!("gpu bucati513-sim: faza pe bucati = {}\n", if v == "0" { "NU" } else if args.len() == 3 { "DA, K 4, cu capul f16" } else { "DA, K 4" });
                 }
-                _ => out!("folosire: gpu bucati513-sim <0|4> [cap]\n"),
+                // P6-519 step 4: the token run after the patch phase (and, for both, one small model with the same windows).
+                Some("trecere") if args.len() == 3 && matches!(args[2], "0" | "1") => {
+                    crate::drivers::gpu_tur::TRAIN_513_PHASE_CHANGE.store(args[2] == "1", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu bucati513-sim: trecerea la simboluri din punctul fazei pe bucati = {}\n", if args[2] == "1" { "DA" } else { "NU" });
+                }
+                _ => out!("folosire: gpu bucati513-sim <0|4> [cap] | trecere <0|1>\n"),
             }
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu bucati513-sim: exista doar in build-ul de test (pe placa faza pe bucati cere \"da\" separat)\n");

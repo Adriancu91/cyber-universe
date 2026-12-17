@@ -154,8 +154,6 @@ if (secureHere()) oDefine(win, 'caches', { get: () => caches, set: undefined, en
 /** The client of a window or of a worker: { id, w, sw: the worker that answers for it, url }. */
 const clientOf = (w) => (S(w).client ??= { id: uuid(), w, sw: null, url: S(S(w).api.document).url, waiting: [], told: false });
 const isAlive = (c) => !S(c.w).dead;
-/** "Has focus": the page and the frames around the one with the focus. */
-const hasTheFocus = (d) => { if (!d.view || S(d.view).worker) return false; if (!X.focused) return d.view === X.windows[0]; let at = X.focused; for (let w; (w = at.active?.frame) && !S(w).dead; ) at = S(S(w).api.document); for (let x = at; x && alive_(x); ) { if (x === d) return true; const f = frameOf(x); x = f ? docState(f) : null; } return false; };
 /** A new page (or worker): who answers for it. `from` = the window that made it, for addresses without a site of their own. */
 S(win).api.controlledBy = (sw, from) => {
   const c = clientOf(win);
@@ -171,10 +169,10 @@ S(win).ending.add(() => { const c = S(win).client; if (c?.sw && X.services) X.se
 if (!frame && hServices()) {
   const regs = new Map(), jobs = new Map();
   const task = (f) => addTimer(f, 0, false, []);
-  const V_ = X.services = { regs };
+  const V_ = X.services = { regs, begins() {} };
   /** The registration for an address: the longest scope. */
   V_.match = (url) => { let best = null; const u = noHash(url); for (const r of regs.values()) if (u.startsWith(r.scope) && (best === null || r.scope.length > best.scope.length)) best = r; return best; };
-  V_.clients = (origin) => [...X.windows, ...(X.workerWindows ?? [])].filter((w) => !S(w).dead && originOf(S(S(w).api.document)) === origin).map(clientOf);
+  V_.clients = (origin) => [...X.windows, ...(X.workerWindows ?? [])].filter((w) => !S(w).dead && !S(w).client?.reserved && originOf(S(S(w).api.document)) === origin).map(clientOf);
   const using = (reg) => [...X.windows, ...(X.workerWindows ?? [])].some((w) => !S(w).dead && S(w).client?.sw?.reg === reg);
   const toObjects = (x, f) => { for (const o of x.objects) if (!S(o.w).dead) S(o.w).api.task(() => { if (!S(o.w).dead) f(o); }); };
   const showReg = (reg) => { const { installing, waiting, active } = reg; toObjects(reg, (o) => { o.seen = { installing, waiting, active }; }); };
@@ -342,6 +340,30 @@ if (!frame && hServices()) {
     }
     const mine = V_.match(S(document).url);
     if (mine?.active && secureHere()) clientOf(win).sw = mine.active;
+    // (A newer script is looked for when the page is being read.)
+    V_.begins = (d) => { const reg = clientOf(win).sw?.reg; if (reg) softUpdate(reg, d); };
+    /** The page itself is asked from the worker of its site (`Page::open_through`); false = there is none. */
+    let opened = null;
+    hOn('openThrough', (method, type, body, referrer, side, reload, user) => {
+      const { url } = S(document), c = clientOf(win), reg = c.sw?.reg;
+      if (!reg?.active) return false;
+      const bytes = body === null ? null : new Uint8Array(body), headers = type === '' ? [] : [['Content-Type', type]], from = referrer === '' ? undefined : originOfUrl(referrer);
+      c.reserved = true;
+      opened = null;
+      const r = { url, method, headers, bytes, mode: 'navigate', dest: 'document', doc: null, top: true, user, side, from, origin: side || from === undefined ? 'null' : from, referrer, credentials: 'include', redirect: 'manual', cache: reload ? 'no-cache' : 'default', reload, next: c.id };
+      askService(reg, r, { nav: true, method, url, headers, bytes, origin: r.origin, urls: [url] }, (a) => {
+        if (a === null) { opened = ['network']; return; }
+        const no = (why) => { a.feed?.drop(); hLog(`${url}: ${why}`); opened = ['failed', why]; };
+        if (a.error !== undefined) { no(a.error); return; }
+        const inside = a.type === 'opaqueredirect' ? a.hidden : a, to = inside && REDIRECTS.has(inside.status) ? placeIn(inside.headers) : null;
+        if (to !== null) { a.feed?.drop(); const n = hUrlParse(to, a.url || url); if (n === null || !/^https?:$/.test(n[PROTOCOL])) no('a bad redirect'); else opened = ['redirect', n[HASH] === '' && url.includes('#') ? n[HREF] + url.slice(url.indexOf('#')) : n[HREF]]; return; }
+        if (a.type === 'opaque' || a.type === 'opaqueredirect' || a.redirected) { no('an answer of the service worker that does not fit the request'); return; }
+        const give = (bytes, error = null) => { if (error === null) opened = ['page', a.status, a.text, a.headers.map((h) => `${h[0]}: ${h[1]}`).join('\n'), bytes.slice().buffer]; else no(error); };
+        if (a.feed) gather(a.feed, give); else give(a.bytes ?? new Uint8Array(0));
+      });
+      return true;
+    });
+    hOn('opened', (i) => opened?.[i]);
   }
 }
 
@@ -372,8 +394,8 @@ function askService(reg, r, { nav, method, url, headers, bytes, origin, urls }, 
     if (sw.w && !sw.handles) { end(null); return; }
     const w = r.forWorker ?? r.doc?.view, c = w && !S(w).dead ? clientOf(w) : null, sent = headers.filter((h) => !forbiddenHeader(h[0], h[1]));
     if (headerOf(sent, 'accept') === null) sent.push(['Accept', acceptFor(r)]);
-    const said = (r.doc ? referrerText(r.referrer === undefined || r.referrer === 'about:client' ? referrerUrl(r.doc) : r.referrer, r.referrerPolicy || policyOf(r.doc), hUrlParse(url, null)) : null) ?? '';
-    const first = nav ? { doc: r.doc, inside: r.inside, top: r.top, user: r.user, origin, trail: urls.slice(0, -1) } : undefined;
+    const said = (r.doc ? referrerText(r.referrer === undefined || r.referrer === 'about:client' ? referrerUrl(r.doc) : r.referrer, r.referrerPolicy || policyOf(r.doc), hUrlParse(url, null)) : r.referrer) ?? '';
+    const first = nav ? { doc: r.doc, side: r.side, from: r.from, inside: r.inside, top: r.top, user: r.user, origin, trail: urls.slice(0, -1) } : undefined;
     X.services.event(sw, 'fetch', {
       request: { method, url, headers: sent, bytes, mode: r.mode, credentials: r.credentials, cache: r.cache === 'no-cache' && nav ? 'no-cache' : r.cache ?? 'default', redirect: nav ? 'manual' : r.redirect, referrer: said, referrerPolicy: r.referrerPolicy || (r.doc ? policyOf(r.doc) : '') || 'strict-origin-when-cross-origin', integrity: r.wants ?? r.integrity ?? '', keepalive: !!(r.kept ?? r.keepalive), dest: r.dest ?? '', reload: !!r.reload, first },
       clientId: nav ? '' : c?.id ?? '', preload: nav && method === 'GET' && reg.preload.enabled ? (give) => doFetch({ ...r, url, first, headers: [...headers, ['Service-Worker-Navigation-Preload', reg.preload.headerValue]], redirect: 'manual', inner: true, whole: true, direct: true }, give) : null, resultingClientId: first ? (r.next ??= uuid()) : '', origin: originOfUrl(sw.url), end, failed: () => end(null),

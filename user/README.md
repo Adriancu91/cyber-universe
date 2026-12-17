@@ -91,6 +91,10 @@
 - P6-TUF-107 (rândul 10, 5.6): ciornele redeschise — Ctrl+O în listă (`email/ciorne/ciorna-NNN.txt`, cea mai nouă sus),
   Enter = scrierea mai departe; după trimitere fișierul trece în `ciorne/trimise`, la o nouă păstrare cel vechi în `ciorne/vechi`
   (nimic șters); ciorna unui răspuns ține `Raspuns la:` (In-Reply-To). `email ciorne` le arată. Test: scenariul `email-ciorne`.
+- P6-TUF-108 (rândul 10, 5.6): semnătura — `semnatura = <text>` (`\n` = rând nou) sau `semnatura = /cale.txt` (≤ 4 KiB,
+  ≤ 12 rânduri) în cont. Fereastra o pune sub `-- ` (RFC 3676 4.3) în scrisoarea nouă, în răspuns (deasupra citatului) și
+  în redirecționare; `email trimite` și `email redirectioneaza` o adaugă la sfârșit, afară de un text care are deja `-- `.
+  O semnătură care nu se poate citi: fereastra o spune și scrie fără ea, terminalul refuză. Test: scenariul `email-semnatura`.
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu
   atașamente; `.eml` se deschide din Fișiere. Test: scenariul `email-fereastra` (+ `tools/after-email-fereastra.sh`).
 - P6-TUF-97 (rândul 10, 5.6): `email` — citirea căsuței poștale (IMAP) și trimiterea (SMTP), cu atașamente, doar prin

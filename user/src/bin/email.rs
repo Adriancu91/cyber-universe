@@ -58,6 +58,8 @@ struct Config {
     file: String,
     /// P6-TUF-105: "" = the main account (`email.conf`), else the name of `email-<nume>.conf`.
     account: String,
+    /// P6-TUF-108: `semnatura = <text>` (`\n` = a new line) or `semnatura = /usb/semnatura.txt`; "" = none.
+    signature: String,
 }
 
 fn read_file(path: &str, max: usize) -> Result<Vec<u8>, String> {
@@ -161,6 +163,7 @@ fn config_named(name: Option<&str>) -> Result<Config, String> {
         password_file: format!("/usb/{}.parola", base),
         file: format!("/usb/{}.conf", base),
         account: name.unwrap_or("").to_string(),
+        signature: String::new(),
     };
     let text = match read_file(&c.file, 16 * 1024) {
         Ok(t) => t,
@@ -198,6 +201,7 @@ fn config_named(name: Option<&str>) -> Result<Config, String> {
             }
             "trimise" => c.sent = Some(mail::utf7_decode(&v)),
             "parola" => c.password_file = v,
+            "semnatura" => c.signature = v,
             _ => println!("email: {}: nume necunoscut: {}", c.file, k),
         }
     }
@@ -208,6 +212,53 @@ fn config_named(name: Option<&str>) -> Result<Config, String> {
         return Err(format!("{}: lipsesc imap / smtp sau utilizator", c.file));
     }
     Ok(c)
+}
+
+/// P6-TUF-108: the lines of the account's signature (none when it has no `semnatura`). A value that starts with `/` is
+/// a text file of at most 4 KiB; else `\n` in the value breaks the line. At most 12 lines; empty lines at the end go.
+fn signature(c: &Config) -> Result<Vec<String>, String> {
+    let v = c.signature.trim();
+    let text = if v.starts_with('/') {
+        let b = read_file(v, 4096).map_err(|_| format!("semnatura: nu am gasit {} (cel mult 4 KiB)", v))?;
+        String::from_utf8(b).map_err(|_| format!("semnatura: {} nu e text UTF-8", v))?
+    } else {
+        v.replace("\\n", "\n")
+    };
+    let mut lines: Vec<String> = text.lines().map(|l| l.trim_end_matches('\r').trim_end().to_string()).collect();
+    while lines.last().is_some_and(|l| l.is_empty()) {
+        lines.pop();
+    }
+    if lines.len() > 12 {
+        return Err(format!("semnatura: {} randuri, cel mult 12", lines.len()));
+    }
+    Ok(lines)
+}
+
+/// The signature's block as it goes in a letter: the usual `-- ` line (RFC 3676 4.3), then the signature. Empty = none.
+fn signature_block(sig: &[String]) -> Vec<String> {
+    if sig.is_empty() {
+        return Vec::new();
+    }
+    let mut b = alloc::vec!["-- ".to_string()];
+    b.extend(sig.iter().cloned());
+    b
+}
+
+/// The text with the signature at its end, unless it already has a signature block (written by hand, or kept so in a
+/// draft): a letter is never signed twice.
+fn signed(text: &str, sig: &[String]) -> String {
+    if sig.is_empty() || text.starts_with("-- \n") || text.contains("\n-- \n") || text.ends_with("\n-- ") {
+        return text.to_string();
+    }
+    let body = text.trim_end();
+    let mut t = String::new();
+    if !body.is_empty() {
+        t.push_str(body);
+        t.push_str("\n\n");
+    }
+    t.push_str(&signature_block(sig).join("\n"));
+    t.push('\n');
+    t
 }
 
 fn password(c: &Config) -> Result<String, String> {
@@ -479,22 +530,44 @@ fn send_message(c: &Config, to: &str, subject: &str, text: &str, atts: &[(String
 pub const BOOK_FILE: &str = "email/adrese.txt";
 const BOOK_MAX: usize = 500;
 
+/// The book; empty when it cannot be read (to show or to choose from; `remember` must not write over such a book).
 fn read_book() -> Vec<String> {
-    let t = read_file(&at_root(BOOK_FILE), 256 * 1024).unwrap_or_default();
-    String::from_utf8_lossy(&t).lines().map(|l| l.trim()).filter(|l| mail::addr_spec(l).is_some()).map(|l| l.to_string()).collect()
+    load_book().unwrap_or_default()
 }
 
-/// One item of a "Catre" field as the book keeps it: as written, when it reads back as exactly this one address; else bare.
+/// P6-531: the book, empty only when there is none. A file that is there but cannot be read is an error, so that one bad
+/// read of the stick does not end with the whole book replaced by the last letter's addresses.
+fn load_book() -> Result<Vec<String>, String> {
+    let path = at_root(BOOK_FILE);
+    // `replace_file` was cut between removing the old file and renaming the new one: the new one is whole.
+    let new = format!("{}.nou", path);
+    let path = if cyber_user::stat(&path) == cyber_user::E_NOT_FOUND { new } else { path };
+    if cyber_user::stat(&path) == cyber_user::E_NOT_FOUND {
+        return Ok(Vec::new());
+    }
+    let t = read_file(&path, 1 << 20)?;
+    // A line edited by hand may hold several addresses.
+    let mut book: Vec<String> = Vec::new();
+    for item in String::from_utf8_lossy(&t).lines().flat_map(mail::address_list) {
+        if let Some(bare) = mail::addr_spec(&item) {
+            book.push(book_entry(&item, &bare));
+        }
+    }
+    Ok(book)
+}
+
+/// One item of a "Catre" field as the book keeps it: as written, when it reads back as exactly this one address, also with
+/// another one after it (P6-531: after a name with one quote only, the next address would vanish inside the quotes); else bare.
 fn book_entry(item: &str, bare: &str) -> String {
     let item = item.trim();
-    let one = mail::address_list(item);
-    if one.len() == 1 && !item.chars().any(|c| c.is_control()) && item.chars().count() <= 200 { item.to_string() } else { bare.to_string() }
+    let two = mail::address_list(&format!("{}, x@y.ro", item));
+    if two.len() == 2 && two[0] == item && !item.chars().any(|c| c.is_control()) && item.chars().count() <= 200 { item.to_string() } else { bare.to_string() }
 }
 
 /// Puts these at the top of the book, in this order; my own address is left out. A known address keeps the name it had
 /// when it now comes bare, and takes the new one when it comes with a name. Returns how many were not there before.
 fn remember(me: &str, items: &[String]) -> Result<usize, String> {
-    let mut book = read_book();
+    let mut book = load_book()?;
     let before = book.clone();
     let mut added = 0;
     for item in items.iter().rev() {
@@ -559,6 +632,17 @@ fn book_matches(book: &[String], typed: &str, taken: &[String], max: usize) -> V
         .collect()
 }
 
+/// P6-531: an entry in `n` columns: the name is cut, never the address (a long name must not hide who gets the letter).
+fn book_shown(e: &str, n: usize) -> String {
+    match mail::addr_spec(e) {
+        Some(bare) if e.chars().count() > n && bare.len() + 6 <= n => {
+            let name = e.rfind('<').map_or("", |p| e[..p].trim());
+            format!("{} <{}>", cut(name, n - bare.len() - 3), bare)
+        }
+        _ => cut(e, n),
+    }
+}
+
 /// `email adrese [text]` and `email adrese adauga <adresa...>`.
 fn book_command(args: &[&str]) -> Result<bool, String> {
     if args.first() == Some(&"adauga") {
@@ -575,7 +659,7 @@ fn book_command(args: &[&str]) -> Result<bool, String> {
         println!("email: agenda: {} adrese noi, {} cunoscute ({})", n, items.len() - n, at_root(BOOK_FILE));
         return Ok(true);
     }
-    let book = read_book();
+    let book = load_book()?;
     if book.is_empty() {
         println!("email: agenda e goala ({}); se umple singura cu cei carora le scrii", at_root(BOOK_FILE));
         return Ok(true);
@@ -683,6 +767,7 @@ fn forward(c: &Config, n: u32, to: &str, intro_file: Option<&str>) -> Result<(),
         }
         None => String::new(),
     };
+    let intro = signed(&intro, &signature(c)?);
     let raw = fetch(c, n)?;
     let m = mail::parse(&raw);
     println!("email: {}", send_message(c, to, &forward_subject(&m), &forward_text(&m, &intro), &carried(&m), "")?);
@@ -736,8 +821,9 @@ fn keep_sent(c: &Config, msg: &[u8]) -> Option<String> {
 fn send(c: &Config, to: &str, subject: &str, text_file: &str, files: &[&str]) -> Result<(), String> {
     let text = read_file(text_file, 1024 * 1024)?;
     let text = core::str::from_utf8(&text).map_err(|_| format!("{}: nu e text UTF-8", text_file))?;
+    let text = signed(text, &signature(c)?);
     let atts = read_attachments(files)?;
-    println!("email: {}", send_message(c, to, subject, text, &atts, "")?);
+    println!("email: {}", send_message(c, to, subject, &text, &atts, "")?);
     Ok(())
 }
 
@@ -1251,6 +1337,11 @@ fn main() -> i64 {
                 None => "dosarul de trimise al serverului",
             };
             println!("  copia trimiselor: {}", copy);
+            match signature(&c) {
+                Ok(s) if s.is_empty() => println!("  semnatura: niciuna (vezi: semnatura = ...)"),
+                Ok(s) => println!("  semnatura: {} randuri: {}", s.len(), s.join(" / ")),
+                Err(e) => println!("  {}", e),
+            }
             let _ = cyber_user::rights::ask_secret(&c.password_file); // P6-513: hidden otherwise
             let found = cyber_user::stat(&c.password_file) != cyber_user::E_NOT_FOUND;
             println!("  parola: {} ({})", if found { "gasita" } else { "lipseste" }, c.password_file);

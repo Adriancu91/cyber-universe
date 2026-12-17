@@ -998,12 +998,12 @@ const earlyKey = (r) => `${r.dest ?? ''} ${r.mode} ${r.credentials} ${r.url.repl
 function askEarly(r) {
   const d = r.doc, k = earlyKey(r), list = (d.early ??= new Map()), old = list.get(k);
   if (old) { if (r.blocking) old.r.blocking = true; return old; }
-  const e = { x: null, waiting: [], stop: undefined, integrity: r.integrity ?? '', r: { method: 'GET', headers: [], bytes: null, redirect: 'follow', inner: true, fresh: true, ...r } };
+  const e = { x: null, waiting: [], stop: undefined, integrity: r.integrity ?? '', r: { method: 'GET', headers: [], bytes: null, redirect: 'follow', inner: true, fresh: true, wants: r.integrity, ...r } };
   list.set(k, e);
   e.stop = doFetch(e.r, (a) => {
     const done = (x) => {
       // A file that is not the expected one is not given to anybody (a module is brought again).
-      if (r.integrity && !r.module && x.error === undefined && (x.type === 'opaque' || !checkIntegrity(r.integrity, x.bytes ?? new Uint8Array(0)))) x = { error: 'the content is not the expected one (integrity)' };
+      if (r.integrity && !r.module && x.error === undefined && !fitsWants(r.integrity, x)) x = { error: 'the content is not the expected one (integrity)' };
       e.x = x;
       for (const f of e.waiting.splice(0)) f(x);
     };
@@ -1062,6 +1062,7 @@ function doFetch(r, end) {
     const scheme = p[PROTOCOL];
     if (X.policed && policyStops(guard, r, p, seen, hops, false)) { later({ error: 'the policy of the page (CSP)', policy: true }); return; }
     if (X.policed && r.form && hops > 0 && goingStops(r.doc, url, true, null, hops, urls[0])) { later({ error: 'the policy of the page (CSP)', policy: true }); return; }
+    if (hops === 0 && r.doc?.sumRules && sumRulesStop(r.doc, r, url, !!r.fresh)) { later({ error: 'the site wants every such file checked (Integrity-Policy)', policy: true }); return; }
     if (scheme === 'data:') {
       const x = readData(url);
       if (typeof x === 'string') { later({ error: x }); return; }
@@ -1109,12 +1110,14 @@ function doFetch(r, end) {
     r = { ...r, referrer: ref ?? '' };
     if (headerOf(sent, 'accept') === null) sent.push(['Accept', acceptFor(r)]);
     if (headerOf(sent, 'accept-language') === null) sent.push(['Accept-Language', 'ro-RO,ro;q=0.9,en;q=0.8']);
+    if (r.wants) askSignatures(sent, r.wants);
     /** Does the answer let our origin read it? */
     const allowed = (h) => { const o = headerOf(h, 'access-control-allow-origin'); if (o === '*' && !credentials) return true; return o === origin && (!credentials || headerOf(h, 'access-control-allow-credentials') === 'true'); };
     const main = () => {
       stop = exchange({ view: r.doc?.view, method, url: url.replace(/#.*$/s, ''), headers: sent, bytes, cookies: credentials, side: cookieSide({ ...by, method }, trail), cache: r.cache, part: partitionOf(r.doc) }, (a) => {
         if (stopped) return;
         if (a.error !== undefined) { if (!same) open = false; fin(a); return; }
+        clearSite(headerOf(a.headers, 'clear-site-data'), url, partitionOf(r.doc));
         if (!same || tainted || (nav && r.doc && p[ORIGIN] !== originOf(r.doc))) { const v = headerOf(a.headers, 'timing-allow-origin'), o = r.doc ? originText(r.doc) : origin; if (v === null || !v.split(',').some((t) => t.trim() === '*' || t.trim() === o)) open = false; }
         const refuse = (x) => { a.feed?.drop(); fin(x); };
         if (cors && !allowed(a.headers)) { refuse({ error: 'the other site does not allow it (CORS)' }); return; }
@@ -1143,13 +1146,15 @@ function doFetch(r, end) {
           step();
           return;
         }
-        const type = same ? 'basic' : cors ? 'cors' : 'opaque';
+        const type = same ? 'basic' : cors ? 'cors' : 'opaque', given = (a) => {
         if (type === 'opaque' && !r.inner) { if (r.whole) { fin({ status: 0, text: '', headers: [], bytes: null, url: '', redirected: false, type, hidden: { status: a.status, text: a.text, headers: a.headers, bytes: a.bytes, feed: a.feed, url } }); return; } refuse({ status: 0, text: '', headers: [], bytes: null, url: '', redirected: false, type }); return; }
         let h = a.headers.filter((x) => !['set-cookie', 'set-cookie2'].includes(lower(x[0])));
         if (type === 'cors' && !r.inner) h = exposed(h, credentials);
         const empty = method === 'HEAD' || NULL_BODY.has(a.status);
         if (empty) a.feed?.drop();
-        fin({ status: a.status, text: a.text, headers: h, bytes: empty || a.feed ? null : a.bytes, feed: empty ? undefined : a.feed, url, redirected: hops > 0, type, referrer: ref, noBody: NULL_BODY.has(a.status) });
+        fin({ status: a.status, text: a.text, headers: h, bytes: empty || a.feed ? null : a.bytes, feed: empty ? undefined : a.feed, url, redirected: hops > 0, type, referrer: ref, noBody: NULL_BODY.has(a.status), checked: r.wants, signers: a.signers });
+        };
+        if (nav) given(a); else checkAnswer(a, r, url, method, type, (a) => { if (!stopped) given(a); else a.feed?.drop(); }, (error) => { if (!stopped) refuse({ error }); });
       });
     };
     if (!preflight) { main(); return; }
@@ -1214,14 +1219,14 @@ function fetch(input, init = undefined) {
   const go = (bytes) => {
     if (signal.aborted) return;
     stop = doFetch({
-      method: s.method, url: s.url, blob: s.blob, headers: S(s.headers).list, bytes, streamed: !!s.body?.stream, mode: s.mode, credentials: s.credentials, redirect: s.redirect, origin: originText(S(document)), referrer: s.referrer, referrerPolicy: s.referrerPolicy, cache: s.cache, wants: s.integrity, whole: S(win).whole, kept: s.keepalive, first: s.first, navigates: s.mode === 'navigate',
+      method: s.method, url: s.url, blob: s.blob, headers: S(s.headers).list, bytes, streamed: !!s.body?.stream, mode: s.mode, credentials: s.credentials, redirect: s.redirect, origin: originText(S(document)), referrer: s.referrer, referrerPolicy: s.referrerPolicy, cache: s.cache, wants: s.integrity.trim(), whole: S(win).whole, kept: s.keepalive, first: s.first, navigates: s.mode === 'navigate',
     }, answer);
   };
   const answer = (a) => {
       if (a.error !== undefined) { p.reject(networkError(a.error)); return; }
       const wants = s.integrity.trim();
-      if (a.feed && wants !== '') { gather(a.feed, (bytes, error) => (error === null ? answer({ ...a, feed: undefined, bytes }) : p.reject(networkError(error)))); return; }
-      if (wants !== '' && !checkIntegrity(wants, a.bytes)) { p.reject(networkError('the content is not the expected one (integrity)')); return; }
+      if (a.checked === wants) ; else if (a.feed && wants !== '') { gather(a.feed, (bytes, error) => (error === null ? answer({ ...a, feed: undefined, bytes }) : p.reject(networkError(error)))); return; }
+      if (a.checked !== wants && wants !== '' && !fitsWants(wants, a)) { p.reject(networkError('the content is not the expected one (integrity)')); return; }
       response = { hidden: a.hidden, type: a.type, url: a.url, redirected: a.redirected, status: a.status, statusText: a.text, headers: newHeaders('immutable', a.headers), body: a.feed ? { stream: feedStream(a.feed) } : a.bytes === null ? null : { bytes: a.bytes }, used: false };
       p.resolve(brand(oCreate(Response.prototype), response));
   };
@@ -1280,15 +1285,6 @@ function feedStream(feed) {
   feed.read((b) => { if (b.length && st.state === 'readable' && !st.closing) streamAdd(st, b); }, (error) => { if (error !== null) streamError(st, networkError(error)); else endReadable(st); });
   return o;
 }
-/** Subresource Integrity: the strongest algorithm given has to match. */
-function checkIntegrity(text, bytes) {
-  const list = text.split(/[\t\n\f\r ]+/).map((t) => /^(sha(256|384|512))-([A-Za-z0-9+/_-]+={0,2})(?:\?.*)?$/.exec(t)).filter(Boolean);
-  if (list.length === 0) return true;
-  if (bytes === null) return false;
-  const best = Math.max(...list.map((m) => +m[2])), sum = new Uint8Array(hHash(best, bytes.slice().buffer)).toBase64();
-  return list.some((m) => +m[2] === best && m[3].replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '') === sum.replace(/=+$/, ''));
-}
-
 // ---- XMLHttpRequest
 
 class XMLHttpRequestEventTarget extends EventTarget { constructor() { super(); } }

@@ -464,8 +464,12 @@ function plainStep(e, event, path, i, capture, type, legacy) {
 }
 
 /** DOM "dispatch": false when the event was canceled. */
+/** The events whose time is taken when they come from the user (Event Timing). */
+const TIMED_EVENTS = new Set(['auxclick', 'click', 'contextmenu', 'dblclick', 'mousedown', 'mouseenter', 'mouseleave', 'mouseout', 'mouseover', 'mouseup', 'pointerover', 'pointerenter', 'pointerdown', 'pointerup', 'pointercancel', 'pointerout', 'pointerleave', 'gotpointercapture', 'lostpointercapture',
+  'touchstart', 'touchend', 'touchcancel', 'keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'compositionstart', 'compositionupdate', 'compositionend', 'dragstart', 'dragend', 'dragenter', 'dragleave', 'dragover', 'drop']);
 function dispatch(s, target, event, targetOverride) {
   const e = S(event), shadows = X.shadowsUsed;
+  if (X.input !== null && e.trusted && !e.timed && TIMED_EVENTS.has(e.type)) return timedDispatch(s, target, event, targetOverride);
   if (s.host === undefined && (!shadows || ((s.id === undefined || hLight(s.id)) && (e.relatedTarget ?? null) === null))) return dispatchPlain(s, target, event, e, targetOverride);
   e.dispatching = true;
   let activation = null, clear = false;

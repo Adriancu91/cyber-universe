@@ -224,11 +224,15 @@ impl Loturi513 {
         }
     }
 
-    /// P6-519 step 3: the first window of step `step` (0-based) of a patch list: (its index, where it starts).
+    /// P6-519 steps 3-4: the first window of step `step` (0-based) of a window list: (its index, where it starts).
     pub fn first_window(&self, step: usize) -> Option<(usize, u64)> {
         match &self.from {
             Sursa513::Bucati(w) => w.start_of(step * self.per_step),
-            _ => None,
+            Sursa513::Disc { pos, numar, .. } => {
+                let i = step * self.per_step * numar;
+                pos.get(i).map(|s| (i, *s))
+            }
+            Sursa513::Ram(_) => None,
         }
     }
 
@@ -1389,13 +1393,10 @@ pub fn sim_package_windows_513(numar: usize, context: usize, per_step: usize, st
     Ok((l, line))
 }
 
-/// P6-519 step 2 (SIMULARE): the patch-phase batches of a window list made in memory as Kronos's (`kfe1::write`, K = `k`,
-/// the starts drawn with seed 1163 over the test disk's data), read through `Bucati513`; checked first that a list
-/// without patches (K = 1) and one with too few steps are refused.
-pub fn sim_package_patches_513(numar: usize, context: usize, per_step: usize, steps: usize, k: usize) -> Result<(Loturi513, String), String> {
-    use super::antrenare_ferestre::Bucati513;
+/// P6-519 (SIMULARE): the window list of a recipe with a patch phase, made in memory as Kronos's (`kfe1::write`, the
+/// starts drawn with seed 1163 over `ix`): both phases of a run read this one list. `context` in symbols.
+fn sim_patch_list_513(ix: &date_bucati::Index, numar: usize, context: usize, per_step: usize, steps: usize, k: usize, list_k: u32) -> Result<gpu_compute::kfe1::Windows, String> {
     use gpu_compute::kfe1;
-    let (ix, what) = windows_data_513(false)?;
     let window = (context + k) as u64;
     if ix.total <= window {
         return Err(format!("datele discului de test ({} simboluri) sunt mai scurte decat o fereastra", ix.total));
@@ -1404,17 +1405,37 @@ pub fn sim_package_patches_513(numar: usize, context: usize, per_step: usize, st
     let mut g = Mt19937::new(1163);
     let starts: Vec<i64> = (0..n).map(|_| g.randint(ix.total - window) as i64).collect();
     let groups: Vec<u8> = (0..n).map(|i| (i % 2) as u8).collect();
-    let make = |k: u32| -> Result<kfe1::Windows, String> {
-        let f = kfe1::write(steps as u64, per_step as u32, numar as u32, context as u32, k, &["en", "ro"], &starts, &groups).map_err(|e| format!("{:?}", e))?;
-        kfe1::Windows::parse(&f).map_err(|e| format!("{:?}", e))
-    };
+    let f = kfe1::write(steps as u64, per_step as u32, numar as u32, context as u32, list_k, &["en", "ro"], &starts, &groups).map_err(|e| format!("{:?}", e))?;
+    kfe1::Windows::parse(&f).map_err(|e| format!("{:?}", e))
+}
+
+/// P6-519 step 4 (SIMULARE): the token batches of the same list as [`sim_package_patches_513`], for the run that goes on
+/// after the patch phase: the same starts, the index goes on, only the length of a window differs.
+pub fn sim_package_after_patches_513(numar: usize, context: usize, per_step: usize, steps: usize, k: usize) -> Result<(Loturi513, String), String> {
+    let (ix, what) = windows_data_513(false)?;
+    let w = sim_patch_list_513(&ix, numar, context, per_step, steps, k, k as u32)?;
+    let l = windows_batches_513(&w, ix, numar, context, per_step, steps, &what, k as u32)?;
+    let line = format!(
+        "faza pe simboluri dupa bucati (P6-519 pasul 4; SIMULARE: aceeasi ferestre.bin ca faza pe bucati, samanta 1163): {} pasi x {} loturi x {} ferestre de {} simboluri, K-ul listei {}",
+        steps, per_step, numar, context + 1, k
+    );
+    Ok((l, line))
+}
+
+/// P6-519 step 2 (SIMULARE): the patch-phase batches of a window list made in memory as Kronos's (`kfe1::write`, K = `k`,
+/// the starts drawn with seed 1163 over the test disk's data), read through `Bucati513`; checked first that a list
+/// without patches (K = 1) and one with too few steps are refused.
+pub fn sim_package_patches_513(numar: usize, context: usize, per_step: usize, steps: usize, k: usize) -> Result<(Loturi513, String), String> {
+    use super::antrenare_ferestre::Bucati513;
+    let (ix, what) = windows_data_513(false)?;
+    let window = (context + k) as u64;
+    let make = |list_k: u32| sim_patch_list_513(&ix, numar, context, per_step, steps, k, list_k);
     let w = make(k as u32)?;
     if Bucati513::new(&make(1)?, ix.clone(), numar, context, per_step, steps).is_ok() || Bucati513::new(&w, ix.clone(), numar, context, per_step, steps + 1).is_ok() {
         return Err(String::from("faza pe bucati (SIMULARE): o lista gresita a fost primita (K 1 / prea putini pasi)"));
     }
     let l = Loturi513::bucati(format!("{}; ferestrele fazei pe bucati (P6-519), K = {}", what, k), Bucati513::new(&w, ix.clone(), numar, context, per_step, steps)?);
-    let last = n - 1;
-    let s = starts[last] as u64;
+    let s = w.start(steps * per_step * numar - 1).unwrap_or(0) as u64;
     if l.batch(steps * per_step - 1)?.0.get((numar - 1) * window as usize..) != Some(&date_bucati::slice(&ix, s, s + window)?[..]) {
         return Err(String::from("faza pe bucati (SIMULARE): ultima fereastra nu e cea din lista"));
     }

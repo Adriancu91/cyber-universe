@@ -512,6 +512,8 @@ fn run_tests() -> ! {
     test_email_book(); // P6-TUF-106
     #[cfg(feature = "test-email-ciorne")]
     test_email_drafts(); // P6-TUF-107
+    #[cfg(feature = "test-email-semnatura")]
+    test_email_signature(); // P6-TUF-108
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
@@ -4606,7 +4608,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6631,6 +6633,25 @@ nume = Proba Cyber\nadresa = 10.0.2.2\nparola = /etc/email.parola\n",
     assert!(run(&["email", "adrese"]) == 0, "test email-agenda: lista");
     assert!(run(&["email", "adrese", "taran"]) == 0, "test email-agenda: cautare fara diacritice");
     assert!(run(&["email", "adrese", "zzz"]) == 1, "test email-agenda: nimic gasit");
+    // P6-531: a name with one quote only would swallow the next address: kept bare.
+    assert!(run(&["email", "adrese", "adauga", "\"Radu <radu@exemplu.ro>"]) == 0, "test email-agenda: ghilimele");
+    assert!(book().starts_with("radu@exemplu.ro\n"), "test email-agenda: ghilimele: {}", book());
+    // A book that cannot be read is not written over.
+    let good = book();
+    let file = "/disk/email/adrese.txt";
+    let big = good.repeat((1 << 20) / good.len() + 2);
+    put(file, big.as_bytes());
+    assert!(run(&["email", "adrese", "adauga", "nou@exemplu.ro"]) == 1, "test email-agenda: agenda necitita");
+    assert!(book() == big, "test email-agenda: agenda necitita a fost rescrisa");
+    // The power went between removing the old file and renaming the new one; two addresses on a line edited by hand.
+    fs::remove(file).expect("test email-agenda: sters");
+    put("/disk/email/adrese.txt.nou", (good + "Vlad <vlad@exemplu.ro>, Dan <dan@exemplu.roma>\n").as_bytes());
+    assert!(run(&["email", "adrese", "adauga", "Radu <radu@exemplu.ro>"]) == 0, "test email-agenda: dupa pana");
+    assert!(
+        book().starts_with("Radu <radu@exemplu.ro>\n") && book().ends_with("\nVlad <vlad@exemplu.ro>\nDan <dan@exemplu.roma>\n") && book().lines().count() == 8,
+        "test email-agenda: dupa pana: {}",
+        book()
+    );
     serial_println!("test: email-agenda: terminal OK");
 
     let key = |k: Key, ms: u64| {
@@ -6662,6 +6683,17 @@ nume = Proba Cyber\nadresa = 10.0.2.2\nparola = /etc/email.parola\n",
     typed("i");
     key(Key::Escape, 200); // hides the list: not a give-up
     key(Key::Backspace, 200);
+    // P6-531: a click on the second row of the list (Simona is in the field already: Ștefan, Sorin).
+    typed("s");
+    let (_, (ox, oy)) = ui::top_window().expect("test email-agenda: fereastra");
+    let (cx, cy) = ui::cursor().expect("test email-agenda: cursorul");
+    let (x, y) = (ox + 300, oy + 76 + 26 + 12);
+    input::push_mouse(input::MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+    input::push_mouse(input::MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    input::push_mouse(input::MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    sched::sleep_ms(300);
+    // A whole address that another one in the book begins with: Tab leaves it alone and goes to the subject.
+    typed("dan@exemplu.ro");
     key(Key::Tab, 100);
     typed("Din agenda");
     key(Key::Tab, 100);
@@ -6670,7 +6702,7 @@ nume = Proba Cyber\nadresa = 10.0.2.2\nparola = /etc/email.parola\n",
     key(Key::Ctrl('t'), 6000);
     key(Key::Escape, 500);
     assert!(proc::wait(app) == 0, "test email-agenda: fereastra nu iese cu 0");
-    assert!(book().starts_with("Simona Stan <simona@exemplu.ro>\nAna Pop <ana@exemplu.ro>\n"), "test email-agenda: dupa fereastra: {}", book());
+    assert!(book().starts_with("Simona Stan <simona@exemplu.ro>\nAna Pop <ana@exemplu.ro>\nSorin <sorin@exemplu.ro>\ndan@exemplu.ro\n"), "test email-agenda: dupa fereastra: {}", book());
     serial_println!("test: email-agenda OK");
 }
 
@@ -6761,6 +6793,128 @@ nume = Proba Cyber\nadresa = 10.0.2.2\nparola = /etc/email.parola\n",
     let app = proc::spawn_path("/bin/email", &["email", "ciorne"]).expect("test: /bin/email");
     assert!(proc::wait(app) == 0, "test email-ciorne: email ciorne");
     serial_println!("test: email-ciorne OK");
+}
+
+/// P6-TUF-108, scenario `email-semnatura`: the signature of the account (`semnatura = ...`, `\n` = a new line). The
+/// terminal: `email cont` shows it, `email trimite` signs the text (a text signed already is not signed again). The
+/// window: a new letter, an answer and a forward start with the signature block (`-- `, then the lines), each kept as a
+/// draft so the text can be checked; the new letter goes from its draft without a second signature. Then the signature
+/// from a file, and a file that is missing: said, and the letter is still written.
+#[cfg(feature = "test-email-semnatura")]
+fn test_email_signature() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test email: fisier");
+        fs::write(path, 0, data).expect("test email: scriere");
+    };
+    let conf = |sig: &str| {
+        alloc::format!(
+            "# test: the test mail server (an invented account)\nimap = test.cyber.local\nimap_port = 18453\n\
+smtp = test.cyber.local\nsmtp_port = 18454\nutilizator = proba@cyber.local\nadresa_mea = proba@cyber.local\n\
+nume = Proba Cyber\nadresa = 10.0.2.2\nparola = /etc/email.parola\nsemnatura = {}\n",
+            sig
+        )
+    };
+    put("/etc/email.conf", conf("Proba Cyber\\nBiroul de probe").as_bytes());
+    put("/etc/email.parola", b"parola-de-proba\n");
+    let _ = fs::create("/disk/email", fs::Kind::Dir);
+    let read = |p: &str| alloc::string::String::from_utf8_lossy(&fs::read_all(p).unwrap_or_default()).into_owned();
+    let run = |args: &[&str]| {
+        let p = proc::spawn_path("/bin/email", args).expect("test: /bin/email");
+        let code = proc::wait(p);
+        serial_println!("test: {} -> {}", args[1..].join(" "), code);
+        code
+    };
+    assert!(run(&["email", "cont"]) == 0, "test email-semnatura: cont");
+    put("/disk/t1.txt", b"Salut din terminal\n");
+    assert!(run(&["email", "trimite", "proba@cyber.local", "Semnat", "/disk/t1.txt"]) == 0, "test email-semnatura: trimite");
+    put("/disk/t2.txt", b"Deja semnat\n\n-- \nAlta semnatura\n");
+    assert!(run(&["email", "trimite", "proba@cyber.local", "Deja", "/disk/t2.txt"]) == 0, "test email-semnatura: trimite 2");
+    assert!(run(&["email", "lista"]) == 0, "test email-semnatura: lista");
+    assert!(run(&["email", "citeste", "4"]) == 0, "test email-semnatura: citeste 4");
+    assert!(run(&["email", "citeste", "5"]) == 0, "test email-semnatura: citeste 5");
+    serial_println!("test: email-semnatura: terminal OK");
+
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let typed = |s: &str| {
+        for ch in s.chars() {
+            push_key(Key::Char(ch));
+            sched::sleep_ms(30);
+        }
+        sched::sleep_ms(200);
+    };
+    let open_window = || {
+        let app = proc::spawn_path("/bin/email", &["email"]).expect("test: /bin/email");
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ui::top_window().is_some_and(|(o, _)| o == app) {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test email-semnatura: fereastra nu apare");
+            sched::sleep_ms(50);
+        }
+        sched::sleep_ms(3000); // the list
+        app
+    };
+    let sig = "\n-- \nProba Cyber\nBiroul de probe\n";
+    let app = open_window();
+    key(Key::Ctrl('n'), 300);
+    typed("ana@exemplu.ro");
+    key(Key::Tab, 100);
+    typed("Cu semnatura");
+    key(Key::Tab, 100);
+    key(Key::Tab, 100);
+    typed("Buna ziua");
+    serial_println!("EMAIL-SEMNATURA: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Escape, 200);
+    key(Key::Escape, 800); // ciorna-001
+    let d1 = read("/disk/email/ciorne/ciorna-001.txt");
+    assert!(d1.ends_with(&alloc::format!("\n\nBuna ziua\n{}", sig)), "test email-semnatura: scrisoare noua: {:?}", d1);
+    key(Key::Enter, 3000); // the newest letter
+    key(Key::Ctrl('r'), 300);
+    typed("Multumesc");
+    key(Key::Escape, 200);
+    key(Key::Escape, 800); // ciorna-002
+    let d2 = read("/disk/email/ciorne/ciorna-002.txt");
+    assert!(d2.contains(&alloc::format!("\n\nMultumesc\n{}\n", sig)) && d2.contains(" a scris:\n> "), "test email-semnatura: raspuns: {:?}", d2);
+    key(Key::Ctrl('g'), 300);
+    typed("ana@exemplu.ro");
+    key(Key::Escape, 200);
+    key(Key::Escape, 800); // ciorna-003
+    let d3 = read("/disk/email/ciorne/ciorna-003.txt");
+    assert!(d3.contains(&alloc::format!("\n\n{}\n---------- Scrisoare redirectionata", sig)), "test email-semnatura: redirectionare: {:?}", d3);
+    key(Key::Escape, 300); // the message, back to the list
+    key(Key::Ctrl('o'), 800); // 003, 002, 001
+    key(Key::Down, 200);
+    key(Key::Down, 200);
+    key(Key::Enter, 500); // 001
+    key(Key::Ctrl('t'), 6000);
+    let sent = read("/disk/email/ciorne/trimise/ciorna-001.txt");
+    assert!(sent == d1, "test email-semnatura: trimisa: {:?}", sent);
+    key(Key::Escape, 500);
+    assert!(proc::wait(app) == 0, "test email-semnatura: fereastra nu iese cu 0");
+    serial_println!("test: email-semnatura: fereastra OK");
+
+    // From a file; then a file that is missing.
+    put("/disk/semnatura.txt", "Ștefan Țăran\r\nTel. 0000\r\n\r\n".as_bytes());
+    put("/etc/email.conf", conf("/disk/semnatura.txt").as_bytes());
+    assert!(run(&["email", "cont"]) == 0, "test email-semnatura: cont din fisier");
+    put("/etc/email.conf", conf("/disk/nu-exista.txt").as_bytes());
+    assert!(run(&["email", "trimite", "proba@cyber.local", "Fara", "/disk/t1.txt"]) == 1, "test email-semnatura: fara fisier");
+    let app = open_window();
+    key(Key::Ctrl('n'), 300);
+    typed("ana@exemplu.ro");
+    key(Key::Escape, 200);
+    key(Key::Escape, 800); // ciorna-004, no signature
+    let d4 = read("/disk/email/ciorne/ciorna-004.txt");
+    assert!(d4 == "Catre: ana@exemplu.ro\nSubiect: \nAtasamente: \n\n\n", "test email-semnatura: fara semnatura: {:?}", d4);
+    key(Key::Escape, 500);
+    assert!(proc::wait(app) == 0, "test email-semnatura: a doua fereastra");
+    serial_println!("test: email-semnatura OK");
 }
 
 /// P6-TUF-63 (coada #61), scenario `diferente` (the program; the kernel shell has its own small `compara`): two text files as a unified diff (the same text `diff -u` writes for

@@ -40,12 +40,16 @@ In scrisoarea deschisa: Ctrl+R raspunde celui care a scris, Ctrl+A raspunde tutu
 Ctrl+G o redirectioneaza (scrii destinatarul; atasamentele ei merg si ele, plus ce mai adaugi).
 Agenda de adrese: fiecare om caruia ii scrii intra singur in agenda (in email/adrese.txt, pe stick). Cand scrii la
 "Catre" primele litere ale numelui sau ale adresei, apare lista celor potriviti: Jos / Sus alegi, Tab sau Enter il
-pune, Esc ascunde lista. Diacriticele nu conteaza ("s" gaseste si "Stefan" scris cu S-virgula).
+pune (sau un clic pe el), Esc ascunde lista. O adresa scrisa intreaga ramane cum ai scris-o. Diacriticele nu
+conteaza ("s" gaseste si "Stefan" scris cu S-virgula).
 Contul se scrie pe stick, in /usb/email.conf, cate un rand "nume = valoare":
   imap = imap.gmail.com         smtp = smtp.gmail.com
   utilizator = eu@gmail.com     nume = Numele Meu
 Dupa trimitere, o copie a scrisorii ramane in dosarul de trimise al contului (cel marcat de server; altul cu
 "trimise = <dosar>", niciuna cu "trimise = nu"). La Gmail si Outlook copia o face serverul singur.
+Semnatura: "semnatura = Numele Meu\nTelefonul meu" in cont (\n = rand nou), sau "semnatura = /usb/semnatura.txt"
+(un fisier text, cel mult 12 randuri). Scrisorile noi, raspunsurile si redirectionarile incep cu ea sub "-- ";
+o poti sterge inainte sa trimiti. "email trimite" o pune la sfarsit, afara de textele care au deja una.
 Scrisorile noi: cu "verifica = 10" in cont, OS-ul se uita singur la 10 minute (de la pornire) si pune vestea
 pe bara de jos ("E-mail: scrisoare noua de la ..."); un clic pe ea deschide e-mailul. Vestea pleaca si cand
 deschizi lista scrisorilor. Fara "verifica", nu se uita singur.

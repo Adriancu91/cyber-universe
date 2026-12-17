@@ -17,6 +17,8 @@ function addEntry(o, s) {
   if (entryList.length > 10000) entryList.shift();
   return tellObservers(o);
 }
+/** An entry that only observers get, or that is made already. */
+function putEntry(o) { entryList.push(o); return tellObservers(o); }
 function tellObservers(o) {
   const { type } = S(o);
   for (const w of observers) if (w.types.has(type)) give(w, [o]);
@@ -53,10 +55,10 @@ class PerformanceMark extends PerformanceEntry {
 idl(PerformanceMark);
 class PerformanceMeasure extends PerformanceEntry { constructor() { illegal(); } get detail() { return S(this).detail; } }
 idl(PerformanceMeasure);
-class PerformancePaintTiming extends PerformanceEntry { constructor() { illegal(); } get paintTime() { return S(this).start; } get presentationTime() { S(this); return null; } }
+class PerformancePaintTiming extends PerformanceEntry { constructor() { illegal(); } get paintTime() { return S(this).start; } get presentationTime() { S(this); return null; } toJSON() { const s = S(this); return { name: s.name, entryType: s.type, startTime: s.start, duration: 0, paintTime: s.start, presentationTime: null }; } }
 idl(PerformancePaintTiming);
 /** Each of them is told once. */
-function paintEntry(name) { if (!entryList.some((e) => S(e).type === 'paint' && S(e).name === name)) addEntry(oCreate(PerformancePaintTiming.prototype), { name, type: 'paint', start: performanceNow(), time: 0 }); }
+function paintEntry(name, at = performanceNow()) { if (!entryList.some((e) => S(e).type === 'paint' && S(e).name === name)) addEntry(oCreate(PerformancePaintTiming.prototype), { name, type: 'paint', start: at, time: 0 }); }
 const finite = (v) => { const n = +v; if (!Number.isFinite(n)) throw new TypeError('not a finite number'); return n; };
 
 /** A file brought for the page. */
@@ -244,7 +246,7 @@ class PerformanceObserverEntryList {
 }
 idl(PerformanceObserverEntryList);
 const entriesOf = (list) => brand(oCreate(PerformanceObserverEntryList.prototype), { entries: list });
-const ENTRY_TYPES = Object.freeze(frame?.worker ? ['mark', 'measure', 'resource'] : ['mark', 'measure', 'navigation', 'paint', 'resource']);
+const ENTRY_TYPES = Object.freeze(frame?.worker ? ['mark', 'measure', 'resource'] : ['event', 'first-input', 'largest-contentful-paint', 'mark', 'measure', 'navigation', 'paint', 'resource', 'visibility-state']);
 class PerformanceObserver {
   constructor(f) { if (arguments.length < 1) few(1, arguments.length); if (typeof f !== 'function') throw new TypeError('not a function'); brand(this, { f, self: this, list: [], types: new Set(), kind: null, told: false }); }
   static get supportedEntryTypes() { return ENTRY_TYPES; }
@@ -259,8 +261,9 @@ class PerformanceObserver {
     const types = (kind === 'many' ? [...d.entryTypes].map(str) : [str(d.type)]).filter((t) => ENTRY_TYPES.includes(t));
     if (types.length === 0) return;
     if (kind === 'many') s.types = new Set(types); else s.types.add(types[0]);
+    if (kind === 'one' && types[0] === 'event') s.least = Math.max(16, d.durationThreshold === undefined ? 104 : finite(d.durationThreshold));
     observers.add(s);
-    if (kind === 'one' && d.buffered) { const old = pickEntries(entryList, undefined, types[0]).filter((e) => S(e).type !== 'navigation' || pageTimes().loadEventEnd !== undefined); if (old.length) give(s, old); }
+    if (kind === 'one' && d.buffered) { const old = pickEntries(types[0] === 'event' ? io.log : types[0] === 'largest-contentful-paint' ? largest.log : entryList, undefined, types[0]).filter((e) => (S(e).type !== 'event' || S(e).time >= s.least) && (S(e).type !== 'navigation' || pageTimes().loadEventEnd !== undefined)); if (old.length) give(s, old); }
   }
   disconnect() { const s = S(this); observers.delete(s); s.list.length = 0; s.types.clear(); s.kind = null; }
   takeRecords() { return S(this).list.splice(0); }

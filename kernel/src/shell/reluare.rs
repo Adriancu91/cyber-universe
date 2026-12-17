@@ -36,6 +36,8 @@ pub struct Point {
     pub sig: String,
     pub step: usize,
     pub at_budget: bool,
+    /// P6-519 step 4: the end of a patch phase (its own row is done; only its token run goes on from it).
+    pub phase_end: bool,
 }
 
 /// The command a cut-off report was running: the last `in lucru (inceput): <cmd> (de la …` line.
@@ -105,12 +107,14 @@ pub fn decide(report: &str, commands: &[String], max: usize, point: Option<Point
     }
     // P6-525 (probe D, 17 Dec): a row cut before its first checkpoint found the one of another row and the report said
     // RELUARE from it, while the run itself refused it and started from step 1.
+    // P6-519 step 4: a token run cut before its own first checkpoint finds the end of its recipe's patch phase again.
+    let change = p.phase_end && row_signature(report, &cmd).is_some_and(|s| crate::drivers::gpu_i14::ckpt_513_after_patches(&p.sig).as_deref() == Some(s));
     match row_signature(report, &cmd) {
-        Some(sig) if sig == p.sig => {}
+        Some(sig) if sig == p.sig || change => {}
         Some(_) => return Err(format!("punctul de pe disc (pasul {}) e al altui rand ({}); randul taiat nu apucase sa scrie unul", p.step, p.sig)),
         None => return Err(format!("randul a fost taiat inainte de primul pas: punctul de pe disc (pasul {}; {}) nu e scris de el", p.step, p.sig)),
     }
-    if p.at_budget {
+    if p.at_budget || (p.phase_end && !change) {
         return Err(format!("punctul de pe disc e al unei rulari terminate (oprita la buget sau la capatul fazei pe bucati dupa pasul {})", p.step));
     }
     if p.step == 0 || p.step >= steps {
@@ -130,7 +134,8 @@ pub fn point_on_disk(report: &str) -> Option<Point> {
         kind_ok: h.get("fel") == Some(crate::drivers::gpu_i14::CKPT_513_KIND),
         step: h.get("pas").and_then(|x| x.parse().ok()).unwrap_or(0),
         // P6-519 step 3: nor a patch phase that came to its end (its row has no more steps to do).
-        at_budget: matches!(h.get("oprit"), Some("buget" | crate::drivers::gpu_i14::CKPT_513_AT_PHASE_END)),
+        at_budget: h.get("oprit") == Some("buget"),
+        phase_end: h.get("oprit") == Some(crate::drivers::gpu_i14::CKPT_513_AT_PHASE_END),
     })
 }
 
@@ -226,7 +231,7 @@ pub fn self_test() {
     assert_eq!(training_row(row), Some((400, 100)), "reluare: randul de antrenare");
     assert_eq!(training_row("test-placa --baza --lot-513 6 --pasi-513 400"), None, "reluare: fara puncte nu se reia");
     let list = alloc::vec![String::from("uptime"), String::from(row)];
-    let point = |step: usize| Point { kind_ok: true, sig: String::from("model; pasi 400"), step, at_budget: false };
+    let point = |step: usize| Point { kind_ok: true, sig: String::from("model; pasi 400"), step, at_budget: false, phase_end: false };
     let good = Some(point(200));
     let d = decide(&report, &list, 2, good.clone());
     assert!(matches!(&d, Ok((1, l)) if l.starts_with("== RELUARE 1 din 2") && l.contains("pasul 200 din 400")), "reluare: {:?}", d);
@@ -242,6 +247,21 @@ pub fn self_test() {
     // second cut, before the resumed row says it again, still has the first start's signature.
     let other = Some(Point { sig: String::from("model; pasi 900"), ..point(200) });
     assert!(decide(&report, &list, 2, other).is_err_and(|e| e.contains("al altui rand")), "reluare: punctul altui rand");
+    // P6-519 step 4: the end of the patch phase: not for its own row (no more steps on patches), only for the token run of
+    // exactly the same recipe, steps and batch.
+    let patch_sig = "model; pasi 400; lot 6 x 128; date sintetice; rata kronos 1 2; ferestre pachet; bucati 4";
+    let token_sig = "model; pasi 400; lot 6 x 512; date sintetice; rata kronos 1 2; ferestre pachet; dupa bucati 4";
+    assert_eq!(crate::drivers::gpu_i14::ckpt_513_after_patches(patch_sig).as_deref(), Some(token_sig), "reluare: semnatura trecerii");
+    assert_eq!(crate::drivers::gpu_i14::ckpt_513_after_patches(token_sig), None, "reluare: trecerea se face o singura data");
+    let says = |sig: &str| report.replace("model; pasi 400", sig);
+    let end = |sig: &str| Some(Point { sig: String::from(sig), phase_end: true, ..point(200) });
+    assert!(decide(&says(token_sig), &list, 2, end(patch_sig)).is_ok(), "reluare: taiat imediat dupa trecere");
+    assert!(decide(&says(patch_sig), &list, 2, end(patch_sig)).is_err_and(|e| e.contains("terminate")), "reluare: faza pe bucati incheiata");
+    for wrong in [token_sig.replace("pasi 400", "pasi 800"), token_sig.replace("kronos 1", "kronos 3"), token_sig.replace("lot 6", "lot 2"), token_sig.replace("; dupa bucati 4", "")] {
+        assert!(decide(&says(&wrong), &list, 2, end(patch_sig)).is_err(), "reluare: trecerea altui rand: {}", wrong);
+    }
+    let going = Some(Point { sig: String::from(patch_sig), ..point(200) });
+    assert!(decide(&says(token_sig), &list, 2, going).is_err(), "reluare: faza pe bucati neincheiata");
     let early = report.replace("semnatura", "-");
     assert!(decide(&early, &list, 2, Some(point(200))).is_err_and(|e| e.contains("inainte de primul pas")), "reluare: taiat devreme");
     let again = format!("{}{}{} (de la y)\n", report, STARTED, row);

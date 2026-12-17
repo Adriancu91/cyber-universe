@@ -273,7 +273,7 @@ class Selection {
   selectAllChildren(node) { if (arguments.length < 1) few(1, arguments.length); const n = nodeArg(node); if (n.k === DOCTYPE) fail('InvalidNodeTypeError'); this.setBaseAndExtent(node, 0, node, hChildCount(n.id)); }
   deleteFromDocument() { const r = S(this).range; if (r) r.deleteContents(); }
   containsNode(node, partial = false) { if (arguments.length < 1) few(1, arguments.length); const r = S(this).range, n = nodeArg(node); if (!r) return false; return partial ? r.intersectsNode(node) : contained(R(r), n.id); }
-  toString() { const r = S(this).range, f = S(document).active; if (f && connected(f) && (f.local === 'textarea' || f.local === 'input') && f.ns === HTML && selects(f)) { const [a, b] = selectionOf(f); if (a !== b) return f.self.value.slice(a, b); } return r ? r.toString() : ''; }
+  toString() { const r = S(this).range, f = S(document).active; if (f && connected(f) && (f.local === 'textarea' || f.local === 'input') && f.ns === HTML && selects(f)) { const [a, b] = selectionOf(f); if (a !== b) return f.self.value.slice(a, b); } return r ? shownText(R(r)) ?? r.toString() : ''; }
 }
 idl(Selection);
 /** The selection of this page; `selectionchange` comes in a task, once for several changes. */
