@@ -12,7 +12,9 @@
 //! The account: /usb/email.conf (else /etc/email.conf), lines `name = value`: imap, imap_port (993), smtp,
 //! smtp_port (465), utilizator, adresa_mea, nume, adresa (connect there instead of resolving the names; the names must
 //! still match the certificates), dosar (INBOX), parola (the password file, /usb/email.parola by default: one line,
-//! never printed). The mailbox is opened read-only (EXAMINE, BODY.PEEK): nothing is marked, nothing is deleted.
+//! never printed). The list, the search and the attachments open the folder read-only (EXAMINE, BODY.PEEK); reading a
+//! message (`citeste`, Enter in the window) marks it read, as other mail programs do (P6-TUF-103); `citita` /
+//! `necitita <nr>` set the mark by hand. Nothing is deleted for good (sterge = into the trash, P6-TUF-102).
 //! Exit code 0 when everything asked was done, otherwise 1. The protocols and MIME are in src/mail.rs.
 //! Inspiration (ideas only): command-line mail readers; the IETF RFCs named in mail.rs. No code from them.
 #![no_std]
@@ -238,11 +240,13 @@ fn number(s: &str) -> Result<u32, String> {
 fn list(c: &Config, n: u32) -> Result<(), String> {
     imap_session(c, |imap| {
         let total = imap.exists;
-        println!("email: {} scrisori in {}", total, c.folder);
         seen_now(c, imap);
         let first = if total > n { total - n + 1 } else { 1 };
-        for s in imap.summaries(first, total)?.iter().rev() {
-            println!("{:>5}  {}  {}  --  {}  ({})", s.number, short_date(&s.date), cut(&s.from, 40), cut(&s.subject, 60), size_text(s.size));
+        let l = imap.summaries(first, total)?;
+        println!("email: {} scrisori in {}{}", total, c.folder, unread_text(&l));
+        // P6-TUF-103: `*` before the number = not read yet.
+        for s in l.iter().rev() {
+            println!("{}", summary_line(s));
         }
         Ok(())
     })
@@ -277,6 +281,57 @@ fn fetch(c: &Config, n: u32) -> Result<Vec<u8>, String> {
             return Err(format!("scrisoarea {} nu exista (sunt {})", n, imap.exists));
         }
         imap.message(n)
+    })
+}
+
+/// One message of a list; `*` before the number = not read yet (P6-TUF-103).
+fn summary_line(s: &mail::Summary) -> String {
+    let mark = if s.seen { ' ' } else { '*' };
+    format!("{}{:>4}  {}  {}  --  {}  ({})", mark, s.number, short_date(&s.date), cut(&s.from, 40), cut(&s.subject, 60), size_text(s.size))
+}
+
+/// ", 2 necitite" (of the messages shown), or nothing.
+fn unread_text(l: &[mail::Summary]) -> String {
+    match l.iter().filter(|s| !s.seen).count() {
+        0 => String::new(),
+        1 => ", 1 necitita".to_string(),
+        k => format!(", {} necitite", k),
+    }
+}
+
+/// P6-TUF-103: message `n` to read, marked as read on the server when it was not (the folder opened with SELECT;
+/// BODY.PEEK, then UID STORE, so a message that cannot be fetched is never marked). `uid` (from the window's list)
+/// makes sure it is still the same message. The second value: what happened to the mark, when it changed or failed.
+fn read_message(c: &Config, n: u32, uid: Option<u32>) -> Result<(Vec<u8>, Option<String>), String> {
+    imap_login(c, |imap| {
+        imap.select(&c.folder)?;
+        let s = imap.summaries(n, n)?.pop().ok_or(format!("scrisoarea {} nu exista (sunt {})", n, imap.exists))?;
+        if uid.is_some_and(|u| u != s.uid) {
+            return Err("lista s-a schimbat intre timp; reincarc-o (Ctrl+L / email lista)".to_string());
+        }
+        let raw = imap.message(n)?;
+        let note = if s.seen || s.uid == 0 {
+            None
+        } else {
+            Some(match imap.store_seen(s.uid, true) {
+                Ok(()) => "marcata citita".to_string(),
+                Err(e) => format!("nu am putut-o marca citita ({})", e),
+            })
+        };
+        Ok((raw, note))
+    })
+}
+
+/// P6-TUF-103: marks message `n` as read (`seen`) or not; Ctrl+U in the window, `email citita / necitita <nr>`.
+fn set_seen(c: &Config, n: u32, uid: Option<u32>, seen: bool) -> Result<String, String> {
+    imap_login(c, |imap| {
+        imap.select(&c.folder)?;
+        let s = imap.summaries(n, n)?.pop().ok_or(format!("scrisoarea {} nu exista in {}", n, c.folder))?;
+        if s.uid == 0 || uid.is_some_and(|u| u != s.uid) {
+            return Err("lista s-a schimbat intre timp; reincarc-o (Ctrl+L / email lista)".to_string());
+        }
+        imap.store_seen(s.uid, seen)?;
+        Ok(format!("scrisoarea {} marcata {}: {}", n, if seen { "citita" } else { "necitita" }, s.subject))
     })
 }
 
@@ -451,7 +506,7 @@ fn print_search(c: &Config, text: &str) -> Result<(), String> {
     let (n, l) = search(c, text, 50)?;
     println!("email: {} scrisori cu \"{}\" in {}", n, text, c.folder);
     for s in &l {
-        println!("{:>5}  {}  {}  --  {}  ({})", s.number, short_date(&s.date), cut(&s.from, 40), cut(&s.subject, 60), size_text(s.size));
+        println!("{}", summary_line(s));
     }
     Ok(())
 }
@@ -688,7 +743,7 @@ fn usage() {
     println!("folosire: email cont | lista [n] | citeste <nr|fisier.eml> | atasamente <nr> <dosar> |");
     println!("          salveaza <nr> <fisier.eml> | trimite <catre> <subiect> <fisier-text> [atasament...] |");
     println!("          dosare | cauta <text> | dosar <nume> <comanda...> | noi | veghe [minute] |");
-    println!("          sterge <nr> (in cos) | muta <nr> <dosar>");
+    println!("          sterge <nr> (in cos) | muta <nr> <dosar> | citita <nr> | necitita <nr>");
     println!("contul: /usb/email.conf si parola in /usb/email.parola (vezi: ajutor email)");
 }
 
@@ -746,8 +801,15 @@ fn main() -> i64 {
         }
         ("lista", 1) => list(&c, 20).map(|_| true),
         ("lista", 2) => number(args[1]).and_then(|n| list(&c, n.min(1000))).map(|_| true),
-        ("citeste", 2) => number(args[1]).and_then(|n| fetch(&c, n)).map(|raw| {
+        ("citeste", 2) => number(args[1]).and_then(|n| read_message(&c, n, None)).map(|(raw, note)| {
             show(&raw);
+            if let Some(t) = note {
+                println!("email: {}", t);
+            }
+            true
+        }),
+        ("citita", 2) | ("necitita", 2) => number(args[1]).and_then(|n| set_seen(&c, n, None, cmd == "citita")).map(|t| {
+            println!("email: {}", t);
             true
         }),
         ("atasamente", 3) => number(args[1]).and_then(|n| save_attachments(&c, n, args[2])),

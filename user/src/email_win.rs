@@ -12,7 +12,7 @@
 //! Nothing is ever written over an existing file, and the mailbox is only read (EXAMINE, BODY.PEEK), as in the terminal.
 //! Inspiration (ideas only): the three screens of phone mail apps (list, message, compose). No code from them.
 
-use super::{Config, cut, fetch, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, search, seen_now, send_message, short_date, size_text, write_new};
+use super::{Config, cut, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, read_message, search, seen_now, send_message, set_seen, short_date, size_text, unread_text, write_new};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -211,11 +211,12 @@ impl App {
                 self.list = l;
                 self.sel = 0;
                 self.top = 0;
+                let unread = unread_text(&self.list);
                 if self.query.is_empty() {
-                    self.say(format!("{} scrisori in {}", total, folder), false);
+                    self.say(format!("{} scrisori in {}{}", total, folder, unread), false);
                 } else {
                     let q = self.query.clone();
-                    self.say(format!("{} scrisori cu \"{}\" in {}", total, q, folder), false);
+                    self.say(format!("{} scrisori cu \"{}\" in {}{}", total, q, folder, unread), false);
                 }
             }
             Err(e) => self.say(e, true),
@@ -310,19 +311,47 @@ impl App {
     }
 
     fn open_selected(&mut self) {
-        let Some(n) = self.list.get(self.sel).map(|s| s.number) else { return };
+        let Some((n, uid)) = self.list.get(self.sel).map(|s| (s.number, s.uid)) else { return };
         if self.conf.is_err() {
             return;
         }
         self.busy("Se deschide scrisoarea...");
         let Ok(conf) = &self.conf else { return };
-        match fetch(conf, n) {
-            Ok(raw) => {
+        // P6-TUF-103: opened = read (the UID checked, so the mark never lands on another message).
+        match read_message(conf, n, (uid != 0).then_some(uid)) {
+            Ok((raw, note)) => {
                 self.number = n;
                 self.show(raw);
                 let subject = self.msg.as_ref().map(|m| m.subject.clone()).unwrap_or_default();
                 let atts = self.msg.as_ref().map_or(0, |m| m.attachments.len());
-                self.say(format!("scrisoarea {}: {} ({} atasamente)", n, subject, atts), false);
+                let marked = note.as_deref() == Some("marcata citita");
+                if marked {
+                    if let Some(s) = self.list.get_mut(self.sel) {
+                        s.seen = true;
+                    }
+                }
+                let extra = note.map(|t| format!("; {}", t)).unwrap_or_default();
+                self.say(format!("scrisoarea {}: {} ({} atasamente){}", n, subject, atts, extra), false);
+            }
+            Err(e) => self.say(e, true),
+        }
+    }
+
+    /// Ctrl+U: read <-> unread for the open message or the selected one (P6-TUF-103).
+    fn toggle_seen(&mut self) {
+        let Some((n, uid)) = self.target() else { return };
+        let Some(seen) = self.list.iter().find(|s| s.number == n).map(|s| !s.seen) else { return };
+        if self.conf.is_err() {
+            return;
+        }
+        self.busy("Se schimba semnul...");
+        let Ok(conf) = &self.conf else { return };
+        match set_seen(conf, n, Some(uid), seen) {
+            Ok(t) => {
+                if let Some(s) = self.list.iter_mut().find(|s| s.number == n) {
+                    s.seen = seen;
+                }
+                self.say(t, false);
             }
             Err(e) => self.say(e, true),
         }
@@ -563,6 +592,7 @@ impl App {
             (View::Folders, 'b') => self.leave_folders(),
             (View::List | View::Read, 'x') => self.move_to(None),
             (View::List | View::Read, 'm') => self.start_move(),
+            (View::List | View::Read, 'u') => self.toggle_seen(),
             (View::Read, 'r') => self.answer(),
             (View::Read, 's') => self.save_attachments(),
             (View::Read, 'e') => self.save_message(),
@@ -805,10 +835,10 @@ impl App {
         let help = match self.view {
             View::List if self.typing.is_some() => "Scrie ce cauti, apoi Enter  (Esc renunta)",
             View::List if !self.query.is_empty() => "Enter deschide  Ctrl+F alta cautare  Esc toata lista  Ctrl+D dosare",
-            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+D dosare  Ctrl+L reincarca  Delete in cos  Ctrl+M muta  Esc inchide",
+            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+D dosare  Ctrl+L reincarca  Delete in cos  Ctrl+M muta  Ctrl+U necitita  Esc inchide",
             View::Folders if self.moving.is_some() => "Sus/Jos  Enter muta scrisoarea aici  Esc renunta",
             View::Folders => "Sus/Jos  Enter deschide dosarul  Esc inapoi",
-            View::Read => "Sus/Jos/Spatiu  Ctrl+R raspunde  Ctrl+S atasamente  Ctrl+E .eml  Delete in cos  Ctrl+M muta  Esc inapoi",
+            View::Read => "Sus/Jos/Spatiu  Ctrl+R raspunde  Ctrl+S atasamente  Ctrl+E .eml  Delete in cos  Ctrl+M muta  Ctrl+U necitita  Esc inapoi",
             View::Write => "Tab camp  Ctrl+T trimite  Esc renunta (ciorna ramane)",
         };
         c.text(8, BAR_Y + 3, help, SOFT, 1);
@@ -884,8 +914,20 @@ impl App {
             let right = format!("{}  {}", short_date(&s.date), size_text(s.size));
             let rw = right.chars().count() * 6;
             c.text(W - 12 - rw, y + 8, &right, SOFT, 1);
-            c.text(12, y + 4, &cut(if s.from.is_empty() { "(fara expeditor)" } else { &s.from }, (W - 36 - rw) / CHAR_W), TEXT, 2);
-            c.text(12, y + 26, &cut(if s.subject.is_empty() { "(fara subiect)" } else { &s.subject }, COLS), SOFT, 2);
+            let from = cut(if s.from.is_empty() { "(fara expeditor)" } else { &s.from }, (W - 36 - rw) / CHAR_W);
+            let subject = cut(if s.subject.is_empty() { "(fara subiect)" } else { &s.subject }, COLS);
+            if s.seen {
+                c.text(12, y + 4, &from, TEXT, 2);
+                c.text(12, y + 26, &subject, SOFT, 2);
+            } else {
+                // P6-TUF-103: not read yet = a dot on the left, the sender and the subject in bold (drawn twice,
+                // one pixel apart: the font has no bold of its own).
+                c.fill(3, y + 19, 6, 6, BUTTON);
+                for dx in [0, 1] {
+                    c.text(12 + dx, y + 4, &from, TEXT, 2);
+                    c.text(12 + dx, y + 26, &subject, TEXT, 2);
+                }
+            }
             c.fill(0, y + ROW_H - 1, W, 1, LINE);
         }
     }

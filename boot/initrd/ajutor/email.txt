@@ -23,7 +23,10 @@ Din terminal:
   email noi                        ce a venit in INBOX de la ultima privire; vestea apare pe bara de jos
   email sterge <nr>                muta scrisoarea in Cos (de acolo o poti aduce inapoi: email dosar Coș muta <nr> INBOX)
   email muta <nr> <dosar>          muta scrisoarea in alt dosar, de ex.: email muta 3 Arhivă
+  email necitita <nr>              pune la loc semnul "necitita" (email citita <nr> il scoate)
 In fereastra: Delete = in Cos, Ctrl+M = muta (alegi dosarul, Enter), pe scrisoarea deschisa sau cea aleasa din lista.
+Scrisorile necitite au un punct albastru si scris ingrosat (in terminal: * inaintea numarului). Cand deschizi o
+scrisoare, devine citita si pe server (o vezi citita si pe telefon); Ctrl+U o face iar necitita, sau citita.
 Contul se scrie pe stick, in /usb/email.conf, cate un rand "nume = valoare":
   imap = imap.gmail.com         smtp = smtp.gmail.com
   utilizator = eu@gmail.com     nume = Numele Meu
@@ -35,4 +38,4 @@ deschizi lista scrisorilor. Fara "verifica", nu se uita singur.
 Parola sta in /usb/email.parola (un singur rand). La Gmail, Outlook si Yahoo trebuie o "parola de aplicatie",
 facuta din contul tau de pe site; parola obisnuita nu merge.
 Ce nu face: golirea Cosului (se face pe site-ul contului; nimic nu se pierde din OS); porturile fara criptare de la
-inceput (143 / 587). Scrisorile nu se marcheaza citite.
+inceput (143 / 587).
