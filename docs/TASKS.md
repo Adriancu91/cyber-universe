@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-523**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-524**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -20,6 +20,8 @@ Reguli:
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
+- [~] **P6-523** (C-202, prioritar în etapa 3) puntea Claude ↔ OS, conector MCP propriu: **planul e scris**, `docs/plans/P6-523.md`; codul **așteaptă** citirea de către
+  centru și răspunsurile din §7.
 - [~] **P6-519** (C-198 pasul 1.9, partea OS) faza „pe bucăți” în rularea #513: **pasul 1 din 5 gata** (datele; `antrenare ferestre-bucati`, QEMU
   `antrenare-ferestre`). **LIBER: pasul 2** (planul pe bucăți). Doar cod oprit implicit, SIMULARE și QEMU; pe placă cere „da” (4 programe noi).
   Plan: `docs/plans/P6-519.md`.

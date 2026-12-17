@@ -12,6 +12,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   **P6-522** (candidat, PREDARE Cyber-GPU): cauza foarte probabilă a blocajului de la 1.6 = jurnalul de 361 MB copiat pe stick; reparat. „1.7 în noaptea 17→18?”: DA de la
   noi, **numai pe candidatul cu P6-522**; pe `cand-739b` NU. Listele D și 1.7 sunt în starea din hub. Rândul 1.7:
   `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 72819 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
+  Candidatul `7edb295` = **`cand-739c`**, bun pe TUF. **C-202** (puntea Claude ↔ OS, P6-523): planul scris, codul așteaptă centrul.
 - 2026-12-17 06:35 RO — unită **P6-TUF-101** + **P6-517** (`e15af97`); **P6-518** (`f4e638d`, accesul CI la `cyber-gpu` de 4 ori); planul **P6-519**. Detalii: jurnal.
 - 2026-12-17 04:35 RO — **P6-515** (a cincisprezecea predare Navigator, hub `a162568b9`), unită **P6-TUF-100** + **P6-516** (`647178e`). Detalii: jurnal.
 - 2026-12-17 02:35 RO — unită **P6-TUF-99** (dosarele și căutarea din e-mail) + **P6-514**: patru defecte reparate. Detalii: jurnal.
@@ -60,7 +61,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
   **Sesiunea următoare:** (1) CI-ul ultimului commit și rularea de noapte 752 (roșu → întâi ele); (2) rezultatele D și 1.7, dacă au rulat; verdictele G1 și E1–E4;
-  (3) Release-ul de noapte → GATA DE TEST; (4) o predare nouă; (5) **P6-519 pasul 2** (planul pe bucăți în `gpu_i14.rs`; ce am aflat din codul Cyber-GPU e în plan).
+  (3) Release-ul de noapte → GATA DE TEST; (4) `wip/tuf-email-necitite` (P6-TUF-103), dacă e predată; C-202 după răspunsul centrului; (5) **P6-519 pasul 2** (planul pe bucăți în `gpu_i14.rs`; ce am aflat din codul Cyber-GPU e în plan).
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
   C-198 **4.6 gata** (P6-475;
   „gata când” = folosit de Adrian). Din „Pe sesiuni” e liber doar 1.9 (P6-519): 4.5 cere 3.5, 3.5 cere ca centrul să
