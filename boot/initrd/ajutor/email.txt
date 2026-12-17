@@ -8,6 +8,9 @@ Fereastra: "email" fara alte cuvinte. Lista scrisorilor (Enter sau un clic desch
 Ctrl+L reincarca; Ctrl+F cauta; Ctrl+D dosarele), scrisoarea (Ctrl+R raspunde; Ctrl+S salveaza atasamentele in primite/; Ctrl+E o salveaza
 ca email/scrisoare-N.eml; Esc inapoi), scrierea (Catre, Subiect, Atasamente = cai separate prin virgula, textul;
 Tab trece la campul urmator; Ctrl+T trimite; Esc de doua ori renunta, iar ciorna ramane in email/ciorne/).
+Ciornele: in lista, Ctrl+O arata ciornele pastrate (cea mai noua sus); Enter o deschide si scrii mai departe.
+Dupa trimitere, fisierul ciornei trece in email/ciorne/trimise; daca o lasi iar cu Esc, cea veche trece in
+email/ciorne/vechi. Nu se sterge nimic. In terminal: email ciorne.
 Un fisier .eml se deschide din Fisiere (sau "email <fisier.eml>"), fara cont.
 Din terminal:
   email cont                       contul folosit (parola nu se arata niciodata)

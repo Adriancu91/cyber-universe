@@ -10,6 +10,8 @@
 //!               Ctrl+T send; Esc twice gives up and keeps the draft in <stick or disk>/email/ciorne);
 //!               P6-TUF-106: while To is typed, the matching people of the address book drop down under it
 //!               (Up / Down choose, Tab or Enter take one, Esc hides them)
+//!   the drafts  P6-TUF-107: Ctrl+O in the list: the drafts kept by Esc, newest first; Enter writes one again. Once it is
+//!               sent (or kept again), its old file goes to ciorne/trimise (ciorne/vechi): out of the list, not deleted
 //! `email <file.eml>` opens a saved message straight away, without an account (Files opens `.eml` files this way).
 //! Nothing is ever written over an existing file. The mailbox is only read (EXAMINE, BODY.PEEK), as in the terminal,
 //! except when a message is moved (P6-TUF-102: to the trash or another folder; nothing is deleted for good) and for
@@ -67,6 +69,7 @@ static mut PIXELS: [u32; W * H] = [0; W * H];
 enum View {
     List,
     Folders,
+    Drafts,
     Read,
     Write,
 }
@@ -88,11 +91,13 @@ struct Draft {
     /// P6-TUF-106: the chosen row of the address book's list under "Catre", and whether Esc hid the list.
     pick: usize,
     hidden: bool,
+    /// P6-TUF-107: the draft file this was opened from (it leaves the list once the letter goes or is kept again).
+    file: Option<String>,
 }
 
 impl Draft {
     fn new() -> Draft {
-        Draft { fields: [Vec::new(), Vec::new(), Vec::new()], lines: alloc::vec![Vec::new()], focus: 0, row: 0, col: 0, top: 0, in_reply_to: String::new(), carried: Vec::new(), esc_once: false, pick: 0, hidden: false }
+        Draft { fields: [Vec::new(), Vec::new(), Vec::new()], lines: alloc::vec![Vec::new()], focus: 0, row: 0, col: 0, top: 0, in_reply_to: String::new(), carried: Vec::new(), esc_once: false, pick: 0, hidden: false, file: None }
     }
 
     fn text(&self) -> String {
@@ -142,6 +147,8 @@ struct App {
     /// Opened on a file: Esc in the message closes the window.
     from_file: bool,
     draft: Draft,
+    /// P6-TUF-107: the drafts listed by Ctrl+O: (file, To, Subject).
+    drafts: Vec<(String, String, String)>,
     /// P6-TUF-106: the address book, read when the window opens and after each letter sent.
     book: Vec<String>,
     status: String,
@@ -171,6 +178,80 @@ fn last_item(f: &[char]) -> usize {
         start += 1;
     }
     start
+}
+
+/// P6-TUF-107: a draft file as `give_up` writes it: "Catre:", "Subiect:", "Atasamente:" (maybe "Raspuns la:" and the
+/// note on a forwarded letter's attachments), a blank line, the text. Returns the three fields, In-Reply-To, the note
+/// and the text. A file that does not start so (written by hand) is all text.
+pub fn parse_draft(t: &str) -> ([String; 3], String, Option<String>, String) {
+    let mut fields: [String; 3] = [String::new(), String::new(), String::new()];
+    let (mut reply, mut note) = (String::new(), None);
+    let mut rest = t;
+    let mut header = false;
+    loop {
+        let (line, after) = rest.split_once('\n').unwrap_or((rest, ""));
+        let value = |p: &str| line.strip_prefix(p).map(|v| v.strip_prefix(' ').unwrap_or(v).trim_end_matches('\r').to_string());
+        if header && line.trim_end_matches('\r').is_empty() {
+            rest = after;
+            break;
+        }
+        if let Some(v) = value("Catre:") {
+            fields[0] = v;
+        } else if let Some(v) = value("Subiect:") {
+            fields[1] = v;
+        } else if let Some(v) = value("Atasamente:") {
+            fields[2] = v;
+        } else if let Some(v) = value("Raspuns la:") {
+            reply = v;
+        } else if let Some(v) = value("Ramase doar in scrisoarea redirectionata:") {
+            note = Some(v);
+        } else {
+            if !header {
+                rest = t;
+            }
+            break;
+        }
+        header = true;
+        rest = after;
+    }
+    let text = rest.strip_suffix('\n').unwrap_or(rest).replace('\r', "");
+    (fields, reply, note, text)
+}
+
+/// P6-TUF-107: the drafts in <stick or disk>/email/ciorne, newest first: (file, To, Subject).
+pub fn draft_files() -> Vec<(String, String, String)> {
+    let dir = format!("{}/email/ciorne", root());
+    let mut buf = alloc::vec![0u8; 32 * 1024];
+    let n = cyber_user::list(&dir, &mut buf);
+    if n <= 0 {
+        return Vec::new();
+    }
+    let mut names: Vec<&str> = core::str::from_utf8(&buf[..n as usize]).unwrap_or("").lines().filter(|l| l.starts_with("ciorna-") && l.ends_with(".txt")).collect();
+    names.sort_by_key(|n| (n.len(), *n));
+    names.reverse();
+    names
+        .iter()
+        .map(|name| {
+            let path = format!("{}/{}", dir, name);
+            let raw = read_file(&path, 256 * 1024).unwrap_or_default();
+            let (f, _, _, _) = parse_draft(&String::from_utf8_lossy(&raw));
+            (path, f[0].clone(), f[1].clone())
+        })
+        .collect()
+}
+
+/// P6-TUF-107: a draft that is done with goes to ciorne/<sub> (out of the list; nothing is deleted). Returns where.
+fn put_away(path: &str, sub: &str) -> Result<String, String> {
+    let (dir, name) = path.rsplit_once('/').ok_or("cale gresita")?;
+    let to_dir = format!("{}/{}", dir, sub);
+    ensure_dir(&to_dir)?;
+    let stem = name.strip_suffix(".txt").unwrap_or(name);
+    let to = (1..1000)
+        .map(|n| if n == 1 { format!("{}/{}", to_dir, name) } else { format!("{}/{}-{}.txt", to_dir, stem, n) })
+        .find(|p| cyber_user::stat(p) == cyber_user::E_NOT_FOUND)
+        .ok_or("prea multe ciorne")?;
+    let r = cyber_user::rename(path, &to);
+    if r < 0 { Err(format!("{}: {}", path, error_text(r))) } else { Ok(to) }
 }
 
 /// The stick when it is there, else the disk.
@@ -563,6 +644,48 @@ impl App {
         self.say(format!("redirectionare: scrie destinatarul ({} atasamente din scrisoare merg si ele)", n), false);
     }
 
+    /// Ctrl+O: the list of the drafts.
+    fn load_drafts(&mut self) {
+        self.drafts = draft_files();
+        if self.drafts.is_empty() {
+            self.say(format!("nicio ciorna in {}/email/ciorne", root()), false);
+            return;
+        }
+        self.fsel = 0;
+        self.ftop = 0;
+        self.view = View::Drafts;
+        let n = self.drafts.len();
+        self.say(format!("{} ciorne", n), false);
+    }
+
+    /// Enter on a draft: it is written again, as it was kept.
+    fn open_draft(&mut self) {
+        let Some((path, _, _)) = self.drafts.get(self.fsel).cloned() else { return };
+        let raw = match read_file(&path, 256 * 1024) {
+            Ok(r) => r,
+            Err(e) => return self.say(e, true),
+        };
+        let (fields, reply, note, text) = parse_draft(&String::from_utf8_lossy(&raw));
+        let mut d = Draft::new();
+        for (f, v) in d.fields.iter_mut().zip(fields.iter()) {
+            *f = v.chars().collect();
+        }
+        d.lines = text.split('\n').map(|l| l.chars().collect()).collect();
+        d.in_reply_to = reply;
+        d.focus = if d.fields[0].is_empty() { 0 } else { 3 };
+        d.row = d.lines.len() - 1;
+        d.col = d.lines[d.row].len();
+        d.file = Some(path.clone());
+        self.draft = d;
+        self.before = View::List;
+        self.view = View::Write;
+        let mut said = format!("ciorna {}", path);
+        if let Some(n) = note {
+            said.push_str(&format!("; atasamentele scrisorii redirectionate nu mai sunt aici ({})", n));
+        }
+        self.say(said, false);
+    }
+
     /// P6-TUF-106: the people of the address book for the address being typed in "Catre" (empty when another field
     /// has the cursor, nothing is typed after the last comma, or Esc hid them).
     fn suggestions(&self) -> Vec<String> {
@@ -616,7 +739,13 @@ impl App {
         self.busy("Se trimite...");
         let Ok(conf) = &self.conf else { return };
         match send_message(conf, &to, &subject, &text, &atts, &in_reply_to) {
-            Ok(s) => {
+            Ok(mut s) => {
+                if let Some(f) = self.draft.file.take() {
+                    match put_away(&f, "trimise") {
+                        Ok(to) => s.push_str(&format!("; ciorna mutata in {}", to)),
+                        Err(e) => s.push_str(&format!("; ciorna ramasa: {}", e)),
+                    }
+                }
                 self.say(s, false);
                 self.book = read_book();
                 self.draft = Draft::new();
@@ -647,10 +776,12 @@ impl App {
         }
         let d = &self.draft;
         let text = format!(
-            "Catre: {}\nSubiect: {}\nAtasamente: {}\n{}\n{}\n",
+            "Catre: {}\nSubiect: {}\nAtasamente: {}\n{}{}\n{}\n",
             d.fields[0].iter().collect::<String>(),
             d.fields[1].iter().collect::<String>(),
             d.fields[2].iter().collect::<String>(),
+            // P6-TUF-107: an answer stays an answer when the draft is written again.
+            if d.in_reply_to.is_empty() { String::new() } else { format!("Raspuns la: {}\n", d.in_reply_to) },
             // P6-526: a forwarded letter's attachments are not in the draft file; it says so.
             if d.carried.is_empty() {
                 String::new()
@@ -660,14 +791,23 @@ impl App {
             d.text()
         );
         let r = ensure_dir(&format!("{}/email", root())).and_then(|_| ensure_dir(&dir)).and_then(|_| {
-            let name = (1..10000).map(|n| format!("{}/ciorna-{:03}.txt", dir, n)).find(|p| cyber_user::stat(p) == cyber_user::E_NOT_FOUND).ok_or("prea multe ciorne")?;
+            // P6-TUF-107: after the newest one, so that the list (newest first) shows it on top.
+            let last = draft_files().iter().filter_map(|(p, _, _)| p.rsplit_once("ciorna-")?.1.strip_suffix(".txt")?.parse::<usize>().ok()).max().unwrap_or(0);
+            let name = (last + 1..10000).map(|n| format!("{}/ciorna-{:03}.txt", dir, n)).find(|p| cyber_user::stat(p) == cyber_user::E_NOT_FOUND).ok_or("prea multe ciorne")?;
             write_new(&name, text.as_bytes())?;
             let _ = cyber_user::sync(&name);
             Ok(name)
         });
         match r {
             Ok(name) => {
-                self.say(format!("ciorna pastrata in {}", name), false);
+                let mut said = format!("ciorna pastrata in {}", name);
+                if let Some(old) = self.draft.file.take() {
+                    match put_away(&old, "vechi") {
+                        Ok(to) => said.push_str(&format!("; cea veche in {}", to)),
+                        Err(e) => said.push_str(&format!("; cea veche ramasa: {}", e)),
+                    }
+                }
+                self.say(said, false);
                 self.draft = Draft::new();
                 self.view = self.before;
             }
@@ -679,7 +819,7 @@ impl App {
     fn buttons(&self) -> &'static [(&'static str, char)] {
         match self.view {
             View::List => &[("Dosare", 'd'), ("Cauta", 'f'), ("Scrie", 'n'), ("Reincarca", 'l'), ("Sterge", TRASH), ("Muta", 'm')],
-            View::Folders => &[("Inapoi", 'b')],
+            View::Folders | View::Drafts => &[("Inapoi", 'b')],
             View::Read => &[("Inapoi", 'b'), ("Raspunde", 'r'), ("Atasamente", 's'), ("Salveaza", 'e'), ("Sterge", TRASH), ("Muta", 'm')],
             View::Write => &[("Renunta", 'b'), ("Trimite", 't')],
         }
@@ -710,6 +850,8 @@ impl App {
             (View::List, 'l') => self.load_list(),
             (View::List, 'd') => self.load_folders(),
             (View::List, 'k') => self.next_account(),
+            (View::List, 'o') => self.load_drafts(),
+            (View::Drafts, 'b') => self.view = View::List,
             (View::List, 'f') => self.typing = Some(self.query.chars().collect()),
             (View::Folders, 'b') => self.leave_folders(),
             (View::List | View::Read, TRASH) => self.move_to(None),
@@ -756,6 +898,15 @@ impl App {
                 self.query.clear();
                 self.load_other();
             }
+            View::Drafts => match k {
+                '\u{1b}' => self.view = View::List,
+                KEY_UP if self.fsel > 0 => self.fsel -= 1,
+                KEY_DOWN if self.fsel + 1 < self.drafts.len() => self.fsel += 1,
+                KEY_HOME => self.fsel = 0,
+                KEY_END => self.fsel = self.drafts.len().saturating_sub(1),
+                '\n' => self.open_draft(),
+                _ => {}
+            },
             View::Folders => match k {
                 '\u{1b}' => self.leave_folders(),
                 KEY_UP if self.fsel > 0 => self.fsel -= 1,
@@ -919,6 +1070,13 @@ impl App {
                     self.open_folder();
                 }
             }
+            View::Drafts if y < BAR_Y => {
+                let i = self.ftop + (y - TOP) / FOLDER_H;
+                if i < self.drafts.len().min(self.ftop + FOLDER_ROWS) {
+                    self.fsel = i;
+                    self.open_draft();
+                }
+            }
             View::List if y < BAR_Y && y >= self.list_top() => {
                 let i = self.top + (y - self.list_top()) / ROW_H;
                 if i < self.list.len() {
@@ -961,7 +1119,9 @@ impl App {
             },
             View::Folders if self.moving.is_some() => "Muta in...".to_string(),
             View::Folders => "Dosarele".to_string(),
+            View::Drafts => "Ciornele".to_string(),
             View::Read => cut(self.msg.as_ref().map_or("", |m| &m.subject), 40),
+            View::Write if self.draft.file.is_some() => "Ciorna".to_string(),
             View::Write => "Scrisoare noua".to_string(),
         };
         // As many letters as fit before the first button.
@@ -974,6 +1134,7 @@ impl App {
         match self.view {
             View::List => self.draw_list(),
             View::Folders => self.draw_folders(),
+            View::Drafts => self.draw_drafts(),
             View::Read => self.draw_message(),
             View::Write => self.draw_write(),
         }
@@ -982,9 +1143,10 @@ impl App {
         let help = match self.view {
             View::List if self.typing.is_some() => "Scrie ce cauti, apoi Enter  (Esc renunta)",
             View::List if !self.query.is_empty() => "Enter deschide  Ctrl+F alta cautare  Esc toata lista  Ctrl+D dosare",
-            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+D dosare  Ctrl+L reincarca  Ctrl+K cont  Delete in cos  Ctrl+M muta  Ctrl+U necitita  Esc inchide",
+            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+D dosare  Ctrl+L reincarca  Ctrl+K cont  Ctrl+O ciorne  Delete in cos  Ctrl+M muta  Ctrl+U necitita  Esc inchide",
             View::Folders if self.moving.is_some() => "Sus/Jos  Enter muta scrisoarea aici  Esc renunta",
             View::Folders => "Sus/Jos  Enter deschide dosarul  Esc inapoi",
+            View::Drafts => "Sus/Jos  Enter scrie ciorna mai departe  Esc inapoi",
             View::Read => "Sus/Jos/Spatiu  Ctrl+R raspunde  Ctrl+A tuturor  Ctrl+G redirectioneaza  Ctrl+S atasamente  Ctrl+E .eml  Delete in cos  Ctrl+M muta  Ctrl+U necitita  Esc inapoi",
             View::Write => "Tab camp  Ctrl+T trimite  Esc renunta (ciorna ramane)  La Catre: Jos / Tab din agenda",
         };
@@ -1017,6 +1179,28 @@ impl App {
             if !k.is_empty() {
                 c.text(12 + w + 16, y + 17, &format!("({})", k), SOFT, 1);
             }
+            c.fill(0, y + FOLDER_H - 1, W, 1, LINE);
+        }
+    }
+
+    fn draw_drafts(&mut self) {
+        if self.fsel < self.ftop {
+            self.ftop = self.fsel;
+        }
+        if self.fsel >= self.ftop + FOLDER_ROWS {
+            self.ftop = self.fsel + 1 - FOLDER_ROWS;
+        }
+        let c = &mut self.c;
+        for (i, (path, to, subject)) in self.drafts.iter().enumerate().skip(self.ftop).take(FOLDER_ROWS) {
+            let y = TOP + (i - self.ftop) * FOLDER_H;
+            if i == self.fsel {
+                c.fill(0, y, W, FOLDER_H - 1, SEL);
+            }
+            let who = if to.trim().is_empty() { "(fara destinatar)" } else { to.as_str() };
+            c.text(12, y + 4, &cut(who, 60), TEXT, 2);
+            let name = path.rsplit('/').next().unwrap_or(path);
+            let subject = if subject.trim().is_empty() { "(fara subiect)" } else { subject.as_str() };
+            c.text(12, y + 27, &cut(&format!("{}   {}", subject, name), 140), SOFT, 1);
             c.fill(0, y + FOLDER_H - 1, W, 1, LINE);
         }
     }
@@ -1200,6 +1384,7 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
         scroll: 0,
         from_file: file.is_some(),
         draft: Draft::new(),
+        drafts: Vec::new(),
         book: read_book(),
         status: String::new(),
         error: false,

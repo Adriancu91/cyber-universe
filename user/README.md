@@ -88,6 +88,9 @@
   scris primul, cel mult 500), umplută de fiecare trimitere (fără adresa mea); `email adrese [text]`, `email adrese adauga
   <adresa>`. În fereastră, la „Catre” se deschide lista potrivirilor (cuvânt din nume sau început de adresă, fără diacritice);
   Jos / Sus alege, Tab / Enter ia, Esc ascunde. Test: scenariul `email-agenda`.
+- P6-TUF-107 (rândul 10, 5.6): ciornele redeschise — Ctrl+O în listă (`email/ciorne/ciorna-NNN.txt`, cea mai nouă sus),
+  Enter = scrierea mai departe; după trimitere fișierul trece în `ciorne/trimise`, la o nouă păstrare cel vechi în `ciorne/vechi`
+  (nimic șters); ciorna unui răspuns ține `Raspuns la:` (In-Reply-To). `email ciorne` le arată. Test: scenariul `email-ciorne`.
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu
   atașamente; `.eml` se deschide din Fișiere. Test: scenariul `email-fereastra` (+ `tools/after-email-fereastra.sh`).
 - P6-TUF-97 (rândul 10, 5.6): `email` — citirea căsuței poștale (IMAP) și trimiterea (SMTP), cu atașamente, doar prin

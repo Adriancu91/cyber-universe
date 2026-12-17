@@ -145,6 +145,7 @@ test-email-necitite = ["qemu-test"] # P6-TUF-103: the messages not read yet
 test-email-redirectionare = ["qemu-test"] # P6-TUF-104: reply to all, forwarding
 test-email-conturi = ["qemu-test"] # P6-TUF-105: more than one account
 test-email-agenda = ["qemu-test"] # P6-TUF-106: the address book
+test-email-ciorne = ["qemu-test"] # P6-TUF-107: drafts written again
 test-foto = ["qemu-test"] # P6-TUF-59: the image editor
 test-agenda = ["qemu-test"] # P6-TUF-60: agenda and contacts
 test-inregistrare = ["qemu-test"] # P6-TUF-61: sound recording

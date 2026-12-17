@@ -510,6 +510,8 @@ fn run_tests() -> ! {
     test_email_accounts(); // P6-TUF-105
     #[cfg(feature = "test-email-agenda")]
     test_email_book(); // P6-TUF-106
+    #[cfg(feature = "test-email-ciorne")]
+    test_email_drafts(); // P6-TUF-107
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
@@ -4604,7 +4606,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6670,6 +6672,95 @@ nume = Proba Cyber\nadresa = 10.0.2.2\nparola = /etc/email.parola\n",
     assert!(proc::wait(app) == 0, "test email-agenda: fereastra nu iese cu 0");
     assert!(book().starts_with("Simona Stan <simona@exemplu.ro>\nAna Pop <ana@exemplu.ro>\n"), "test email-agenda: dupa fereastra: {}", book());
     serial_println!("test: email-agenda OK");
+}
+
+/// P6-TUF-107, scenario `email-ciorne`: drafts written again. A draft written by hand (only text) is there already; the
+/// window keeps two more with Esc Esc, Ctrl+O lists the three, newest first (screenshot). One is opened and sent (its file
+/// goes to ciorne/trimise), the hand one is opened and kept again (the old file goes to ciorne/vechi), an answer kept as a
+/// draft stays an answer ("Raspuns la:") and goes. The terminal: `email ciorne`.
+#[cfg(feature = "test-email-ciorne")]
+fn test_email_drafts() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test email: fisier");
+        fs::write(path, 0, data).expect("test email: scriere");
+    };
+    put(
+        "/etc/email.conf",
+        b"# test: the test mail server (an invented account)\nimap = test.cyber.local\nimap_port = 18453\n\
+smtp = test.cyber.local\nsmtp_port = 18454\nutilizator = proba@cyber.local\nadresa_mea = proba@cyber.local\n\
+nume = Proba Cyber\nadresa = 10.0.2.2\nparola = /etc/email.parola\n",
+    );
+    put("/etc/email.parola", b"parola-de-proba\n");
+    let _ = fs::create("/disk/email", fs::Kind::Dir);
+    let _ = fs::create("/disk/email/ciorne", fs::Kind::Dir);
+    put("/disk/email/ciorne/ciorna-005.txt", b"Doar text\nscris de mana\n");
+    let read = |p: &str| alloc::string::String::from_utf8_lossy(&fs::read_all(p).unwrap_or_default()).into_owned();
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let typed = |s: &str| {
+        for ch in s.chars() {
+            push_key(Key::Char(ch));
+            sched::sleep_ms(30);
+        }
+        sched::sleep_ms(200);
+    };
+    let app = proc::spawn_path("/bin/email", &["email"]).expect("test: /bin/email");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test email-ciorne: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(3000); // the list
+    key(Key::Ctrl('n'), 300);
+    typed("ana@exemplu.ro");
+    key(Key::Tab, 100);
+    typed("Ciorna unu");
+    key(Key::Tab, 100);
+    key(Key::Tab, 100);
+    typed("Primul rand");
+    key(Key::Escape, 200);
+    key(Key::Escape, 800); // ciorna-006
+    key(Key::Ctrl('n'), 300);
+    key(Key::Tab, 100);
+    typed("Ciorna doi");
+    key(Key::Escape, 200);
+    key(Key::Escape, 800); // ciorna-007
+    key(Key::Ctrl('o'), 800); // 007, 006, 005
+    serial_println!("EMAIL-CIORNE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Down, 200);
+    key(Key::Enter, 500); // 006, the cursor at the end of the text
+    typed("!");
+    key(Key::Ctrl('t'), 6000);
+    assert!(read("/disk/email/ciorne/trimise/ciorna-006.txt").ends_with("\nPrimul rand\n"), "test email-ciorne: trimisa: {}", read("/disk/email/ciorne/trimise/ciorna-006.txt"));
+    key(Key::Ctrl('o'), 800); // 007, 005
+    key(Key::Down, 200);
+    key(Key::Enter, 500); // the hand-written one
+    key(Key::Escape, 200);
+    key(Key::Escape, 800); // kept again as 008, the old one in vechi
+    assert!(read("/disk/email/ciorne/ciorna-008.txt") == "Catre: \nSubiect: \nAtasamente: \n\nDoar text\nscris de mana\n", "test email-ciorne: 008: {}", read("/disk/email/ciorne/ciorna-008.txt"));
+    assert!(fs::read_all("/disk/email/ciorne/vechi/ciorna-005.txt").is_ok(), "test email-ciorne: vechi");
+    key(Key::Enter, 3000); // the newest letter
+    key(Key::Ctrl('r'), 300);
+    key(Key::Escape, 200);
+    key(Key::Escape, 800); // the answer, kept: 009
+    assert!(read("/disk/email/ciorne/ciorna-009.txt").contains("\nRaspuns la: <"), "test email-ciorne: raspuns: {}", read("/disk/email/ciorne/ciorna-009.txt"));
+    key(Key::Escape, 300); // the message, back to the list
+    key(Key::Ctrl('o'), 800);
+    key(Key::Enter, 500); // 009
+    key(Key::Ctrl('t'), 6000);
+    key(Key::Escape, 500);
+    assert!(proc::wait(app) == 0, "test email-ciorne: fereastra nu iese cu 0");
+    serial_println!("test: email-ciorne: fereastra OK");
+    let app = proc::spawn_path("/bin/email", &["email", "ciorne"]).expect("test: /bin/email");
+    assert!(proc::wait(app) == 0, "test email-ciorne: email ciorne");
+    serial_println!("test: email-ciorne OK");
 }
 
 /// P6-TUF-63 (coada #61), scenario `diferente` (the program; the kernel shell has its own small `compara`): two text files as a unified diff (the same text `diff -u` writes for

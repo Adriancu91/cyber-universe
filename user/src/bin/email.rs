@@ -10,6 +10,7 @@
 //!   email cauta <text...>                          the messages of the folder with that text (IMAP SEARCH TEXT)
 //!   email dosar <nume> <comanda...>                any command above, in that folder instead of the usual one
 //!   email adrese [text] | adrese adauga <adresa>   the address book (P6-TUF-106): who was written to, newest first
+//!   email ciorne                                   the drafts kept by the window (P6-TUF-107), newest first
 //! The account: /usb/email.conf (else /etc/email.conf), lines `name = value`: imap, imap_port (993), smtp,
 //! smtp_port (465), utilizator, adresa_mea, nume, adresa (connect there instead of resolving the names; the names must
 //! still match the certificates), dosar (INBOX), parola (the password file, /usb/email.parola by default: one line,
@@ -1148,7 +1149,7 @@ fn usage() {
     println!("          dosare | cauta <text> | dosar <nume> <comanda...> | noi | veghe [minute] |");
     println!("          sterge <nr> (in cos) | muta <nr> <dosar> | citita <nr> | necitita <nr> |");
     println!("          redirectioneaza <nr> <catre> [fisier-text] | conturi | contul <nume> [comanda...] |");
-    println!("          adrese [text] | adrese adauga <adresa>");
+    println!("          adrese [text] | adrese adauga <adresa> | ciorne");
     println!("contul: /usb/email.conf si parola in /usb/email.parola (vezi: ajutor email)");
 }
 
@@ -1178,6 +1179,16 @@ fn main() -> i64 {
     }
     if cmd == "conturi" && args.len() == 1 {
         return list_accounts();
+    }
+    // P6-TUF-107: the drafts need no account either.
+    if cmd == "ciorne" && args.len() == 1 {
+        let d = win::draft_files();
+        println!("email: {} ciorne ({}/email/ciorne)", d.len(), win::root());
+        for (path, to, subject) in &d {
+            let to = if to.trim().is_empty() { "-" } else { to.as_str() };
+            println!("  {}  catre {}: {}", path.rsplit('/').next().unwrap_or(path), cut(to, 40), cut(subject, 50));
+        }
+        return 0;
     }
     // P6-TUF-106: the address book needs no account.
     if cmd == "adrese" {
