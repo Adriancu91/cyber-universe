@@ -23,7 +23,7 @@ Reguli:
 - [~] **P6-523** (C-202, prioritar în etapa 3) puntea Claude ↔ OS, conector MCP propriu: **planul e scris**, `docs/plans/P6-523.md`; codul **așteaptă** citirea de către
   centru și răspunsurile din §7.
 - [~] **P6-519** (C-198 pasul 1.9, partea OS) faza „pe bucăți” în rularea #513: **pasul 1 din 5 gata** (datele; `antrenare ferestre-bucati`, QEMU
-  `antrenare-ferestre`). **LIBER: pasul 2** (planul pe bucăți). Doar cod oprit implicit, SIMULARE și QEMU; pe placă cere „da” (4 programe noi).
+  `antrenare-ferestre`). **Pasul 2** (planul pe bucăți) după predarea Cyber-GPU (loturile pe bucăți prin RAM, anunțată 17 dec 09:12). Doar cod oprit implicit, SIMULARE și QEMU; pe placă cere „da” (4 programe noi).
   Plan: `docs/plans/P6-519.md`.
 - [x] **P6-TUF-103 unită, P6-524** (cererea laborator-tuf 17 dec 09:31; PLAN-OS 5.6) e-mailul: semnul „necitită”. La verificare, șapte defecte reparate,
   între care: o scrisoare citită pe telefon rămânea cu punct și era anunțată ca nouă; Ctrl+U ținut apăsat schimba semnul de multe ori.
