@@ -153,6 +153,7 @@ test-email-filtru = ["qemu-test"] # P6-TUF-110: the list filter (all / unread / 
 test-email-alese = ["qemu-test"] # P6-TUF-111: several messages chosen at once
 test-email-alese-refuz = ["qemu-test"] # P6-538: several messages at once, when the server refuses
 test-email-fisiere = ["qemu-test"] # P6-TUF-112: the attachments chosen from a list of files
+test-email-fisiere-capcane = ["qemu-test"] # P6-540: what that list must not do (password, commas, whole names)
 test-foto = ["qemu-test"] # P6-TUF-59: the image editor
 test-agenda = ["qemu-test"] # P6-TUF-60: agenda and contacts
 test-inregistrare = ["qemu-test"] # P6-TUF-61: sound recording

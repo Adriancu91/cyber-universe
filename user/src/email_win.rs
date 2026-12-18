@@ -23,7 +23,7 @@
 //! the mark "read" (P6-TUF-103: opening a message sets it, Ctrl+U changes it).
 //! Inspiration (ideas only): the three screens of phone mail apps (list, message, compose). No code from them.
 
-use super::{Config, Many, account_names, act_on_many, book_matches, book_shown, read_book, carried, config_named, cut, filter_text, forward_subject, forward_text, raw_header, reply_all, reply_one, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, read_message, search, seen_now, send_message, set_flagged, set_seen, signature, signature_block, short_date, size_text, unread_text, write_new};
+use super::{Config, Many, account_names, act_on_many, book_matches, book_shown, read_book, carried, config_named, cut, filter_text, forward_subject, forward_text, raw_header, reply_all, reply_one, folder_kind, folders, imap_session, mail, move_message, is_password, read_attachments, read_file, read_message, search, seen_now, send_message, set_flagged, set_seen, signature, signature_block, short_date, size_text, unread_text, write_new};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -213,13 +213,35 @@ const BOOK_ROW_H: usize = LINE_H + 4;
 const FILES_Y: usize = TOP + 10 + 3 * FIELD_H - 4;
 const FILE_ROWS: usize = 8;
 
-/// P6-TUF-112: where the path being typed in "Atasamente" starts (paths are split by commas only, as `send` does).
-fn last_path(f: &[char]) -> usize {
-    let mut start = f.iter().rposition(|&c| c == ',').map_or(0, |i| i + 1);
-    while start < f.len() && f[start] == ' ' {
-        start += 1;
+/// The paths of "Atasamente": where each starts and the path itself. Split by commas; P6-540: a path in double quotes may
+/// hold commas ("Contract, final.pdf"). The last one is what is being typed (empty after a comma).
+fn path_items(f: &[char]) -> Vec<(usize, String)> {
+    let mut v = Vec::new();
+    let mut i = 0;
+    loop {
+        while f.get(i) == Some(&' ') {
+            i += 1;
+        }
+        let start = i;
+        let mut path = String::new();
+        if f.get(i) == Some(&'"') {
+            i += 1;
+            while i < f.len() && f[i] != '"' {
+                path.push(f[i]);
+                i += 1;
+            }
+            i += 1; // the closing quote
+        }
+        while i < f.len() && f[i] != ',' {
+            path.push(f[i]);
+            i += 1;
+        }
+        v.push((start, path.trim().to_string()));
+        if i >= f.len() {
+            return v;
+        }
+        i += 1; // the comma
     }
-    start
 }
 
 /// `dir` + `/` + `name`, without a double slash at the root.
@@ -239,10 +261,18 @@ fn parent(path: &str) -> &str {
 /// The names in `dir`, folders first, then the files, each group by name; hidden names (".cos", ".unde") left out.
 fn dir_entries(dir: &str) -> Vec<(String, bool)> {
     let mut buf = alloc::vec![0u8; 16 * 1024];
-    let n = cyber_user::list(dir, &mut buf);
-    if n < 0 {
-        return Vec::new();
-    }
+    let n = loop {
+        let n = cyber_user::list(dir, &mut buf);
+        if n < 0 {
+            return Vec::new();
+        }
+        // P6-540: names that do not fit are left out without a word (a folder with many photos), so room for one more
+        // must be left; otherwise again, with a larger buffer.
+        if n as usize + 1024 <= buf.len() || buf.len() >= 4 << 20 {
+            break n;
+        }
+        buf = alloc::vec![0u8; buf.len() * 4];
+    };
     let mut v: Vec<(String, bool)> = buf[..n as usize]
         .split(|&b| b == b'\n')
         .filter_map(|l| core::str::from_utf8(l).ok())
@@ -1040,41 +1070,48 @@ impl App {
     /// P6-TUF-112: the folder whose files drop down under "Atasamente", and the start of the name typed in it. Nothing
     /// typed: the folder of the last file taken, or the stick (the disk). A name without a folder is looked for there too.
     fn file_place(&self) -> (String, String) {
-        let f = &self.draft.fields[2];
-        let start = last_path(f);
-        let typed: String = f[start..].iter().collect();
-        if typed.contains('/') {
+        let mut items = path_items(&self.draft.fields[2]);
+        let typed = items.pop().unwrap_or_default().1;
+        if let Some(i) = typed.rfind('/') {
             let dir = parent(&typed);
-            let name = &typed[typed.rfind('/').map_or(0, |i| i + 1)..];
-            return (if dir.is_empty() { "/".to_string() } else { dir.to_string() }, name.to_string());
+            return (if dir.is_empty() { "/".to_string() } else { dir.to_string() }, typed[i + 1..].to_string());
         }
-        let before: String = f[..start].iter().collect();
-        let last = before.split(',').map(|p| p.trim()).filter(|p| p.starts_with('/')).last();
+        let last = items.iter().rev().map(|(_, p)| p.as_str()).find(|p| p.starts_with('/'));
         let dir = last.map(parent).filter(|d| !d.is_empty()).unwrap_or(root());
         (dir.to_string(), typed)
     }
 
     /// P6-TUF-112: what the list under "Atasamente" shows: ".." (when not at the root and nothing is typed), then the
-    /// folders and files whose names start with what is typed (any case); the files already taken are left out.
+    /// folders and files whose names start with what is typed (any case); the files already taken are left out, and so is
+    /// the account's password (P6-540: one key would have mailed it). P6-540: empty when the path typed is a whole file's
+    /// ("/usb/poza" must not become "/usb/poza.png" at Tab).
     fn files(&self) -> Vec<(String, bool)> {
         let d = &self.draft;
         if self.view != View::Write || d.focus != 2 || d.hidden {
             return Vec::new();
         }
         let (dir, typed) = self.file_place();
+        let mut items = path_items(&d.fields[2]);
+        let last = items.pop().unwrap_or_default().1;
+        let names = dir_entries(&dir);
+        if last.contains('/') && names.iter().any(|(n, folder)| !folder && *n == typed) {
+            return Vec::new();
+        }
         let typed = typed.to_lowercase();
-        let field: String = d.fields[2].iter().collect();
-        let taken: Vec<&str> = field.split(',').map(|p| p.trim()).collect();
+        let password = self.conf.as_ref().map_or("", |c| c.password_file.as_str());
         let mut v: Vec<(String, bool)> = Vec::new();
         if dir != "/" && typed.is_empty() {
             v.push(("..".to_string(), true));
         }
-        v.extend(dir_entries(&dir).into_iter().filter(|(n, folder)| n.to_lowercase().starts_with(&typed) && (*folder || !taken.contains(&join(&dir, n).as_str()))));
+        v.extend(names.into_iter().filter(|(n, folder)| {
+            let path = join(&dir, n);
+            n.to_lowercase().starts_with(&typed) && (*folder || !(is_password(&path, password) || items.iter().any(|(_, p)| *p == path)))
+        }));
         v
     }
 
-    /// P6-TUF-112: the row Enter / Tab would take: none until an arrow chose one or a name is being typed, and none when
-    /// the name typed is already a whole file's (Tab then goes on, as when a path is typed by hand).
+    /// P6-TUF-112: the row Enter / Tab would take: none until an arrow chose one or a name is being typed. P6-540: a name
+    /// typed whole is that row, wherever it is in the list (without its folder it could not be sent).
     fn file_chosen(&self, found: &[(String, bool)]) -> Option<usize> {
         let d = &self.draft;
         if found.is_empty() {
@@ -1082,8 +1119,11 @@ impl App {
         }
         if !d.moved {
             let typed = self.file_place().1;
-            if typed.is_empty() || found.iter().any(|(n, folder)| !folder && *n == typed) {
+            if typed.is_empty() {
                 return None;
+            }
+            if let Some(i) = found.iter().position(|(n, _)| *n == typed) {
+                return Some(i);
             }
         }
         Some(d.pick.min(found.len() - 1))
@@ -1102,17 +1142,25 @@ impl App {
             _ => join(&dir, name),
         };
         let f = &mut self.draft.fields[2];
-        f.truncate(last_path(f));
+        f.truncate(path_items(f).last().map_or(0, |i| i.0));
         if f.last().is_some_and(|&c| c != ' ') {
             f.push(' ');
         }
+        // P6-540: a comma in a name would split the path in two; in a folder, the quote stays open for what follows.
+        let quoted = path.contains(',');
+        if quoted {
+            f.push('"');
+        }
         f.extend(path.chars());
+        if quoted && !folder {
+            f.push('"');
+        }
         if folder {
             let shown = path.trim_end_matches('/');
             self.say(format!("dosarul {}", if shown.is_empty() { "/" } else { shown }), false);
         } else {
             f.extend(", ".chars());
-            let n = f.iter().collect::<String>().split(',').filter(|p| !p.trim().is_empty()).count();
+            let n = path_items(f).iter().filter(|(_, p)| !p.is_empty()).count();
             self.say(format!("atasat: {} ({} {})", name, n, if n == 1 { "fisier" } else { "fisiere" }), false);
         }
         (self.draft.pick, self.draft.moved) = (0, false);
@@ -1126,13 +1174,19 @@ impl App {
         }
         let to: String = self.draft.fields[0].iter().collect();
         let subject: String = self.draft.fields[1].iter().collect();
-        let files: String = self.draft.fields[2].iter().collect();
         if to.trim().is_empty() {
             self.say("lipseste destinatarul (Catre)".to_string(), true);
             return;
         }
-        let paths: Vec<&str> = files.split(',').map(|f| f.trim()).filter(|f| !f.is_empty()).collect();
-        let atts = match read_attachments(&paths) {
+        let items = path_items(&self.draft.fields[2]);
+        let paths: Vec<&str> = items.iter().map(|(_, p)| p.as_str()).filter(|p| !p.is_empty()).collect();
+        // P6-540: a folder opened in the list and left there.
+        if let Some(dir) = paths.iter().find(|p| p.ends_with('/')) {
+            let t = format!("la Atasamente a ramas un dosar, nu un fisier: {} (alege un fisier din el sau sterge-l)", dir);
+            return self.say(t, true);
+        }
+        let password = self.conf.as_ref().map_or(String::new(), |c| c.password_file.clone());
+        let atts = match read_attachments(&paths, &password) {
             Ok(a) => self.draft.carried.iter().cloned().chain(a).collect::<Vec<_>>(),
             Err(e) => {
                 self.say(e, true);
@@ -1982,6 +2036,8 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
             Some(Event::Ctrl(k @ ('u' | 'i' | 'k' | 't' | 'a'))) => Some(k),
             _ => None,
         };
+        // P6-540: Enter that takes a file or opens a folder; held, it would go on to the text and add empty lines there.
+        let taking = matches!(event, Some(Event::Key('\n'))) && app.file_chosen(&app.files()).is_some();
         let spaced = (matches!(event, Some(Event::Key(' '))) && app.view == View::List && app.typing.is_none()).then_some(app.sel);
         let go_on = match event {
             None => break,
@@ -2000,11 +2056,12 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
         // (P6-TUF-111). Only the same key: Ctrl+U then Ctrl+I = both (P6-536), Ctrl+T then Ctrl+A too (P6-538). Space held
         // walks down the list choosing; on the last row, where it stays, it would choose and let go in turn (P6-538).
         let at_end = spaced == Some(app.sel);
-        while (trashing || once.is_some() || at_end) && waiting.is_none() {
+        while (trashing || once.is_some() || at_end || taking) && waiting.is_none() {
             match app.win.wait_event_for(300) {
                 Ok(Some(Event::Key(KEY_DELETE))) if trashing => {}
                 Ok(Some(Event::Ctrl(k))) if once == Some(k) => {}
                 Ok(Some(Event::Key(' '))) if at_end => {}
+                Ok(Some(Event::Key('\n'))) if taking => {}
                 Ok(Some(e)) => waiting = Some(e),
                 Ok(None) | Err(()) => break,
             }

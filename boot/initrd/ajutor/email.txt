@@ -58,7 +58,8 @@ Mai multe deodata: in lista, Spatiu alege scrisoarea (si trece la urmatoarea), C
 Del, Ctrl+M, Ctrl+U sau Ctrl+I lucreaza pe toate cele alese. Esc renunta la alegere.
 Atasamentele se aleg dintr-o lista: in campul Atasamente apar fisierele de pe stick (apoi din dosarul ultimului
 fisier luat). Jos / Sus alege, Enter ia fisierul sau deschide dosarul, ".." urca un dosar, literele scrise
-strang lista, Esc o ascunde. Calea se poate scrie si de mana, ca inainte.
+strang lista, Esc o ascunde. Calea se poate scrie si de mana; una cu virgula, intre ghilimele. Fisierul cu
+parola contului nu apare si nu se trimite.
 Semnatura: "semnatura = Numele Meu\nTelefonul meu" in cont (\n = rand nou), sau "semnatura = /usb/semnatura.txt"
 (un fisier text, cel mult 12 randuri). Scrisorile noi, raspunsurile si redirectionarile incep cu ea sub "-- ";
 o poti sterge inainte sa trimiti. "email trimite" o pune la sfarsit, afara de textele care au deja una.
