@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-544**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-546**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -22,6 +22,11 @@ Reguli:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
 - [~] **P6-523** (C-202, prioritar în etapa 3) puntea Claude ↔ OS, conector MCP propriu: **planul e scris**, `docs/plans/P6-523.md`; codul **așteaptă** citirea de către
   centru și răspunsurile din §7.
+- [x] **P6-TUF-114 unită, P6-544** (cererea laborator-tuf 18 dec 15:50; PLAN-OS 5.6) e-mailul: clic pe rândul atașamentului îl deschide. La verificare, patru defecte
+  reparate, între care: dublu clic pe o scrisoare din listă pornea un atașament; dublu clic pe „Sterge” ducea în Coș două scrisori. Scenariu nou `email-clic-capcane`.
+  Neprobat pe un cont adevărat. Plan: `docs/plans/P6-544.md`.
+- [x] **P6-545** (CI) `kronos-gpu-mm-tc-f16-dxdw` depășea limita de 2 400 s pe unele mașini GitHub (CI 768, 770; în 771 a trecut cu 4 minute sub ea). Nu e codul: același arbore
+  trece în sesiune. Limita e acum 4 800 s. Plan: `docs/plans/P6-545.md`.
 - [x] **P6-542** (CI roșu) partea `stick` din CI 768 cădea la `verifica-rand.py`: lista albă cheamă de la P6-537 o funcție pe care unealta n-o copia; aceeași greșeală
   era în `main` și ar fi oprit Release-ul de noapte. Reparat; pasul întreg din CI rulat în sesiune: trece. Plan: `docs/plans/P6-542.md`.
 - [x] **P6-543** (C-199) a douăzeci și treia predare Navigator (hub `4e749c7c4`): `pagina/` la zi (întrebările despre ecran, calculele și culorile din stiluri, tastele);

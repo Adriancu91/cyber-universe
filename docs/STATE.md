@@ -5,8 +5,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-18 14:35 RO** — sesiune programată, fără Adrian. Unită **P6-TUF-113** + **P6-541** (atașamentul deschis din scrisoare cu 1–9, cu patru reparații), QEMU 21 / 21.
-  **P6-542** (`cdbc4cf3`): partea `stick` a CI-ului era stricată de la P6-537 (`verifica-rand.py`); reparată, **CI 771** = verificarea. **P6-543**: a 23-a predare Navigator.
+- **2026-12-18 16:35 RO** — sesiune programată, fără Adrian. Unită **P6-TUF-114** + **P6-544** (`4a802cdc`: clic pe atașament, cu patru reparații la clicuri), QEMU 22 / 22.
+  **P6-545** (`d568e8ab`): `kronos-gpu-mm-tc-f16-dxdw` pica după timp pe unele mașini GitHub (CI 768, 770); limita 2 400 → 4 800 s. Nu e codul (dovada: planul).
+- 2026-12-18 14:35 RO — unită **P6-TUF-113** + **P6-541** (atașamentul deschis cu 1–9), **P6-542** (`cdbc4cf3`, partea `stick` din CI; verificarea = **CI 771**), **P6-543**. Detalii: jurnal.
 - 2026-12-18 12:35 RO — unită **P6-TUF-112** + **P6-540** (`491f120c`: atașamentul ales dintr-o listă, cu șapte reparații), QEMU 19 / 19. Detalii: jurnal.
 - 2026-12-18 10:35 RO — unite **P6-TUF-110 + P6-TUF-111** + **P6-538** (`3a8bcae5`: filtrul listei și mai multe scrisori deodată în e-mail),
   QEMU 17 / 17; **P6-539** (`0632fce5`, a douăzeci și doua predare Navigator). **`os-766`** (`72e2c8d8`) = Release oficial, GATA DE TEST. Pe placă: **P6-537 TRECE** (`cand-752b`).
@@ -66,7 +67,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI 771 (`cdbc4cf3`, P6-538 … P6-542; roșu → întâi el). CI 769 a fost anulat de el (23 din 42 verzi, niciuna roșie). CI 768 (ramură) a avut și `teste-22` = timp depășit la simularea plăcii pe o mașină GitHub lentă;
+  **Sesiunea următoare:** (1) CI 771 (`cdbc4cf3`, P6-538 … P6-542; la 18:05: 11 părți verzi, niciuna roșie; `teste-22` verde, `stick` încă nu). P6-544 / P6-545 sunt împinse cu `[skip ci]`, ca să nu-l anuleze: le verifică rularea de noapte;
   (2) noaptea 2 din 7 pe `cand-752b`: rezultatul ei (rândurile procesorului în fișierul mic, R-S2); (3) Release-ul de noapte → GATA DE TEST; (4) C-202 după răspunsul centrului. (5) **P6-519 (1.9) gata în cod**;
   pe placă: „da”-ul lui Adrian (4 programe noi, `PATCH_PHASE_ON_BOARD`) și pachetul S174 pe disc. `…-trecere` ține 72 de minute în CI: nu o rula local.
   Scenariile ei: `kronos-gpu-antrenare-513-bucati`, `-bucati-fereastra`, `-bucati-capat`, `-trecere` (30–70 min fiecare).
