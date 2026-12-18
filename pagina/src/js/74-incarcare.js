@@ -220,7 +220,7 @@ if (!frame) hOn('bring', (id, kind, url, a, b, el, tag, by) => {
   if (outer !== null) {
     const j = X.modulesOfWorkers?.get(a), d = S(S(a).api.document);
     if (b === 0) r.dest = outer === 'shared' ? 'sharedworker' : 'worker';
-    Object.assign(r, { credentials: j?.credentials ?? 'same-origin', referrer: d.url, referrerPolicy: d.policy, forWorker: a });
+    Object.assign(r, { credentials: S(a).credentials ?? 'same-origin', referrer: d.url, referrerPolicy: d.policy, forWorker: a });
     // A service worker keeps all that it has imported, and starts again from that.
     const sw = j?.service;
     if (sw) {
@@ -231,6 +231,8 @@ if (!frame) hOn('bring', (id, kind, url, a, b, el, tag, by) => {
       keep = (x) => sw.scripts.set(url, utf8Text(x.bytes));
     }
   }
+  // (An `import()` later in a worker.)
+  else if (kind === 'module' && S(a).credentials !== undefined) r.credentials = S(a).credentials;
   r.origin = originText(r.doc);
   bringFile(r, (x) => {
     const type = x.error === undefined ? typeOf(x.headers)?.essence ?? '' : '';

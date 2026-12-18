@@ -57,7 +57,8 @@ function unplanTimer() {
   }
 }
 /** A timer asked for by the page itself. */
-const pageTimer = (id) => { timers.get(id).page = true; return id; };
+/** (A worker that is closing starts no timer.) */
+const pageTimer = (id) => { const t = timers.get(id); if (t) t.page = true; return id; };
 const handlerArg = (f) => (typeof f === 'function' ? f : str(f));
 /** May this text be run later (`setTimeout('…')`)? */
 const laterStops = (f) => X.policed && typeof f !== 'function' && compileStops(str(f));
@@ -615,6 +616,7 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
       const now = hNow(), id = pageTimer(addTimer(f, X.early === undefined ? (Math.floor(now / 16) + 1) * 16 - now : 0, false, [])), t = timers.get(id), n = ++lastFrame;
       t.at = X.early ?? Math.round(t.at); t.frame = true; unseenFrame(t); if (t.at !== Infinity) planTimer(t.at, t);
       frames.set(n, id);
+      if (X.sized?.size) sizesSoon();
       lookSoon();
       if (frames.size > 100) for (const [k, v] of frames) if (!timers.has(v)) frames.delete(k);
       return n;

@@ -123,6 +123,7 @@ function eventClass(name, Parent, members, extra = {}, options = {}) {
   for (const [key, conv, def] of members) { spec.state[key] = def; spec.convert[key] = CONVERT[conv]; }
   const C = { [name]: class extends Parent {
     constructor(type, init = undefined) {
+      if (spec.closed && !trustedEvent) illegal();
       if (arguments.length < 1) few(1, arguments.length);
       if (spec.required !== undefined && !trustedEvent) { if (arguments.length < 2) few(2, arguments.length); const d = dict(init); for (const k of spec.required) if (d[k] === undefined) throw new TypeError(`'${k}' is missing`); }
       return buildEvent(spec, new.target, type, init);
@@ -130,6 +131,10 @@ function eventClass(name, Parent, members, extra = {}, options = {}) {
   } }[name];
   spec.proto = C.prototype;
   spec.required = options.required;
+  // (No constructor for scripts: only `createEvent` makes them.)
+  if (options.closed) { spec.closed = true; oDefine(C, 'length', { value: 0, configurable: true }); }
+  // (Read from the dictionary, but with no property of their own.)
+  for (const [key, conv] of options.quiet ?? []) { spec.keys.push(key); spec.convert[key] = CONVERT[conv]; }
   eventSpecs.set(C, spec);
   for (const [key] of members) {
     oDefine(C.prototype, key, { ...oGetDesc(key === 'view' ? { get view() { return seenAs(S(this).view); } } : { get [key]() { return S(this)[key]; } }, key), enumerable: true, configurable: true });
@@ -154,20 +159,23 @@ const UIEvent = eventClass('UIEvent', Event, [['view', 'window', null], ['detail
   },
 });
 const MODIFIERS = [['ctrlKey', 'bool', false], ['shiftKey', 'bool', false], ['altKey', 'bool', false], ['metaKey', 'bool', false]];
-const EXTRA_MODIFIERS = [['AltGraph', 'modifierAltGraph'], ['CapsLock', 'modifierCapsLock'], ['Fn', 'modifierFn'], ['FnLock', 'modifierFnLock'], ['Hyper', 'modifierHyper'],
-  ['NumLock', 'modifierNumLock'], ['ScrollLock', 'modifierScrollLock'], ['Super', 'modifierSuper'], ['Symbol', 'modifierSymbol'], ['SymbolLock', 'modifierSymbolLock']];
+const EXTRA_MODIFIERS = new Map([['AltGraph', 'modifierAltGraph'], ['CapsLock', 'modifierCapsLock'], ['Fn', 'modifierFn'], ['FnLock', 'modifierFnLock'], ['Hyper', 'modifierHyper'],
+  ['NumLock', 'modifierNumLock'], ['ScrollLock', 'modifierScrollLock'], ['Super', 'modifierSuper'], ['Symbol', 'modifierSymbol'], ['SymbolLock', 'modifierSymbolLock']]);
+const QUIET_MODIFIERS = [...EXTRA_MODIFIERS.values()].map((k) => [k, 'bool']);
 const modifierState = {
   getModifierState(key) {
     if (arguments.length < 1) few(1, arguments.length);
     const k = str(key), s = S(this);
     const own = { Control: 'ctrlKey', Shift: 'shiftKey', Alt: 'altKey', Meta: 'metaKey' }[k];
-    return own ? s[own] : !!(s.mods && s.mods[k]);
+    return own ? s[own] : s[EXTRA_MODIFIERS.get(k)] === true;
   },
 };
 /** `offsetX` / `offsetY`: from the inner edge of the box of what got the event (CSSOM View 10). */
 function insideTarget(e, i) {
   const s = S(e), t = s.target, v = i === 0 ? s.clientX : s.clientY;
   if (!t || S(t).k !== ELEMENT) return i === 0 ? e.pageX : e.pageY;
+  // (A click without a pointer is nowhere.)
+  if (s.pointerId === -1) return 0;
   const r = hRects(S(t).id);
   return r.length === 0 ? (i === 0 ? e.pageX : e.pageY) : v - r[i] - (S(t).ns === HTML ? (i === 0 ? t.clientLeft : t.clientTop) : 0);
 }
@@ -187,7 +195,7 @@ const MouseEvent = eventClass('MouseEvent', UIEvent, [
       ctrlKey: !!ctrlKey, altKey: !!altKey, shiftKey: !!shiftKey, metaKey: !!metaKey, button: button | 0, relatedTarget: CONVERT.target(relatedTarget) };
     if (initEvent(s, type, bubbles, cancelable)) Object.assign(s, more);
   },
-});
+}, { quiet: QUIET_MODIFIERS });
 oDefine(MouseEvent.prototype, 'initMouseEvent', { enumerable: true });
 const PointerEvent = eventClass('PointerEvent', MouseEvent, [
   ['pointerId', 'long', 0], ['width', 'double', 1], ['height', 'double', 1], ['pressure', 'double', 0], ['tangentialPressure', 'double', 0],
@@ -240,15 +248,22 @@ const KeyboardEvent = eventClass('KeyboardEvent', UIEvent, [
     const more = { view: CONVERT.window(view), key: str(key), location: location >>> 0, ctrlKey: !!ctrlKey, altKey: !!altKey, shiftKey: !!shiftKey, metaKey: !!metaKey };
     if (initEvent(s, type, bubbles, cancelable)) Object.assign(s, more);
   },
-}, { constants: { DOM_KEY_LOCATION_STANDARD: 0, DOM_KEY_LOCATION_LEFT: 1, DOM_KEY_LOCATION_RIGHT: 2, DOM_KEY_LOCATION_NUMPAD: 3 } });
+}, { constants: { DOM_KEY_LOCATION_STANDARD: 0, DOM_KEY_LOCATION_LEFT: 1, DOM_KEY_LOCATION_RIGHT: 2, DOM_KEY_LOCATION_NUMPAD: 3 }, quiet: QUIET_MODIFIERS });
 const InputEvent = eventClass('InputEvent', UIEvent, [['data', 'strOrNull', null], ['isComposing', 'bool', false], ['inputType', 'str', ''], ['dataTransfer', 'any', null]],
-  { getTargetRanges() { const s = S(this); return (s.ranges ?? s.targetRanges ?? []).slice(); } });
+  { getTargetRanges() {
+    const s = S(this);
+    // (Outside a shadow tree nobody hears what is in it.)
+    return (s.ranges ?? (s.targetRanges ?? []).map((r) => { const a = S(r), was = S(r.given); return a.sc === S(was.sn).id && a.ec === S(was.en).id && a.so === was.so && a.eo === was.eo ? r.given : frozenRange(a); })).filter((r) => { const { sn } = S(r); return s.current === null || !X.shadowsUsed || retarget(sn, s.current) === sn; });
+  } });
 {
   // (`targetRanges` is only for the constructor: it has no property of its own.)
   const spec = eventSpecs.get(InputEvent);
   spec.keys.push('targetRanges');
   spec.state.ranges = null;
-  spec.convert.targetRanges = (v) => { const l = [...v]; for (const r of l) if (!(r instanceof StaticRange)) throw new TypeError('not a StaticRange'); return l; };
+  spec.convert.targetRanges = (v) => { const l = [...v]; for (const r of l) if (!(r instanceof StaticRange)) throw new TypeError('not a StaticRange');
+    // (They follow the page, as ranges do.)
+    return l.map((x) => { const r = S(x), a = S(r.sn).id, b = S(r.en).id; if (r.so > nodeLength(a) || r.eo > nodeLength(b)) fail('IndexSizeError', 'The range is outside its node'); const live = newRange(a, r.so, b, r.eo); live.given = x; return live; });
+  };
 }
 const CompositionEvent = eventClass('CompositionEvent', UIEvent, [['data', 'str', '']], {
   initCompositionEvent(type, bubbles = false, cancelable = false, view = null, data = '') {
@@ -263,7 +278,7 @@ const TextEvent = eventClass('TextEvent', UIEvent, [['data', 'str', '']], {
     const s = S(this), v = CONVERT.window(view), d = str(data);
     if (initEvent(s, type, bubbles, cancelable)) { s.view = v; s.data = d; }
   },
-});
+}, { closed: true });
 const MessageEvent = eventClass('MessageEvent', Event, [['data', 'any', null], ['origin', 'str', ''], ['lastEventId', 'str', ''], ['source', 'any', null], ['ports', 'targets', []]], {
   initMessageEvent(type, bubbles = false, cancelable = false, data = null, origin = '', lastEventId = '', source = null, ports = []) {
     if (arguments.length < 1) few(1, arguments.length);

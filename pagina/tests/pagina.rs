@@ -1261,6 +1261,29 @@ fn writing_in_the_page() {
     );
 }
 
+/// `textInput`, by which the text editors of many sites go; a word written in pieces goes as one; Enter and access keys press buttons.
+#[test]
+fn keys_as_scripts_see_them() {
+    let mut p = open("<textarea id=t></textarea><div id=h contenteditable>un <i>cu</i><b>vant</b></div><input id=b type=button accesskey=g value=x><script>let no = false;\
+        for (const s of [t, h]) { s.addEventListener('textInput', (e) => { console.log(e instanceof TextEvent, JSON.stringify(e.data)); if (no) e.preventDefault(); }); s.addEventListener('input', (e) => console.log(e.inputType, s.value ?? s.innerHTML)); }\
+        b.onclick = (e) => console.log('click', document.activeElement.id, e.offsetX); t.focus();</script>");
+    for k in ["a", "Enter"] {
+        p.key(true, k, "");
+        p.key(false, k, "");
+    }
+    p.run_script("no = true", "t").unwrap();
+    p.key(true, "z", "");
+    p.run_script("no = false; h.focus(); getSelection().setPosition(h.lastChild.firstChild, 4)", "t").unwrap();
+    for (down, k) in [(true, "Control"), (true, "Backspace"), (false, "Backspace"), (false, "Control"), (true, "Alt"), (true, "g"), (false, "g"), (false, "Alt"), (true, "Enter"), (false, "Enter")] {
+        p.key(down, k, "");
+    }
+    p.run_script("try { new TextEvent('x'); } catch (e) { console.log(e.name); } console.log(new KeyboardEvent('keydown', { modifierCapsLock: true }).getModifierState('CapsLock'), b.accessKeyLabel)", "t").unwrap();
+    assert_eq!(
+        lines(&mut p),
+        ["true \"a\"", "insertText a", "true \"\\n\"", "insertLineBreak a\n", "true \"z\"", "deleteWordBackward un&nbsp;", "click b 0", "click b 0", "TypeError", "true Alt+G"]
+    );
+}
+
 /// Copy, cut and paste by key, with the events; what a page may read of the clipboard by itself.
 #[test]
 fn the_clipboard() {
@@ -1789,7 +1812,7 @@ fn the_focus_and_frames() {
             <script>const l = []; function log(x) { l.push(x) } onfocus = () => log('pagina+'); onblur = () => log('pagina-'); for (const i of [a, b]) { i.onfocus = () => log(i.id + '+'); i.onblur = () => log(i.id + '-') }\
             const now = () => [document.activeElement.id, f.contentDocument.activeElement.id, document.hasFocus(), f.contentDocument.hasFocus()].join(); const tell = () => { console.log(l.splice(0).join(' '), '|', now()) }</script>");
         assert!(lines(&mut p).is_empty());
-        let mut key = |p: &mut Page<Arbore>, shift: bool| {
+        let key = |p: &mut Page<Arbore>, shift: bool| {
             if shift {
                 p.key(true, "Shift", "ShiftLeft");
             }
@@ -2076,5 +2099,42 @@ fn tab_through_what_is_open() {
         p.mouse("up", Some(t), 1.0, 1.0, 0);
         tab(&mut p);
         assert_eq!(lines(&mut p), ["b", "cancel", "clic b", "u", "v", "c", "clic t", "e", "închis"]);
+    });
+}
+
+/// CSS Typed OM: styles as numbers and objects, and what `el.style` refuses since every property has its grammar.
+#[test]
+fn styles_as_numbers() {
+    run(|| {
+        let mut p = styled(
+            "<style>#a { width: 50%; margin-left: 2em } </style><div id=a style='font-size: 10px'>x</div><script>\
+             const m = a.attributeStyleMap, c = a.computedStyleMap(), no = (f) => { try { f(); return 'da'; } catch (e) { return e.name; } };\
+             m.set('width', CSS.px(10).add(CSS.percent(5))); console.log(a.style.width, m.get('width').constructor.name, CSS.in(1).to('px').value, m.size);\
+             m.delete('width'); console.log(c.get('width') + '', c.get('margin-left') + '', c.get('opacity').value, c.get('display') + '');\
+             m.set('transform', new CSSTransformValue([new CSSTranslate(CSS.px(1), CSS.px(2)), new CSSRotate(CSS.turn(0.5))])); console.log(a.style.transform, m.get('transform')[1].angle + '');\
+             console.log(no(() => m.set('width', CSS.deg(1))), no(() => CSS.px(1).add(CSS.s(1))), no(() => m.get('nu-e')), CSSNumericValue.parse('calc(1px + 2px * 3)') + '');\
+             m.append('transition-duration', CSS.s(1), '200ms'); console.log(a.style.transitionDuration, m.getAll('transition-duration').length, document.styleSheets[0].cssRules[0].styleMap.get('width').unit);\
+             a.style.mixBlendMode = 'color'; a.style.alignItems = 'strâmb'; a.style.width = 'calc(1deg)'; a.style.height = 'calc(100% - 10px)'; console.log(a.style.mixBlendMode, `[${a.style.alignItems}]`, `[${a.style.width}]`, a.style.height)</script>",
+        );
+        assert_eq!(
+            lines(&mut p),
+            ["calc(5% + 10px) CSSMathSum 96 2", "50% 20px 1 block", "translate(1px, 2px) rotate(0.5turn) 0.5turn", "TypeError TypeError TypeError calc(7px)", "1s, 200ms 2 percent", "color [] [] calc(100% - 10px)"]
+        );
+    });
+}
+
+/// What a worker gets belongs to the worker: buffers, pictures; and a worker made from a text runs in a closed frame too.
+#[test]
+fn messages_belong_to_who_gets_them() {
+    run(|| {
+        let mut p = styled(
+            "<iframe id=f sandbox=allow-scripts srcdoc=\"<script>const w = new Worker(URL.createObjectURL(new Blob(['postMessage(self.origin)']))); w.onmessage = (e) => parent.postMessage('cadru ' + e.data, '*');</script>\"></iframe><script>\
+             onmessage = (e) => console.log(e.data);\
+             const w = new Worker(URL.createObjectURL(new Blob(['onmessage = (e) => { const [b, i] = e.data; postMessage([b instanceof ArrayBuffer, i.data instanceof Uint8ClampedArray, i.width].join()); close(); setInterval(() => postMessage(\"nu\"), 1); }'])));\
+             w.onmessage = (e) => console.log(e.data); w.onerror = () => console.log('eroare'); w.postMessage([new ArrayBuffer(3), new ImageData(2, 2)]);</script>",
+        );
+        let mut l = lines(&mut p);
+        l.sort();
+        assert_eq!(l, ["cadru null", "true,true,2"]);
     });
 }

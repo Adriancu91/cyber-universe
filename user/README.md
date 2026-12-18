@@ -116,7 +116,9 @@
 - P6-TUF-113 (rândul 10, 5.6): atașamentul deschis direct din scrisoare. Tastele 1–9 deschid atașamentul cu acel număr în
   programul lui, ales după extensie ca în Fișiere (`opener::app_for`): poze, PDF, tabele, text în editor. Copia rămâne în
   `<stick sau disc>/email/deschise`; aceiași octeți deja acolo sunt folosiți din nou, alți octeți primesc „-2”, „-3”.
-  Un fișier binar fără program e doar păstrat, și se spune unde. Test: scenariul `email-deschide`.
+  Un fișier binar fără program e doar păstrat, și se spune unde. Un program (ELF, orice nume ar avea) sau un pachet `.cum` nu se
+  deschide și nu se păstrează de aici; tasta ținută apăsată deschide o dată; un nume lung se taie înaintea extensiei
+  (`mail::clean_name`). Test: scenariile `email-deschide` și `email-deschide-capcane` (P6-541).
 - P6-TUF-114 (rândul 10, 5.6): un clic pe rândul atașamentului (scris cu culoarea butoanelor) îl deschide ca tasta
   lui, și după al nouălea; un clic pe antetul „Atasamente” nu face nimic. Test: scenariul `email-deschide` (clicurile).
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu

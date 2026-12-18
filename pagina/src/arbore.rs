@@ -361,6 +361,7 @@ impl Arbore {
         self.at(n)?.shadow
     }
     fn motion_value(&mut self, el: Node, pseudo: &str, property: &str, starting: bool) -> Option<String> {
+        self.size_up(el);
         let mut s = core::mem::take(&mut self.styles);
         s.starting = Some(el).filter(|_| starting);
         let animated = core::mem::take(&mut s.animated);
@@ -378,6 +379,7 @@ impl Arbore {
                 return Some(l.clone());
             }
         }
+        self.styles.views.insert(doc, view);
         let was = self.version;
         let l = Rc::new(asezare::lay_out(self, doc, view));
         self.version = was;
@@ -407,6 +409,15 @@ impl Arbore {
         let p = l.places.get(&frame)?;
         let i = p.inner();
         Some(((i.w - p.padding[1] - p.padding[3]).max(0.0), (i.h - p.padding[0] - p.padding[2]).max(0.0)))
+    }
+    /// The media queries of a frame ask about the frame: its size has to be known before its styles.
+    fn size_up(&mut self, el: Node) {
+        let doc = self.owner_document(el);
+        if doc != 0 && self.world.laid {
+            if let Some(v) = self.view_of(doc) {
+                self.styles.views.insert(doc, v);
+            }
+        }
     }
     /// How far what is scrolled around a box has moved it.
     fn moved(&self, l: &Layout, doc: Node, p: &asezare::Place) -> (f64, f64) {
@@ -1046,6 +1057,7 @@ impl Pagina for Arbore {
         if !self.world.styled {
             return None;
         }
+        self.size_up(el);
         let mut styles = core::mem::take(&mut self.styles);
         let v = styles.pseudo(self, el, pseudo, property);
         self.styles = styles;
@@ -1055,6 +1067,7 @@ impl Pagina for Arbore {
         if !self.world.styled {
             return None;
         }
+        self.size_up(el);
         let own = self.styles.animated.get(&el).is_some_and(|l| l.iter().any(|d| d.0 == property));
         if self.world.laid && !own {
             if let Some(v) = self.used(el, property) {
@@ -1139,6 +1152,12 @@ impl Pagina for Arbore {
         let doc = self.owner_document(el);
         match when {
             Moment::Now => self.motion_value(el, pseudo, property, false),
+            Moment::Said => {
+                self.styles.said = true;
+                let v = self.motion_value(el, pseudo, property, false);
+                self.styles.said = false;
+                v
+            }
             Moment::Starting => self.motion_value(el, pseudo, property, true),
             Moment::Before => self.moments.get_mut(&doc)?.2.as_mut()?.motion_value(el, pseudo, property, false),
         }

@@ -352,17 +352,10 @@ function deleteRule(s, index, sheet) {
   ruleTouched(s, sheet);
 }
 
-/** A media query as it is written back; one that is wrong = `not all`. */
-function mediaQueryText(t) {
-  const q = tidyCss(t).replace(/\s*:\s*/g, ': ').replace(/\s*(<=|>=|=|<|>)\s*/g, ' $1 ').replace(/< =/g, '<=').replace(/> =/g, '>='), l = q.replace(/\([^()]*(?:\([^()]*(?:\([^()]*\)[^()]*)*\)[^()]*)*\)|[a-z][\w-]*(?=\s|$)|\bnot\b|\bonly\b/gi, (x) => (x[0] === '(' ? x.replace(/^\(\s*([\w-]+)/, (_, n) => `(${lower(n)}`).replace(/\b\d*\.?\d+(?:PX|EM|REM|DPI|DPPX)\b/g, lower).replace(/\b(?:AND|OR|NOT)\b/g, lower) : lower(x)));
-  const group = '\\((?:[^()]|\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))*\\)';
-  if (new RegExp(`^(?:(?:not|only) )?(?!(?:not|only|and|or|layer)\\b)[a-z_-][\\w-]*(?: and (?:not )?${group})*$`).test(l)) return /\(\s*\)/.test(l) ? 'not all' : l.replace(/^all and (?=\()/, '');
-  if (new RegExp(`^(?:not ${group}|${group}(?: and ${group})*|${group}(?: or ${group})*)$`).test(l)) return /\(\s*\)|\(\s*[\d:]/.test(l.replace(/\(\s*[\d.]+[a-z]* [<>]/g, '(x')) ? 'not all' : l;
-  return 'not all';
-}
-/** Cuts a list at the commas outside brackets. */
-const splitMedia = (t) => { const out = []; let d = 0, start = 0; for (let i = 0; i <= t.length; i++) { const c = t[i]; if (c === '(') d++; else if (c === ')') d--; else if (i === t.length || (c === ',' && d <= 0)) { out.push(t.slice(start, i)); start = i + 1; } } return out.length === 1 && out[0].trim() === '' ? [] : out.map(mediaQueryText); };
-const mediaText = (t) => splitMedia(t.replace(/\/\*.*?\*\//gs, ' ')).join(', ');
+/** A list of media queries as it is written back; one that is wrong = `not all`. */
+const splitMedia = (t) => hMediaTexts(t);
+const mediaQueryText = (t) => { const l = hMediaTexts(t); return l.length === 1 ? l[0] : 'not all'; };
+const mediaText = (t) => hMediaTexts(t).join(', ');
 class MediaList {
   constructor() { illegal(); }
   get mediaText() { return S(this).list.join(', '); } set mediaText(v) { const s = S(this); s.list = splitMedia(strNullEmpty(v)); s.changed?.(); }

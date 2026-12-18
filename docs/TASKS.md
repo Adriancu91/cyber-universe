@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-541**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-544**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -22,6 +22,13 @@ Reguli:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
 - [~] **P6-523** (C-202, prioritar în etapa 3) puntea Claude ↔ OS, conector MCP propriu: **planul e scris**, `docs/plans/P6-523.md`; codul **așteaptă** citirea de către
   centru și răspunsurile din §7.
+- [x] **P6-542** (CI roșu) partea `stick` din CI 768 cădea la `verifica-rand.py`: lista albă cheamă de la P6-537 o funcție pe care unealta n-o copia; aceeași greșeală
+  era în `main` și ar fi oprit Release-ul de noapte. Reparat; pasul întreg din CI rulat în sesiune: trece. Plan: `docs/plans/P6-542.md`.
+- [x] **P6-543** (C-199) a douăzeci și treia predare Navigator (hub `4e749c7c4`): `pagina/` la zi (întrebările despre ecran, calculele și culorile din stiluri, tastele);
+  motorul `js/` neschimbat. Teste proprii 50 + 113; test262 nerulat din nou. Nelegate de `web/`. Plan: `docs/plans/P6-543.md`.
+- [x] **P6-TUF-113 unită, P6-541** (cererea laborator-tuf 18 dec 13:54; PLAN-OS 5.6) e-mailul: tastele 1–9 deschid atașamentul în programul lui. La verificare, patru
+  defecte reparate, între care: un pachet de programe primit ajungea dintr-o tastă la instalare; un program numit `factura.pdf` era păstrat lângă documente; tasta ținută
+  apăsată deschidea mai multe ferestre. Scenariu nou `email-deschide-capcane`. Neprobat pe un cont adevărat. Plan: `docs/plans/P6-541.md`.
 - [x] **P6-TUF-112 unită, P6-540** (cererea laborator-tuf 18 dec 11:44; PLAN-OS 5.6) e-mailul: atașamentul ales dintr-o listă de fișiere. La verificare, șapte defecte
   reparate, între care: fișierul cu parola contului apărea în listă și se putea trimite; `/usb/poza` scris întreg devenea `/usb/poza.png`; un nume cu virgulă nu pleca.
   Scenariu nou `email-fisiere-capcane`; QEMU 19 / 19. Neprobat pe un cont adevărat. Plan: `docs/plans/P6-540.md`.

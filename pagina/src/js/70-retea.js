@@ -19,7 +19,8 @@ class URL {
     if (arguments.length < 1) few(1, arguments.length);
     if (typeof blob === 'object' && blob !== null && branded(blob) && S(blob).mediaSource) { const id = `blob:${originText(S(document))}/${uuid()}`; (X.sources ??= new Map()).set(id, S(blob)); return id; }
     const s = blobArg(blob), id = `blob:${originText(S(document))}/${uuid()}`;
-    X.blobs.set(id, X.policed ? { ...s, by: { csp: copyPolicies(S(document)) } } : s);
+    const site = originOf(S(document)), plain = originText(S(document)) !== 'null';
+    X.blobs.set(id, X.policed ? { ...s, site, by: { csp: copyPolicies(S(document)) } } : plain ? s : { ...s, site });
     hBlobKeep(id, s.type, s.bytes.slice().buffer);
     return id;
   }

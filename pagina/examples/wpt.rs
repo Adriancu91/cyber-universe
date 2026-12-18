@@ -69,10 +69,20 @@ const VENDOR: &str = r#"
   };
   const codes = { '\uE007': 'Enter', '\uE006': 'Enter', '\uE004': 'Tab', '\uE003': 'Backspace', '\uE010': 'End', '\uE011': 'Home', '\uE00E': 'PageUp', '\uE00F': 'PageDown', '\uE008': 'Shift', '\uE009': 'Control', '\uE00A': 'Alt', '\uE00C': 'Escape', '\uE012': 'ArrowLeft',
     '\uE013': 'ArrowUp', '\uE014': 'ArrowRight', '\uE015': 'ArrowDown', '\uE017': 'Delete', '\uE00D': ' ', '\uE03D': 'Meta' };
-  const key = (type, c) => { const k = codes[c] || c; I.key(type, k, k.length === 1 ? (/[a-z]/i.test(k) ? 'Key' + k.toUpperCase() : k === ' ' ? 'Space' : '') : k); };
+  // (With Shift held a letter is a big one, as on a keyboard.)
+  let shift = false;
+  const key = (type, c) => { let k = codes[c] || c; if (k === 'Shift') shift = type === 'down'; else if (shift && /^[a-z]$/.test(k)) k = k.toUpperCase(); I.key(type, k, k.length === 1 ? (/[a-z]/i.test(k) ? 'Key' + k.toUpperCase() : k === ' ' ? 'Space' : '') : k); };
   d.in_automation = true;
   d.click = async (el) => { await soon(); const p = spot(el, 0, 0); I.mouse('move', p.el, p.x, p.y, 0); I.mouse('down', p.el, p.x, p.y, 0); I.mouse('up', p.el, p.x, p.y, 0); await tick(); };
-  d.send_keys = async (el, keys) => { await soon(); el.focus(); for (const c of keys) { key('down', c); key('up', c); } await tick(); };
+  d.send_keys = async (el, keys) => { await soon();
+    const fresh = el.ownerDocument.activeElement !== el; el.focus();
+    // (WebDriver: what is written goes after what is there.)
+    if (fresh && el.isContentEditable) el.ownerDocument.getSelection().selectAllChildren(el), el.ownerDocument.getSelection().collapseToEnd();
+    // (WebDriver: a key like Shift stays down until the end of the text.)
+    const kept = [];
+    for (const c of keys) { key('down', c); if ('\uE008\uE009\uE00A\uE03D'.includes(c)) kept.push(c); else key('up', c); }
+    for (const c of kept) key('up', c);
+    await tick(); };
   d.minimize_window = async () => { console.log('@!visible 0'); await tick(); return { x: 0, y: 0, width: 800, height: 600 }; };
   d.set_window_rect = async () => { console.log('@!visible 1'); await tick(); };
   d.delete_all_cookies = async () => { console.log('@!cookies'); await tick(); };

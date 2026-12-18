@@ -526,10 +526,12 @@ fn run_tests() -> ! {
     test_email_chosen_refused(); // P6-538
     #[cfg(feature = "test-email-fisiere")]
     test_email_files(); // P6-TUF-112
-    #[cfg(feature = "test-email-deschide")]
-    test_email_open(); // P6-TUF-113
     #[cfg(feature = "test-email-fisiere-capcane")]
     test_email_files_traps(); // P6-540
+    #[cfg(feature = "test-email-deschide")]
+    test_email_open(); // P6-TUF-113
+    #[cfg(feature = "test-email-deschide-capcane")]
+    test_email_open_traps(); // P6-541
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
@@ -4624,7 +4626,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide", feature = "test-email-deschide-capcane"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6847,6 +6849,102 @@ parola = /etc/email.parola\n",
     key(Key::Escape, 3000);
     assert!(proc::wait(app) == 0, "test email-deschide: fereastra nu iese cu 0");
     serial_println!("test: email-deschide OK");
+}
+
+/// P6-541, scenario `email-deschide-capcane`: what 1-9 must not do. From the terminal a letter to oneself with a text file
+/// of a long name (130 letters, ends in ".txt"), a program named factura.pdf, a package and a 2nd text file (message 4).
+/// 2 and 3 are refused and nothing is kept; 1 held down opens the editor once, on a name that still ends in .txt; 4 after it
+/// opens its own file (another key is not lost). Then the saved letter (Ctrl+E) opened as a file: 1 uses the same copy.
+#[cfg(feature = "test-email-deschide-capcane")]
+fn test_email_open_traps() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test email: fisier");
+        fs::write(path, 0, data).expect("test email: scriere");
+    };
+    put(
+        "/etc/email.conf",
+        b"# test: the test mail server (an invented account)\nimap = test.cyber.local\nimap_port = 18453\n\
+smtp = test.cyber.local\nsmtp_port = 18454\nutilizator = proba@cyber.local\nnume = Proba Cyber\nadresa = 10.0.2.2\n\
+parola = /etc/email.parola\n",
+    );
+    put("/etc/email.parola", b"parola-de-proba\n");
+    if fs::kind("/disk/t").is_err() {
+        fs::create("/disk/t", fs::Kind::Dir).expect("test email-deschide-capcane: dosar");
+    }
+    let long = "proces verbal ".repeat(9); // 126 letters
+    let long_path = alloc::format!("/disk/t/{}.txt", long.trim_end());
+    let kept = alloc::format!("/disk/email/deschise/{}.txt", &long[..116].trim_end());
+    put("/disk/t/corp.txt", b"Patru fisiere.\n");
+    put(&long_path, b"un nume lung\n");
+    put("/disk/t/factura.pdf", b"\x7fELF\x02\x01\x01 nu e o factura");
+    put("/disk/t/joc.cum", b"CUM nu e un document");
+    put("/disk/t/nota.txt", b"o nota\n");
+    let app = proc::spawn_path("/bin/email", &["email", "trimite", "proba@cyber.local", "Capcane", "/disk/t/corp.txt", &long_path, "/disk/t/factura.pdf", "/disk/t/joc.cum", "/disk/t/nota.txt"])
+        .expect("test: /bin/email");
+    assert!(proc::wait(app) == 0, "test email-deschide-capcane: trimite");
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let on_top = |owner: u64, what: &str| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ui::top_window().is_some_and(|(o, _)| o == owner) {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test email-deschide-capcane: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    // The one program started: stopped, then no second window may come up.
+    let opened_once = |app: u64, what: &str| {
+        let deadline = arch::x86_64::apic::ticks() + 15 * arch::x86_64::apic::HZ;
+        let other = loop {
+            if let Some((o, _)) = ui::top_window().filter(|(o, _)| *o != app) {
+                break o;
+            }
+            assert!(arch::x86_64::apic::ticks() < deadline, "test email-deschide-capcane: {} nu s-a deschis", what);
+            sched::sleep_ms(50);
+        };
+        sched::sleep_ms(2500);
+        assert!(proc::kill(other), "test email-deschide-capcane: {}", what);
+        sched::sleep_ms(1000);
+        on_top(app, "a doua fereastra dupa o singura apasare");
+        serial_println!("test: email-deschide-capcane: {} deschis o data", what);
+    };
+    let app = proc::spawn_path("/bin/email", &["email"]).expect("test: /bin/email");
+    on_top(app, "fereastra nu apare");
+    sched::sleep_ms(3000); // the list from the server
+    key(Key::Enter, 3000); // message 4
+    key(Key::Char('2'), 1000);
+    serial_println!("EMAIL-DESCHIDE-CAPCANE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Char('3'), 1000);
+    for bad in ["factura.pdf", "joc.cum"] {
+        assert!(fs::kind(&alloc::format!("/disk/email/deschise/{}", bad)).is_err(), "test email-deschide-capcane: {} pastrat", bad);
+    }
+    for _ in 0..6 {
+        push_key(Key::Char('1')); // held down, while the window is busy
+    }
+    opened_once(app, "numele lung");
+    assert!(fs::read_all(&kept).is_ok_and(|d| d == b"un nume lung\n"), "test email-deschide-capcane: {}", kept);
+    key(Key::Char('4'), 100);
+    opened_once(app, "nota.txt");
+    key(Key::Ctrl('e'), 1500); // the letter as a file
+    key(Key::Escape, 300);
+    key(Key::Escape, 3000);
+    assert!(proc::wait(app) == 0, "test email-deschide-capcane: fereastra nu iese cu 0");
+    let app = proc::spawn_path("/bin/email", &["email", "/disk/email/scrisoare-4.eml"]).expect("test: /bin/email");
+    on_top(app, "scrisoarea din fisier nu apare");
+    sched::sleep_ms(1000);
+    key(Key::Char('4'), 100);
+    opened_once(app, "nota.txt din .eml");
+    assert!(fs::kind("/disk/email/deschise/nota-2.txt").is_err(), "test email-deschide-capcane: a doua copie a notei");
+    assert!(proc::kill(app), "test email-deschide-capcane: fereastra .eml");
+    // Gone for good before the next self-test counts the free memory (test_elf compares it before and after).
+    proc::wait(app);
+    serial_println!("test: email-deschide-capcane OK");
 }
 
 /// P6-TUF-110, scenario `email-filtru`: the list filter. At the start (the test server) INBOX has 3 messages, 2 and 3

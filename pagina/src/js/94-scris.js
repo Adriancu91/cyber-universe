@@ -52,16 +52,26 @@ function caretInside(s, d) {
 // ---- beforeinput, input
 
 const frozenRange = (r) => new StaticRange({ startContainer: wrap(r.sc), startOffset: r.so, endContainer: wrap(r.ec), endOffset: r.eo });
+/** The same range with its ends in the texts next to them, where there are any. */
+function inLetters(r) {
+  const at = (n, i, back) => { if (isText(n)) return [n, i]; const c = hChildren(n)[back ? i - 1 : i]; return c !== undefined && isText(c) ? [c, back ? hData(c).length : 0] : [n, i]; };
+  const alone = r.sc === r.ec && r.so === r.eo, end = at(r.ec, r.eo, true), start = alone ? end : at(r.sc, r.so, false);
+  return { sc: start[0], so: start[1], ec: end[0], eo: end[1] };
+}
+/** `textInput`, the older form of `beforeinput`: the text editors of many sites go by it. false = the page did not want it. */
+const tellText = (s, text) => dispatch(s, s.self, inputEvent(TextEvent, 'textInput', { bubbles: true, cancelable: true, composed: true, view: inputView, data: text }));
 /** Runs `change` between `beforeinput` and `input`; false = the page did not want it. */
-function edited(e, inputType, data, change, { transfer = null, quiet = false, range = e.range, cancelable = true } = {}) {
+function edited(e, inputType, data, change, { transfer = null, quiet = false, range = e.range, cancelable = true, written = data } = {}) {
   const tell = (type, can) => {
     const ev = inputEvent(InputEvent, type, { bubbles: true, cancelable: can, composed: true, inputType, data, dataTransfer: transfer, view: inputView });
-    if (can && range) S(ev).ranges = [frozenRange(range)];
+    if (can && range) S(ev).ranges = [frozenRange(inputType.startsWith('delete') ? range : inLetters(range))];
     const ok = dispatch(e.host, e.host.self, ev);
     S(ev).ranges = null;
     return ok;
   };
   if (!quiet && !tell('beforeinput', cancelable)) return false;
+  const text = inputType === 'insertText' ? data : inputType === 'insertFromPaste' ? written : inputType === 'insertLineBreak' || inputType === 'insertParagraph' ? '\n' : null;
+  if (!quiet && text && !tellText(e.host, text)) return false;
   if (!connected(e.host)) return false;
   const now = editing(e.d);
   if (!now || now.host !== e.host) return false;
@@ -114,11 +124,18 @@ const dataOf = (id) => S(wrap(id)).self;
 function cutRange(e) {
   const r = e.range;
   if (r.sc === r.ec && r.so === r.eo) return;
-  const a = blockAround(e.host, r.sc), b = blockAround(e.host, r.ec), start = [r.sc, r.so];
+  const a = blockAround(e.host, r.sc), b = blockAround(e.host, r.ec), start = [r.sc, r.so], end = r.ec;
   deleteContents(r);
   const [n, i] = hContains(e.host.id, start[0]) ? start : [r.sc, r.so];
   if (a !== b && hContains(e.host.id, b) && hContains(e.host.id, a) && a !== e.host.id && b !== e.host.id && !hContains(b, a) && !CELLS.has(nameOf(a)) && !CELLS.has(nameOf(b))) joinBlocks(e, a, b, n, i);
-  else { caretTo(e, n, Math.min(i, nodeLength(n))); cleanPoint(e); }
+  else {
+    caretTo(e, n, Math.min(i, nodeLength(n))); cleanPoint(e);
+    // What the cut has emptied at its other end goes too, and a space left at the end of a line is still seen.
+    for (let x = isText(end) ? hParent(end) : end; x !== null && x !== e.host.id && hContains(e.host.id, x) && !isBlock(x) && !hasContent(x) && !VOID_ONES.has(nameOf(x)) && !hContains(x, e.range.sc);) { const up = hParent(x); takeAway(x); x = up; }
+    let { sc: l, so: k } = e.range;
+    if (!isText(l) && k > 0 && isText(hChildren(l)[k - 1])) { l = hChildren(l)[k - 1]; k = hData(l).length; }
+    if (isText(l) && k > 0 && k === hData(l).length && hData(l)[k - 1] === ' ' && !keepsSpaces(l) && leafAfterInBlock(e, l) === null) { dataOf(l).replaceData(k - 1, 1, '\u00a0'); caretTo(e, l, k); }
+  }
 }
 /** The caret does not stay in an empty text. */
 function cleanPoint(e) {
@@ -224,9 +241,9 @@ function nextBit(e, back, word) {
   if (isText(n)) {
     const t = hData(n);
     if (back ? i > 0 : i < t.length) {
-      if (!word) { const k = letters(t, i, back); return back ? newRange(n, Math.max(0, i - k), n, i) : newRange(n, i, n, Math.min(t.length, i + k)); }
-      const m = back ? /(?:[^\s\u00a0]+[\s\u00a0]*|[\s\u00a0]+)$/.exec(t.slice(0, i)) : /^(?:[\s\u00a0]*[^\s\u00a0]+|[\s\u00a0]+)/.exec(t.slice(i)), k = m ? m[0].length : 1;
-      return back ? newRange(n, i - k, n, i) : newRange(n, i, n, i + k);
+      if (word) return wordBit(e, back, n, i);
+      const k = letters(t, i, back);
+      return back ? newRange(n, Math.max(0, i - k), n, i) : newRange(n, i, n, Math.min(t.length, i + k));
     }
   }
   const l = leafFrom(e.host, n, i, back);
@@ -236,11 +253,27 @@ function nextBit(e, back, word) {
     const end = isText(l) ? [l, back ? hData(l).length : 0] : [hParent(l), indexOf_(l) + (back ? 1 : 0)];
     return back ? newRange(end[0], end[1], n, i) : newRange(n, i, end[0], end[1]);
   }
+  if (isText(l) && word) return wordBit(e, back, l, back ? hData(l).length : 0);
   if (isText(l)) { const t = hData(l), k = letters(t, back ? t.length : 0, back); return back ? newRange(l, t.length - k, l, t.length) : newRange(l, 0, l, k); }
   const p = hParent(l), at = indexOf_(l);
   // (The line that keeps a block open, at its end, is nothing.)
   if (!back && nameOf(l) === 'br' && leafAfterInBlock(e, l) === null) { const next = leafAfter(e.host, l, false); if (next === null) return null; return newRange(n, i, isText(next) ? next : hParent(next), isText(next) ? 0 : indexOf_(next)); }
   return newRange(p, at, p, at + 1);
+}
+/** The word before (or after) a place in a text, also when it is written in several pieces (`wo<b>rld</b>`). */
+function wordBit(e, back, n, i) {
+  const block = blockAround(e.host, n), t = hData(n), list = [[n, back ? t.slice(0, i) : t.slice(i)]];
+  let all = list[0][1];
+  const find = () => (back ? /(?:[^\s\u00a0]+[\s\u00a0]*|[\s\u00a0]+)$/ : /^(?:[\s\u00a0]*[^\s\u00a0]+|[\s\u00a0]+)/).exec(all)?.[0].length ?? 1;
+  // (As long as it reaches the end of what is known, more is looked at.)
+  for (let l = n; find() >= all.length; ) {
+    l = leafAfter(e.host, l, back);
+    if (l === null || !isText(l) || blockAround(e.host, l) !== block) break;
+    list.push([l, hData(l)]); all = back ? hData(l) + all : all + hData(l);
+  }
+  let k = find(), at = [n, i];
+  for (const [l, x] of list) { const part = k < x.length ? k : x.length; at = [l, back ? x.length - part : (l === n ? i : 0) + part]; k -= part; if (k <= 0) break; }
+  return back ? newRange(at[0], at[1], n, i) : newRange(n, i, at[0], at[1]);
 }
 function cutBit(e, r) { e.sel.range = r; e.range = R(r); cutRange(e); }
 function eraseNow(e, back, word = false) {
@@ -425,6 +458,13 @@ for (const k in VALUES) {
 }
 for (const [k, v] of [['left', 'left'], ['center', 'center'], ['right', 'right'], ['full', 'justify']]) EDITS[`justify${k}`] = { type: `formatJustify${upper(k[0])}${k.slice(1)}`, run(e) { for (const b of blocksIn(e)) wrap(b).style.textAlign = v; }, state: (e) => (hStyle(blockAround(e.host, e.range.sc), 'text-align') ?? '') === v };
 const hexColor = (t) => { const c = hCColor(t, 0, 0, 0, 1); return c ? `#${c.slice(0, 3).map((x) => pad(Math.round(between(x, 0, 1) * 255).toString(16))).join('')}` : t; };
+/** The colour of a command as its event says it. */
+function colorSaid(t) {
+  const l = lower(t);
+  if (/^(?:inherit|initial|unset|revert|reset|currentcolor)$/.test(l)) return l;
+  const c = hCColor(l, 0, 0, 0, 1)?.at(-1);
+  return c === undefined ? t : c[0] === '#' ? `rgb(${[1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)).join(', ')})` : c;
+}
 const inList = (e, tag) => { for (let n = e.range.sc; n !== null && n !== e.host.id; n = hParent(n)) if (nameOf(n) === tag) return true; return false; };
 function renameBlock(e, b, tag) {
   if (nameOf(b) === tag || b === e.host.id) return;
@@ -494,7 +534,7 @@ function command(d, name, value) {
     if (!c.history) remember(e);
     if (c.run(e, value, d) === false) return false;
     // (A command gives only `input`: the page itself asked for it.)
-    dispatch(e.host, e.host.self, inputEvent(InputEvent, 'input', { bubbles: true, composed: true, inputType: c.type ?? '', data: c.data ? value : ['insertLink', 'formatFontColor', 'formatBackColor', 'formatFontName'].includes(c.type) ? value : null }));
+    dispatch(e.host, e.host.self, inputEvent(InputEvent, 'input', { bubbles: true, composed: true, inputType: c.type ?? '', data: c.data ? value : c.type === 'formatFontColor' || c.type === 'formatBackColor' ? colorSaid(value) : c.type === 'insertLink' || c.type === 'formatFontName' ? value : null }));
     return true;
   } finally { d.commanding = false; }
 }
@@ -594,6 +634,7 @@ function changeField(s, type, text, data, transfer = null) {
   let x = s.local === 'input' ? text.replace(/[\r\n]+/g, ' ') : text.replace(/\r\n?/g, '\n');
   if (max >= 0 && inputType(s) !== 'number') x = wholeLetters(x.slice(0, Math.max(0, max - (old.length - (b - a)))));
   if (!dispatch(s, s.self, inputEvent(InputEvent, 'beforeinput', { bubbles: true, cancelable: true, composed: true, inputType: type, data, dataTransfer: transfer }))) return;
+  if (type === 'insertFromPaste' && x !== '' && !tellText(s, x)) return;
   if (s.typedFrom === undefined) s.typedFrom = old;
   s.value = s.local === 'input' ? sanitize(s, old.slice(0, a) + x + old.slice(b)) : old.slice(0, a) + x + old.slice(b);
   s.typed = true; s.selection = [a + x.length, a + x.length, 'none']; showField(s); fieldMoved(s);
@@ -608,7 +649,7 @@ function pasteInto(d, list, type = 'insertFromPaste') {
   edited(e, type, flat ? text : null, (x) => {
     if (!flat && html !== undefined) putHtml(x, harmlessHtml(html).body.innerHTML);
     else { cutRange(x); for (const [i, l] of text.replace(/\r\n?/g, '\n').split('\n').entries()) { if (i) if (flat) putLine(x); else putParagraph(x); if (l !== '') putText(x, l); } }
-  }, { transfer: flat ? null : transfer });
+  }, { transfer: flat ? null : transfer, written: text });
 }
 
 // ---- keys
@@ -627,8 +668,10 @@ function shortcut(d, key) {
 }
 /** A key in a part of the page that is written in. True = it was for that. */
 function editKey(d, key) {
-  const e = editing(d);
+  const e = editing(d), at = d.active;
   if (!e || fieldOf(d)) return false;
+  // (The focus is on something else, as a button: the key is for that.)
+  if (at && connected(at) && !includesShadow(e.host, at) && !includesShadow(at, e.host)) return false;
   inputView = d.view;
   const word = held.ctrlKey || held.altKey, r = e.range, empty = r.sc === r.ec && r.so === r.eo;
   if (key.length === 1) { edited(e, 'insertText', key, (x) => putText(x, key)); return true; }

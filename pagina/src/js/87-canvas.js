@@ -892,7 +892,7 @@ idl(OffscreenCanvas);
 handlerAccessors(OffscreenCanvas.prototype, ['contextlost', 'contextrestored']);
 /** Copies for `structuredClone`; null = it is none of ours. */
 function cloneDrawn(s) {
-  if (s.imageData) { if (s.data.buffer.detached) fail('DataCloneError', 'The data is gone'); return newImageData(s.w, s.h, s.data.slice(), s.space); }
+  if (s.imageData) { if (s.data.buffer.detached) fail('DataCloneError', 'The data is gone'); return newImageData(s.w, s.h, new win[s.data[Symbol.toStringTag]](s.data), s.space); }
   if (s.bitmap) { if (s.picture === null) fail('DataCloneError', 'The bitmap is closed'); return brand(oCreate(ImageBitmap.prototype), { ...s }); }
   if (s.matrix) return brand(oCreate((s.changes ? DOMMatrix : DOMMatrixReadOnly).prototype), { ...s, m: s.m.slice() });
   if (s.quad) return brand(oCreate(DOMQuad.prototype), { quad: s.quad.map((p) => new DOMPoint(p.x, p.y, p.z, p.w)) });

@@ -572,15 +572,26 @@ fn split_multipart(body: &[u8], boundary: &[u8]) -> Vec<(usize, usize)> {
     out
 }
 
-/// An attachment name made safe for a file name: no folders, no control characters, not empty.
+/// An attachment name made safe for a file name: no folders, no control characters, not empty, at most 120 characters.
+/// P6-541: a long name is cut before its extension (the extension says which program opens it); no dot at the end.
 pub fn clean_name(n: &str) -> String {
     let base = n.rsplit(['/', '\\']).next().unwrap_or(n);
     let mut s: String = base.chars().filter(|c| !c.is_control() && !matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect();
     while s.starts_with('.') {
         s.remove(0);
     }
-    let s = s.trim().to_string();
-    if s.is_empty() { "atasament".to_string() } else { s.chars().take(120).collect() }
+    let s = s.trim().trim_end_matches(['.', ' ']);
+    let long = s.chars().count();
+    if s.is_empty() {
+        "atasament".to_string()
+    } else if long <= 120 {
+        s.to_string()
+    } else {
+        let ext = s.rsplit_once('.').map(|(_, e)| e).filter(|e| (1..=10).contains(&e.chars().count()) && !e.contains(' '));
+        let tail = ext.map(|e| format!(".{}", e)).unwrap_or_default();
+        let stem: String = s.chars().take(120 - tail.chars().count()).collect();
+        format!("{}{}", stem.trim_end_matches(['.', ' ']), tail)
+    }
 }
 
 fn default_name(ctype: &str, n: usize) -> String {

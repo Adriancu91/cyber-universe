@@ -29,10 +29,11 @@ CICLU = os.path.join(ROOT, "kernel/src/shell/ciclu.rs")
 GOLDEN = os.path.join(ROOT, "kernel/src/drivers/gpu_golden.rs")
 AUTO = os.path.join(ROOT, "kernel/src/shell/auto.rs")
 ARATA = os.path.join(ROOT, "kernel/src/shell/arata.rs")
+PE_STICK = os.path.join(ROOT, "kernel/src/shell/antrenare_pe_stick.rs")
 # P6-TUF-69 (centre, 5 Dec 19:52): rows other than `test-placa` that the tool checks too, with the allow-list of the
 # automatic mode (`auto.rs::allowed`, copied the same way).
 # P6-423: and the copy of Kronos's data to the own disk (`antrenare copiaza-date`, C191-7).
-OTHER_ROWS = ("test-unelte", "test-pc", "antrenare copiaza-date")
+OTHER_ROWS = ("test-unelte", "test-pc", "antrenare copiaza-date", "antrenare model-pe-stick")
 
 
 def die(msg):
@@ -65,6 +66,9 @@ def build_source():
     if not a:
         die("lista APPS nu se gaseste in arata.rs")
     arata = "mod arata {\n%s\n}" % a.group(0)
+    # P6-542: `allowed` also asks `super::antrenare_pe_stick::steps` (P6-537); copied the same way.
+    with open(PE_STICK, encoding="utf-8") as f:
+        pe_stick = "mod antrenare_pe_stick {\n%s\n}" % top_fn(f.read().split("\n"), "steps")
     consts = [l for l in lines if re.match(r'^pub const [A-Z0-9_]+: &str = ".*";$', l)]
     # P6-426: and the checkpoint's limits (`--punct-513 M`); digits may be grouped with `_`.
     consts += [l for l in lines if re.match(r"^pub const TRAIN_513_(BATCH_MAX|STEPS_MIN|STEPS_MAX|STEPS_NO_CKPT_MAX|CKPT_MIN): usize = [\d_]+;$", l)]
@@ -91,7 +95,8 @@ def build_source():
         top_fn(lines, "expand_defaults"),
         top_fn(lines, "board_refusal_hint"),
         arata,
-        top_fn(auto_lines, "allowed").replace("super::arata::", "arata::"),
+        pe_stick,
+        re.sub(r"\bsuper::(arata|antrenare_pe_stick)::", r"\1::", top_fn(auto_lines, "allowed")),
         MAIN,
     ]
     return "\n\n".join(parts)
@@ -170,9 +175,6 @@ def main(argv):
         else:
             rows.append(" ".join(a.split()))
             i += 1
-    if not rows:
-        print("verifica-rand: niciun rand `test-placa` / `test-unelte` de verificat")
-        return 0
     rustc = os.environ.get("RUSTC", "rustc")
     with tempfile.TemporaryDirectory(prefix="verifica-rand-") as d:
         src = os.path.join(d, "rand.rs")
@@ -182,6 +184,11 @@ def main(argv):
         b = subprocess.run([rustc, "--edition", "2021", "-O", "-o", exe, src], capture_output=True, text=True)
         if b.returncode != 0:
             die("codul copiat din ciclu.rs nu se compileaza pe gazda:\n" + b.stderr[-3000:])
+        # P6-542: only after the copy has built, so that a candidate without rows still shows a copy that no longer builds
+        # (P6-537 broke it and only the CI of the next push would have said so).
+        if not rows:
+            print("verifica-rand: niciun rand `test-placa` / `test-unelte` de verificat")
+            return 0
         r = subprocess.run([exe], input="\n".join(rows) + "\n", capture_output=True, text=True)
     if r.returncode not in (0, 1):
         die("programul de verificare a cazut:\n" + r.stderr[-2000:])

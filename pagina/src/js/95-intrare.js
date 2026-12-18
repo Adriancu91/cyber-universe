@@ -158,7 +158,8 @@ function inputMouse(type, node, x, y, button) {
     // (Only for pages brought safely.)
     if (target && heardOn(target, 'pointerrawupdate') && S(inputView).api.secure()) { sendPointer(p, 'pointerrawupdate', target, { ...move, cancelable: false }); if (!alive(hit)) hit = stillShown(path); target = find(); path = target === null ? [] : ancestors(target); }
     if (target) sendPointer(p, 'pointermove', target, move);
-    const t = oldTarget(path, hit);
+    // (What `mouseover` has taken out of the page leaves the move to what was around it.)
+    const t = oldTarget(path, hit) ?? (path.length ? stillShown(path) : null);
     if (t && !p.quiet) sendInput(MouseEvent, 'mousemove', t, lock ? lock.x : x, lock ? lock.y : y, move);
     if (p.buttons & 1) pickText('move', t, x, y, 1);
     return true;
@@ -332,9 +333,11 @@ function inputKey(type, key, code) {
     if (go && key === ' ' && pressed === S(t) && ['button', 'input', 'summary'].includes(S(t).local) && !isEditable(S(t))) clickElement(S(t), null);
     return go;
   }
+  const first = d.active;
   if (!fire('keydown')) return false;
   const typed = key.length === 1 || key === 'Enter';
   if (held.ctrlKey || held.metaKey) { if (shortcut(d, key)) return true; } 
+  if (held.altKey && !held.ctrlKey && !held.metaKey && key.length === 1) { const s = withAccessKey(d, d.id, lower(key)); if (s !== null) { accessPressed(s); return true; } }
   if ((held.ctrlKey || held.metaKey || held.altKey) && !['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return true;
   if (typed) { const c = key === 'Enter' ? 13 : key.codePointAt(0); if (!fire('keypress', { charCode: c, keyCode: c, which: c })) return false; }
   const t = target();
@@ -342,18 +345,33 @@ function inputKey(type, key, code) {
   if (key === 'Escape') { closeTop(d); return true; }
   if (key !== 'Tab' && editKey(d, key)) return true;
   if (!branded(t) || S(t).k !== ELEMENT) return true;
+  // (The page has moved the focus meanwhile: what has it now was not pressed.)
+  if ((key === ' ' || key === 'Enter') && d.active !== first && !isEditable(S(t))) return true;
   if (key === ' ' && ['button', 'input', 'summary'].includes(S(t).local) && S(t).ns === HTML && !isEditable(S(t))) { X.spaceOn = S(t); if (!isDisabled(S(t))) { hFull('pressed', S(t).id); } }
   keyDefault(S(t), t, key);
   return true;
 }
+/** The element that Alt with this key brings ("The accesskey attribute", HTML 6.7), also in shadow trees. */
+function withAccessKey(d, root, key) {
+  const mine = (hQuery(root, '[accesskey]', false) ?? []).map((id) => S(wrap(id))).find((s) => s.ns === HTML && accessKeyOf(s) === key && !maybeInert(s) && !isDisabled(s));
+  if (mine !== undefined) return mine;
+  if (X.shadowsUsed) for (const id of hQuery(root, '*', false) ?? []) { const { shadow } = S(wrap(id)), s = shadow ? withAccessKey(d, S(shadow).id, key) : null; if (s !== null) return s; }
+  return null;
+}
+function accessPressed(s) {
+  if (s.local === 'option') { const l = selectOf(s); if (l && !isDisabled(l)) chooseOption(l, s.id, hAttr(l.id, 'multiple') !== null); return; }
+  if (canFocus(s)) focusElement(s, docState(s), true);
+  clickElement(s, null);
+}
 const TEXT_TYPES = new Set(['text', 'search', 'tel', 'url', 'email', 'password', 'number']);
+const PRESSED_TYPES = new Set(['button', 'submit', 'reset', 'image', 'file', 'color']);
 const isEditable = (s) => s.ns === HTML && (s.local === 'textarea' || (s.local === 'input' && TEXT_TYPES.has(inputType(s)))) && !isDisabled(s) && hAttr(s.id, 'readonly') === null;
 function keyDefault(s, self, key) {
   if (key === 'Escape') { closeTop(docState(s)); return; }
   // (What the mouse still holds is not `:active` any more.)
   if (key === 'Tab') { hFull('pressed'); moveFocus(held.shiftKey ? -1 : 1); return; }
   if (key === 'Enter' && s.ns === HTML) {
-    if (['button', 'a', 'summary'].includes(s.local)) { clickElement(s, null); return; }
+    if (['button', 'a', 'summary'].includes(s.local) || (s.local === 'input' && PRESSED_TYPES.has(inputType(s)))) { clickElement(s, null); return; }
     if (s.local === 'input') {
       commitChange(s);
       const f = formOf(s);
@@ -380,6 +398,7 @@ function keyDefault(s, self, key) {
   if (number && data !== null && !/^[-+]?\d*\.?\d*(?:[eE][-+]?\d*)?$/.test(next)) return;
   if (data !== null && max >= 0 && next.length > max) return;
   if (!dispatch(s, self, inputEvent(InputEvent, 'beforeinput', { bubbles: true, cancelable: true, composed: true, inputType: kind, data }))) return;
+  if (kind.startsWith('insert') && !tellText(s, data ?? '\n')) return;
   if (s.typedFrom === undefined) s.typedFrom = value;
   if (s.local === 'input') { s.value = sanitize(s, next); s.raw = s.value === next ? undefined : next; if (number) { if (s.value === '' && /^-?\d+\.$/.test(next)) s.value = next.slice(0, -1); s.badInput = next !== '' && s.value === ''; } } else s.value = next;
   s.typed = true; s.selection = [at, at]; showField(s); fieldMoved(s);
