@@ -691,7 +691,9 @@ function setStyle(s, k, value, p) {
   if (s.descriptors && !KNOWN_CSS.has(k) && DESCRIPTORS.has(k)) { const x = anyValue(k, v); if (x !== null) { styleMap(s).set(k, [x, false]); writeStyle(s); } return; }
   if (declare(styleMap(s), k, v, p === 'important')) writeStyle(s);
 }
-const styleValue = (s, k) => (s.computed ? (s.pseudo === null ? computedValue(s.computed, k) : pseudoValue(s, k)) : declaredValue(styleMap(s), k));
+const styleValue = (s, k) => { if (!s.computed) return declaredValue(styleMap(s), k); styleMoves(docState(s.computed)); return s.pseudo === null ? computedValue(s.computed, k) : pseudoValue(s, k); };
+/** Transitions and animations of the style sheets begin when a style is looked at (89-miscari.js). */
+const styleMoves = (d) => { if (!X.motionless && d.view) S(d.view).api.styleMoves?.(); };
 /** A pseudo-element as it is asked for: `::before`, null = that of the element itself, '' = there is no such thing. */
 function pseudoName(t) {
   if (t === null || t === undefined) return null;
@@ -704,6 +706,8 @@ function pseudoName(t) {
 /** The value for a pseudo-element; the page engine says it, or there is none. */
 function pseudoValue(s, k) {
   if (s.pseudo === '') return '';
+  const moved = s.computed.pseudoMoves?.(s.computed, k, s.pseudo).get(k);
+  if (moved !== undefined) return moved;
   const ask = (p) => hPseudoStyle(s.computed.id, s.pseudo, p), v = ask(k);
   if (v !== null) return v;
   const x = SHORTHANDS.get(k);
@@ -713,12 +717,19 @@ function pseudoValue(s, k) {
 }
 function computedValue(el, k) {
   const v = el.animated?.(el, k).get(k) ?? el.smilCss?.get(k) ?? (el.smil?.has(k) ? shapeStyle(el, k) : null) ?? hStyle(el.id, k) ?? (el.ns === SVG ? shapeStyle(el, k) : null);
-  if (v !== null && v !== undefined) return v;
+  if (/^(?:transition|animation)-/.test(k)) return computedMotion(k, v);
+  if (v !== null && v !== undefined) return k === 'transform' && el.animated !== undefined && v !== 'none' ? matrixText(el, v) : v;
   // A shorthand is put together from its longhands.
   const s = SHORTHANDS.get(k);
   if (s === undefined) return '';
-  const l = s.parts.map((p) => hStyle(el.id, p) ?? INITIAL.get(p) ?? '');
+  const l = s.parts.map((p) => (/^(?:transition|animation)$/.test(k) ? computedMotion(p, hStyle(el.id, p)) : el.animated?.(el, p).get(p) ?? hStyle(el.id, p) ?? INITIAL.get(p) ?? ''));
   return l.includes('') ? '' : s.write(l);
+}
+/** What an animation makes of `transform`, as one matrix; percentages are of the box. */
+function matrixText(el, v) {
+  const r = v.includes('%') ? [parseFloat(hStyle(el.id, 'width')) || 0, parseFloat(hStyle(el.id, 'height')) || 0] : null;
+  const px = (t, i) => t.replace(/([+-]?[\d.]+)%/g, (_, n) => `${+n * r[i] / 100}px`), plain = r === null ? v : v.replace(/(translate(?:3d|x|y)?)\(([^()]*(?:\([^()]*\)[^()]*)*)\)/gi, (_, f, a) => `${f}(${a.split(',').map((x, i) => px(x, /y$/i.test(f) ? 1 : Math.min(i, 1))).join(',')})`);
+  try { return `${new win.DOMMatrix(plain.replace(/calc\(([+-]?[\d.]+)px \+ ([+-]?[\d.]+)px\)/g, (_, a, b) => `${+a + +b}px`))}`; } catch { return v; }
 }
 idl(CSSStyleDeclaration);
 oDefine(CSSStyleDeclaration.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
@@ -1156,7 +1167,7 @@ member(G.HTMLScriptElement, {
 });
 oDefine(G.HTMLScriptElement, 'supports', { value: function supports(t) { return ['classic', 'module', 'importmap'].includes(str(t)); }, writable: true, enumerable: true, configurable: true });
 const childText = (s) => { let t = ''; for (const c of hChildren(s.id)) if (hKind(c) === TEXT || hKind(c) === CDATA) t += hData(c); return t; };
-member(G.HTMLBaseElement, { get href() { const s = E(this), v = hAttr(s.id, 'href') ?? ''; return hResolve(v, docState(s).url) ?? v; }, set href(v) { changeAttr(E(this), null, null, 'href', str(v)); } });
+member(G.HTMLBaseElement, { get href() { const s = E(this), v = hAttr(s.id, 'href') ?? ''; const d = docState(s); return hResolve(v, d.fallbackBase ?? d.url) ?? v; }, set href(v) { changeAttr(E(this), null, null, 'href', str(v)); } });
 /** "HyperlinkElementUtils": the same parts and setters as the URL class; `get` / `put` = the attribute with the address. */
 function hyperlinkParts(X, get, put) {
   const parts = (s) => { const v = get(s); if (v === null) return null; const d = docState(s); return hUrlParse(v, baseUrl(d), d.charset); };
@@ -1471,15 +1482,27 @@ function formAttribute(el, local, old, value) {
   if ((local === 'type' || local === (el.local === 'object' ? 'data' : 'src')) && isPlug(el) && connected(el)) plugChanged(el);
   if (el.local === 'img' || el.local === 'source') imageAttribute(el, local, old, value);
   if (ALL && ((el.local === 'video' && local === 'poster') || (el.local === 'input' && local === 'src')) && connected(el)) otherPicture(el);
-  if (el.local === 'link' && ['href', 'rel', 'disabled', 'type', 'as', 'crossorigin', 'media', 'imagesrcset', 'imagesizes'].includes(local)) { if (local === 'href' || local === 'rel') { el.loaded = false; el.sheet = null; } linkChanged(el); }
+  if (el.local === 'link' && ['href', 'rel', 'disabled', 'type', 'as', 'crossorigin', 'media', 'imagesrcset', 'imagesizes'].includes(local)) { linkAttribute(el, local, old, value); }
   if (ALL && MEDIA_NAMES.has(el.local)) {
     if (isMedia(el)) { if (local === 'src' && value !== null && el.media?.source == null) mediaLoad(el); } else if (el.local === 'track' && local === 'src') trackSource(el);
   }
+  if (el.local === 'style' && (local === 'type' || local === 'media') && old !== value) { if (local === 'media') { if (el.sheet) S(el.sheet).media = undefined; } else { el.sheet = null; if (connected(el)) styleLoads(el); } }
   if (local === 'blocking' && el.local === 'link' && connected(el) && blocksRender(el)) linkBlocks(el);
   if (el.local === 'canvas' && (local === 'width' || local === 'height') && canvasParts) canvasParts.resetDrawing(el);
   if (!ALL && X.policed && local === 'src' && MEDIA.has(el.local)) mediaArrived(el);
   if (local === 'async' && el.local === 'script') el.forceAsync = false;
-  if (local === 'src' && el.local === 'script' && value !== null && old === null && connected(el)) runInsertedScript(el);
+  if (local === 'src' && el.local === 'script' && value !== null && connected(el)) runInsertedScript(el);
+}
+/** Not every change asks for the file again (HTML 4.6.7.11): with `media` the same sheet counts or not. */
+function linkAttribute(el, local, old, value) {
+  if (old === value) return;
+  if (el.sheetText !== undefined) {
+    if (local === 'media') { if (el.sheet) S(el.sheet).media = undefined; return; }
+    if (['as', 'imagesrcset', 'imagesizes'].includes(local)) return;
+    const is = (v) => hTokens(lower(v ?? '')).includes('stylesheet'), css = (v) => v === null || v === '' || lower(v.trim()) === 'text/css';
+    if (local === 'rel' ? is(old) && is(value) : local === 'type' && css(old) === css(value)) return;
+  }
+  linkChanged(el);
 }
 /** HTML 4.11.1: the `toggle` event comes in a task (one for several changes); opening one closes the others with its name. */
 function detailsChanged(el, open) {
@@ -1742,7 +1765,7 @@ const FOCUSABLE = new Set(['button', 'input', 'select', 'textarea', 'iframe', 's
 /** The number in `tabindex`, or null. */
 const tabPlace = (s) => { const t = hAttr(s.id, 'tabindex'), m = t === null ? null : /^[\t\n\f\r ]*([-+]?\d+)/.exec(t); return m && Math.abs(+m[1]) <= 2147483648 ? m[1] | 0 : null; };
 const mainSummary = (s) => { const p = s.self.parentElement; return p !== null && p.localName === 'details' && firstSummary(p) === s.self; };
-const focusable = (s) => (s.ns === SVG && s.local === 'a' && svgAttr(s, 'href') !== null) || (s.ns === MATHML && s.local === 'a' && hAttr(s.id, 'href') !== null) || s.ns === HTML && ((FOCUSABLE.has(s.local) && !isDisabled(s) && !(s.local === 'input' && inputType(s) === 'hidden') && !(s.local === 'summary' && !mainSummary(s))) || ((s.local === 'a' || s.local === 'area') && hAttr(s.id, 'href') !== null));
+const focusable = (s) => (s.ns === SVG && s.local === 'a' && svgAttr(s, 'href') !== null) || (s.ns === MATHML && s.local === 'a' && hAttr(s.id, 'href') !== null) || s.ns === HTML && ((FOCUSABLE.has(s.local) && !isDisabled(s) && !(s.local === 'input' && inputType(s) === 'hidden') && !(s.local === 'summary' && !mainSummary(s))) || ((s.local === 'a' || s.local === 'area') && hAttr(s.id, 'href') !== null) || (s.local === 'details' && firstSummary(s.self) === null));
 /** The first thing inside the shadow tree of `s` that can have the focus (`delegatesFocus`). */
 function focusInside(s) {
   let first = null;

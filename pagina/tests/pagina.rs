@@ -1161,7 +1161,7 @@ fn animations_of_scripts() {
         a.onfinish = e => console.log('gata', e.currentTime, s.opacity, s.transform); a.finished.then(x => console.log('promis', x === a, a.playState));\
         const b = d.animate({ width: ['10px', '2em'], color: ['red', 'rgb(0 0 255)'] }, 1000); b.pause(); b.currentTime = 500; console.log(s.width, s.color, b.playState); b.cancel(); console.log(b.playState, document.getAnimations()[0] === a);\
         b.oncancel = () => console.log('oprit'); try { d.animate({}, { duration: -1 }) } catch (e) { console.log(e.name) } try { d.animate(null, { easing: 'nu' }) } catch (e) { console.log(e.name) }</script>");
-    assert_eq!(lines(&mut p), ["running true x 1 0,1", "21px rgb(128, 0, 128) paused", "idle true", "TypeError", "TypeError", "oprit", "promis true finished", "gata 160 1 translateX(100px)"]);
+    assert_eq!(lines(&mut p), ["running true x 1 0,1", "21px rgb(128, 0, 128) paused", "idle true", "TypeError", "TypeError", "oprit", "promis true finished", "gata 160 1 matrix(1, 0, 0, 1, 100, 0)"]);
     let shown = p.page_mut().world.animated.drain(..).map(|x| x.1).collect::<Vec<_>>();
     assert_eq!(shown.first().map(String::as_str), Some("opacity: 0; transform: translateX(0px)"));
     assert!(shown.iter().any(|s| s == "opacity: 0.5; transform: translateX(50px)"));
@@ -1969,5 +1969,112 @@ fn asked_once_and_base_target() {
         assert_eq!(l, ["200", "200", "TypeError", "200", "200"]);
         let x = |m: &str, p: &str| format!("{m} https://alt.ro/{p}");
         assert_eq!(asked, [x("OPTIONS", "x"), x("PUT", "x"), x("PUT", "x"), x("OPTIONS", "x"), x("OPTIONS", "y"), x("PUT", "y"), x("OPTIONS", "y"), x("PUT", "y"), "GET /unu".into()]);
+    });
+}
+
+/// A page whose tree answers questions about styles.
+fn styled(html: &str) -> Page<Arbore> {
+    let mut tree = Arbore::new(true);
+    tree.world.url = "https://exemplu.ro/pagina.html".into();
+    tree.world.now_ms = Some(now);
+    tree.world.styled = true;
+    tree.open(html);
+    let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+    p.load();
+    p
+}
+
+/// Transitions and animations of style sheets: they begin when the style changes, turn back from where they are, tell their events
+/// and are animations that scripts can hold.
+#[test]
+fn transitions_and_animations_of_sheets() {
+    run(|| {
+        let mut p = styled(
+            "<style>.m { --t: .2s; opacity: 1; transition: opacity var(--t) linear } .inchis { opacity: 0 } @keyframes merge { to { left: 100px } } #d { left: 0px } #c.x { animation: merge 50ms 2 }\
+             #n { @starting-style { width: 0px } width: 100px; transition: width 1s linear }</style><div id=m class=m></div><div id=d style='transition: left 1s linear; left: 0px'></div><div id=c></div><script>\
+             const log = (e) => console.log(e.type, e.propertyName ?? e.animationName, e.elapsedTime); for (const t of ['transitionrun', 'transitionend', 'transitioncancel', 'animationstart', 'animationiteration', 'animationend']) document.addEventListener(t, log);\
+             document.addEventListener('transitionend', (e) => { if (e.target.id === 'm') { e.target.remove(); console.log('închis', e.target.isConnected) } });\
+             addEventListener('load', () => { getComputedStyle(m).opacity; m.classList.add('inchis'); const a = m.getAnimations()[0]; console.log(a instanceof CSSTransition, a.transitionProperty, a.effect.getTiming().duration, getComputedStyle(m).opacity);\
+             setTimeout(() => { c.classList.add('x'); console.log(c.getAnimations()[0].animationName) }, 400);\
+             setTimeout(() => { d.style.left = '100px'; const t = d.getAnimations()[0]; t.currentTime = 250; d.style.left = '0px'; const u = d.getAnimations()[0]; console.log(t === u, t.playState, getComputedStyle(d).left, u.effect.getTiming().duration); d.style.display = 'none'; console.log(d.getAnimations().length) }, 600);\
+             setTimeout(() => { const n = document.createElement('div'); n.id = 'n'; document.body.append(n); console.log(getComputedStyle(n).width) }, 800) })</script>",
+        );
+        assert_eq!(
+            lines(&mut p),
+            [
+                "true opacity 200 1", "transitionrun opacity 0", "transitionend opacity 0.2", "închis false", "merge", "animationstart merge 0", "animationiteration merge 0.05", "animationend merge 0.1",
+                "false idle 25px 250", "0", "0px", "transitionrun width 0", "transitionend width 1"
+            ]
+        );
+        // A page engine that runs them itself only tells what happens.
+        let mut p = open("<div id=d></div><script>d.ontransitionend = (e) => console.log(e.propertyName, e.elapsedTime, e.isTrusted, e.bubbles); d.onanimationend = (e) => console.log(e.animationName, e.pseudoElement)</script>");
+        let d = by_id(&p, "d");
+        p.css_motion(d, "transitionend", "height", 0.3, "");
+        p.css_motion(d, "animationend", "a", 1.0, "::before");
+        p.css_motion(d, "altceva", "a", 1.0, "");
+        assert_eq!(lines(&mut p), ["height 0.3 true true", "a ::before"]);
+    });
+}
+
+/// `@import`: the sheets come through the page's own requests, the scripts after them wait, and the page engine gets one whole text.
+#[test]
+fn sheets_that_take_in_others() {
+    run(|| {
+        let (l, asked) = open_net(
+            &[],
+            "<link id=a rel=stylesheet href=css/a.css><style id=s>@import 'lipsa.css'; b { color: red }</style><p id=p>x</p><i id=i>y</i><u id=u>z</u>\
+             <script>const c = (e) => getComputedStyle(e).color; console.log(c(p), c(i), a.sheet.cssRules[0].styleSheet.cssRules.length, document.styleSheets.length); a.onload = () => console.log('încă o dată');\
+             a.media = 'print'; console.log(c(p)); a.media = 'all'; console.log(c(p)); a.rel = 'alt'; console.log(c(p), a.sheet)</script>\
+             <script type=module>import { de } from './m/unu.js'; console.log(de, c(u))</script><link rel=stylesheet href=tarziu.css>",
+            |r| {
+                let css = |t| Some((vec![("Content-Type", "text/css")], t));
+                let js = |t| Some((vec![("Content-Type", "text/javascript"), ("Referrer-Policy", "unsafe-url")], t));
+                let by = r.headers.iter().find(|h| h.0 == "Referer").map_or("", |h| h.1.as_str());
+                match r.url.trim_start_matches("https://exemplu.ro/") {
+                    "css/a.css" => css("@charset \"utf-8\"; @import url(b/b.css) screen; @import 'print.css' print; p { margin: 0 }"),
+                    "css/b/b.css" => {
+                        assert_eq!(by, "https://exemplu.ro/css/a.css");
+                        css("@import '../a.css'; p { color: rgb(1, 2, 3) } i { color: rgb(4, 5, 6); background: url(x.png) }")
+                    }
+                    "css/print.css" => css("i { color: rgb(9, 9, 9) }"),
+                    "tarziu.css" => css("u { color: rgb(7, 8, 9) }"),
+                    "m/unu.js" => js("export * from './doi.js'"),
+                    "m/doi.js" => {
+                        assert_eq!(by, "https://exemplu.ro/m/unu.js");
+                        js("export const de = 'doi'")
+                    }
+                    _ => None,
+                }
+            },
+        );
+        assert_eq!(l, ["rgb(1, 2, 3) rgb(4, 5, 6) 3 2", "rgb(0, 0, 0)", "rgb(1, 2, 3)", "rgb(0, 0, 0) null", "doi rgb(7, 8, 9)"]);
+        assert_eq!(asked.iter().filter(|a| a.ends_with("a.css")).count(), 1, "{asked:?}");
+    });
+}
+
+/// Tab goes from a button into the popover that it has opened, wherever that is written, and back out next to it; Esc and a press
+/// outside close a dialog that allows it; a press around a modal dialog is one on the dialog.
+#[test]
+fn tab_through_what_is_open() {
+    run(|| {
+        let mut p = styled(
+            "<div id=m popover><button id=u>1</button><button id=v>2</button></div><button id=a>a</button><button id=b popovertarget=m>meniu</button><button id=c>c</button><p id=t>text</p><button id=e>e</button>\
+             <dialog id=d closedby=any open><i id=i>x</i></dialog><script>document.addEventListener('focusin', (x) => console.log(x.target.id)); d.oncancel = () => console.log('cancel'); d.onclose = () => console.log('închis');\
+             document.addEventListener('click', (x) => console.log('clic', x.target.id));</script>",
+        );
+        let tab = |p: &mut Page<Arbore>| {
+            p.key(true, "Tab", "Tab");
+            p.key(false, "Tab", "Tab");
+        };
+        let (b, t) = (by_id(&p, "b"), by_id(&p, "t"));
+        p.mouse("down", Some(b), 1.0, 1.0, 0);
+        p.mouse("up", Some(b), 1.0, 1.0, 0);
+        for _ in 0..3 {
+            tab(&mut p);
+        }
+        p.mouse("down", Some(t), 1.0, 1.0, 0);
+        p.mouse("up", Some(t), 1.0, 1.0, 0);
+        tab(&mut p);
+        assert_eq!(lines(&mut p), ["b", "cancel", "clic b", "u", "v", "c", "clic t", "e", "închis"]);
     });
 }

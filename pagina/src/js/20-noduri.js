@@ -162,7 +162,7 @@ function trackLive(list, s) {
 function checkInsert(parent, node, child, replacing, all) {
   if (parent.k !== DOCUMENT && parent.k !== FRAGMENT && parent.k !== ELEMENT) fail('HierarchyRequestError', 'This node cannot have children');
   // Host-including inclusive ancestor: a node without children can only be the parent itself.
-  if (node.k === ATTRIBUTE || node === parent || hFirst(node.id) !== null || node.host || node.templateHost) for (let p = parent; ;) {
+  if (node.k === ATTRIBUTE || node === parent || hFirst(node.id) !== null || node.host || node.templateHost || node.local === 'template') for (let p = parent; ;) {
     if (hContains(node.id, p.id)) fail('HierarchyRequestError', 'The new child contains the parent');
     const r = rootState(p), host = r.host ?? r.templateHost;
     if (!host) break;
@@ -229,8 +229,10 @@ function textsIn(id) {
 const inclusiveDescendants = (id) => { const l = hElements(id); if (hKind(id) === ELEMENT) l.unshift(id); return l; };
 
 /** May nodes of `s` (itself too, with `self`) go away without telling anyone? Then the page does it in one step. */
-const quiet = (s, self) => X.observing === 0 && !X.animates && !X.openUsed && !(X.pointedAt.length !== 0 && pointed(s.id)) && (!X.shadowsUsed || hLight(s.id)) && liveRanges.length === 0 && liveIterators.length === 0 && (!X.customElementsUsed || noCustom(s)) && (!X.mediaUsed || !mediaNear(s))
+const quiet = (s, self) => X.observing === 0 && !X.animates && !X.openUsed && !(X.pointedAt.length !== 0 && pointed(s.id)) && !(X.moving.size !== 0 && movesIn(s.id)) && (!X.shadowsUsed || hLight(s.id)) && liveRanges.length === 0 && liveIterators.length === 0 && (!X.customElementsUsed || noCustom(s)) && (!X.mediaUsed || !mediaNear(s))
   && (!X.framed || ((!self || !['iframe', 'frame', 'object', 'embed'].includes(s.local)) && hByTags(s.id, 'iframe frame object embed').length === 0));
+/** Does something in here have a transition or an animation of a style sheet? */
+const movesIn = (id) => [...X.moving].some((r) => r.el.id === id || hContains(id, r.el.id));
 /** Is a pointer over something in here? */
 const pointed = (id) => X.pointedAt.some((x) => hContains(id, x));
 const noCustom = (s) => faces.size === 0 && customIn(s.id).length === 0;
@@ -274,7 +276,7 @@ function inserted(ids, parent) {
   if (!X.customElementsUsed && !X.shadowsUsed && ids.length === 1 && hFirst(ids[0]) === null) {
     // One node alone, the usual case: only a script or a frame has something to do.
     const w = wrappers[ids[0]], l = w ? S(w).local : undefined;
-    if ((!X.policed || l === undefined) && l !== 'meta' && l !== 'script' && l !== 'iframe' && l !== 'frame' && l !== 'details' && l !== 'link' && l !== 'object' && l !== 'embed' && l !== 'image' && !(l === 'input' && inputType(S(w)) === 'image') && !TIMED.has(l)) return;
+    if ((!X.policed || l === undefined) && l !== 'meta' && l !== 'script' && l !== 'iframe' && l !== 'frame' && l !== 'details' && l !== 'dialog' && l !== 'link' && l !== 'object' && l !== 'embed' && l !== 'image' && !(l === 'input' && inputType(S(w)) === 'image') && !TIMED.has(l)) return;
   }
   if (!X.customElementsUsed && !ids.some((id) => hKind(id) === ELEMENT)) return;
   if (!connected(parent)) return;
@@ -283,18 +285,19 @@ function inserted(ids, parent) {
   const todo = [];
   const look = (id) => {
     const name = hName(id)[2];
-    if (name === 'script' || name === 'iframe' || name === 'frame' || name === 'details' || name === 'link' || name === 'object' || name === 'embed' || name === 'image' || name === 'style' || TIMED.has(name) || (ALL && name === 'input' && lower(hAttr(id, 'type') ?? '') === 'image')) todo.push(id);
+    if (name === 'script' || name === 'iframe' || name === 'frame' || name === 'details' || name === 'dialog' || name === 'link' || name === 'object' || name === 'embed' || name === 'image' || name === 'style' || TIMED.has(name) || (ALL && name === 'input' && lower(hAttr(id, 'type') ?? '') === 'image')) todo.push(id);
   };
   for (const id of ids) {
     if (hKind(id) !== ELEMENT) continue;
     if (X.shadowsUsed) shadowInclusive(id).forEach(look);
     else if (hFirst(id) === null) look(id);
-    else { look(id); hByTags(id, 'script iframe frame details link style object embed image input animate set animateTransform animateMotion').forEach((x) => { if (hName(x)[2] === 'input') look(x); else todo.push(x); }); }
+    else { look(id); hByTags(id, 'script iframe frame details dialog link style object embed image input animate set animateTransform animateMotion').forEach((x) => { if (hName(x)[2] === 'input') look(x); else todo.push(x); }); }
   }
   for (const id of todo) {
     const s = S(wrap(id));
     if (s.local === 'script') runInsertedScript(s);
     else if (s.local === 'details') detailsArrived(s, false);
+    else if (s.local === 'dialog') dialogArrived(s);
     else if (s.local === 'style') styleLoads(s);
     else if (ALL && (s.local === 'link' || s.local === 'input' || s.local === 'video' || s.local === 'image')) fileArrived(s);
     else if (TIMED.has(s.local)) { if (s.ns === SVG) smilArrived(s); } else if (s.local === 'object' || s.local === 'embed') { if (isPlug(s)) plugChanged(s); }
@@ -303,6 +306,8 @@ function inserted(ids, parent) {
   if (X.customElementsUsed) for (const id of ids) if (hKind(id) === ELEMENT) reactConnected(id);
 }
 
+/** Something left the page: the transitions and animations in it stop. */
+const motionGone = () => { for (const w of X.windows) S(w).api.motionGone?.(); };
 /** What had the focus went away: nothing has it now. */
 function focusGone() { const d = focusedDoc(), a = d.active; if (a && !connected(a)) { d.active = null; hFocus(null, false); } }
 /** "Remove" a node (state) from its parent. */
@@ -341,6 +346,7 @@ function removeNode(node, silent) {
   }
   if (X.shadowsUsed && node.k === ELEMENT && rootState(S(wrap(parent))).host) slotsRemoved(node);
   if (X.focusCount) focusGone();
+  if (X.moving.size) motionGone();
   if (X.framed) framesRemoved(id);
   if (X.mediaUsed) mediaRemoved(id, S(wrap(parent)), next);
   if (X.openUsed) openRemoved(id, hOwner(parent));
@@ -350,7 +356,7 @@ function removeNode(node, silent) {
 }
 
 function preInsert(node, parent, child) {
-  if ((!X.shadowsUsed || (hLight(parent.id) && (hParent(node.id) === null || hLight(node.id)))) && (child === null || liveRanges.length === 0) && !((X.openUsed || (X.pointedAt.length !== 0 && pointed(node.id))) && hParent(node.id) !== null)) {
+  if ((!X.shadowsUsed || (hLight(parent.id) && (hParent(node.id) === null || hLight(node.id)))) && (child === null || liveRanges.length === 0) && !((X.openUsed || (X.pointedAt.length !== 0 && pointed(node.id)) || (X.moving.size !== 0 && movesIn(node.id))) && hParent(node.id) !== null)) {
     const custom = X.customElementsUsed, free = !X.framed && X.observing === 0 && liveRanges.length === 0 && liveIterators.length === 0;
     const done = hPlace(parent.id, node.id, child === null ? null : child.id, free && (!custom || noCustom(node)), custom);
     if (done !== 0) {

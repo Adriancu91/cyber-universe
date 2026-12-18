@@ -140,8 +140,11 @@ function importedSheet(s) {
   const o = oCreate(CSSStyleSheet.prototype), doc = s.sheet.owner ? docState(s.sheet.owner) : S(document), url = s.sheet.href ? hResolve(s.url, s.sheet.href) : docResolve(s.url, doc);
   const st = { owner: null, rule: s, href: url, disabled: false, rules: null, made: null, users: new Set(), self: o, above: s.sheet };
   st.foreign = url === null || (!/^(?:data|blob):/.test(url) && originOfUrl(url) !== originText(doc));
-  st.late = () => { const t = st.foreign ? null : hLoadText(url); return rulesOfText(t ?? '', st); };
-  return (s.child = brand(o, st));
+  const got = importsOf(s)?.get(url);
+  if (got) { st.foreign = got.foreign; st.href = got.url; }
+  st.late = () => { const t = got ? got.text : st.foreign ? null : hLoadText(url); return rulesOfText(t ?? '', st); };
+  brand(o, st);
+  return (s.child = st);
 }
 class CSSRuleList { constructor() { illegal(); } get length() { return rulesIn(S(this).of).length; } item(i) { if (arguments.length < 1) few(1, arguments.length); return rulesIn(S(this).of)[i >>> 0]?.self ?? null; } }
 idl(CSSRuleList);
@@ -240,7 +243,7 @@ function makeRule([head, body], sheet, parent, place = '') {
   if (name === 'keyframes') {
     const n = /^(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|(\S+))$/.exec(rest);
     if (n === null || body === null || (n[3] !== undefined && keyframesName(n[3]) !== n[3])) return null;
-    s.name = n[1] ?? n[2] ?? n[3]; s.head = `@keyframes ${keyframesName(s.name)}`; is(CSSKeyframesRule); inside('keyframes');
+    s.name = n[1] ?? n[2] ?? n[3]; if (s.name === '') return null; s.head = `@keyframes ${keyframesName(s.name)}`; is(CSSKeyframesRule); inside('keyframes');
     return s;
   }
   if (name === 'charset' || name === 'invalid') return null;
@@ -303,6 +306,7 @@ function ruleText(s, whole = false) {
   if (whole === true && s.own !== undefined && sameRules(s)) return s.own;
   if (s.loose) return styleText(s.decl);
   if (s.type === 1) { const d = styleText(s.decl), n = inner(); return n.length ? `${s.head} {\n${d ? `  ${d}\n` : ''}${n.map((x) => `  ${x}`).join('\n')}\n}` : `${s.head} { ${d}${d ? ' ' : ''}}`; }
+  if (s.type === 3) { const t = whole === true ? importedText(s) : null; if (t !== null) return t; }
   if (s.type === 3) return `@import url(${cssString(s.url)})${s.layer === null ? '' : s.layer === '' ? ' layer' : ` layer(${s.layer})`}${s.supports === null ? '' : ` supports(${s.supports})`}${s.mediaText ? ` ${s.mediaText}` : ''};`;
   if (s.type === 10) return `@namespace ${s.prefix ? `${s.prefix} ` : ''}url(${cssString(s.uri)});`;
   if (s.decl) { const d = [styleText(s.decl), ...inner()].filter(Boolean).join(' '); return `${s.head} { ${d}${d ? ' ' : ''}}`; }
@@ -403,9 +407,15 @@ const readable = (s) => { if (s.foreign) fail('SecurityError', 'The sheet belong
 function sheetChanged(s) {
   if (!s) return;
   rulesIn(s);
+  s.stamp = (s.stamp ?? 0) + 1;
   if (s.above) { sheetChanged(s.above); return; }
   const text = () => (s.disabled ? '' : s.rules.map((r) => ruleText(r, true)).join('\n'));
-  if (s.owner) { s.owner.sheetSent = true; hSheet(s.owner.id, text()); } else for (const root of s.users) adoptedChanged(root);
+  if (s.owner) {
+    const { owner } = s, missing = ALL && !s.foreign && !owner.importStop && s.rules.some((r) => r.type === 3 && !importsOf(r)?.has(docResolve(r.url, docState(owner)) ?? ''));
+    owner.sheetSent = true; hSheet(owner.id, text());
+    // (A script has put an `@import` there.)
+    if (missing && connected(owner)) owner.importStop = bringImports(owner, s.rules.filter((r) => r.type === 3).map((r) => ruleText(r)).join('\n'), s.href ?? baseUrl(docState(owner)), () => { owner.importStop = undefined; if (owner.sheet === s.self) hSheet(owner.id, text()); });
+  } else for (const root of s.users) adoptedChanged(root);
 }
 function adoptedChanged(root) { hSheet(root.id, root.adopted.map((x) => S(x)).filter((s) => !s.disabled).map(sheetAsRules).join('\n')); }
 /** A sheet with its media, as rules in another one. */
@@ -464,12 +474,115 @@ for (const X of [win.HTMLStyleElement, win.HTMLLinkElement]) {
 S(win).api.sheetOf = (text, url) => {
   const s = new CSSStyleSheet();
   // The addresses in it are relative to its own.
-  s.replaceSync(text.replace(/(\burl\(\s*)(?:"([^"\n]*)"|'([^'\n]*)'|([^"'()\s]+))(\s*\))/gi, (all, a, x, y, z, b) => { const u = x ?? y ?? z, full = u === '' || u.startsWith('#') ? null : hResolve(u, url); return full === null ? all : `${a}"${full}"${b}`; }));
+  s.replaceSync(wholeUrls(text, url));
   return s;
 };
 
+// ---- `@import`: the sheets are brought here, with the rules of all requests, and the page engine gets one whole text
+
+const IMPORTS = /@import\b/i;
+/** The statements with which a sheet begins (`@charset`, `@import`, `@layer a;`) and where the rest starts. */
+function sheetHead(t) {
+  const out = [];
+  let i = 0;
+  for (;;) {
+    while (/\s/.test(t[i] ?? '')) i++;
+    if (t.startsWith('/*', i)) { const e = t.indexOf('*/', i + 2); i = e < 0 ? t.length : e + 2; continue; }
+    if (t.startsWith('<!--', i)) { i += 4; continue; }
+    if (t.startsWith('-->', i)) { i += 3; continue; }
+    if (!/^@(?:import|charset|layer)\b/i.test(t.slice(i, i + 12))) return [out, i];
+    let j = i, d = 0, q = '';
+    for (; j < t.length; j++) {
+      const c = t[j];
+      if (c === '\\') j++; else if (q) { if (c === q) q = ''; } else if (c === '"' || c === "'") q = c; else if (c === '(') d++; else if (c === ')') d--; else if (c === ';' && d <= 0) break; else if (c === '{' && d <= 0) return [out, i];
+    }
+    const head = asciiTrim(t.slice(i, j));
+    out.push([head, /^@import/i.test(head) ? makeRule([head, null], null, null) : null]);
+    i = j + 1;
+    if (i >= t.length) return [out, t.length];
+  }
+}
+/** What the `@import`s of the element of this rule have brought: address → { text, url, foreign }. */
+function importsOf(s) { let x = s.sheet; while (x?.above) x = x.above; return x?.owner?.imports; }
+/** The addresses in a sheet, as whole ones. */
+const wholeUrls = (text, url) => text.replace(/(\burl\(\s*)(?:"([^"\n]*)"|'([^'\n]*)'|([^"'()\s]+))(\s*\))/gi, (all, a, x, y, z, b) => { const u = x ?? y ?? z, full = u === '' || u.startsWith('#') ? null : hResolve(u, url); return full === null ? all : `${a}"${full}"${b}`; });
+/** A sheet with those it takes in put in their places. */
+function wholeSheet(text, base, got, above = []) {
+  if (!got || !IMPORTS.test(text)) return text;
+  const [head, rest] = sheetHead(text);
+  return `${head.map(([t, r]) => (r === null ? (/^@import/i.test(t) ? '' : `${t};`) : inPlace(r, hResolve(r.url, base), got, above))).join('\n')}\n${text.slice(rest)}`;
+}
+function inPlace(r, url, got, above) {
+  const x = url === null || above.includes(url) || above.length > 16 ? undefined : got.get(url);
+  if (!x || x.text === null) return '';
+  let t = wholeUrls(wholeSheet(x.text.replace(/^\s*@charset[^;]*;/i, ''), x.url, got, [...above, url]), x.url);
+  if (r.mediaText) t = `@media ${r.mediaText} {\n${t}\n}`;
+  if (r.supports !== null) t = `@supports ${/^\s*(?:\(|not\b|selector\()/i.test(r.supports) ? r.supports : `(${r.supports})`} {\n${t}\n}`;
+  return r.layer === null ? t : `@layer${r.layer ? ` ${r.layer}` : ''} {\n${t}\n}`;
+}
+/** The same for a rule of a sheet that scripts have changed; null = it was not brought here. */
+function importedText(r) {
+  const got = importsOf(r), base = r.sheet?.href ?? (r.sheet?.owner ? baseUrl(docState(r.sheet.owner)) : null);
+  return !got || base === null || r.sheet.above ? null : inPlace(r, hResolve(r.url, base), got, []);
+}
+/** Brings what a sheet of the element `s` takes in, and what those take in; `done(all of them came)`. Gives back how to stop it. */
+function bringImports(s, text, base, done) {
+  const got = (s.imports ??= new Map()), d = docState(s), stops = new Set();
+  let waits = 1, ok = true, over = false;
+  const end = () => { if (--waits === 0 && !over) { over = true; done(ok); } };
+  const look = (t, from, above) => {
+    if (!IMPORTS.test(t)) return;
+    for (const [, r] of sheetHead(t)[0]) {
+      if (r === null) continue;
+      const url = hResolve(r.url, from);
+      if (url === null) { ok = false; continue; }
+      if (above.includes(url) || above.length > 16 || got.size > 300) continue;
+      if (got.has(url)) { if (got.get(url).failed) ok = false; continue; }
+      const x = { text: null, url, foreign: true, failed: false };
+      got.set(url, x);
+      waits++;
+      let stop = null;
+      stop = bringFile({ url, mode: 'no-cors', dest: 'style', by: 'css', credentials: 'include', doc: d, origin: originText(d), referrer: from }, (a) => {
+        stops.delete(stop);
+        const t = a.error === undefined && a.status >= 200 && a.status <= 299 ? sheetAsText(a, d, null) : null;
+        x.url = a.url ?? url;
+        x.foreign = originOfUrl(x.url) !== originText(d);
+        if (t === null) { ok = false; x.failed = true; } else { x.text = t; look(t, x.url, [...above, url]); }
+        end();
+      });
+      stops.add(stop);
+    }
+  };
+  look(text, base, [base]);
+  end();
+  return () => { over = true; for (const f of stops) f?.(); };
+}
+/** The text of a file that should be a sheet; null = it is not one. */
+function sheetAsText(x, d, charset) {
+  const m = typeOf(x.headers), same = originOfUrl(x.url) === originText(d);
+  if (m?.essence !== 'text/css' && (nosniff(x.headers) || !(m === null || (same && hQuirks(d.id))))) return null;
+  return sheetDecode(x.bytes, m?.params.get('charset'), hEncoding(lower((charset ?? '').trim())) ?? d.charset);
+}
+
 /** A `<style>` that came into the page, or has another text, is "loaded" a moment later. */
-function styleLoads(s) {
+function styleLoads(s, byParser = false) {
+  s.importStop?.();
+  if (ALL && s.ns === HTML && connected(s) && docState(s).view && !s.styleStopped && ['', 'text/css'].includes(lower(hAttr(s.id, 'type') ?? ''))) {
+    const text = childText(s), d = docState(s), base = baseUrl(d);
+    if (IMPORTS.test(text) && sheetHead(text)[0].some((x) => x[1] !== null)) {
+      const letGo = holdLoad(s), blocks = byParser && d.readyState === 'loading' && sheetFits(s, d);
+      if (blocks) hSheetWaits(d.id, true);
+      let open = true;
+      const go = () => { if (!open) return; open = false; s.importStop = undefined; if (blocks) hSheetWaits(d.id, false); letGo(); };
+      s.imports = undefined;
+      const stop = bringImports(s, text, base, (ok) => {
+        if (connected(s) && !s.styleStopped) { if (!s.sheet || !S(s.sheet).rules) { s.sheetSent = true; hSheet(s.id, wholeSheet(text, base, s.imports)); } else sheetChanged(S(s.sheet)); dispatch(s, s.self, makeEvent(Event, ok ? 'load' : 'error')); }
+        go();
+      });
+      if (open) s.importStop = () => { stop(); go(); };
+      return;
+    }
+  }
   if (s.styleTask || s.ns !== HTML || !connected(s) || !docState(s).view || !['', 'text/css'].includes(lower(hAttr(s.id, 'type') ?? ''))) return;
   s.styleTask = true;
   const go = holdLoad(s);

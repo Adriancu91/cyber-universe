@@ -324,7 +324,7 @@ pub struct Parked {
     pub realm: u32,
     promise: ObjId,
     specifier: String,
-    referrer: String,
+    pub(crate) referrer: String,
     json: u8,
     phase: u8,
     pub tag: u32,
@@ -555,7 +555,11 @@ pub fn link(vm: &mut Vm, root: usize) -> Res<()> {
         for i in 0..vm.modules[m].rec.indirect_exports.len() {
             let Some(name) = vm.modules[m].rec.indirect_exports[i].export.clone() else { continue };
             match resolve_export(&vm.modules, m, &name, &mut Vec::new()) {
-                Some(Resolved::Ambiguous) | None => return Err(syntax_err(vm, &alloc::format!("The requested module does not provide an export named '{name}'"))),
+                Some(Resolved::Ambiguous) | None => {
+                    let rec = &vm.modules[m].rec;
+                    let from = rec.indirect_exports[i].request.and_then(|r| rec.requests.get(r)).map_or(String::new(), |r| alloc::format!(" '{}'", r.specifier));
+                    return Err(syntax_err(vm, &alloc::format!("The requested module{from} does not provide an export named '{name}'")));
+                }
                 _ => {}
             }
         }
@@ -567,8 +571,8 @@ pub fn link(vm: &mut Vm, root: usize) -> Res<()> {
             }
             if let ImportName::Name(n) = &ie.import {
                 match resolve_export(&vm.modules, target, n.as_str(), &mut Vec::new()) {
-                    Some(Resolved::Ambiguous) => return Err(syntax_err(vm, &alloc::format!("The requested module contains conflicting star exports for name '{n}'"))),
-                    None => return Err(syntax_err(vm, &alloc::format!("The requested module does not provide an export named '{n}'"))),
+                    Some(Resolved::Ambiguous) => return Err(syntax_err(vm, &alloc::format!("The requested module '{}' contains conflicting star exports for name '{n}'", vm.modules[m].rec.requests[ie.request].specifier))),
+                    None => return Err(syntax_err(vm, &alloc::format!("The requested module '{}' does not provide an export named '{n}'", vm.modules[m].rec.requests[ie.request].specifier))),
                     _ => {}
                 }
             }

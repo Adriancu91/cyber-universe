@@ -25,6 +25,8 @@ Reguli:
 - [x] **P6-TUF-110 + P6-TUF-111 unite, P6-538** (cererea laborator-tuf 18 dec 10:15; PLAN-OS 5.6) e-mailul: filtrul listei (necitite / cu stea) și mai multe scrisori
   deodată. La verificare, cinci defecte reparate, între care: Ctrl+A imediat după Ctrl+T nu alegea nimic; un refuz pierdea alegerea; un dosar refăcut între timp putea
   muta alte scrisori. Scenariu nou `email-alese-refuz`. Neprobat pe un cont adevărat. Plan: `docs/plans/P6-538.md`.
+- [x] **P6-539** (C-199) a douăzeci și doua predare Navigator (hub `98f147f15`) în `js/` și `pagina/`: mișcările scrise în CSS, `@import`, ferestrele modale, Tab prin meniuri.
+  Teste proprii 50 + 106; test262 48 954 / 48 974, rulat de noi. Nelegate de `web/`. Plan: `docs/plans/P6-539.md`.
 - [x] **P6-537** (C-201, cererea centrului 18 dec 07:58) `antrenare model-pe-stick [<pas>…]`: modelele #513 de pe disc în `/usb/kgr-din-os/`, recitite și comparate.
   QEMU 4 / 4 + o copie la mărimea adevărată. Așteaptă candidatul și noaptea 2 (centrul). Plan: `docs/plans/P6-537.md`.
 - [x] **P6-TUF-109 unită, P6-536** (cererea laborator-tuf 18 dec 06:30; PLAN-OS 5.6) e-mailul: steaua pe scrisorile importante. La verificare, patru defecte reparate:

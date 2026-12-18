@@ -935,7 +935,9 @@ impl Simple {
                     }
                     m = parent_el(p, x);
                 }
-                let Some(lang) = lang.filter(|l| !l.is_empty()) else { return false };
+                // The page itself may say it: `<meta http-equiv=content-language>`.
+                let page = if lang.is_none() { page_language(p, el) } else { None };
+                let Some(lang) = lang.or(page.as_deref()).filter(|l| !l.is_empty()) else { return false };
                 ranges.iter().any(|r| {
                     let r = r.strip_prefix("*-").unwrap_or(r);
                     r == "*" || (!r.is_empty() && lang.get(..r.len()).is_some_and(|h| h.eq_ignore_ascii_case(r)) && matches!(lang.as_bytes().get(r.len()), None | Some(b'-')))
@@ -1105,6 +1107,22 @@ fn first_strong<P: Pagina + ?Sized>(p: &P, el: Node, name: &str) -> Option<bool>
             _ => {}
         }
         n = next_in_tree(p, x, el);
+    }
+    None
+}
+
+/// The "pragma-set default language" of the page: the first good `<meta http-equiv=content-language>`.
+fn page_language<P: Pagina + ?Sized>(p: &P, el: Node) -> Option<String> {
+    let doc = p.owner_document(el);
+    let mut n = next_in_tree(p, doc, doc);
+    while let Some(x) = n {
+        if p.kind(x) == Some(NodeKind::Element) && p.local_name(x) == "meta" && p.namespace(x) == HTML_NS && attr(p, x, "http-equiv").is_some_and(|v| v.eq_ignore_ascii_case("content-language")) {
+            let said = attr(p, x, "content").filter(|c| !c.contains(',')).and_then(|c| c.split_ascii_whitespace().next().map(String::from));
+            if said.is_some() {
+                return said;
+            }
+        }
+        n = next_in_tree(p, x, doc);
     }
     None
 }

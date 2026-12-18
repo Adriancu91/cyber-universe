@@ -61,6 +61,8 @@ const copyPolicies = (d) => (d?.csp ? d.csp.slice() : undefined);
 /** `<meta http-equiv="Content-Security-Policy">` has come into the page. */
 function metaPolicy(s) {
   const d = docState(s);
+  // (A `<meta http-equiv=refresh>` that comes after the page has been loaded.)
+  if (d.planned && d.view && s.ns === HTML && !s.plans && connected(s) && lower(hAttr(s.id, 'http-equiv') ?? '') === 'refresh') { s.plans = true; planText(d, hAttr(s.id, 'content') ?? ''); }
   if (s.ns !== HTML || s.policy || !d.view || lower(asciiTrim(hAttr(s.id, 'http-equiv') ?? '')) !== 'content-security-policy') return;
   const up = hParent(s.id), text = hAttr(s.id, 'content') ?? '';
   if (up === null || hName(up)[2] !== 'head' || !connected(s) || text === '') return;

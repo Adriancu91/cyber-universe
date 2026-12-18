@@ -108,7 +108,7 @@ function fetchMetadata(sent, r, urls) {
   sent.push(['Sec-Fetch-Dest', r.dest || 'empty'], ['Sec-Fetch-Mode', r.mode], ['Sec-Fetch-Site', r.doc ? relation(originOf(r.doc), urls) : r.side ? 'cross-site' : r.from ? relation(r.from, urls) : 'none']);
   if (r.mode === 'navigate' && r.user) sent.push(['Sec-Fetch-User', '?1']);
 }
-const ACCEPT = { document: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', image: 'image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5', style: 'text/css,*/*;q=0.1' };
+const ACCEPT = { document: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', image: 'image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5', style: 'text/css,*/*;q=0.1', json: 'application/json,*/*;q=0.5', text: 'text/plain,*/*;q=0.5' };
 const acceptFor = (r) => ACCEPT[r.mode === 'navigate' ? 'document' : r.dest] ?? '*/*';
 /** A page brought safely does not bring scripts and frames over plain http (Mixed Content). */
 function mixed(r, url) {
@@ -157,7 +157,8 @@ function frameAllowed(a, s) {
 }
 const credentialsOf = (s, cors) => (cors === null ? 'include' : lower(cors) === 'use-credentials' ? 'include' : 'same-origin');
 
-if (!frame) hOn('bring', (id, kind, url, a, b, el, tag) => {
+if (!frame) hOn('importStops', (w) => S(w).worker === 'service');
+if (!frame) hOn('bring', (id, kind, url, a, b, el, tag, by) => {
   // (`or` = the encoding when neither the file nor its type say it.)
   const give = (ok, x, or = '') => {
     if (!ok) { hGot(id, false); return; }
@@ -212,6 +213,10 @@ if (!frame) hOn('bring', (id, kind, url, a, b, el, tag) => {
   if (kind === 'module') Object.assign(r, { module: true, wants: (s && url === docResolve(scriptSource(s) ?? '', r.doc) ? r.wants : '') || (outer === null && hExpectedHash(r.doc.view, url)) || '', mode: 'cors', dest: b === 1 ? 'json' : b === 5 ? 'style' : b === 2 ? 'text' : 'script', credentials: cors !== null && lower(cors) === 'use-credentials' ? 'include' : 'same-origin' });
   else Object.assign(r, { mode: cors === null ? 'no-cors' : 'cors', dest: 'script', credentials: credentialsOf(s, cors) });
   r.blocking = s !== null && isBlocking(s, docState(s));
+  // (Workers have no style sheets.)
+  if (b === 5 && outer !== null) { give(false); return; }
+  // A module that another one imports: that one asks for it, with the policy with which it came.
+  if (typeof by === 'string' && by !== '') { r.referrer = by; const p = X.modulePolicies?.get(by); if (p) r.referrerPolicy = p; }
   if (outer !== null) {
     const j = X.modulesOfWorkers?.get(a), d = S(S(a).api.document);
     if (b === 0) r.dest = outer === 'shared' ? 'sharedworker' : 'worker';
@@ -231,8 +236,9 @@ if (!frame) hOn('bring', (id, kind, url, a, b, el, tag) => {
     const type = x.error === undefined ? typeOf(x.headers)?.essence ?? '' : '';
     if (x.error === undefined && (x.status < 200 || x.status > 299)) x = { error: `status ${x.status}` };
     if (x.error === undefined && kind !== 'module' && nosniff(x.headers) && !SCRIPT_TYPES.has(type)) x = { error: `not a script (${type})` };
-    if (x.error === undefined && kind === 'module' && type === '') x = { error: 'a module without a type' };
+    if (x.error === undefined && kind === 'module' && type === '' && b !== 2) x = { error: 'a module without a type' };
     if (keep && x.error === undefined) keep(x);
+    if (kind === 'module' && x.error === undefined) { const p = headerPolicy(headerOf(x.headers, 'referrer-policy')) || r.referrerPolicy; if (p) (X.modulePolicies ??= new Map()).set(x.url, p); }
     give(x.error === undefined, x, kind !== 'module' && s ? hEncoding(lower((hAttr(s.id, 'charset') ?? '').trim())) ?? r.doc.charset : '');
   });
 });
@@ -486,6 +492,10 @@ function linkBlocks(s) {
 }
 /** Only the links in the head can begin to hold the page. */
 function expectChanged(s, d, byParser) { if (headOnly(d, s, byParser) && stillExpects(s, d)) (d.expects ??= new Set()).add(s); else lookAtExpected(d); }
+/** Does the `media` of a sheet fit this window? */
+const sheetFits = (s, d) => { const m = hAttr(s.id, 'media'); return m === null || asciiTrim(m) === '' || S(d.view).api.media(m); };
+/** The sheet of a `<link>` counts no more. */
+function sheetGone(s) { if (s.sheetText === undefined && !s.loaded && !s.sheet) return; s.sheetText = undefined; s.imports = undefined; s.loaded = false; s.sheet = null; hSheet(s.id, ''); }
 /** A `<link>` came into the page or changed: its sheet, or the file it asks for early. */
 function linkChanged(s, byParser = false) {
   if (!ALL || s.ns !== HTML || !connected(s) || !docState(s).view) return;
@@ -496,6 +506,7 @@ function linkChanged(s, byParser = false) {
   const sheet = rel.includes('stylesheet'), early = !sheet && (rel.includes('preload') || rel.includes('modulepreload')), later = !sheet && !early && rel.includes('prefetch');
   if (early) { preloadLink(s, d); return; }
   if (X.policed && rel.includes('icon') && href) { const u = docResolve(href, d); if (u !== null && policyStops(d, { dest: 'image' }, hUrlParse(u, null), u)) addTimer(() => dispatch(s, s.self, makeEvent(Event, 'error')), 0, false, []); return; }
+  if (!sheet || href === null || href === '' || (type !== null && type !== '' && lower(type.trim()) !== 'text/css')) sheetGone(s);
   if ((!sheet && !later) || href === null || href === '') return;
   if (sheet ? (type !== null && type !== '' && lower(type.trim()) !== 'text/css') || hAttr(s.id, 'disabled') !== null : false) return;
   const url = docResolve(href, d), cors = hAttr(s.id, 'crossorigin'), policy = lower(hAttr(s.id, 'referrerpolicy') ?? '');
@@ -504,7 +515,7 @@ function linkChanged(s, byParser = false) {
   if (url === null) { addTimer(() => tell(false), 0, false, []); return; }
   const letGo = sheet ? holdLoad(s) : () => {};
   // The scripts after a sheet written in the page wait for it: they may ask how things look.
-  const blocks = sheet && byParser && d.readyState === 'loading';
+  const blocks = sheet && byParser && d.readyState === 'loading' && sheetFits(s, d);
   if (blocks) hSheetWaits(d.id, true);
   if (sheet && (byParser || blocksRender(s)) && !rel.includes('alternate') && (hAttr(s.id, 'media') === null || asciiTrim(hAttr(s.id, 'media')) === '' || S(d.view).api.media(hAttr(s.id, 'media')))) blockRender(s, d, byParser, byParser);
   const go = () => { letGo(); unblockRender(s, d); if (blocks) hSheetWaits(d.id, false); };
@@ -514,13 +525,21 @@ function linkChanged(s, byParser = false) {
     referrerPolicy: REFERRER_POLICIES.has(policy) ? policy : '', headers: later ? [['Sec-Purpose', 'prefetch'], ...(as === 'document' ? [['Accept', ACCEPT.document]] : [])] : [],
   }, (x) => {
     let ok = x.error === undefined && (later || (x.status >= 200 && x.status <= 299));
-    if (ok && sheet) {
-      const m = typeOf(x.headers), same = originOfUrl(x.url) === originText(d);
-      ok = m?.essence === 'text/css' || (!nosniff(x.headers) && same && hQuirks(d.id) && m === null);
+    if (sheet) {
+      const text = ok ? sheetAsText(x, d, hAttr(s.id, 'charset')) : null;
+      ok = text !== null;
+      // (Until now the old one was there.)
+      sheetGone(s);
       if (ok) {
-        s.sheetText = sheetDecode(x.bytes, m?.params.get('charset'), hEncoding(lower((hAttr(s.id, 'charset') ?? '').trim())) ?? d.charset);
-        s.foreignSheet = !same && cors === null;
-        hSheet(s.id, s.sheetText);
+        s.sheetText = text;
+        s.sheetBase = x.url;
+        s.foreignSheet = originOfUrl(x.url) !== originText(d) && cors === null;
+        if (ALL && IMPORTS.test(text)) {
+          const stop = bringImports(s, text, x.url, (all) => { s.linkStop = undefined; hSheet(s.id, wholeSheet(text, x.url, s.imports)); tell(all); go(); });
+          if (s.linkStop !== undefined) s.linkStop = () => { stop(); go(); };
+          return;
+        }
+        hSheet(s.id, text);
       }
     }
     tell(ok);

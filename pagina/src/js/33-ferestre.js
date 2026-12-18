@@ -86,7 +86,8 @@ function showPopover(s, loud, source) {
       s.popList = into;
     }
     const before = d.active ?? null;
-    s.pop = { mode: type, under, focus: null };
+    s.openedAt = ++opened_;
+    s.pop = { mode: type, under, focus: null, source: source ?? null };
     topLayer(s, true);
     if (type !== 'manual' && docState(s).view) s.unwatch = S(docState(s).view).api.watchElement(s, false, () => hidePopover(s, true, true), () => !!s.pop);
     tellOpen(s);
@@ -175,10 +176,10 @@ function pressedPopover(s) {
   return all[Math.max(all.indexOf(around), all.indexOf(of))] ?? null;
 }
 /** A press and a release outside close what closes by itself ("light dismiss"). `s` = the element pressed (state). */
-function lightDismiss(type, s) {
+function lightDismiss(type, s, p) {
   const d = docState(s);
   if (type === 'down') {
-    d.pressedDialog = pressedDialog(s);
+    d.pressedDialog = pressedDialog(s, p);
     if (openPopovers(d, 'auto').length + openPopovers(d, 'hint').length > 0) d.pressedPopover = pressedPopover(s); else d.pressedPopover = undefined;
     return;
   }
@@ -189,13 +190,20 @@ function lightDismiss(type, s) {
   }
   const top = openDialogs(d).at(-1), was = d.pressedDialog;
   d.pressedDialog = undefined;
-  if (top && was !== undefined && closedBy(top) === 'any' && was !== top && pressedDialog(s) !== top) requestClose(top, undefined, null);
+  if (top && was !== undefined && closedBy(top) === 'any' && was !== top && pressedDialog(s, p) !== top) requestClose(top, undefined, null);
 }
 
 // ---- dialogs
 
+/** Counts what opens: the Esc key closes the last one. */
+let opened_ = 0;
 const openDialogs = (d) => (d.dialogs ??= []).filter((x) => hAttr(x.id, 'open') !== null && connected(x));
-function pressedDialog(s) { for (let x = s; x; x = shownParent(x)) if (x.local === 'dialog' && x.ns === HTML && hAttr(x.id, 'open') !== null) return x; return null; }
+/** The dialog that a press at `p` on `s` is in; around a modal one, on its `::backdrop`, is outside of it. */
+function pressedDialog(s, p) {
+  if (s.modal) { const r = hRects(s.id); if (r.length > 0 && (p.x < r[0] || p.y < r[1] || p.x >= r[0] + r[2] || p.y >= r[1] + r[3])) return null; }
+  for (let x = s; x; x = shownParent(x)) if (x.local === 'dialog' && x.ns === HTML && hAttr(x.id, 'open') !== null) return x;
+  return null;
+}
 /** The computed `closedby`: "any", "closerequest" or "none". */
 const closedBy = (s) => { const v = lower(hAttr(s.id, 'closedby') ?? ''); return ['any', 'closerequest', 'none'].includes(v) ? v : s.modal ? 'closerequest' : 'none'; };
 function openDialog(s, modal, source) {
@@ -215,6 +223,7 @@ function openDialog(s, modal, source) {
   s.byMethod = false;
   X.openUsed = true;
   (docState(s).dialogs ??= []).push(s);
+  s.openedAt = ++opened_;
   if (modal) { s.modal = true; topLayer(s, true); tellOpen(s); if (docState(s).view) s.unwatch = S(docState(s).view).api.watchElement(s, true, () => closeDialog(s, undefined, null), () => s.modal && closedBy(s) !== 'none'); }
   s.focusBefore = d.active ?? null;
   const auto = popoverAncestor(s, openPopovers(d, 'auto'), source), hint = popoverAncestor(s, openPopovers(d, 'hint'), source);
@@ -238,6 +247,8 @@ function closeDialog(s, result, source) {
   if (back && connected(back)) { if (modal || inside) focusElement(back, d); } else if (inside) focusElement(null, d);
   addTimer(() => dispatch(s, s.self, makeEvent(Event, 'close')), 0, false, []);
 }
+/** A dialog that is open because of its attribute: it may close by itself too (`closedby`). */
+function dialogArrived(s) { if (s.ns !== HTML || hAttr(s.id, 'open') === null || !connected(s)) return; const l = (docState(s).dialogs ??= []); if (l.includes(s)) return; X.openUsed = true; s.openedAt = ++opened_; l.push(s); }
 /** It is not open any more, however that came. */
 function dialogGone(s) {
   const l = docState(s).dialogs, i = l ? l.indexOf(s) : -1;
@@ -253,9 +264,10 @@ function requestClose(s, result, source) {
 /** The Esc key closes what was opened last; false = there is nothing to close. */
 function closeTop(d) {
   if (d.view && S(d.view).closers && S(d.view).api.closeByKey()) return true;
-  const all = d.topLayer ?? [], dialogs = openDialogs(d).filter((x) => closedBy(x) !== 'none');
-  const top = [...all].reverse().find((x) => (x.pop ? x.pop.mode !== 'manual' : dialogs.includes(x))) ?? dialogs.at(-1);
-  if (!top) return false;
+  let top = null;
+  for (const x of [...(d.topLayer ?? []).filter((x) => x.pop && x.pop.mode !== 'manual'), ...openDialogs(d)]) if (top === null || (x.openedAt ?? 0) >= (top.openedAt ?? 0)) top = x;
+  // (A dialog that does not close so does not let those under it close either.)
+  if (!top || (!top.pop && closedBy(top) === 'none')) return false;
   if (top.pop) hidePopover(top, true, true); else requestClose(top, undefined, null);
   return true;
 }
@@ -383,7 +395,7 @@ function windowAttribute(el, local, old, value) {
     }
   } else if (local === 'popovertarget' || local === 'commandfor') el.refs?.delete(local);
   else if (local === 'inert') X.inertUsed = true;
-  else if (local === 'open' && value === null && !el.byMethod && el.local === 'dialog') dialogGone(el);
+  else if (local === 'open' && !el.byMethod && el.local === 'dialog') { if (value === null) dialogGone(el); else dialogArrived(el); }
 }
 /** The attribute is gone: the popover closes, its events included. */
 function forcedHide(s) {

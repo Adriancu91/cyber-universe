@@ -177,6 +177,9 @@ pub(crate) struct Loader {
     stamps: u32,
     scripts: Vec<Script>,
     known: BTreeMap<Key, Known>,
+    /// The addresses of the modules that are here, by their number in the engine; who has asked for those that come.
+    places: BTreeMap<usize, String>,
+    importers: BTreeMap<Key, String>,
     graphs: Vec<Graph>,
     readings: Vec<Reading>,
     streams: Vec<Stream>,
@@ -301,6 +304,7 @@ impl<P: Pagina + 'static> Page<P> {
                                     let line = self.page().script_line(el);
                                     self.engine().module_line(at, line);
                                 }
+                                self.loader.places.insert(at, url.clone());
                                 self.start_graph(Owner::Script(id), window, None, Some(at), String::new());
                             }
                             Err(e) => {
@@ -366,6 +370,15 @@ impl<P: Pagina + 'static> Page<P> {
                             self.import_done(id, false);
                             continue;
                         }
+                        // A service worker has only what it has imported at its beginning.
+                        if self.loader.worker_globals.contains(&window) && self.hook("importStops", &[V::JsObject(window)]) == V::Bool(true) {
+                            self.import_done(id, false);
+                            continue;
+                        }
+                        let by = self.engine().import_referrer(id).to_string();
+                        if by.starts_with("http") && !self.loader.known.contains_key(&(window, url.clone(), kind)) {
+                            self.loader.importers.insert((window, url.clone(), kind), by);
+                        }
                         let hash = self.engine().host_mut().expected(window, &url).into();
                         self.want_graph(Owner::Import(id), window, (window, url, kind), hash);
                     }
@@ -427,6 +440,7 @@ impl<P: Pagina + 'static> Page<P> {
             l.worker_globals.remove(&w);
             l.scripts.retain(|s| s.doc != doc && s.window != w);
             l.known.retain(|k, _| k.0 != w);
+            l.importers.retain(|k, _| k.0 != w);
             l.graphs.retain(|g| g.window != w);
             let gone: Vec<u32> = l.asked.iter().filter(|(_, what)| matches!(what, What::Module(k) if k.0 == w) || matches!(what, What::Frame(_, p) if *p == doc)).map(|(id, _)| *id).collect();
             for id in gone {
@@ -456,8 +470,9 @@ impl<P: Pagina + 'static> Page<P> {
             // The rules of requests are the prelude's: it asks the page engine, follows redirects, and gives the file back.
             let Some((kind, a, b, el)) = self.bring_args(&what) else { return };
             let tag = if let What::Module(key) = &what { self.tag_of(key) } else { 0 };
+            let by = if let What::Module(key) = &what { self.loader.importers.remove(key) } else { None };
             self.loader.asked.insert(id, what);
-            self.hook("bring", &[V::Number(id as f64), V::String(kind.into()), V::String(url), a, b, el, V::Number(tag as f64)]);
+            self.hook("bring", &[V::Number(id as f64), V::String(kind.into()), V::String(url), a, b, el, V::Number(tag as f64), by.map_or(V::Null, V::String)]);
             return;
         }
         if self.page_mut().load_later(id, &url) {
@@ -539,7 +554,11 @@ impl<P: Pagina + 'static> Page<P> {
                 // The module is known by the address it was asked for; what it imports goes by the one it came from.
                 let tag = self.tag_of(&key);
                 self.engine().set_script_tag(tag);
-                let at = good.and_then(|r| self.engine().module_add(key.0, &key.1, &r.url, key.2, &without_bom(r.body), true).ok());
+                let at = good.and_then(|r| {
+                    let at = self.engine().module_add(key.0, &key.1, &r.url, key.2, &without_bom(r.body), true).ok()?;
+                    self.loader.places.insert(at, if r.url.is_empty() { key.1.clone() } else { r.url });
+                    Some(at)
+                });
                 self.engine().set_script_tag(0);
                 match at {
                     Some(at) => {
@@ -665,6 +684,9 @@ impl<P: Pagina + 'static> Page<P> {
                     None => {
                         self.loader.known.insert(key.clone(), Known::Coming);
                         g.missing.insert(key.clone());
+                        if let Some(by) = self.loader.places.get(&m) {
+                            self.loader.importers.insert(key.clone(), by.clone());
+                        }
                         asks.push(key);
                     }
                 }
@@ -706,7 +728,10 @@ impl<P: Pagina + 'static> Page<P> {
     /// Brings all that a module worker imports, then runs it.
     pub(crate) fn start_worker_graph(&mut self, global: u32, url: &str, text: &str) {
         match self.engine().module_add(global, url, "", 0, text, false) {
-            Ok(at) => self.start_graph(Owner::Worker(global), global, None, Some(at), String::new()),
+            Ok(at) => {
+                self.loader.places.insert(at, url.into());
+                self.start_graph(Owner::Worker(global), global, None, Some(at), String::new());
+            }
             Err(_) => self.worker_goes(global, None),
         }
     }
@@ -904,6 +929,8 @@ impl<P: Pagina + 'static> Page<P> {
             Stage::Defer => {
                 match self.loader.scripts.iter().find(|s| s.doc == doc && s.how == How::Defer).map(|s| (s.id, matches!(s.body, Body::Coming))) {
                     Some((_, true)) => return false,
+                    // (They may ask how things look.)
+                    Some(_) if self.loader.sheets.get(&doc).is_some_and(|n| *n > 0) => return false,
                     Some((s, false)) => self.run_waiting(s, false),
                     None => {
                         self.stage(doc, Stage::Wait);

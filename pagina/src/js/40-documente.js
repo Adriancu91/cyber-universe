@@ -676,7 +676,7 @@ function prepareScript(s, parser, stream) {
     try { addImportMap(text, url, doc.view); } catch (x) { reportException(x, doc.view); }
     return false;
   } else if (!module) return 'now';
-  const how = async || s.forceAsync ? 'async' : !parser ? 'order' : module || hAttr(s.id, 'defer') !== null ? 'defer' : 'block';
+  const how = async || s.forceAsync || (s.ns === SVG && !parser) ? 'async' : !parser ? 'order' : module || hAttr(s.id, 'defer') !== null ? 'defer' : 'block';
   X.scripts.add(s);
   // (What the attribute says later does not count.)
   if (src !== null) s.wanted = hAttr(s.id, 'integrity') ?? '';

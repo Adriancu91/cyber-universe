@@ -47,7 +47,9 @@ const oldMouse = { over: new Map() };
 const clicked = { count: 0, time: 0, target: null }, held = { ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };
 const alive = (t) => (t !== null && connected(S(t)) ? t : null);
 /** Something always gets the event: the element under the pointer, or the root. */
-const inputTarget = (t) => { let n = t ?? document.documentElement ?? document; n = inertFrame(docState(S(n)))?.self ?? n; while (S(n).k === ELEMENT && maybeInert(S(n)) && hParent(S(n).id) !== null) n = eventParentNode(n); inputView = windowOf(S(n)) ?? win; return n; };
+const inputTarget = (t, keys = false) => { let n = t ?? document.documentElement ?? document; n = inertFrame(docState(S(n)))?.self ?? n; while (S(n).k === ELEMENT && maybeInert(S(n)) && hParent(S(n).id) !== null) n = eventParentNode(n); if (!keys) n = overPage(n); inputView = windowOf(S(n)) ?? win; return n; };
+/** While a modal dialog is open the page behind it gets nothing: a press there is one on what lies around the dialog (`::backdrop`), which is its own. */
+const overPage = (n) => { const s = S(n), m = X.openUsed && (s.k !== ELEMENT || maybeInert(s)) ? docState(s).topLayer?.findLast((x) => x.modal) : undefined; return m && connected(m) && !includesShadow(m, s) && hPseudoStyle(m.id, '::backdrop', 'display') !== 'none' ? m.self : n; };
 let inputView = win;
 /** Events are made in the realm of the window that gets them. */
 const inputEvent = (C, type, init) => (inputView === win ? makeEvent(C, type, init) : S(inputView).api.event(C.name, type, init));
@@ -169,7 +171,7 @@ function inputMouse(type, node, x, y, button) {
     p.buttons |= bit;
     if (target) {
       p.doc = docState(S(target));
-      if (first) lightDismiss('down', S(target));
+      if (first) lightDismiss('down', S(target), p);
       // Another button while one is down is not another press of the pointer.
       if (first) p.quiet = !sendPointer(p, 'pointerdown', target, { button }); else sendPointer(p, 'pointermove', target, { button });
     }
@@ -188,7 +190,7 @@ function inputMouse(type, node, x, y, button) {
   if (last) hFull('pressed');
   if (button === 0) pickText('up');
   if (target) {
-    if (last) lightDismiss('up', S(target));
+    if (last) lightDismiss('up', S(target), p);
     sendPointer(p, last ? 'pointerup' : 'pointermove', target, { button });
   }
   const t = oldTarget(path, hit), kept = p.held;
@@ -229,7 +231,10 @@ function focusFrom(target) {
     if (s.k === ELEMENT && canFocus(s)) { focusElement(s); return; }
     if (s.k === ELEMENT && s.local === 'label' && s.ns === HTML) return;
   }
-  focusElement(null, docState(S(target)), true);
+  const d = docState(S(target));
+  focusElement(null, d, true);
+  // Tab goes on from where the press was.
+  if (d.active == null && S(target).k === ELEMENT && target !== d.self.body && target !== d.self.documentElement) d.lastAt = S(target);
 }
 
 /** Can a listener on the event's way stop it? (Touch Events, "cancelability": only non-passive ones count.) */
@@ -259,7 +264,7 @@ function inputTouch(type, node, x, y, id) {
     t.over = true;
     const to = settleCapture(p, alive(p.held ?? hit));
     p.buttons = 0;
-    if (to) { if (name === 'up' && !t.moved) lightDismiss('up', S(to)); sendPointer(p, `pointer${name}`, to, { button, cancelable: name === 'up' }); }
+    if (to) { if (name === 'up' && !t.moved) lightDismiss('up', S(to), p); sendPointer(p, `pointer${name}`, to, { button, cancelable: name === 'up' }); }
     p.hold = null;
     settleCapture(p, null);
     X.pointers.delete(p.id);
@@ -268,7 +273,7 @@ function inputTouch(type, node, x, y, id) {
   if (type === 'start') {
     p.buttons = 1;
     const to = settleCapture(p, hit);
-    if (to) { p.doc = docState(S(to)); p.hold = to; lightDismiss('down', S(to)); p.quiet = !sendPointer(p, 'pointerdown', to, { button: 0 }); }
+    if (to) { p.doc = docState(S(to)); p.hold = to; lightDismiss('down', S(to), p); p.quiet = !sendPointer(p, 'pointerdown', to, { button: 0 }); }
   } else if (type === 'move') { if (!t.over) { const to = settleCapture(p, alive(hit)); if (to) sendPointer(p, 'pointermove', to, {}); } } else finish(type === 'end' ? 'up' : 'cancel', 0);
   const changed = one(id, t);
   if (gone) touches.delete(id);
@@ -318,7 +323,7 @@ function inputKey(type, key, code) {
   if (type === 'down' && key !== 'Escape') userPressed((X.focused && X.focused.view) || win);
   if (MODIFIER_KEYS[key]) held[MODIFIER_KEYS[key]] = type === 'down';
   const d = X.focused && X.focused.view ? X.focused : S(document), doc = d.self;
-  const target = () => inputTarget(d.active?.self ?? doc.body ?? doc.documentElement ?? doc);
+  const target = () => inputTarget(d.active?.self ?? doc.body ?? doc.documentElement ?? doc, true);
   const fire = (name, extra = {}) => { const t = target(), n = keyCodeOf(key); return dispatch(S(t), t, inputEvent(KeyboardEvent, name, { bubbles: true, cancelable: true, composed: true, view: inputView, key, code, keyCode: n, which: n, ...held, ...extra })); };
   if (type === 'up') {
     const t = target(), go = fire('keyup');
@@ -395,29 +400,36 @@ function commitChange(s) {
   if (from !== s.self.value) dispatch(s, s.self, inputEvent(Event, 'change', { bubbles: true }));
 }
 /** "Sequential focus navigation": what Tab goes through in one scope (a document, a shadow tree, what a slot shows). */
-function focusOrder(ids, at) {
+function focusOrder(ids, at, top = null) {
   const items = [];
   const look = (id) => {
     if (hKind(id) !== ELEMENT) return;
     if (hAttr(id, 'inert') !== null || hidden(S(wrap(id)))) return;
-    const s = S(wrap(id)), t = parseInt(hAttr(id, 'tabindex'), 10), shadow = s.shadow ? S(s.shadow) : null;
+    const s = S(wrap(id));
+    // An open popover comes right after what has opened it, wherever it is written.
+    const by = s.pop?.source ? S(s.pop.source) : null;
+    if (by !== null && s !== top && !maybeInert(by) && connected(by) && docState(by) === docState(s) && !includesShadow(s, by)) return;
+    const opened = X.openUsed ? openedBy(s) : null, below = opened ? () => focusOrder([opened.id], at, opened) : null;
+    const t = parseInt(hAttr(id, 'tabindex'), 10), shadow = s.shadow ? S(s.shadow) : null;
     // Where the focus is now always counts, as the place to go on from.
     if (t < 0 && at) { if (at === s) items.push([Infinity, [s], null]); else if (shadow && includesShadow(shadow, at)) { items.push([Infinity, [at], null]); return; } }
     const slot = s.local === 'slot' && s.ns === HTML && X.shadowsUsed && rootState(s).host;
-    if (shadow) { if (!(t < 0)) items.push([t > 0 ? t : Infinity, (Number.isNaN(t) && !focusable(s)) || shadow.delegatesFocus ? [] : [s], () => focusOrder(hChildren(shadow.id), at)]); return; }
+    if (shadow) { if (!(t < 0)) items.push([t > 0 ? t : Infinity, (Number.isNaN(t) && !focusable(s)) || shadow.delegatesFocus ? [] : [s], () => [...(below?.() ?? []), ...focusOrder(hChildren(shadow.id), at)]]); return; }
     if (slot) {
       const shown = slotNodes(s).map((n) => S(n).id);
       if (!(t < 0)) items.push([t > 0 ? t : Infinity, [], () => focusOrder(shown.length ? shown : hChildren(id), at)]);
       return;
     }
     if (s !== at && s.local === 'input' && s.ns === HTML && inputType(s) === 'radio' && !isDisabled(s) && !radioStop(s)) return;
-    if (t >= 0 || (Number.isNaN(t) && focusable(s))) items.push([t > 0 ? t : Infinity, [s], null]);
+    if (t >= 0 ? !isDisabled(s) : Number.isNaN(t) && canFocus(s)) items.push([t > 0 ? t : Infinity, [s], below]);
     for (const c of hChildren(id)) look(c);
   };
   ids.forEach(look);
   items.sort((a, b) => (a[0] === b[0] ? 0 : a[0] - b[0]));
   return items.flatMap(([, own, inside]) => (inside ? own.concat(inside()) : own));
 }
+/** The open popover that `s` has opened. */
+const openedBy = (s) => docState(s).topLayer?.find((x) => x.pop?.source === s.self && !includesShadow(x, s)) ?? null;
 /** Closed popovers and dialogs are not shown. */
 const hidden = (s) => s.ns === HTML && ((popoverType(s) !== null && !s.pop && !(s.local === 'dialog' && hAttr(s.id, 'open') !== null)) || (s.local === 'dialog' && hAttr(s.id, 'open') === null && !s.pop));
 function moveFocus(step) {

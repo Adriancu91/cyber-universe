@@ -2,8 +2,8 @@
 
 - **De unde vine:** îl scrie agentul **Navigator** în hub (`Adriancu91/Cyber-hub`, dosarul `navigator/js/`), de la zero,
   după standardul ECMA-262. Sesiunea OS îl copiază aici la fiecare PREDARE, **neschimbat** (afară de acest README).
-  Copia de acum: hub `0740a9141` (a douăzeci și una predare; motorul: o funcție ajutătoare în plus), unită în P6-535 (18 dec 2026);
-  înainte: `3051f16f6` (a douăzecea), P6-533; `1d7480820` (a nouăsprezecea), P6-530; `b32e7415a` (a optsprezecea), P6-529; `c00feb815` (a șaptesprezecea), P6-527; `a162568b9` (a cincisprezecea), P6-515; `ebab16237` (a paisprezecea), P6-511; `b312797f3` (a treisprezecea), P6-508; `53490b2c4` (a unsprezecea), P6-503; `1da6f8b0b` (a zecea), P6-502; `293b2b52c` (a noua), P6-493; `6019439d4` (a opta), P6-490; `971b3e0b` (a șaptea), P6-489; `f213ab94` (a șasea), P6-487; `6d532877` (a cincea), P6-483; `271017eb` (a patra), P6-479; `08268f4e` (a treia, J5), P6-467; `b1fbd7ee` (a doua, J4), P6-466.
+  Copia de acum: hub `98f147f15` (a douăzeci și doua predare), unită în P6-539 (18 dec 2026);
+  înainte: `0740a9141` (a douăzeci și una), P6-535; `3051f16f6` (a douăzecea), P6-533; `1d7480820` (a nouăsprezecea), P6-530; `b32e7415a` (a optsprezecea), P6-529; `c00feb815` (a șaptesprezecea), P6-527; `a162568b9` (a cincisprezecea), P6-515; `ebab16237` (a paisprezecea), P6-511; `b312797f3` (a treisprezecea), P6-508; `53490b2c4` (a unsprezecea), P6-503; `1da6f8b0b` (a zecea), P6-502; `293b2b52c` (a noua), P6-493; `6019439d4` (a opta), P6-490; `971b3e0b` (a șaptea), P6-489; `f213ab94` (a șasea), P6-487; `6d532877` (a cincea), P6-483; `271017eb` (a patra), P6-479; `08268f4e` (a treia, J5), P6-467; `b1fbd7ee` (a doua, J4), P6-466.
   Nu se modifică aici: o reparație se cere agentului Navigator (în hub, la C-199), ca predarea următoare să o aducă.
 - **Ce face:** parserul (scripturi și module), compilatorul la cod intermediar și mașina cu cadre explicite (buget de
   pași, limită de adâncime, limită de memorie: un script stricat nu poate opri gazda), obiectele de bază ale limbajului
