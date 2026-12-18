@@ -1111,7 +1111,8 @@ pub fn board_refusal_hint(command: &str) -> Option<String> {
     // P6-519 step 5: `--faza-bucati` = the very last word, right after `--ferestre-pachet`.
     const FBU: &str = "`--faza-bucati` sta doar la sfarsitul randului, imediat dupa `--ferestre-pachet`, si cere `--pasi-513 N --punct-513 M --rata-kronos --start-pachet` in rand, fara `--ecran-ab`";
     let fbu = wlast > start && words[wlast - 1] == "--faza-bucati";
-    if words[start..].contains(&"--faza-bucati") && (!fbu || eab || !["--ferestre-pachet", "--start-pachet", "--rata-kronos", "--punct-513"].iter().all(|w| words.contains(w))) {
+    let patch_words = words[start..].iter().filter(|w| **w == "--faza-bucati").count();
+    if patch_words > 0 && (!fbu || eab || patch_words > 1 || !["--ferestre-pachet", "--start-pachet", "--rata-kronos", "--punct-513"].iter().all(|w| words.contains(w))) {
         return Some(String::from(FBU));
     }
     let wlast = if fbu { wlast - 1 } else { wlast };
