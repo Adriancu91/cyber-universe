@@ -7,7 +7,7 @@ const BOX_SIDES = ['top', 'right', 'bottom', 'left'], FLOWS = ['block-start', 'b
 const LINE_STYLES = 'none hidden dotted dashed solid double groove ridge inset outset';
 
 /**
- * What a longhand takes: words and types. `len` a length, `pct` a percentage, `num`, `int`, `time`, `angle`, `color`,
+ * What a longhand takes: words and types. `=color` is the word itself; `len` a length, `pct` a percentage, `num`, `int`, `time`, `angle`, `color`,
  * `url`, `image`, `string`, `ident` (any name), `fn` (any function), `any` (whatever is well formed); `+` = not negative,
  * `{1,2}` = how many, `#` = a list with commas.
  */
@@ -100,7 +100,7 @@ function defineGrammar() {
   says('user-select', 'auto text none contain all');
   says('pointer-events', 'auto none visiblepainted visiblefill visiblestroke visible painted fill stroke all bounding-box');
   says('object-fit', 'fill contain cover none scale-down');
-  says('mix-blend-mode', 'normal multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion hue saturation color luminosity plus-darker plus-lighter');
+  says('mix-blend-mode', 'normal multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion hue saturation =color luminosity plus-darker plus-lighter');
   says('isolation', 'auto isolate');
   says('scroll-behavior', 'auto smooth instant');
   says('backface-visibility', 'visible hidden');
@@ -110,13 +110,13 @@ function defineGrammar() {
   says('break-inside', 'auto avoid avoid-page avoid-column avoid-region');
   says('background-image', 'none url image #');
   says('background-attachment', 'scroll fixed local #');
-  says('background-clip', 'border-box padding-box content-box text border-area #');
+  says('background-clip', 'border-box padding-box content-box text border-area {1,2} #');
   says('background-origin', 'border-box padding-box content-box #');
   says('background-size', 'cover contain auto len+ pct+ {1,2} #');
   says('background-position-x', 'left center right x-start x-end len pct {1,2} #');
   says('background-position-y', 'top center bottom y-start y-end len pct {1,2} #');
   says('background-repeat', 'repeat-x repeat-y repeat space round no-repeat {1,2} #');
-  says('background-blend-mode', 'normal multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion hue saturation color luminosity #');
+  says('background-blend-mode', 'normal multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion hue saturation =color luminosity #');
   says('text-decoration-inset', 'auto len {1,2}');
   says('transition-duration animation-duration', 'auto time+ #');
   says('transition-delay animation-delay', 'time #');
@@ -133,22 +133,132 @@ function defineGrammar() {
   says('filter backdrop-filter', 'none url fn {1,99}');
   says('image-rendering', 'auto smooth high-quality pixelated crisp-edges optimizespeed optimizequality -webkit-optimize-contrast');
   says('appearance', 'none auto base base-select searchfield textarea checkbox radio menulist listbox meter progress-bar button textfield menulist-button');
+  says('align-content', 'normal first last baseline space-between space-around space-evenly stretch center start end flex-start flex-end safe unsafe {1,2}');
+  says('justify-content', 'normal first last baseline space-between space-around space-evenly stretch center start end flex-start flex-end safe unsafe left right {1,2}');
+  says('align-items', 'normal stretch first last baseline center start end self-start self-end flex-start flex-end anchor-center safe unsafe {1,2}');
+  says('align-self', 'auto normal stretch first last baseline center start end self-start self-end flex-start flex-end anchor-center safe unsafe {1,2}');
+  says('justify-items', 'normal stretch first last baseline center start end self-start self-end flex-start flex-end anchor-center safe unsafe left right legacy {1,2}');
+  says('justify-self', 'auto normal stretch first last baseline center start end self-start self-end flex-start flex-end anchor-center safe unsafe left right {1,2}');
+  says('alignment-baseline', 'auto baseline alphabetic ideographic middle central mathematical hanging text-bottom text-top top center bottom text-before-edge text-after-edge before-edge after-edge');
+  says('anchor-name', 'none ident #');
+  says('anchor-scope', 'none all ident #');
+  says('timeline-scope', 'none all ident #');
+  says('animation-range-start animation-range-end', 'normal len pct ident {1,2} #');
+  says('animation-timeline', 'auto none ident fn #');
+  says('baseline-shift', 'baseline sub super top center bottom len pct');
+  says('baseline-source', 'auto first last');
+  says('border-image-outset', 'len+ num+ {1,4}');
+  says('border-image-slice', 'num+ pct+ fill {1,5}');
+  says('border-image-width', 'auto len+ pct+ num+ {1,4}');
+  says('border-image-repeat', 'stretch repeat round space {1,2}');
+  says('border-spacing', 'len+ {1,2}');
+  says('box-decoration-break -webkit-box-decoration-break', 'slice clone');
+  says('buffered-rendering', 'auto dynamic static');
+  says('clip', 'auto fn');
+  says('clip-path', 'none url fn border-box padding-box content-box margin-box fill-box stroke-box view-box {1,2}');
+  says('clip-rule fill-rule', 'nonzero evenodd');
+  says('color-interpolation color-interpolation-filters', 'auto srgb linearrgb');
+  says('color-rendering', 'auto optimizespeed optimizequality');
+  says('contain', 'none strict content size inline-size block-size layout style paint {1,6}');
+  says('contain-intrinsic-width contain-intrinsic-height contain-intrinsic-block-size contain-intrinsic-inline-size', 'auto none len+ from-element {1,3}');
+  says('container-name', 'none ident {1,99}');
+  says('container-type', 'normal size inline-size scroll-state anchored {1,3}');
+  says('counter-increment counter-reset counter-set', 'none ident int fn {1,99}');
+  says('cx cy x y', 'len pct');
+  says('r', 'len+ pct+');
+  says('rx ry', 'auto len+ pct+');
+  says('d', 'none fn');
+  says('dominant-baseline', 'auto text-bottom alphabetic ideographic middle central mathematical hanging text-top use-script no-change reset-size text-after-edge text-before-edge');
+  says('field-sizing', 'fixed content');
+  says('fill stroke', 'none context-fill context-stroke color url {1,2}');
+  says('font-language-override', 'normal string');
+  says('font-palette', 'normal light dark ident fn');
+  says('font-synthesis-weight font-synthesis-style font-synthesis-small-caps', 'auto none oblique-only');
+  says('forced-color-adjust', 'auto none preserve-parent-color');
+  says('grid-auto-columns grid-auto-rows', 'auto min-content max-content len+ pct+ fr+ fn {1,99}');
+  says('grid-auto-flow', 'normal row column dense {1,2}');
+  says('grid-row-start grid-row-end grid-column-start grid-column-end', 'auto span int ident {1,3}');
+  says('grid-template-areas', 'none string {1,999}');
+  says('hanging-punctuation', 'none first force-end allow-end last {1,3}');
+  says('hyphenate-character', 'auto string');
+  says('hyphenate-limit-chars', 'auto int {1,3}');
+  says('image-orientation', 'none from-image angle flip {1,2}');
+  says('interactivity', 'auto inert');
+  says('interpolate-size', 'numeric-only allow-keywords');
+  says('line-clamp -webkit-line-clamp', 'none int+');
+  says('list-style-type', 'none ident string fn');
+  says('marker-start marker-mid marker-end', 'none url');
+  says('mask-clip', 'border-box padding-box content-box margin-box fill-box stroke-box view-box no-clip border padding content text #');
+  says('mask-origin', 'border-box padding-box content-box margin-box fill-box stroke-box view-box #');
+  says('mask-composite', 'add subtract intersect exclude source-over source-in source-out source-atop xor clear copy destination-over destination-in destination-out destination-atop #');
+  says('mask-image', 'none url image #');
+  says('mask-mode', 'alpha luminance match-source #');
+  says('mask-repeat', 'repeat-x repeat-y repeat space round no-repeat {1,2} #');
+  says('mask-size', 'cover contain auto len+ pct+ {1,2} #');
+  says('mask-type', 'luminance alpha');
+  says('math-depth', 'auto-add fn int');
+  says('math-shift math-style', 'normal compact');
+  says('object-view-box', 'none fn');
+  says('offset-distance', 'len pct');
+  says('offset-path', 'none url fn border-box padding-box content-box margin-box fill-box stroke-box view-box {1,2}');
+  says('offset-rotate', 'auto reverse angle {1,2}');
+  says('outline-offset', 'len');
+  says('overflow-anchor', 'auto none');
+  says('overflow-clip-margin', 'border-box padding-box content-box len+ {1,2}');
+  says('overlay', 'none auto');
+  says('page', 'auto ident');
+  says('paint-order', 'normal fill stroke markers {1,3}');
+  says('position-visibility', 'always anchors-valid anchors-visible no-overflow {1,3}');
+  says('print-color-adjust', 'economy exact');
+  says('quotes', 'auto none match-parent string {1,99}');
+  says('reading-order', 'int');
+  says('rotate', 'none angle x y z num {1,4}');
+  says('scale', 'none num pct {1,3}');
+  says('translate', 'none len pct {1,3}');
+  says('ruby-align', 'start center space-between space-around');
+  says('ruby-position', 'alternate over under inter-character {1,2}');
+  says('scroll-snap-align', 'none start end center {1,2}');
+  says('scroll-snap-stop', 'normal always');
+  says('scroll-snap-type', 'none x y block inline both mandatory proximity {1,2}');
+  says('scrollbar-gutter', 'auto stable both-edges {1,2}');
+  says('scrollbar-width', 'auto thin none');
+  says('shape-margin', 'len+ pct+');
+  says('shape-outside', 'none url image fn border-box padding-box content-box margin-box fill-box stroke-box view-box {1,2}');
+  says('shape-rendering', 'auto optimizespeed crispedges geometricprecision');
+  says('speak', 'auto never always normal none');
+  says('stroke-dashoffset', 'len pct num');
+  says('stroke-linecap', 'butt round square');
+  says('stroke-linejoin', 'miter miter-clip round bevel arcs fallback {1,2}');
+  says('stroke-miterlimit', 'num+');
+  says('stroke-width', 'len+ pct+ num+');
+  says('text-anchor', 'start middle end');
+  says('text-autospace', 'normal auto no-autospace ideograph-alpha ideograph-numeric punctuation insert replace {1,4}');
+  says('text-box-trim', 'none trim-start trim-end trim-both');
+  says('text-combine-upright', 'none all digits int+ {1,2}');
+  says('text-decoration-skip-ink', 'auto none all');
+  says('text-emphasis-position', 'auto over under right left {1,2}');
+  says('text-emphasis-style', 'none filled open dot circle double-circle triangle sesame string {1,2}');
+  says('text-justify', 'auto none inter-word inter-character distribute inter-ideograph');
+  says('text-rendering', 'auto optimizespeed optimizelegibility geometricprecision');
+  says('text-size-adjust', 'none auto pct+');
+  says('text-spacing-trim', 'normal auto space-all space-first trim-start trim-both trim-all');
+  says('text-underline-offset', 'auto len pct');
+  says('text-underline-position', 'auto from-font under left right {1,2}');
+  says('touch-action', 'auto none pan-x pan-y pan-left pan-right pan-up pan-down pinch-zoom double-tap-zoom manipulation {1,4}');
+  says('transform-box', 'content-box border-box fill-box stroke-box view-box');
+  says('vector-effect', 'none non-scaling-stroke non-scaling-size non-rotation fixed-position viewport screen {1,4}');
+  says('zoom', 'normal reset document auto num+ pct+');
+  says('column-height', 'auto len+');
+  says('stroke-dasharray', 'none len+ pct+ num+ {1,99} #');
+  says('will-change', 'auto ident #');
+  says('column-wrap', 'auto nowrap wrap');
   // Those whose values are only looked at as a whole.
-  says('align-content align-items align-self justify-content justify-items justify-self align-tracks justify-tracks alignment-baseline anchor-name anchor-scope animation-range-start animation-range-end animation-timeline baseline-shift ' +
-    'baseline-source border-image-outset border-image-repeat border-image-slice border-image-width border-spacing box-decoration-break box-shadow buffered-rendering clip clip-path clip-rule color-interpolation ' +
-    'color-interpolation-filters color-rendering color-scheme contain contain-intrinsic-width contain-intrinsic-height contain-intrinsic-block-size contain-intrinsic-inline-size container-name container-type content ' +
-    'counter-increment counter-reset counter-set cursor cx cy d dominant-baseline dynamic-range-limit field-sizing fill fill-rule font-family font-feature-settings font-language-override font-palette font-synthesis-weight ' +
-    'font-synthesis-style font-synthesis-small-caps font-variation-settings forced-color-adjust grid-auto-columns grid-auto-flow grid-auto-rows grid-column-end grid-column-start grid-row-end grid-row-start ' +
-    'grid-template-areas grid-template-columns grid-template-rows hanging-punctuation hyphenate-character hyphenate-limit-chars image-orientation initial-letter interactivity interpolate-size line-clamp list-style-type marker-end ' +
-    'marker-mid marker-start mask-border mask-clip mask-composite mask-image mask-mode mask-origin mask-position mask-repeat mask-size mask-type math-depth math-shift math-style object-position object-view-box ' +
-    'offset-anchor offset-distance offset-path offset-position offset-rotate outline-offset overflow-anchor overflow-clip-margin overlay page paint-order perspective-origin position-anchor position-area ' +
-    'position-try-fallbacks position-try-order position-visibility print-color-adjust quotes r reading-flow reading-order rotate row-rule-break rx ry ruby-align ruby-position scale scroll-initial-target scroll-marker-group scroll-snap-align scroll-snap-stop ' +
-    'scroll-snap-type scroll-target-group scroll-timeline-axis scroll-timeline-name scrollbar-color scrollbar-gutter scrollbar-width shape-margin shape-outside shape-rendering speak stroke stroke-dasharray stroke-dashoffset ' +
-    'stroke-linecap stroke-linejoin stroke-miterlimit stroke-width text-anchor text-autospace text-box-edge text-box-trim text-combine-upright text-decoration-skip-ink text-emphasis-position text-emphasis-style ' +
-    'text-justify text-rendering text-shadow text-size-adjust text-spacing-trim text-underline-offset text-underline-position timeline-scope touch-action transform-box transform-origin translate vector-effect ' +
-    'view-timeline-axis view-timeline-inset view-timeline-name view-transition-class view-transition-name view-transition-group will-change x y zoom -webkit-box-align -webkit-box-decoration-break ' +
-    '-webkit-box-direction -webkit-box-flex -webkit-box-ordinal-group -webkit-box-orient -webkit-box-pack -webkit-box-reflect -webkit-font-smoothing -webkit-line-clamp -webkit-locale -webkit-mask-box-image ' +
-    '-webkit-overflow-scrolling -webkit-rtl-ordering -webkit-text-combine -webkit-text-orientation -webkit-text-security -webkit-touch-callout -webkit-user-drag -webkit-user-modify -webkit-app-region -moz-osx-font-smoothing -moz-appearance app-region', 'any');
+  says('align-tracks justify-tracks box-shadow color-scheme content cursor dynamic-range-limit font-family font-feature-settings font-variation-settings grid-template-columns grid-template-rows initial-letter ' +
+    'mask-border mask-position object-position offset-anchor offset-position perspective-origin position-anchor position-area position-try-fallbacks position-try-order reading-flow row-rule-break scroll- ' +
+    'initial-target scroll-marker-group scroll-target-group scroll-timeline-axis scroll-timeline-name scrollbar-color text-box-edge text-shadow transform-origin view-timeline-axis view- ' +
+    'timeline-inset view-timeline-name view-transition-class view-transition-name view-transition-group -webkit-box-align -webkit-box-direction -webkit-box-flex -webkit-box-ordinal-group ' +
+    '-webkit-box-orient -webkit-box-pack -webkit-box-reflect -webkit-font-smoothing -webkit-locale -webkit-mask-box-image -webkit-overflow-scrolling -webkit-rtl-ordering -webkit-text-combine -webkit-text- ' +
+    'orientation -webkit-text-security -webkit-touch-callout -webkit-user-drag -webkit-user-modify -webkit-app-region -moz-osx-font-smoothing -moz-appearance app-region', 'any');
 }
 if (NEW_CSS) defineGrammar();
 /** Descriptors of `@font-face`, `@page`, `@counter-style`, `@property`: known only there. */
@@ -171,6 +281,297 @@ const MATH = /^-?(?:calc|min|max|clamp|round|mod|rem|abs|sign|sin|cos|tan|asin|a
 const COLOR_FN = /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark|contrast-color|device-cmyk|alpha)\(/i;
 const IMAGE_FN = /^(?:-webkit-|-moz-|-o-)?(?:repeating-)?(?:linear|radial|conic)-gradient\(|^(?:-webkit-)?(?:image-set|cross-fade|canvas|gradient|image|paint|element)\(/i;
 const SYSTEM_COLORS = new Set('accentcolor accentcolortext activetext activeborder activecaption appworkspace background buttonborder buttonface buttonhighlight buttonshadow buttontext canvas canvastext captiontext field fieldtext graytext highlight highlighttext inactiveborder inactivecaption inactivecaptiontext infobackground infotext linktext mark marktext menu menutext scrollbar selecteditem selecteditemtext threeddarkshadow threedface threedhighlight threedlightshadow threedshadow visitedtext window windowframe windowtext -webkit-link -webkit-text -webkit-focus-ring-color -webkit-activelink'.split(' '));
+
+// ---- numbers with units, and what `calc()` says (CSS Values 4, 10; CSS Typed OM, 5): plain trees.
+// { num: 'unit', v, u } or { num: 'sum' | 'product' | 'min' | 'max' | 'clamp' | 'negate' | 'invert', l: [trees] };
+// the other functions are { num: 'fn', f: 'round', way: 'up', l: [trees] }.
+
+const unitNode = (v, u) => ({ num: 'unit', v, u });
+const UNIT_BASES = { number: '', percent: 'percent', deg: 'angle', rad: 'angle', grad: 'angle', turn: 'angle', s: 'time', ms: 'time', hz: 'frequency', khz: 'frequency', dpi: 'resolution', dpcm: 'resolution', dppx: 'resolution', fr: 'flex' };
+/** What a unit measures; '' = a plain number, undefined = there is no such unit. */
+const unitBase = (u) => (LENGTHS.has(u) ? 'length' : Object.hasOwn(UNIT_BASES, u) ? UNIT_BASES[u] : undefined);
+/** Units that are always so many of the first one of their kind. */
+const FIXED_UNITS = { px: [1, 'px'], cm: [96 / 2.54, 'px'], mm: [9.6 / 2.54, 'px'], q: [2.4 / 2.54, 'px'], in: [96, 'px'], pt: [4 / 3, 'px'], pc: [16, 'px'], deg: [1, 'deg'], rad: [180 / Math.PI, 'deg'], grad: [0.9, 'deg'], turn: [360, 'deg'], s: [1, 's'], ms: [0.001, 's'], hz: [1, 'hz'], khz: [1000, 'hz'], dppx: [1, 'dppx'], dpi: [1 / 96, 'dppx'], dpcm: [2.54 / 96, 'dppx'] };
+const canonNode = (n) => { const f = Object.hasOwn(FIXED_UNITS, n.u) ? FIXED_UNITS[n.u] : undefined; return f === undefined || f[1] === n.u ? n : unitNode(n.v * f[0], f[1]); };
+function convertUnit(n, u) {
+  if (n.u === u) return n;
+  const a = canonNode(n), f = Object.hasOwn(FIXED_UNITS, u) ? FIXED_UNITS[u] : undefined;
+  return f === undefined || a.u !== f[1] ? null : unitNode(a.v / f[0], u);
+}
+/** The type of a tree: { length: 1, hint: 'length' }; null = its units do not go together. */
+function numType(n) {
+  if (n.num === 'unit') { const b = unitBase(n.u); return b === '' ? {} : { [b]: 1 }; }
+  if (n.type !== undefined) return n.type;
+  if (n.num === 'fn') return (n.type = functionType(n.f, n.l.map(numType)));
+  let t = numType(n.l[0]);
+  if (n.num === 'invert' && t !== null) { const r = {}; for (const k in t) r[k] = k === 'hint' ? t[k] : -t[k]; t = r; }
+  for (let i = 1; i < n.l.length && t !== null; i++) { const b = numType(n.l[i]); t = b === null ? null : n.num === 'product' ? timesTypes(t, b) : sameTypes(t, b); }
+  return (n.type = t);
+}
+/** The type of what a function gives; null = its arguments do not fit. */
+function functionType(f, l) {
+  if (l.includes(null)) return null;
+  const plain = (t) => Object.keys(t).length === 0, angle = (t) => t.angle === 1 && Object.keys(t).length === 1, one = l.length === 1;
+  switch (f) {
+    case 'sin': case 'cos': case 'tan': return one && (plain(l[0]) || angle(l[0])) ? {} : null;
+    case 'asin': case 'acos': case 'atan': return one && plain(l[0]) ? { angle: 1 } : null;
+    case 'sqrt': case 'exp': return one && plain(l[0]) ? {} : null;
+    case 'pow': return l.length === 2 && l.every(plain) ? {} : null;
+    case 'log': return l.length <= 2 && l.every(plain) ? {} : null;
+    case 'sign': return one ? {} : null;
+    case 'abs': return one ? l[0] : null;
+    case 'progress': { const t = l.length === 3 ? l.reduce((a, b) => (a === null ? null : sameTypes(a, b))) : null; return t === null ? null : {}; }
+    case 'round': if (one) return plain(l[0]) ? {} : null; break;
+    case 'hypot': break;
+  }
+  if (f !== 'hypot' && l.length !== 2) return null;
+  const t = l.reduce((a, b) => (a === null ? null : sameTypes(a, b)));
+  return t === null ? null : f === 'atan2' ? { angle: 1 } : t;
+}
+const hinted = (t, h) => { const r = { ...t, hint: h }; if (h !== 'percent' && r.percent) { r[h] = (r[h] ?? 0) + r.percent; if (r[h] === 0) delete r[h]; delete r.percent; } return r; };
+const equalTypes = (a, b) => [...Object.keys(a), ...Object.keys(b)].every((k) => k === 'hint' || (a[k] ?? 0) === (b[k] ?? 0));
+function sameTypes(a, b) {
+  if (a.hint && b.hint && a.hint !== b.hint) return null;
+  const h = a.hint ?? b.hint;
+  if (h) { a = hinted(a, h); b = hinted(b, h); }
+  if (equalTypes(a, b)) return h ? { ...a, hint: h } : a;
+  if (!a.percent && !b.percent) return null;
+  for (const k of ['length', 'angle', 'time', 'frequency', 'resolution', 'flex']) if (a[k] || b[k]) { const x = hinted(a, k), y = hinted(b, k); if (equalTypes(x, y)) return x; }
+  return null;
+}
+function timesTypes(a, b) {
+  if (a.hint && b.hint && a.hint !== b.hint) return null;
+  const h = a.hint ?? b.hint;
+  if (h) { a = hinted(a, h); b = hinted(b, h); }
+  const r = { ...a };
+  for (const k in b) if (k !== 'hint') { r[k] = (r[k] ?? 0) + b[k]; if (r[k] === 0) delete r[k]; }
+  return r;
+}
+/** The words of the grammar for such a number: `len`, `pct`, `num`… */
+function numberWords(n) {
+  const t = numType(n);
+  if (t === null) return [];
+  const k = Object.keys(t).filter((x) => x !== 'hint');
+  if (k.length === 0) return ['num'];
+  if (k.length > 1 || t[k[0]] !== 1) return [];
+  const w = { length: 'len', percent: 'pct', time: 'time', angle: 'angle', flex: 'fr', resolution: 'res', frequency: 'freq' }[k[0]];
+  return t.hint ? [w, 'pct'] : [w];
+}
+/** The sum of trees, put together where their units allow it. */
+function sumNode(l) {
+  const terms = [], groups = new Map();
+  const add = (n, sign) => {
+    if (n.num === 'sum') { for (const x of n.l) add(x, sign); return; }
+    if (n.num === 'negate') { add(n.l[0], -sign); return; }
+    if (n.num !== 'unit') { terms.push(sign < 0 ? { num: 'negate', l: [n] } : n); return; }
+    const c = canonNode(n), g = groups.get(c.u);
+    if (g === undefined) { const t = { num: 'unit', v: sign * n.v, u: n.u, minus: sign < 0 }; groups.set(c.u, t); terms.push(t); return; }
+    if (g.u === n.u) g.v += sign * n.v; else { const a = canonNode(g); g.v = a.v + sign * c.v; g.u = a.u; }
+    g.minus = g.v < 0;
+  };
+  for (const n of l) add(n, 1);
+  const out = terms.map((n, i) => (n.num !== 'unit' ? n : i > 0 && n.minus ? { num: 'negate', l: [unitNode(-n.v, n.u)] } : unitNode(n.v, n.u)));
+  return out.length === 1 ? out[0] : { num: 'sum', l: out };
+}
+function productNode(l) {
+  let k = 1;
+  const rest = [];
+  const add = (n) => { if (n.num === 'product') n.l.forEach(add); else if (n.num === 'unit' && n.u === 'number') k *= n.v; else if (n.num === 'negate') { k = -k; add(n.l[0]); } else rest.push(n); };
+  l.forEach(add);
+  // (`110px / 10px` is a number.)
+  for (let i = rest.length - 1; i >= 0; i--) {
+    const d = rest[i];
+    if (d.num !== 'invert' || d.l[0].num !== 'unit') continue;
+    const by = canonNode(d.l[0]), j = rest.findIndex((x) => x.num === 'unit' && canonNode(x).u === by.u);
+    if (j < 0) continue;
+    k *= canonNode(rest[j]).v / by.v;
+    rest.splice(i, 1); rest.splice(j > i ? j - 1 : j, 1);
+    i = rest.length;
+  }
+  const times = (n) => (n.num === 'unit' ? unitNode(n.v * k, n.u) : { num: 'negate', l: [unitNode(n.l[0].v * k, n.l[0].u)] });
+  if (rest.length === 0) return unitNode(k, 'number');
+  if (rest.length === 1) {
+    const [n] = rest;
+    if (n.num === 'unit' || k === 1) return n.num === 'unit' ? times(n) : n;
+    if (n.num === 'sum' && n.l.every((x) => x.num === 'unit' || (x.num === 'negate' && x.l[0].num === 'unit'))) return sumNode(n.l.map(times));
+  }
+  return { num: 'product', l: k === 1 ? rest : [unitNode(k, 'number'), ...rest] };
+}
+/** Everything that can be worked out, in the first unit of each kind. */
+function foldNode(n) {
+  if (n.num === 'unit') return canonNode(n);
+  const l = n.l.map(foldNode);
+  if ((n.num === 'min' || n.num === 'max') && l.length === 1) return l[0];
+  const all = l.every((x) => x.num === 'unit' && x.u === l[0].u), v = all ? l.map((x) => x.v) : null;
+  // (Percentages may be of something negative: only what does not mind that is worked out.)
+  if (n.num === 'fn') return all && (l[0].u !== 'percent' || n.f === 'hypot' || n.f === 'round' || n.f === 'mod' || n.f === 'rem') ? callNode(n, l[0].u, v) : { num: 'fn', f: n.f, way: n.way, l };
+  switch (n.num) {
+    case 'sum': return sumNode(l);
+    case 'product': return productNode(l);
+    case 'negate': return sumNode([{ num: 'negate', l }]);
+    case 'invert': return all && l[0].u === 'number' ? unitNode(1 / v[0], 'number') : { num: 'invert', l };
+    default: return all ? unitNode(n.num === 'min' ? Math.min(...v) : n.num === 'max' ? Math.max(...v) : Math.max(v[0], Math.min(v[1], v[2])), l[0].u) : { num: n.num, l };
+  }
+}
+function callNode(n, u, [a, b, ...more]) {
+  const num = (v, unit = 'number') => unitNode(v, unit), rad = u === 'deg' ? (a * Math.PI) / 180 : a, deg = (v) => num((v * 180) / Math.PI, 'deg');
+  switch (n.f) {
+    case 'sin': return num(u === 'deg' && a % 180 === 0 ? 0 * a : Math.sin(rad));
+    case 'cos': return num(u === 'deg' && a % 180 === 90 ? 0 : u === 'deg' && a % 180 === -90 ? 0 : Math.cos(rad));
+    case 'tan': return num(u === 'deg' && a % 180 === 0 ? 0 * a : u === 'deg' && Math.abs(a % 180) === 90 ? ((a % 360) + 360) % 360 === 90 ? Infinity : -Infinity : Math.tan(rad));
+    case 'asin': return deg(Math.asin(a)); case 'acos': return deg(Math.acos(a)); case 'atan': return deg(Math.atan(a)); case 'atan2': return deg(Math.atan2(a, b));
+    case 'sqrt': return num(Math.sqrt(a)); case 'exp': return num(Math.exp(a)); case 'pow': return num(a ** b);
+    case 'log': return num(b === undefined ? Math.log(a) : b === 2 ? Math.log2(a) : b === 10 ? Math.log10(a) : Math.log(a) / Math.log(b));
+    case 'sign': return num(Math.sign(a)); case 'abs': return num(Math.abs(a), u);
+    case 'hypot': return num(b === undefined ? Math.abs(a) : Math.hypot(a, b, ...more), u);
+    case 'mod': return num(b === 0 || Math.abs(a) === Infinity ? NaN : Math.abs(b) === Infinity ? (a >= 0 === b > 0 || a === 0 ? a : NaN) : ((x) => (x === 0 ? (b < 0 ? -0 : 0) : x))(a - b * Math.floor(a / b)), u);
+    case 'rem': return num(a % b, u);
+    case 'progress': { const e = more[0], v = b === e ? (n.way ? (a === b ? 0 : (a - b) * Infinity) : 0) : (a - b) / (e - b); return num(n.way ? v : Math.min(1, Math.max(0, v))); }
+    default: {
+      const s = Math.abs(b ?? 1), away = a < 0 || Object.is(a, -0), zero = away ? -0 : 0;
+      if (s === 0 || (Math.abs(a) === Infinity && s === Infinity) || a !== a || s !== s) return num(NaN, u);
+      if (Math.abs(a) === Infinity) return num(a, u);
+      if (s === Infinity) return num(n.way === 'up' ? (a > 0 ? Infinity : zero) : n.way === 'down' ? (a < 0 ? -Infinity : zero) : zero, u);
+      const low = Math.floor(a / s) * s, high = Math.ceil(a / s) * s, v = low === high ? a : n.way === 'up' ? high : n.way === 'down' ? low : n.way === 'to-zero' ? (a < 0 ? high : low) : a - low < high - a ? low : high;
+      return num(v === 0 ? zero : v, u);
+    }
+  }
+}
+/** Functions of `calc()` that we follow, besides the sums. */
+const MATH_CALLS = new Set('round mod rem sin cos tan asin acos atan atan2 pow sqrt hypot log exp abs sign progress'.split(' '));
+/** One number with its unit, or a calculation; null = wrong, undefined = it has functions that we do not follow. */
+function readNumber(t) {
+  const plain = CSS_NUMBER.exec(t);
+  if (plain !== null) { const u = lower(t.slice(plain[0].length)), unit = u === '' ? 'number' : u === '%' ? 'percent' : u === 'x' ? 'dppx' : u; return unit !== 'number' && unit !== 'percent' && (u === 'number' || u === 'percent') ? null : unitBase(unit) === undefined ? null : unitNode(+plain[0], unit); }
+  let i = 0, unknown = false, open = false;
+  const space = () => { const was = i; for (;;) { while (/[\t\n\f\r ]/.test(t[i] ?? '')) i++; if (t[i] !== '/' || t[i + 1] !== '*') return i > was; const e = t.indexOf('*/', i + 2); i = e < 0 ? t.length : e + 2; } };
+  const wrong = { wrong: true }, stop = () => { throw wrong; };
+  const list = () => {
+    const l = [], last = open;
+    open = false;
+    for (;;) {
+      if (last && l.length > 0) { const e = /^[\t\n\f\r ]*none[\t\n\f\r ]*\)/i.exec(t.slice(i)); if (e !== null) { i += e[0].length; open = false; return l; } }
+      l.push(sum()); space();
+      if (t[i] === ',') { i++; continue; }
+      if (t[i++] === ')') { open = last; return l; }
+      stop();
+    }
+  };
+  const one = () => {
+    space();
+    if (t[i] === '(') { i++; const l = list(); return l.length === 1 ? l[0] : stop(); }
+    const f = /^(-?[a-z][\w-]*)(\()?/i.exec(t.slice(i, i + 40));
+    if (f !== null) {
+      i += f[0].length;
+      const name = lower(f[1]);
+      if (f[2] === undefined) return name === 'pi' ? unitNode(Math.PI, 'number') : name === 'e' ? unitNode(Math.E, 'number') : name === 'infinity' ? unitNode(Infinity, 'number') : name === '-infinity' ? unitNode(-Infinity, 'number') : name === 'nan' ? unitNode(NaN, 'number') : stop();
+      if (MATH_CALLS.has(name)) {
+        let way;
+        if (name === 'round') { const w = /^[\t\n\f\r ]*(nearest|up|down|to-zero)[\t\n\f\r ]*,/i.exec(t.slice(i)); if (w !== null) { i += w[0].length; way = lower(w[1]); } }
+        if (name === 'progress') { const w = /^[\t\n\f\r ]*no-clamp[\t\n\f\r ]/i.exec(t.slice(i)); if (w !== null) { i += w[0].length; return { num: 'fn', f: name, way: 'no-clamp', l: list() }; } }
+        return { num: 'fn', f: name, way: way === 'nearest' ? undefined : way, l: list() };
+      }
+      if (!/^(?:calc|-webkit-calc|-moz-calc|min|max|clamp)$/.test(name)) { unknown = true; stop(); }
+      if (name === 'clamp') {
+        // (`none` = there is no such end.)
+        const c = /^[\t\n\f\r ]*none[\t\n\f\r ]*,/i.exec(t.slice(i));
+        if (c !== null) i += c[0].length;
+        open = true;
+        const l = list(), top = open === false;
+        open = false;
+        if (l.length + (c !== null) + top !== 3) stop();
+        return c === null && !top ? { num: 'clamp', l } : c !== null && top ? l[0] : { num: top ? 'max' : 'min', l };
+      }
+      const l = list();
+      if (name === 'min' || name === 'max') return { num: name, l };
+      return l.length === 1 ? l[0] : stop();
+    }
+    const m = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:%|[a-z]+)?/i.exec(t.slice(i, i + 60));
+    if (m === null) stop();
+    i += m[0].length;
+    return readNumber(m[0]) ?? stop();
+  };
+  const product = () => { const l = [one()]; for (;;) { const was = i; space(); const o = t[i]; if (o !== '*' && o !== '/') { i = was; return l.length === 1 ? l[0] : productNode(l); } i++; const x = one(); l.push(o === '*' ? x : x.num === 'unit' && x.u === 'number' ? unitNode(1 / x.v, 'number') : { num: 'invert', l: [x] }); } };
+  const sum = () => { const l = [product()]; for (;;) { const was = i, gap = space(), o = t[i]; if (o !== '+' && o !== '-') { i = was; break; } i++; if (!gap || !space()) stop(); const x = product(); l.push(o === '+' ? x : { num: 'negate', l: [x] }); } if (l.length === 1) return l[0]; if (numType({ num: 'sum', l }) === null) stop(); return sumNode(l); };
+  try {
+    const n = one();
+    space();
+    if (i < t.length || numType(n) === null) return null;
+    return n.num === 'unit' && /^-?[a-z-]*calc\(/i.test(t) ? { num: 'sum', l: [n] } : n;
+  } catch (e) { if (e !== wrong) throw e; return unknown ? undefined : null; }
+}
+const numberText = (v) => (Object.is(v, -0) ? '0' : cssNumber(`${v}`));
+/** The text of a tree. */
+function numText(n, inside = false, bare = false) {
+  if (n.num === 'unit') return v0(n, inside, bare);
+  if (n.num === 'fn') return `${n.f}(${n.way ? `${n.way}${n.f === 'round' ? ', ' : ' '}` : ''}${n.l.map((x) => numText(x, true, true)).join(', ')})`;
+  const l = n.l, open = bare ? '' : inside ? '(' : 'calc(', close = bare ? '' : ')';
+  switch (n.num) {
+    case 'sum': return open + l.map((x, i) => (i === 0 ? numText(x, true) : x.num === 'negate' ? ` - ${numText(x.l[0], true)}` : ` + ${numText(x, true)}`)).join('') + close;
+    case 'product': return open + l.map((x, i) => (i === 0 ? numText(x, true) : x.num === 'invert' ? ` / ${numText(x.l[0], true)}` : ` * ${numText(x, true)}`)).join('') + close;
+    case 'negate': return `${open}-${numText(l[0], true)}${close}`;
+    case 'invert': return `${open}1 / ${numText(l[0], true)}${close}`;
+    default: return `${n.num}(${l.map((x) => numText(x, true, true)).join(', ')})`;
+  }
+}
+const v0 = (n, inside, bare) => {
+  const u = n.u === 'number' ? '' : n.u === 'percent' ? '%' : n.u;
+  if (n.v - n.v === 0) return `${numberText(n.v)}${u}`;
+  const t = `${n.v !== n.v ? 'NaN' : n.v < 0 ? '-infinity' : 'infinity'}${u && ` * 1${u}`}`;
+  return !inside ? `calc(${t})` : bare || u === '' ? t : `(${t})`;
+};
+/** In the order in which sums and products are written, in the first unit of each kind. */
+function sortedNode(n) {
+  if (n.num === 'unit') return canonNode(n);
+  const own = (x) => (x.num === 'negate' ? own(x.l[0]) : x.num === 'unit' ? (x.u === 'number' ? ' 0' : x.u === 'percent' ? ' 1' : x.u) : '~');
+  let l = n.l.map(sortedNode);
+  if (n.num === 'sum' || n.num === 'product') l = l.map((x, i) => [own(x), i, x]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1])).map((x) => x[2]);
+  if (n.num === 'sum') l = l.map((x, i) => (i === 0 && x.num === 'negate' && x.l[0].num === 'unit' ? unitNode(-x.l[0].v, x.l[0].u) : i > 0 && x.num === 'unit' && x.v < 0 ? { num: 'negate', l: [unitNode(-x.v, x.u)] } : x));
+  return { ...n, l, self: undefined, array: undefined };
+}
+/** A calculation as it is written back: worked out as far as it goes. `computed` = a plain number if it comes to one. Null = wrong. */
+function mathText(t, computed = false, k = '') {
+  const n = readNumber(t);
+  if (n === null) return null;
+  if (n === undefined) return tidyCss(t);
+  const f = foldNode(n);
+  if (f.num !== 'unit') { const x = numText(sortedNode(f)); return f.num === 'fn' && !computed && /^calc\(/i.test(t) ? `calc(${x})` : x; }
+  if (!computed) return f.v - f.v === 0 ? `calc(${numText(f)})` : numText(f);
+  if (f.v - f.v !== 0) return numText(unitNode(f.v !== f.v ? 0 : f.v < 0 ? -33554400 : 33554400, f.u));
+  return numText(k === '' ? f : inGrammar(k, grammarOf(k)?.words, f));
+}
+/** A computed number as its property takes it. */
+function inGrammar(k, w, n) {
+  if (n.num !== 'unit' || !w) return n;
+  const short = /opacity$|^shape-image-threshold$/.test(k);
+  if (n.u === 'percent' && short) n = unitNode(n.v / 100, 'number');
+  const word = numberWords(n), least = word.every((x) => !w.has(x)) && word.some((x) => w.has(`${x}+`));
+  if (least && n.v < 0) n = unitNode(0, n.u);
+  if (n.u === 'number' && /^stroke-(?:dash|width)/.test(k)) n = unitNode(n.v, 'px');
+  if (n.u === 'number') {
+    if (short) n = unitNode(Math.min(1, Math.max(0, n.v)), 'number');
+    if (!w.has('num') && !w.has('num+') && (w.has('int') || w.has('int+'))) n = unitNode(Math.max(w.has('int') ? -Infinity : 1, Math.floor(n.v + 0.5)), 'number');
+  }
+  return n;
+}
+const HAS_MATH = /(?:^|[^\w-])(?:calc|min|max|clamp|round|mod|rem|a?sin|a?cos|a?tan2?|pow|sqrt|hypot|log|exp|abs|sign|progress|-webkit-calc)\(/i;
+/** The calculations inside a function (`rotate(calc(1turn / 4))`) or a whole value; null = one of them is wrong. */
+function mathInside(t, computed, k = '') {
+  if (!HAS_MATH.test(t)) return t;
+  let out = '', gap = false;
+  for (const p of cssParts(t) ?? []) {
+    if (p === ',') { out += ', '; gap = false; continue; }
+    let x = p;
+    if (p !== '/' && p[0] !== '"' && p[0] !== "'" && HAS_MATH.test(p)) {
+      if (MATH.test(p)) x = mathText(p, computed, k);
+      else if (p.endsWith(')') && !COLOR_FN.test(p) && !/^url\(/i.test(p)) { const i = p.indexOf('('), m = mathInside(p.slice(i + 1, -1), computed); x = m === null ? null : `${p.slice(0, i + 1)}${m})`; }
+      if (x === null) return null;
+    }
+    out += (gap ? ' ' : '') + x;
+    gap = true;
+  }
+  return out;
+}
 
 /** Cuts a value into its parts (spaces, `,` and `/` outside brackets); null = not well formed. */
 function cssParts(v) {
@@ -213,16 +614,37 @@ function cssUrl(t) {
   const m = /^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^\s"'()]*))\s*\)$/is.exec(t);
   return m === null ? t : `url(${cssString((m[1] ?? m[2] ?? m[3]).replace(/\\([^0-9a-f\n])/gi, '$1'))})`;
 }
+/** What only the page can work out: sizes of letters and windows, places among siblings, variables. */
+const NEEDS_PAGE = /\d(?:r?(?:em|ex|ch|cap|ic|lh)|[sld]?v(?:w|h|i|b|min|max)|cq(?:w|h|i|b|min|max))\b|sibling-|(?:var|attr|env|if|random)\(/;
 /** A colour as it is read back, or null. */
 function cssColor(t) {
   const l = lower(t);
   if (l === 'currentcolor' || l === 'transparent' || SYSTEM_COLORS.has(l)) return l;
+  const made = /^(?:color-mix|light-dark|contrast-color|alpha)\(|^[a-z]+\(\s*from\s/.test(l);
+  if (!made && COLOR_FN.test(l) && HAS_MATH.test(l) && !HAS_VAR.test(l)) { const i = l.indexOf('('), m = mathInside(l.slice(i + 1, l.endsWith(')') ? -1 : undefined), true); if (m === null) return null; if (!HAS_MATH.test(m)) return cssColor(`${l.slice(0, i + 1)}${m})`); }
   if (!COLOR_FN.test(l) && l[0] !== '#' && !/^[a-z]+$/.test(l)) return null;
   const c = hCColor(l, 0, 0, 0, 1);
-  if (c === null) return COLOR_FN.test(l) && !/^(?:rgba?|hsla?|hwb)\((?!from\b)/.test(l) ? tidyCss(l) : MATH.test(l.slice(l.indexOf('(') + 1)) || /calc|var|none/.test(l) ? tidyCss(l) : null;
+  if (c === null ? made && NEEDS_PAGE.test(l) : made) return madeColor(l);
+  if (c === null) return NEEDS_PAGE.test(l) || l.startsWith('device-cmyk(') ? tidyCss(l) : null;
   if (/^[a-z]+$/.test(l)) return l;
   const text = c[c.length - 1];
   return text[0] === '#' ? `rgb(${[1, 3, 5].map((i) => parseInt(text.slice(i, i + 2), 16)).join(', ')})` : text;
+}
+/** A colour made from others, as it is written back: what it is made from in its short form. */
+function madeColor(l) {
+  const i = l.indexOf('('), name = l.slice(0, i).replace(/^(rgb|hsl)a$/, '$1'), parts = cssParts(l.slice(i + 1, l.endsWith(')') ? -1 : undefined)) ?? [], own = (t) => cssColor(t) ?? tidyCss(t);
+  const said = (t) => { const [k, x] = cssPart(t); return k === 'num' || k === 'pct' || k === 'angle' ? x : own(t); };
+  if (name === 'color-mix') {
+    const list = layersOf(parts) ?? [], how = list[0]?.[0] === 'in' ? list.shift().slice(1) : [];
+    if (how[1] === 'shorter') how.length = 1;
+    if (how[0] === 'xyz') how[0] = 'xyz-d65';
+    const all = list.map((x) => (x.length < 2 ? [own(x[0]), null] : cssPart(x[0])[0] === 'pct' || /^calc/.test(x[0]) ? [own(x[1]), x[0]] : [own(x[0]), x[1]]));
+    const plain = all.every((x) => x[1] === null || !x[1].includes('(')), sum = all.reduce((a, x) => a + (x[1] === null ? 0 : parseFloat(x[1])), 0), open = all.filter((x) => x[1] === null).length;
+    if (plain && open > 0 && open < all.length) for (const x of all) x[1] ??= `${cssNumber(`${Math.max(0, 100 - sum) / open}`)}%`;
+    if (plain && all.length === 2 && all.every((x) => parseFloat(x[1]) === 50)) for (const x of all) x[1] = null;
+    return `color-mix(${how.length && how.join(' ') !== 'oklab' ? `in ${how.join(' ')}, ` : ''}${all.map(([c, p]) => (p === null ? c : `${c} ${p.includes('(') ? tidyCss(p) : cssPart(p)[1]}`)).join(', ')})`;
+  }
+  return `${name}(${parts.map((t) => (t === ',' || t === '/' ? t : said(t))).join(' ').replace(/ ,/g, ',')})`;
 }
 /** One kind of spaces, after every comma one. */
 function tidyCss(t) {
@@ -250,12 +672,14 @@ function cssPart(t) {
     if (LENGTHS.has(unit)) return ['len', `${v}${unit === 'q' ? 'q' : unit}`];
     if (unit === 's' || unit === 'ms') return ['time', `${v}${unit}`];
     if (/^(?:deg|rad|grad|turn)$/.test(unit)) return ['angle', `${v}${unit}`];
+    if (unit === 'fr') return ['fr', `${v}${unit}`];
     return ['other', `${v}${unit}`];
   }
   if (/^url\(/i.test(t)) return ['url', cssUrl(t)];
   if (t.endsWith(')')) {
+    if (MATH.test(t)) { const x = mathText(t); return x === null ? ['wrong', t] : ['math', x]; }
     const l = lower(t.slice(0, t.indexOf('('))), text = tidyCss(`${l}${t.slice(l.length)}`);
-    return [MATH.test(t) ? 'math' : IMAGE_FN.test(t) ? 'image' : COLOR_FN.test(t) ? 'colorfn' : 'fn', text];
+    return [IMAGE_FN.test(t) ? 'image' : COLOR_FN.test(t) ? 'colorfn' : 'fn', text];
   }
   return [/^-?-?[a-z_\u0080-\uffff\\][\w\u0080-\uffff\\-]*$/i.test(t) || /\\/.test(t) ? 'ident' : 'other', t];
 }
@@ -269,7 +693,7 @@ function grammarOf(k) {
     const w = new Set(words);
     const takes = (kind) => [w.has(kind), w.has(kind) || w.has(`${kind}+`)], len = takes('len'), pct = takes('pct'), time = takes('time'), num = takes('num');
     g = {
-      any: text === 'any', list: w.has('#'), least: count ? +count[1] : 1, most: count ? +count[2] : 1, words: w,
+      any: text === 'any', banned: k === 'container-name' ? new Set(['and', 'or', 'not']) : undefined, list: w.has('#'), least: count ? +count[1] : 1, most: count ? +count[2] : 1, words: w,
       quick: (unit, minus) => (unit === undefined ? num : unit === '%' ? pct : unit === 's' || unit === 'ms' ? time : unit === 'deg' ? NOTHING : len)[minus ? 0 : 1],
     };
     grammars.set(k, g);
@@ -278,15 +702,24 @@ function grammarOf(k) {
 }
 /** One part as the grammar takes it, or null. */
 function takePart(g, t) {
-  const [type, text] = cssPart(t), w = g.words;
+  let [type, text] = cssPart(t);
+  const w = g.words;
+  if ((type === 'fn' || type === 'image') && HAS_MATH.test(text)) { text = mathInside(text); if (text === null) return null; }
   if (type === 'ident') {
     const l = lower(text);
-    if (w.has(l) && !/^(?:any|len|pct|num|int|time|angle|color|url|image|string|ident|fn)$/.test(l)) return l;
+    if (w.has(l) && !/^(?:any|len|pct|num|int|time|angle|color|url|image|string|ident|fn|fr)$/.test(l)) return l;
+    if (w.has(`=${l}`)) return l;
     if (w.has('color')) { const c = cssColor(text); if (c !== null) return c; }
-    return w.has('ident') ? text : null;
+    return w.has('ident') && l !== 'default' && !(g.banned?.has(l)) ? text : null;
   }
-  if (type === 'math') return ['len', 'len+', 'pct', 'pct+', 'num', 'num+', 'int', 'int+', 'time', 'time+', 'angle', 'fn'].some((x) => w.has(x)) ? text : null;
-  if (type === 'len' || type === 'pct' || type === 'time' || type === 'angle') return w.has(type) || (w.has(`${type}+`) && (text[0] !== '-')) ? text : null;
+  if (type === 'math') {
+    const n = readNumber(t), kinds = n === undefined ? ['len', 'pct', 'num', 'time', 'angle', 'fr'] : n === null ? [] : numberWords(n);
+    // (A length with percentages needs both.)
+    if (n && kinds.length === 2 && !w.has('pct') && !w.has('pct+')) return w.has('fn') ? text : null;
+    const fits = (x) => w.has(x) || w.has(`${x}+`) || (x === 'num' && (w.has('int') || w.has('int+')));
+    return (n ? kinds.length > 0 && kinds.every(fits) : kinds.some(fits)) || (w.has('fn') && n !== null) ? text : null;
+  }
+  if (type === 'len' || type === 'pct' || type === 'time' || type === 'angle' || type === 'fr') return w.has(type) || (w.has(`${type}+`) && (text[0] !== '-')) ? text : null;
   if (type === 'num') {
     if (w.has('num') || (w.has('num+') && text[0] !== '-')) return text;
     if (text === '0' && (w.has('len') || w.has('len+'))) return '0px';
@@ -300,6 +733,7 @@ function longhandValue(k, v) {
   const l = lower(v);
   if (WIDE.has(l)) return l;
   const g = grammarOf(k);
+  if (POSITIONED.has(k)) return placeValue(k, l, v);
   if (g === null || g.any) return anyValue(k, v);
   const parts = cssParts(v);
   if (parts === null || parts.length === 0) return null;
@@ -313,12 +747,20 @@ function longhandValue(k, v) {
     if (out.at(-1).length > g.most) return null;
   }
   if (out.some((x) => x.length < g.least || WIDE.has(x[0]))) return null;
-  if (g.most > 1) for (const x of out) if (x.length > 1 && (x.includes('none') || x.includes('normal') || x.includes('auto') && k !== 'background-size')) return null;
-  if (k === 'background-repeat') for (const x of out) { const i = ['repeat no-repeat', 'no-repeat repeat'].indexOf(x.join(' ')); if (i >= 0) x.splice(0, 2, i ? 'repeat-y' : 'repeat-x'); else if (x.length > 1 && /-[xy]/.test(x.join())) return null; }
+  if (g.most > 1) for (const x of out) if (x.length > 1 && ((x.includes('none') && !/^(?:scroll-snap-align|contain-intrinsic-)/.test(k)) || x.includes('normal') || x.includes('auto') && !AUTO_IN_LIST.test(k))) return null;
+  if (k === 'background-repeat' || k === 'mask-repeat') for (const x of out) { const i = ['repeat no-repeat', 'no-repeat repeat'].indexOf(x.join(' ')); if (i >= 0) x.splice(0, 2, i ? 'repeat-y' : 'repeat-x'); else if (x.length > 1 && /-[xy]/.test(x.join())) return null; }
   if (MOVING.test(k)) { const l = movingParts(k, out.map((x) => x[0])); return l === null ? null : l.join(', '); }
-  if (g.most === 2) for (const x of out) if (x[0] === x[1] && /radius$|^background-(?:size|repeat)$/.test(k)) x.pop();
+  if (g.most === 2) for (const x of out) if (x[0] === x[1] && /radius$|^(?:background|mask)-(?:size|repeat)$/.test(k)) x.pop();
   return out.map((x) => x.join(' ')).join(', ');
 }
+/** One position: always two values, the horizontal one first. */
+const POSITIONED = new Set(['object-position', 'offset-anchor', 'offset-position', 'perspective-origin']);
+function placeValue(k, l, v) {
+  if ((l === 'auto' && k.startsWith('offset-')) || (l === 'normal' && k === 'offset-position')) return l;
+  const p = cssParts(v), x = p === null || p.length === 3 ? null : readPosition(p);
+  return x === null ? null : x.join(' ');
+}
+const AUTO_IN_LIST = /^(?:background-size|mask-size|border-image-width|contain-intrinsic-|grid-auto-|offset-rotate|hyphenate-limit-chars|text-decoration-inset)/;
 const MOVING = /^(?:transition-property|animation-name|(?:transition|animation)-timing-function)$/;
 /** The lists of transitions and animations: what their grammar does not say; null = wrong. */
 function movingParts(k, l) {
@@ -365,7 +807,9 @@ function anyValue(k, v) {
   let out = '';
   for (const p of parts) {
     if (p === ',') { out += ','; continue; }
-    const [type, text] = p === '/' ? ['', '/'] : cssPart(p);
+    let [type, text] = p === '/' ? ['', '/'] : cssPart(p);
+    if (type === 'wrong') return null;
+    if ((type === 'fn' || type === 'image') && HAS_MATH.test(text)) { text = mathInside(text); if (text === null) return null; }
     out += (out === '' ? '' : ' ') + (type === 'ident' && !keep ? lower(text) : type === 'colorfn' || p[0] === '#' ? cssColor(p) ?? text : type === 'num' && text === '0' && ZERO_IS_LENGTH.has(k) ? '0px' : text);
   }
   return out;

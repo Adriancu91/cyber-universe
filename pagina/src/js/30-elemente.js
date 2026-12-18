@@ -715,14 +715,16 @@ function pseudoValue(s, k) {
   const l = x.parts.map((p) => ask(p) ?? '');
   return l.includes('') ? '' : x.write(l);
 }
-function computedValue(el, k) {
+/** (What the page engine leaves as a calculation is worked out here.) */
+function computedValue(el, k) { const v = computedText(el, k); if (k.endsWith('opacity') && typeof v === 'string' && /^[+-]?[\d.]+%?$/.test(v)) return numText(inGrammar(k, grammarOf(k)?.words, readNumber(v))); return typeof v === 'string' && v.includes('(') && !k.startsWith('--') && HAS_MATH.test(v) ? mathInside(v, true, SHORTHANDS.has(k) ? '' : k) ?? v : v; }
+function computedText(el, k) {
   const v = el.animated?.(el, k).get(k) ?? el.smilCss?.get(k) ?? (el.smil?.has(k) ? shapeStyle(el, k) : null) ?? hStyle(el.id, k) ?? (el.ns === SVG ? shapeStyle(el, k) : null);
   if (/^(?:transition|animation)-/.test(k)) return computedMotion(k, v);
   if (v !== null && v !== undefined) return k === 'transform' && el.animated !== undefined && v !== 'none' ? matrixText(el, v) : v;
   // A shorthand is put together from its longhands.
   const s = SHORTHANDS.get(k);
   if (s === undefined) return '';
-  const l = s.parts.map((p) => (/^(?:transition|animation)$/.test(k) ? computedMotion(p, hStyle(el.id, p)) : el.animated?.(el, p).get(p) ?? hStyle(el.id, p) ?? INITIAL.get(p) ?? ''));
+  const l = s.parts.map((p) => (/^(?:transition|animation)$/.test(k) ? computedMotion(p, hStyle(el.id, p)) : el.animated?.(el, p).get(p) ?? hStyle(el.id, p) ?? INITIAL.get(p) ?? '')).map((x, i) => (x.includes('(') && HAS_MATH.test(x) ? mathInside(x, true, s.parts[i]) ?? x : x));
   return l.includes('') ? '' : s.write(l);
 }
 /** What an animation makes of `transform`, as one matrix; percentages are of the box. */
@@ -913,12 +915,14 @@ const whiteSpace = (id) => {
   return 'normal';
 };
 
+/** One letter or sign; anything else is no access key. */
+const accessKeyOf = (s) => { const t = lower(hAttr(s.id, 'accesskey') ?? '').trim(); return [...t].length === 1 ? t : null; };
 class HTMLElement extends Element {
   constructor() { return constructCustom(new.target); }
   get innerText() { return seenText(E(this)); }
   set innerText(v) { const s = E(this); replaceAll(brokenText(s, strNullEmpty(v)), s); }
   /** Is the text to be translated: what the nearest element with `translate` says. */
-  get accessKeyLabel() { E(this); return ''; }
+  get accessKeyLabel() { const k = accessKeyOf(E(this)); return k === null ? '' : `Alt+${upper(k)}`; }
   get translate() { for (let x = E(this).id; x !== null; x = hParent(x)) { const v = hKind(x) === ELEMENT && hName(x)[0] === HTML ? lower(hAttr(x, 'translate') ?? '-') : '-'; if (v === '' || v === 'yes') return true; if (v === 'no') return false; } return true; }
   set translate(v) { changeAttr(E(this), null, null, 'translate', v ? 'yes' : 'no'); }
   get outerText() { return seenText(E(this)); }

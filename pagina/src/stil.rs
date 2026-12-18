@@ -38,6 +38,10 @@ pub(crate) struct Styles {
     /// `Pagina::set_animated_style`, for each element.
     pub animated: BTreeMap<Node, Vec<Decl>>,
     /// Nothing changes any more here: the rules of each element may be remembered.
+    /// The sizes of the windows of frames, for their media queries.
+    pub views: BTreeMap<Node, (f64, f64)>,
+    /// `currentcolor` is said as it is written (`Moment::Said`).
+    pub said: bool,
     pub still: bool,
     lists: BTreeMap<Node, Rc<Vec<Rc<Vec<Rule>>>>>,
     found: BTreeMap<Node, Rc<Vec<Found>>>,
@@ -174,6 +178,22 @@ pub(crate) fn declarations(t: &str) -> Vec<Decl> {
                     }
                 }
             }
+            "text-decoration" => {
+                let (mut line, mut style, mut ink, mut thick) = (String::new(), "solid", "currentcolor", "auto");
+                for w in cut(v, ' ').into_iter().map(str::trim).filter(|w| !w.is_empty()) {
+                    match w.to_ascii_lowercase().as_str() {
+                        "none" | "underline" | "overline" | "line-through" | "blink" => line = format!("{line}{}{w}", if line.is_empty() { "" } else { " " }),
+                        "solid" | "double" | "dotted" | "dashed" | "wavy" => style = w,
+                        "auto" | "from-font" => thick = w,
+                        _ if w.starts_with(|c: char| c.is_ascii_digit() || c == '.') || w.starts_with("calc(") => thick = w,
+                        _ => ink = w,
+                    }
+                }
+                add("text-decoration-line", if line.is_empty() { "none" } else { &line });
+                add("text-decoration-style", style);
+                add("text-decoration-color", ink);
+                add("text-decoration-thickness", thick);
+            }
             "overflow" | "gap" | "grid-gap" => {
                 let (a, b) = v.split_once(char::is_whitespace).map_or((v, v), |(a, b)| (a, b.trim()));
                 let names = if k == "overflow" { ("overflow-x", "overflow-y") } else { ("row-gap", "column-gap") };
@@ -276,31 +296,7 @@ fn nested(body: &str) -> (String, String) {
 
 /// Does a list of media queries count in a window of this size? (What is not known here does not.)
 pub(crate) fn media(list: &str, view: (f64, f64)) -> bool {
-    let one = |q: &str| {
-        let q = q.trim().to_ascii_lowercase();
-        let (not, q) = q.strip_prefix("not ").map_or((false, q.as_str()), |r| (true, r));
-        let fits = q.strip_prefix("only ").unwrap_or(q).split(" and ").all(|p| {
-            let p = p.trim();
-            let Some(f) = p.strip_prefix('(').and_then(|f| f.strip_suffix(')')) else { return matches!(p, "all" | "screen" | "") };
-            let (name, v) = f.split_once(':').map_or((f.trim(), ""), |(a, b)| (a.trim(), b.trim()));
-            let px = || v.strip_suffix("px").map(|n| (n, 1.0)).or(v.strip_suffix("em").map(|n| (n.trim_end_matches('r'), 16.0))).or(Some((v, 1.0))).and_then(|(n, k)| Some(n.trim().parse::<f64>().ok()? * k));
-            match name {
-                "min-width" => px().is_some_and(|n| view.0 >= n),
-                "max-width" => px().is_some_and(|n| view.0 <= n),
-                "min-height" => px().is_some_and(|n| view.1 >= n),
-                "max-height" => px().is_some_and(|n| view.1 <= n),
-                "width" => px().map_or(v.is_empty(), |n| view.0 == n),
-                "height" => px().map_or(v.is_empty(), |n| view.1 == n),
-                "orientation" => v == if view.0 > view.1 { "landscape" } else { "portrait" },
-                "color" | "min-color" => v != "0" || name == "min-color",
-                "prefers-color-scheme" => v == "light",
-                "prefers-reduced-motion" => v == "no-preference",
-                _ => false,
-            }
-        });
-        fits != not
-    };
-    list.split(',').any(one)
+    crate::medii::matches(list, &crate::medii::View::plain(view.0, view.1))
 }
 
 fn rules(t: &str, out: &mut Vec<Rule>, view: (f64, f64)) {
@@ -425,10 +421,12 @@ impl Styles {
         l
     }
     fn read_sheets<P: Pagina>(&mut self, p: &P, root: Node) -> Vec<Rc<Vec<Rule>>> {
+        let doc = if p.kind(root) == Some(NodeKind::Document) { root } else { p.owner_document(root) };
+        let view = self.views.get(&doc).copied().unwrap_or_else(|| p.viewport());
         let mut texts = Vec::new();
         let mut n = next_in_tree(p, root, root);
         while let Some(x) = n {
-            let counts = || !matches!(p.local_name(x), "style" | "link") || (attr(p, x, "media").is_none_or(|m| m.trim().is_empty() || media(&m, p.viewport())) && (p.local_name(x) == "link" || attr(p, x, "type").is_none_or(|t| t.is_empty() || t.eq_ignore_ascii_case("text/css"))));
+            let counts = || !matches!(p.local_name(x), "style" | "link") || (attr(p, x, "media").is_none_or(|m| m.trim().is_empty() || media(&m, view)) && (p.local_name(x) == "link" || attr(p, x, "type").is_none_or(|t| t.is_empty() || t.eq_ignore_ascii_case("text/css"))));
             if p.kind(x) == Some(NodeKind::Element) && !self.forbidden.contains(&x) && counts() {
                 let own = if p.local_name(x) == "style" { Some(text_of(p, x)) } else { None };
                 match (self.given.get(&x), own) {
@@ -441,7 +439,6 @@ impl Styles {
             n = next_in_tree(p, x, root);
         }
         texts.extend(self.given.get(&root).map(|x| x.1.clone()));
-        let view = p.viewport();
         texts.iter().map(|t| self.sheet(t, view)).collect()
     }
 
@@ -573,7 +570,26 @@ impl Styles {
                 "em" => 1.0,
                 "ex" | "ch" => 0.5,
                 "rem" => -1.0,
-                _ => continue,
+                // (Always the same: written in the first unit of their kind.)
+                u => {
+                    let (k, to) = match u.to_ascii_lowercase().as_str() {
+                        "cm" => (96.0 / 2.54, "px"),
+                        "mm" => (9.6 / 2.54, "px"),
+                        "q" => (2.4 / 2.54, "px"),
+                        "in" => (96.0, "px"),
+                        "pt" => (4.0 / 3.0, "px"),
+                        "pc" => (16.0, "px"),
+                        "grad" => (0.9, "deg"),
+                        "rad" => (180.0 / core::f64::consts::PI, "deg"),
+                        "turn" => (360.0, "deg"),
+                        _ => continue,
+                    };
+                    let n: f64 = v[start..end].parse().ok()?;
+                    out.push_str(&v[from..start]);
+                    out.push_str(&format!("{}{to}", (n * k * 1e6 + 0.5) as i64 as f64 / 1e6));
+                    from = i;
+                    continue;
+                }
             };
             let mut of = el;
             while let Some(up) = p.parent(of).filter(|u| k < 0.0 && p.kind(*u) == Some(NodeKind::Element)) {
@@ -643,7 +659,8 @@ impl Styles {
             match full.as_deref().or(best.map(|b| b.1)) {
                 Some("initial") => return initial(p, x, property),
                 Some("unset") if !inherits => return initial(p, x, property),
-                Some(v) if v.eq_ignore_ascii_case("inherit") || (inherits && v.eq_ignore_ascii_case("unset")) => {}
+                Some(v) if v.eq_ignore_ascii_case("inherit") || (asked == "color" && v.eq_ignore_ascii_case("currentcolor")) || (inherits && v.eq_ignore_ascii_case("unset")) => {}
+                Some(v) if self.said && v.eq_ignore_ascii_case("currentcolor") => return Some("currentcolor".into()),
                 // (currentcolor)
                 Some(v) if v.eq_ignore_ascii_case("currentcolor") && asked != "color" => {
                     asked = "color".into();
@@ -651,6 +668,10 @@ impl Styles {
                 }
                 Some(v) if asked == "font-size" => {
                     let n = |s: &str| s.parse::<f64>().ok();
+                    let v = match v.to_ascii_lowercase().as_str() {
+                        "xx-small" => "9px", "x-small" => "10px", "small" => "13px", "medium" => "16px", "large" => "18px", "x-large" => "24px", "xx-large" => "32px", "xxx-large" => "48px", "larger" => "1.2em", "smaller" => "0.8333em",
+                        _ => v,
+                    };
                     let (k, rest) = match (v.strip_suffix("em").filter(|v| !v.ends_with('r')).and_then(n), v.strip_suffix('%').and_then(n)) {
                         (Some(k), _) => (k, true),
                         (_, Some(k)) => (k / 100.0, true),
@@ -662,8 +683,25 @@ impl Styles {
                     let up = p.parent(x).filter(|u| p.kind(*u) == Some(NodeKind::Element)).and_then(|u| self.look(p, u, "font-size", false));
                     return Some(format!("{}px", k * up.and_then(|t| n(t.trim_end_matches("px"))).unwrap_or(16.0)));
                 }
+                // (Of the letters of what is above it, or a step up or down from its weight.)
+                Some(v) if asked == "line-height" && v.ends_with('%') => {
+                    let n: f64 = v.trim_end_matches('%').parse().ok()?;
+                    let size: f64 = self.look(p, x, "font-size", false)?.trim_end_matches("px").parse().ok()?;
+                    return Some(format!("{}px", (n * size * 100.0 + 0.5) as i64 as f64 / 10000.0));
+                }
+                Some(v) if asked == "font-weight" && (v == "bolder" || v == "lighter") => {
+                    let up = p.parent(x).filter(|u| p.kind(*u) == Some(NodeKind::Element)).and_then(|u| self.look(p, u, "font-weight", false));
+                    let w: u32 = match up.as_deref() { Some("bold") => 700, Some(t) => t.parse().unwrap_or(400), None => 400 };
+                    let n = if v == "bolder" { if w < 350 { 400 } else if w < 550 { 700 } else { 900.max(w) } } else if w < 550 { 100.min(w) } else if w < 750 { 400 } else { 700 };
+                    return Some(n.to_string());
+                }
                 Some(v) => {
                     let v = if asked.starts_with("--") { None } else { self.in_px(p, x, v) }.unwrap_or_else(|| v.to_string());
+                    if property.ends_with("color") && v.len() > 12 && v.to_ascii_lowercase().contains("currentcolor") {
+                        let up = if asked == "color" { p.parent(x).filter(|u| p.kind(*u) == Some(NodeKind::Element)) } else { Some(x) };
+                        let c = up.and_then(|u| self.look(p, u, "color", false)).unwrap_or_else(|| "rgb(0, 0, 0)".into());
+                        return Some(value(property, &v.to_ascii_lowercase().replace("currentcolor", &c)));
+                    }
                     return Some(value(property, &v));
                 }
                 None if inherits => {}

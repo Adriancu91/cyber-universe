@@ -610,7 +610,7 @@ function structuredClone(value, stored = false, seen = new Map()) {
     if (branded(v)) {
       const s = S(v);
       if (s.exception) return keep(new DOMException(s.message, s.name));
-      if (canvasParts) { const c = canvasParts.cloneDrawn(s); if (c !== null) return keep(c); }
+      if (s.imageData || s.bitmap || s.matrix || s.quad || s.point) { const c = canvasKit().cloneDrawn(s); if (c !== null) return keep(c); }
       if (s.blob) return keep(brand(oCreate(s.name !== undefined ? File.prototype : Blob.prototype), { ...s }));
       if (s.cryptoKey) return keep(brand(oCreate(win.CryptoKey.prototype), { ...s, shown: undefined, listed: undefined }));
       if (s.items && tag === '[object FileList]') return keep(makeList(FileList.prototype, fileListHandler, { items: s.items.map((f) => copy(f, depth + 1)) }));
@@ -624,7 +624,7 @@ function structuredClone(value, stored = false, seen = new Map()) {
       case '[object Boolean]': case '[object Number]': case '[object String]': case '[object BigInt]': return keep(Object(v.valueOf()));
       case '[object Map]': { const c = keep(new Map()); for (const [k, x] of [...v]) c.set(copy(k, depth + 1), copy(x, depth + 1)); return c; }
       case '[object Set]': { const c = keep(new Set()); for (const x of [...v]) c.add(copy(x, depth + 1)); return c; }
-      case '[object ArrayBuffer]': if (v.detached) bad('A buffer that was given away'); { if (!v.resizable) return keep(v.slice(0)); const c = keep(new ArrayBuffer(v.byteLength, { maxByteLength: v.maxByteLength })); new Uint8Array(c).set(new Uint8Array(v)); return c; }
+      case '[object ArrayBuffer]': if (v.detached) bad('A buffer that was given away'); { const c = keep(v.resizable ? new ArrayBuffer(v.byteLength, { maxByteLength: v.maxByteLength }) : new ArrayBuffer(v.byteLength)); new Uint8Array(c).set(new Uint8Array(v)); return c; } // (`slice` would make it in the window it comes from.)
       case '[object SharedArrayBuffer]': return bad('Shared memory');
       case '[object WebAssembly.Module]': { const c = stored ? null : newRealm.wasm(v); return c === null ? bad('A module of WebAssembly') : keep(c); }
       case '[object DataView]': return keep(new win.DataView(copy(v.buffer, depth + 1), v.byteOffset, v.byteLength));
@@ -650,6 +650,7 @@ function cloneMessage(value, options) {
   if (given !== undefined && (given === null || typeof given !== 'object' || typeof given[Symbol.iterator] !== 'function')) throw new TypeError('The list of transferred values is not a sequence');
   const list = given === undefined ? [] : [...given], ports = [], buffers = [], streams = [];
   for (const x of list) {
+    if (x === null || (typeof x !== 'object' && typeof x !== 'function')) throw new TypeError('A transferred value is not an object');
     if (branded(x) && S(x).port && !S(x).away && !ports.includes(x)) ports.push(x);
     else if (Object.prototype.toString.call(x) === '[object ArrayBuffer]' && !x.detached && !buffers.includes(x)) buffers.push(x);
     else if (isStream(x) && !streams.includes(x)) streams.push(x);

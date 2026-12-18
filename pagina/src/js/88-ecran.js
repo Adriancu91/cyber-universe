@@ -30,80 +30,8 @@ function scrolled(id) {
 // ---- media queries
 
 const mediaLists = [];
-const mediaLength = (t) => { const m = /^([+-]?[\d.]+)(px|em|rem|in|cm|mm|pt|pc)?$/.exec(t); return m ? m[1] * ({ em: 16, rem: 16, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, pt: 4 / 3, pc: 16 }[m[2]] ?? 1) : NaN; };
-const mediaRatio = (t) => { const [a, b = 1] = t.split('/'); return a / b; };
-const mediaDensity = (t) => { const m = /^([\d.]+)(dppx|x|dpi|dpcm)$/.exec(t); return m ? m[1] / ({ dpi: 96, dpcm: 96 / 2.54 }[m[2]] ?? 1) : NaN; };
-/** Features with sizes: [value, how to read the other side]. */
-const MEDIA_RANGES = {
-  width: () => [hViewport()[0], mediaLength], height: () => [hViewport()[1], mediaLength], 'device-width': () => [hViewport()[0], mediaLength], 'device-height': () => [hViewport()[1], mediaLength],
-  'aspect-ratio': () => [hViewport()[0] / hViewport()[1], mediaRatio], 'device-aspect-ratio': () => [hViewport()[0] / hViewport()[1], mediaRatio],
-  resolution: () => [1, mediaDensity], '-webkit-device-pixel-ratio': () => [1, Number], color: () => [8, Number], monochrome: () => [0, Number], 'color-index': () => [0, Number], grid: () => [0, Number],
-};
-const MEDIA_WORDS = {
-  __proto__: null, orientation: () => (hViewport()[1] >= hViewport()[0] ? 'portrait' : 'landscape'), hover: () => 'hover', 'any-hover': () => 'hover', pointer: () => 'fine', 'any-pointer': () => 'fine',
-  'prefers-color-scheme': () => 'light', 'prefers-reduced-motion': () => 'no-preference', 'prefers-reduced-transparency': () => 'no-preference', 'prefers-contrast': () => 'no-preference', 'forced-colors': () => 'none', 'inverted-colors': () => 'none',
-  update: () => 'fast', 'overflow-block': () => 'scroll', 'overflow-inline': () => 'scroll', scripting: () => 'enabled', 'color-gamut': () => 'srgb', 'display-mode': () => (S(win).dead || fullElement(topDocument(S(document))) === null ? 'browser' : 'fullscreen'), 'dynamic-range': () => 'standard',
-};
-const COMPARE = { '<': (a, b) => a < b, '<=': (a, b) => a <= b, '>': (a, b) => a > b, '>=': (a, b) => a >= b, '=': (a, b) => a === b };
-/** One feature without its parentheses: true, false or null (unknown). */
-function mediaFeature(t) {
-  let m = /^(min-|max-|-webkit-min-|-webkit-max-)?([a-z-]+)\s*(?::\s*(.+))?$/.exec(t);
-  if (m) {
-    const [, side, name, value] = m, webkit = side?.startsWith('-webkit-'), range = MEDIA_RANGES[webkit ? `-webkit-${name}` : name];
-    if (range) {
-      const [own, read] = range();
-      if (value === undefined) return side ? null : own !== 0;
-      const other = read(value.replace(/\s+/g, ''));
-      if (Number.isNaN(other)) return null;
-      return side === undefined ? Math.abs(own - other) < 1e-9 : side.endsWith('min-') ? own >= other : own <= other;
-    }
-    const word = MEDIA_WORDS[name]?.();
-    if (word === undefined || side) return null;
-    return value === undefined ? word !== 'none' && word !== 'no-preference' : word === value;
-  }
-  // (width >= 600px), (400px <= width <= 700px)
-  m = /^([^<>=]+?)\s*(<=|>=|<|>|=)\s*([^<>=]+?)(?:\s*(<=|>=|<|>)\s*([^<>=]+))?$/.exec(t);
-  if (!m) return null;
-  const own = (a) => MEDIA_RANGES[a] !== undefined, sides = m[4] ? [[m[1], m[2], m[3]], [m[3], m[4], m[5]]] : [[m[1], m[2], m[3]]];
-  let ok = true;
-  for (const [a, op, b] of sides) {
-    if (own(a) === own(b)) return null;
-    const [x, read] = MEDIA_RANGES[own(a) ? a : b](), y = read((own(a) ? b : a).replace(/\s+/g, ''));
-    if (Number.isNaN(y)) return null;
-    ok &&= own(a) ? COMPARE[op](x, y) : COMPARE[op](y, x);
-  }
-  return ok;
-}
-/** A condition: features in parentheses joined with `and` / `or`, `not`. */
-function mediaCondition(t) {
-  t = t.trim();
-  const parts = [], joins = [];
-  let i = 0;
-  if (/^not[\s(]/.test(t)) { const v = mediaCondition(t.slice(3)); return v === null ? null : !v; }
-  while (i < t.length) {
-    if (t[i] !== '(') return null;
-    let depth = 0, j = i;
-    for (; j < t.length; j++) { if (t[j] === '(') depth++; else if (t[j] === ')' && --depth === 0) break; }
-    if (depth !== 0) return null;
-    const inner = t.slice(i + 1, j).trim();
-    parts.push(inner[0] === '(' || /^not[\s(]/.test(inner) ? mediaCondition(inner) : mediaFeature(inner));
-    const m = /^\s*(?:(and|or)\s*)?/.exec(t.slice(j + 1));
-    i = j + 1 + m[0].length;
-    if (i < t.length) { if (!m[1]) return null; joins.push(m[1]); }
-  }
-  if (parts.length === 0 || new Set(joins).size > 1) return null;
-  if (joins[0] === 'or') return parts.includes(true) ? true : parts.includes(null) ? null : false;
-  return parts.includes(false) ? false : parts.includes(null) ? null : true;
-}
-function mediaQuery(q) {
-  const m = /^(?:(not|only)\s+)?([a-z-]+)(?:\s+and\s+(.*))?$/.exec(q);
-  if (m && !(m[2] === 'not' || m[2] === 'only')) {
-    const type = m[2] === 'all' || m[2] === 'screen', rest = m[3] === undefined ? true : mediaCondition(m[3]), v = rest === null ? null : type && rest;
-    return m[1] === 'not' ? v === false : v === true;
-  }
-  return mediaCondition(q) === true;
-}
-const matchesMedia = (text) => { const t = lower(text).replace(/\/\*.*?\*\//gs, '').trim(); return t === '' || t.split(',').some((q) => mediaQuery(q.trim())); };
+/** (How it is read and answered: medii.rs.) */
+const matchesMedia = (text) => { const [w, h] = hViewport(); return hMediaMatches(text, w, h, screen.width, screen.height, 1, S(win).dead || fullElement(topDocument(S(document))) === null ? 'browser' : 'fullscreen'); };
 class MediaQueryList extends EventTarget {
   constructor() { illegal(); }
   get media() { return S(this).media; }
@@ -123,11 +51,11 @@ idl(MediaQueryListEvent);
 const mediaHeard = new Set();
 function matchMedia(q) {
   if (arguments.length < 1) few(1, arguments.length);
-  const s = { listeners: null, media: str(q).trim() }, m = brand(oCreate(MediaQueryList.prototype), s);
+  const s = { listeners: null, media: hMediaTexts(str(q)).join(', ') }, m = brand(oCreate(MediaQueryList.prototype), s);
   s.last = matchesMedia(s.media);
   mediaLists.push(new WeakRef(m));
   // Who listens has to hear, even if nobody holds the list.
-  s.onListen = () => mediaHeard.add(m);
+  s.onListen = () => { mediaHeard.add(m); S(win).watchSize?.(); };
   return m;
 }
 /** The window has another size (or another page engine setting changed). */

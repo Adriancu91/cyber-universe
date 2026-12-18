@@ -8,12 +8,12 @@ function workerOptions(url, options, shared = false) {
   if (X.trusting) url = compliant('TrustedScriptURL', url, `${shared ? 'SharedWorker' : 'Worker'} constructor`);
   const d = shared && options !== undefined && options !== null && typeof options !== 'object' && typeof options !== 'function' ? { name: options } : dict(options);
   const name = d.name === undefined ? '' : str(d.name), type = d.type === undefined ? 'classic' : oneOf(d.type, ['classic', 'module'], 'type'), credentials = d.credentials === undefined ? 'same-origin' : oneOf(d.credentials, ['omit', 'same-origin', 'include'], 'credentials');
-  const u = hUrlParse(usv(url), baseUrl(S(document)));
+  const u = hUrlParse(usv(url), baseUrl(S(document)), S(document).charset);
   if (u === null) fail('SyntaxError', `'${str(url)}' is not a valid address`);
-  return { name, type, credentials, url: X.policed && u[PROTOCOL] === 'http:' && upgrades(S(document)) ? toHttps(u) : u[HREF] };
+  return { name, type, credentials: type === 'classic' ? 'same-origin' : credentials, asked: credentials, lasting: shared && !!d.extendedLifetime, url: X.policed && u[PROTOCOL] === 'http:' && upgrades(S(document)) ? toHttps(u) : u[HREF] };
 }
 /** May a worker of this window come from this address? */
-const workerAllowed = (url) => url.startsWith('data:') || originOf({ url }) === originOf(S(document)) || (url.startsWith('file:') && S(document).url.startsWith('file:'));
+const workerAllowed = (url) => url.startsWith('data:') || ((url.startsWith('blob:null/') ? blobAt(url)?.site : undefined) ?? originOf({ url })) === originOf(S(document)) || (url.startsWith('file:') && S(document).url.startsWith('file:'));
 
 /** Asks bridge.rs for the script of a worker. `job` = { url, type, name, kind, ready(window), failed() }. */
 function startWorker(job) {
@@ -96,6 +96,7 @@ S(win).api.openWorker = (j, url) => {
   } catch (x) { if (x instanceof RangeError) return null; throw x; }
   const d = S(S(w).api.document);
   d.policy = j.policy;
+  S(w).credentials = j.credentials;
   if (/^https?:/.test(j.url)) d.endpoints = j.endpoints;
   else { d.endpoints = S(document).endpoints; j.csp = copyPolicies(j.url.startsWith('blob:') ? blobAt(j.url)?.by ?? S(document) : S(document)); }
   setPolicies(d, j.csp);
@@ -166,9 +167,9 @@ class SharedWorker extends EventTarget {
     Object.assign(s, { port, self });
     const failed = () => dispatch(s, self, makeEvent(Event, 'error', { cancelable: true }));
     if (!workerAllowed(o.url)) { addTimer(failed, 0, false, []); return; }
-    const key = `${originOf(S(document))} ${o.url} ${o.name}`, all = (X.shared ??= new Map());
+    const key = `${partitionOf(S(document))} ${originOf(S(document))} ${o.url} ${o.name}`, all = (X.shared ??= new Map());
     let x = all.get(key);
-    if (x && (x.type !== o.type || x.credentials !== o.credentials)) { addTimer(failed, 0, false, []); return; }
+    if (x && (x.type !== o.type || x.asked !== o.asked || x.lasting !== o.lasting)) { addTimer(failed, 0, false, []); return; }
     if (!x) {
       all.set(key, (x = { ...o, w: null, owners: new Set(), waiting: [] }));
       const job = { ...o, kind: 'shared', stopped: false, report: (message) => hLog(message), failed() { all.delete(key); for (const c of x.waiting.splice(0)) c.failed(); }, ready(w) { x.w = w; S(w).gone = () => all.delete(key); for (const c of x.waiting.splice(0)) c.connect(w); } };

@@ -162,8 +162,10 @@ class Document extends Node {
     D(this);
     const X = EVENT_INTERFACES[lower(str(name))];
     if (!X) fail('NotSupportedError', `'${str(name)}' is not a known event interface`);
-    const e = new X('');
-    S(e).initialized = false;
+    let e;
+    trustedEvent = true;
+    try { e = new X('', {}); } finally { trustedEvent = false; }
+    S(e).trusted = false; S(e).initialized = false;
     return e;
   }
   createRange() { const s = D(this); return newRange(s.id, 0, s.id, 0); }

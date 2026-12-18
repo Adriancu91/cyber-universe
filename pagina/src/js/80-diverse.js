@@ -15,18 +15,19 @@ class MessagePort extends EventTarget {
     s.other.queue.push(m);
     portWork(s.other);
   }
-  start() { const s = S(this); if (s.away) return; s.started = true; portWork(s); }
+  start() { startPort(S(this)); }
   close() { const s = S(this); if (s.other) { s.other.other = null; s.other = null; } }
 }
 handlerAccessors(MessagePort.prototype, ['message', 'messageerror']);
 {
   // Setting onmessage also starts the port.
   const d = oGetDesc(MessagePort.prototype, 'onmessage'), set = d.set;
-  d.set = function (v) { rApply(set, this, [v]); this.start(); };
+  d.set = function (v) { rApply(set, this, [v]); startPort(S(this)); };
   oDefine(MessagePort.prototype, 'onmessage', d);
 }
 idl(MessagePort);
 const portWork = (s) => s.work?.();
+const startPort = (s) => { if (s.away) return; s.started = true; portWork(s); };
 /** One task for each message, in the window of the port. */
 function portTask(s) {
   if (!s.started || s.working || s.queue.length === 0) return;
@@ -188,7 +189,6 @@ const CSS = {
   },
 };
 oDefine(CSS, Symbol.toStringTag, { value: 'CSS', configurable: true });
-for (const k of ['px', 'em', 'rem', 'percent', 'vw', 'vh', 'deg', 's', 'ms', 'number']) CSS[k] = (v) => ({ value: +v, unit: k, toString: () => `${+v}${k === 'percent' ? '%' : k === 'number' ? '' : k}` });
 
 {
   // A script may give an <input type=file> the files of a DataTransfer.

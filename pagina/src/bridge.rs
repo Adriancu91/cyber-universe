@@ -73,6 +73,7 @@ const PRELUDE: &[&str] = &[
     include_str!("js/86-baze.js"),
     include_str!("js/89-animatii.js"),
     include_str!("js/89-miscari.js"),
+    include_str!("js/77-tipat.js"),
     include_str!("js/87-canvas.js"),
     include_str!("js/87-webgl-nume.js"),
     include_str!("js/87-webgl.js"),
@@ -107,7 +108,7 @@ ops!(
     kind, parent, first, last, next, prev, owner, name, data, setData, ids, create, newDoc, insert, remove, adopt, attr, attrNs, attrs, setAttr,
     removeAttr, query, matches, byTag, byClass, byAttr, contains, order, text, content, shadow, parseFragment, parseDoc, children, kids, firstByAttr, named, childCount, log, now,
     url, resolve, index, on, isHtml, quirks, html, xml, validName, rects, style, viewport, scroll, setScroll, redraw, forget, loadText, rootOf, elements, hit, byTags, watch, target, urlParse, urlSet, utf8, decode, began, pageEncoding, decodePart, encodeText, encoding, percentDecode, percentBytes, hash, crypto, pack, request, cancel, requestNow, stored, store, cookies, setCookie, navigate, historyChanged, historyGo, historyOthers, random, sheet, sheetText, image, socketOpen, socketSend, socketClose, getAttr, inHtml, leaf, blobKeep, blobDrop, importRule, importHash, animated, loadsFonts, addFont, dropFont, localFont, cNew, cDrop, cReset, cEmpty, cShow, cSave, cRestore, cMatrix, cPaint, cSet, cDash, cShadow, cFilter, cPath, cFill, cStroke, cClip, cRect, cHit, cDraw, cRead, cWrite, cSnap, cPicture, cNode, cDecode, cColor, cPng, cText, gl, glNames, glNew, glWork, glExtensions, glPicture, sound, media, trace, animatedAttr, expectedHash, like, looseNodes, dropNodes, nowLoose, marks, field, focus, loadScript, database, setDatabase, dropDatabase,
-    motion, motionStyle, animatedPseudo, place, pour, setText, putAttr, up, active, clone, size, custom, light, htmlShadow, write, openDoc, closeDoc, closest, tokens, script, frame, worker, stopDoc, endDoc, told, marked, topLayer, full, hitIn, textRects, scrollSize, frameShows, clip, setClip, site, openTab, tabShows, closeTab, all, got, gotHead, gotBytes, gotEnd, hold, letGo, due, showImage, referrer, headers, policed, forbidStyle, underPolicy, scriptLine, withHandlers, sheetWaits, nodesIn, hostOf, cleanRules, cleanParse, cleanPage, cleanOpen, cleanMore, cleanDrop, services, paintable, clearSite, pseudoStyle, imageDensity, formOf,
+    mediaTexts, mediaMatches, motion, motionStyle, animatedPseudo, place, pour, setText, putAttr, up, active, clone, size, custom, light, htmlShadow, write, openDoc, closeDoc, closest, tokens, script, frame, worker, stopDoc, endDoc, told, marked, topLayer, full, hitIn, textRects, scrollSize, frameShows, clip, setClip, site, openTab, tabShows, closeTab, all, got, gotHead, gotBytes, gotEnd, hold, letGo, due, showImage, referrer, headers, policed, forbidStyle, underPolicy, scriptLine, withHandlers, sheetWaits, nodesIn, hostOf, cleanRules, cleanParse, cleanPage, cleanOpen, cleanMore, cleanDrop, services, paintable, clearSite, pseudoStyle, imageDensity, formOf,
 );
 
 /// The parent of a document that is in a tab of its own.
@@ -272,6 +273,17 @@ fn list(n: Vec<Node>) -> V {
     V::List(n.into_iter().map(|n| V::Number(n as f64)).collect())
 }
 
+
+// (Seldom asked: kept out of the way of the operations that every page does all the time.)
+#[inline(never)]
+fn media_texts(t: &str) -> V {
+    V::List(crate::medii::texts(t).into_iter().map(V::String).collect())
+}
+#[inline(never)]
+fn media_matches<P: Pagina>(p: &P, a: &[V]) -> V {
+    let word = |f: &str| if f == "display-mode" && text(a, 6) == "fullscreen" { Some("fullscreen".into()) } else { p.media_word(f) };
+    V::Bool(crate::medii::matches(text(a, 0), &crate::medii::View { width: num(a, 1), height: num(a, 2), device: (num(a, 3), num(a, 4)), density: num(a, 5), word: &word }))
+}
 impl<P: Pagina + 'static> Bridge<P> {
     fn selector(&mut self, t: &str) -> Option<Rc<List>> {
         if let Some((_, l)) = self.selectors.iter().find(|x| x.0 == t) {
@@ -1721,6 +1733,8 @@ impl<P: Pagina + 'static> Bridge<P> {
                 V::Undefined
             }
             Op::hit => list(p.hit_test(num(a, 0), num(a, 1))),
+            Op::mediaTexts => media_texts(text(a, 0)),
+            Op::mediaMatches => media_matches(p, a),
             Op::style => p.computed_style(n, text(a, 1)).map_or(V::Null, V::String),
             Op::motion => match p.css_motion(n) {
                 None => V::Null,
@@ -1731,6 +1745,7 @@ impl<P: Pagina + 'static> Bridge<P> {
                 let when = match num(a, 3) as u8 {
                     1 => Moment::Before,
                     2 => Moment::Starting,
+                    3 => Moment::Said,
                     _ => Moment::Now,
                 };
                 p.motion_style(n, text(a, 1), text(a, 2), when).map_or(V::Null, V::String)

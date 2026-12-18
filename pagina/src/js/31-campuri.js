@@ -551,9 +551,13 @@ function pickLine(t, y) {
   if (!s || s.ns !== HTML || s.local !== 'select' || isDisabled(s) || displaySize(s) < 2) return;
   const all = optionsOf(s), many = hAttr(s.id, 'multiple') !== null, box = innerBox(s, 'padding');
   const i = S(t).local === 'option' ? all.indexOf(S(t).id) : box ? Math.floor((y - box[1] + (hScroll(s.id)?.[1] ?? 0)) / (box[3] / displaySize(s))) : -1;
-  if (all[i] === undefined || optionOff(all[i])) return;
-  const o = S(wrap(all[i])), was = selectedIds(s).join(), on = many && held.ctrlKey ? !isSelected(o) : true;
-  if (!(many && held.ctrlKey)) for (const id of all) S(wrap(id)).selected = false;
+  if (all[i] !== undefined) chooseOption(s, all[i], many && held.ctrlKey);
+}
+/** The user chooses an option; `flip` = only this one changes, the others stay. */
+function chooseOption(s, id, flip) {
+  if (optionOff(id)) return;
+  const all = optionsOf(s), o = S(wrap(id)), was = selectedIds(s).join(), on = flip ? !isSelected(o) : true;
+  if (!flip) for (const x of all) S(wrap(x)).selected = false;
   o.selected = on; o.dirtySelected = true; s.noneSelected = undefined; X.choices = true;
   showField(s);
   if (selectedIds(s).join() !== was) tellChange(s);

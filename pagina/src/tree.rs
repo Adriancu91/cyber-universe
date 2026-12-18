@@ -41,12 +41,14 @@ pub struct Moved {
     /// The longhands whose computed values are not what they were (for a fresh one: not those of `@starting-style`).
     pub changed: Vec<String>,
 }
-/// Whose values: of now, of the last question before this one, or now with the rules of `@starting-style`.
+/// Whose values: of now, of the last question before this one, now with the rules of `@starting-style`…
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Moment {
     Now,
     Before,
     Starting,
+    /// Of now, where `currentcolor` stays a word (for `computedStyleMap()`); the same answer as for `Now` will do.
+    Said,
 }
 
 /// The numbers are the DOM Standard's `nodeType` values.
@@ -465,6 +467,12 @@ pub trait Pagina {
     /// acceleration of the system. The answer says if it can be done (`false` when it is let go does not matter).
     fn catch_mouse(&mut self, _on: bool, _raw: bool) -> bool {
         false
+    }
+    /// What the user (or the system) prefers, for `matchMedia`: `prefers-color-scheme` → `dark`, `prefers-reduced-motion` → `reduce`,
+    /// `prefers-contrast`, `pointer`, `hover`… (the words are those of Media Queries). `None` = the usual answer. When something
+    /// changes: `Page::resized`. The same for your own sheets: `medii::matches`.
+    fn media_word(&self, _feature: &str) -> Option<String> {
+        None
     }
     /// What the user has said about a permission ("geolocation", "notifications", "camera" …) for a site: 0 = no, 1 = he is to be
     /// asked, 2 = yes. When it changes: `Page::permissions_changed`.
