@@ -2,6 +2,7 @@
 //! `email.rs`. Three views, one at a time over the whole window:
 //!   the list    the newest messages (Up / Down, Enter or a click opens one; Ctrl+N write, Ctrl+L reload, Esc close);
 //!               P6-TUF-99: Ctrl+F search the folder (type, Enter; Esc back to the whole list), Ctrl+D the folders
+//!               P6-TUF-110: Ctrl+T all -> only unread -> only starred (the server searches; Esc back to all)
 //!   the folders the folders of the account with their kind (Enter or a click opens one; Esc back)
 //!   a message   headers, the text wrapped to the window, the attachments (Up / Down / Space scroll; Ctrl+R answer,
 //!               Ctrl+S save the attachments in <stick or disk>/primite, Ctrl+E save the message in
@@ -18,7 +19,7 @@
 //! the mark "read" (P6-TUF-103: opening a message sets it, Ctrl+U changes it).
 //! Inspiration (ideas only): the three screens of phone mail apps (list, message, compose). No code from them.
 
-use super::{Config, account_names, book_matches, book_shown, read_book, carried, config_named, cut, forward_subject, forward_text, raw_header, reply_all, reply_one, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, read_message, search, seen_now, send_message, set_flagged, set_seen, signature, signature_block, short_date, size_text, unread_text, write_new};
+use super::{Config, account_names, book_matches, book_shown, read_book, carried, config_named, cut, filter_text, forward_subject, forward_text, raw_header, reply_all, reply_one, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, read_message, search, seen_now, send_message, set_flagged, set_seen, signature, signature_block, short_date, size_text, unread_text, write_new};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -164,6 +165,8 @@ struct App {
     /// The search being typed (Ctrl+F), and the one the list shows (empty = the whole folder).
     typing: Option<Vec<char>>,
     query: String,
+    /// P6-TUF-110: all the messages, only the unread ones or only the starred ones (Ctrl+T; the server searches).
+    filter: mail::Filter,
     folders: Vec<mail::Folder>,
     /// P6-TUF-102: the message being moved (number, UID, the view it came from) while the folders are shown.
     moving: Option<(u32, u32, View)>,
@@ -373,9 +376,10 @@ impl App {
             self.say(e, true);
             return;
         }
-        self.busy(if self.query.is_empty() { "Se incarca lista..." } else { "Se cauta..." });
+        let whole = self.query.is_empty() && self.filter == mail::Filter::All;
+        self.busy(if whole { "Se incarca lista..." } else { "Se cauta..." });
         let Ok(conf) = &self.conf else { return };
-        let r = if self.query.is_empty() {
+        let r = if whole {
             imap_session(conf, |imap| {
                 let total = imap.exists;
                 seen_now(conf, imap);
@@ -385,7 +389,7 @@ impl App {
                 Ok((total as usize, l))
             })
         } else {
-            search(conf, &self.query, SHOWN as usize)
+            search(conf, &self.query, self.filter, SHOWN as usize)
         };
         match r {
             Ok((total, l)) => {
@@ -394,12 +398,18 @@ impl App {
                 self.list = l;
                 self.sel = 0;
                 self.top = 0;
-                let unread = unread_text(&self.list, total);
+                // Only unread ones listed: saying how many of them are unread says nothing more.
+                let unread = if self.filter == mail::Filter::Unread { String::new() } else { unread_text(&self.list, total) };
                 if self.query.is_empty() {
-                    self.say(format!("{} scrisori in {}{}", total, folder, unread), false);
+                    self.say(format!("{} scrisori{} in {}{}", total, filter_text(self.filter), folder, unread), false);
                 } else {
                     let q = self.query.clone();
-                    self.say(format!("{} scrisori cu \"{}\" in {}{}", total, q, folder, unread), false);
+                    let only = match self.filter {
+                        mail::Filter::All => "",
+                        mail::Filter::Unread => ", doar necitite",
+                        mail::Filter::Starred => ", doar cu stea",
+                    };
+                    self.say(format!("{} scrisori cu \"{}\" in {}{}{}", total, q, folder, only, unread), false);
                 }
             }
             Err(e) => self.say(e, true),
@@ -582,6 +592,16 @@ impl App {
             }
             Err(e) => self.say(e, true),
         }
+    }
+
+    /// Ctrl+T: all -> only unread -> only starred -> all (P6-TUF-110). A search typed before stays, inside the filter.
+    fn next_filter(&mut self) {
+        self.filter = match self.filter {
+            mail::Filter::All => mail::Filter::Unread,
+            mail::Filter::Unread => mail::Filter::Starred,
+            mail::Filter::Starred => mail::Filter::All,
+        };
+        self.load_other();
     }
 
     /// The message Delete / Ctrl+M act on: the open one, else the one selected in the list: (number, UID).
@@ -1008,7 +1028,7 @@ impl App {
         }
         match (self.view, k) {
             // While the search is being typed, its text is what the keys are about.
-            (View::List, TRASH | 'm' | 'u' | 'i') if self.typing.is_some() => {}
+            (View::List, TRASH | 'm' | 'u' | 'i' | 't') if self.typing.is_some() => {}
             (_, 'n') => self.write_new_draft(),
             (View::List, 'l') => self.load_list(),
             (View::List, 'd') => self.load_folders(),
@@ -1016,6 +1036,7 @@ impl App {
             (View::List, 'o') => self.load_drafts(),
             (View::Drafts, 'b') => self.view = View::List,
             (View::List, 'f') => self.typing = Some(self.query.chars().collect()),
+            (View::List, 't') => self.next_filter(),
             (View::Folders, 'b') => self.leave_folders(),
             (View::List | View::Read, TRASH) => self.move_to(None),
             (View::List | View::Read, 'm') => self.start_move(),
@@ -1060,6 +1081,11 @@ impl App {
             }
             View::List if k == '\u{1b}' && !self.query.is_empty() => {
                 self.query.clear();
+                self.load_other();
+            }
+            // P6-TUF-110: Esc first goes back to the whole list, then closes the window.
+            View::List if k == '\u{1b}' && self.filter != mail::Filter::All => {
+                self.filter = mail::Filter::All;
                 self.load_other();
             }
             View::Drafts => match k {
@@ -1320,8 +1346,9 @@ impl App {
         c.fill(0, BAR_Y, W, H - BAR_Y, BAR);
         let help = match self.view {
             View::List if self.typing.is_some() => "Scrie ce cauti, apoi Enter  (Esc renunta)",
-            View::List if !self.query.is_empty() => "Enter deschide  Ctrl+F alta cautare  Esc toata lista  Ctrl+D dosare",
-            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+D dosare  Ctrl+L reia  Ctrl+K cont  Ctrl+O ciorne  Del cos  Ctrl+M muta  Ctrl+U citita  Ctrl+I stea  Esc",
+            View::List if !self.query.is_empty() => "Enter deschide  Ctrl+F alta cautare  Ctrl+T arata  Esc toata lista  Ctrl+D dosare",
+            View::List if self.filter != mail::Filter::All => "Enter deschide  Ctrl+T arata altele  Esc toata lista  Ctrl+F cauta  Ctrl+U citita  Ctrl+I stea  Del cos  Ctrl+M muta",
+            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+T arata  Ctrl+D dosare  Ctrl+K cont  Ctrl+O ciorne  Del cos  Ctrl+M muta  Ctrl+U citita  Ctrl+I stea",
             View::Folders if self.moving.is_some() => "Sus/Jos  Enter muta scrisoarea aici  Esc renunta",
             View::Folders => "Sus/Jos  Enter deschide dosarul  Esc inapoi",
             View::Drafts => "Sus/Jos  Enter scrie ciorna mai departe  Esc inapoi",
@@ -1334,9 +1361,9 @@ impl App {
         self.win.present_all(&self.c);
     }
 
-    /// Where the rows of the list start: under the search line when there is one.
+    /// Where the rows of the list start: under the search / filter line when there is one.
     fn list_top(&self) -> usize {
-        if self.typing.is_some() || !self.query.is_empty() { TOP + SEARCH_H } else { TOP }
+        if self.typing.is_some() || !self.query.is_empty() || self.filter != mail::Filter::All { TOP + SEARCH_H } else { TOP }
     }
 
     fn draw_folders(&mut self) {
@@ -1395,14 +1422,31 @@ impl App {
         let c = &mut self.c;
         if top_y > TOP {
             c.fill(0, TOP, W, SEARCH_H, BAR);
-            let w = c.text(12, TOP + 8, "Cauta:", SOFT, 2);
-            let shown: String = match &self.typing {
-                Some(t) => t.iter().collect(),
-                None => self.query.clone(),
+            // P6-TUF-110: the filter on the right of the line ("doar necitite", "doar cu stea").
+            let only = match self.filter {
+                mail::Filter::All => "",
+                mail::Filter::Unread => "doar necitite",
+                mail::Filter::Starred => "doar cu stea",
             };
-            let w2 = c.text(12 + w + 12, TOP + 8, &cut(&shown, 60), TEXT, 2);
-            if self.typing.is_some() {
-                c.fill(12 + w + 12 + w2, TOP + 6, 2, 20, CURSOR);
+            let searching = self.typing.is_some() || !self.query.is_empty();
+            let ow = only.chars().count() * CHAR_W;
+            if searching && !only.is_empty() {
+                c.text(W - 12 - ow, TOP + 8, only, BUTTON, 2);
+            }
+            if searching {
+                let w = c.text(12, TOP + 8, "Cauta:", SOFT, 2);
+                let shown: String = match &self.typing {
+                    Some(t) => t.iter().collect(),
+                    None => self.query.clone(),
+                };
+                let room = (W - 24 - w - 12 - ow - 24) / CHAR_W;
+                let w2 = c.text(12 + w + 12, TOP + 8, &cut(&shown, room.min(60)), TEXT, 2);
+                if self.typing.is_some() {
+                    c.fill(12 + w + 12 + w2, TOP + 6, 2, 20, CURSOR);
+                }
+            } else {
+                let w = c.text(12, TOP + 8, "Arata:", SOFT, 2);
+                c.text(12 + w + 12, TOP + 8, only, BUTTON, 2);
             }
         }
         if self.list.is_empty() {
@@ -1411,6 +1455,8 @@ impl App {
                 Err(_) => "Nu am gasit contul: puneti /usb/email.conf si /usb/email.parola (ajutor email).",
                 Ok(_) if self.error => "Lista nu s-a incarcat (motivul e jos). Ctrl+L incearca din nou.",
                 Ok(_) if !self.query.is_empty() => "Nicio scrisoare cu acest text.",
+                Ok(_) if self.filter == mail::Filter::Unread => "Nicio scrisoare necitita. Esc arata toata lista.",
+                Ok(_) if self.filter == mail::Filter::Starred => "Nicio scrisoare cu stea (Ctrl+I pune steaua). Esc arata toata lista.",
                 Ok(_) => "Nicio scrisoare.",
             };
             c.text(12, top_y + 20, msg, SOFT, 1);
@@ -1556,6 +1602,7 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
         total: 0,
         typing: None,
         query: String::new(),
+        filter: mail::Filter::All,
         folders: Vec::new(),
         moving: None,
         fsel: 0,
@@ -1601,7 +1648,7 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
         let event = waiting.take().or_else(|| app.win.wait_event());
         let trashing = matches!(event, Some(Event::Key(KEY_DELETE))) && matches!(app.view, View::List | View::Read) && app.typing.is_none();
         let marking = matches!(event, Some(Event::Ctrl('u' | 'i')));
-        let switching = matches!(event, Some(Event::Ctrl('k')));
+        let switching = matches!(event, Some(Event::Ctrl('k' | 't')));
         let go_on = match event {
             None => break,
             Some(Event::Key(k)) => app.key(k),
@@ -1615,12 +1662,12 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
         app.draw();
         // Delete held down repeats, and the repeats wait while the server answers: one press moves one message, so they
         // are dropped until the key has been up for 300 ms (P6-520). Ctrl+U the same: held, it would end either way (P6-524);
-        // Ctrl+K too: held, it would stop at any account (P6-528).
+        // Ctrl+K too: held, it would stop at any account (P6-528); Ctrl+T at any filter (P6-TUF-110).
         while (trashing || marking || switching) && waiting.is_none() {
             match app.win.wait_event_for(300) {
                 Ok(Some(Event::Key(KEY_DELETE))) if trashing => {}
                 Ok(Some(Event::Ctrl('u' | 'i'))) if marking => {}
-                Ok(Some(Event::Ctrl('k'))) if switching => {}
+                Ok(Some(Event::Ctrl('k' | 't'))) if switching => {}
                 Ok(Some(e)) => waiting = Some(e),
                 Ok(None) | Err(()) => break,
             }

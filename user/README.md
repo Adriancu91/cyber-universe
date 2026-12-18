@@ -99,6 +99,10 @@
   deci se vede și pe telefon. Fereastra: o stea galbenă sub dată în listă, Ctrl+I o pune / o ia (pe scrisoarea deschisă sau
   cea aleasă); terminalul: `email stea <nr>`, `email fara-stea <nr>`, iar `email lista` scrie `[stea]` la capătul rândului.
   Test: scenariul `email-stea`.
+- P6-TUF-110 (rândul 10, 5.6): filtrul listei — toate / doar necitite / doar cu stea. Îl face serverul (`SEARCH UNSEEN`,
+  `SEARCH FLAGGED`, RFC 3501 6.4.4; alături de `TEXT` când e și o căutare), deci cuprinde tot dosarul, nu doar ultimele 50.
+  Fereastra: Ctrl+T trece la următorul filtru (ținut apăsat, o singură dată), linia de sus spune „Arata: doar ...”, Esc
+  întoarce la toată lista; terminalul: `email necitite [n]`, `email cu-stea [n]`. Test: scenariul `email-filtru`.
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu
   atașamente; `.eml` se deschide din Fișiere. Test: scenariul `email-fereastra` (+ `tools/after-email-fereastra.sh`).
 - P6-TUF-97 (rândul 10, 5.6): `email` — citirea căsuței poștale (IMAP) și trimiterea (SMTP), cu atașamente, doar prin

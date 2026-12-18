@@ -518,6 +518,8 @@ fn run_tests() -> ! {
     test_email_drafts_kept(); // P6-532
     #[cfg(feature = "test-email-stea")]
     test_email_star(); // P6-TUF-109
+    #[cfg(feature = "test-email-filtru")]
+    test_email_filter(); // P6-TUF-110
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
@@ -4612,7 +4614,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6396,6 +6398,80 @@ parola = /etc/email.parola\n",
     assert!(run(&["email", "dosar", "Arhiv\u{103}", "stea", "1"]) == 0, "test email-stea: Arhiva");
     assert!(run(&["email", "dosar", "Arhiv\u{103}", "lista"]) == 0, "test email-stea: Arhiva lista");
     serial_println!("test: email-stea OK");
+}
+
+/// P6-TUF-110, scenario `email-filtru`: the list filter. At the start (the test server) INBOX has 3 messages, 2 and 3
+/// not read, none with a star. The terminal: `email stea 2`, then `email necitite` (3 and 2), `email cu-stea` (2), the
+/// archive (all read), a bad number. The window: Ctrl+T = only unread, again = only starred (screenshot), a search
+/// inside the filter, Ctrl+T on to all with the search kept, Esc = the whole folder; only unread, 3 opened (read now),
+/// Ctrl+L shows 2 alone; Ctrl+T held down changes once; Esc back to all, Esc closes.
+#[cfg(feature = "test-email-filtru")]
+fn test_email_filter() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test email: fisier");
+        fs::write(path, 0, data).expect("test email: scriere");
+    };
+    put(
+        "/etc/email.conf",
+        b"# test: the test mail server (an invented account)\nimap = test.cyber.local\nimap_port = 18453\n\
+smtp = test.cyber.local\nsmtp_port = 18454\nutilizator = proba@cyber.local\nnume = Proba Cyber\nadresa = 10.0.2.2\n\
+parola = /etc/email.parola\n",
+    );
+    put("/etc/email.parola", b"parola-de-proba\n");
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/email", args).expect("test: /bin/email");
+        let code = proc::wait(app);
+        serial_println!("test: email {} -> {}", args[1..].join(" "), code);
+        code
+    };
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    assert!(run(&["email", "stea", "2"]) == 0, "test email-filtru: stea 2");
+    assert!(run(&["email", "necitite"]) == 0, "test email-filtru: necitite");
+    assert!(run(&["email", "cu-stea", "5"]) == 0, "test email-filtru: cu-stea");
+    assert!(run(&["email", "dosar", "Arhiv\u{103}", "necitite"]) == 0, "test email-filtru: Arhiva");
+    assert!(run(&["email", "necitite", "x"]) == 1, "test email-filtru: numar gresit");
+    serial_println!("test: email-filtru: terminal OK");
+
+    let app = proc::spawn_path("/bin/email", &["email"]).expect("test: /bin/email");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test email-filtru: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(3000); // the list from the server
+    key(Key::Ctrl('t'), 3000); // only unread: 3 and 2
+    key(Key::Ctrl('t'), 3000); // only starred: 2
+    serial_println!("EMAIL-FILTRU: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Ctrl('f'), 100);
+    key(Key::Ctrl('t'), 100); // while typing the search: nothing
+    for c in "factur".chars() {
+        key(Key::Char(c), 50);
+    }
+    key(Key::Enter, 3000); // "factur" among the starred: none
+    key(Key::Ctrl('t'), 3000); // all again, the search kept: 3
+    key(Key::Escape, 3000); // the whole folder
+    key(Key::Ctrl('t'), 3000); // only unread
+    key(Key::Enter, 4000); // 3 opened: read now
+    key(Key::Escape, 300);
+    key(Key::Ctrl('l'), 3000); // only 2 is unread now
+    for _ in 0..4 {
+        key(Key::Ctrl('t'), 50); // held down: one step, to the starred
+    }
+    sched::sleep_ms(4000);
+    key(Key::Escape, 3000); // back to all
+    key(Key::Escape, 1000); // closes
+    assert!(proc::wait(app) == 0, "test email-filtru: fereastra nu iese cu 0");
+    serial_println!("test: email-filtru: fereastra OK");
+    assert!(run(&["email", "necitite"]) == 0, "test email-filtru: necitite la sfarsit");
+    serial_println!("test: email-filtru OK");
 }
 
 #[cfg(feature = "test-email-necitite")]

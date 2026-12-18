@@ -8,6 +8,7 @@
 //!   email trimite <catre[,catre]> <subiect> <fisier-text> [atasament...]
 //!   email dosare                                   the folders of the account (P6-TUF-99)
 //!   email cauta <text...>                          the messages of the folder with that text (IMAP SEARCH TEXT)
+//!   email necitite [n] | cu-stea [n]               only the unread / starred ones, the newest n (P6-TUF-110)
 //!   email dosar <nume> <comanda...>                any command above, in that folder instead of the usual one
 //!   email adrese [text] | adrese adauga <adresa>   the address book (P6-TUF-106): who was written to, newest first
 //!   email ciorne                                   the drafts kept by the window (P6-TUF-107), newest first
@@ -870,10 +871,11 @@ fn print_folders(c: &Config) -> Result<(), String> {
     Ok(())
 }
 
-/// The newest `SHOWN` messages of the folder with `text`: (how many matched, their short looks, newest first).
-fn search(c: &Config, text: &str, shown: usize) -> Result<(usize, Vec<mail::Summary>), String> {
+/// The newest `shown` messages of the folder with `text` (empty = any) that pass `filter`: (how many matched, their
+/// short looks, newest first).
+fn search(c: &Config, text: &str, filter: mail::Filter, shown: usize) -> Result<(usize, Vec<mail::Summary>), String> {
     imap_session(c, |imap| {
-        let found = imap.search(text)?;
+        let found = imap.search(text, filter)?;
         let last = &found[found.len().saturating_sub(shown)..];
         let mut l = imap.summaries_of(last)?;
         l.reverse();
@@ -882,8 +884,29 @@ fn search(c: &Config, text: &str, shown: usize) -> Result<(usize, Vec<mail::Summ
 }
 
 fn print_search(c: &Config, text: &str) -> Result<(), String> {
-    let (n, l) = search(c, text, 50)?;
+    let (n, l) = search(c, text, mail::Filter::All, 50)?;
     println!("email: {} scrisori cu \"{}\" in {}", n, text, c.folder);
+    for s in &l {
+        println!("{}", summary_line(s));
+    }
+    Ok(())
+}
+
+/// P6-TUF-110: "necitite" / "cu stea", the words for a filter after the number of messages.
+fn filter_text(f: mail::Filter) -> &'static str {
+    match f {
+        mail::Filter::All => "",
+        mail::Filter::Unread => " necitite",
+        mail::Filter::Starred => " cu stea",
+    }
+}
+
+/// P6-TUF-110: `email necitite [n]`, `email cu-stea [n]`: the newest n of those in the whole folder (the server
+/// searches, so an old unread message is found too).
+fn print_filtered(c: &Config, filter: mail::Filter, n: usize) -> Result<(), String> {
+    let (total, l) = search(c, "", filter, n)?;
+    let of = if total > l.len() { format!(" (aici ultimele {})", l.len()) } else { String::new() };
+    println!("email: {} scrisori{} in {}{}", total, filter_text(filter), c.folder, of);
     for s in &l {
         println!("{}", summary_line(s));
     }
@@ -1252,7 +1275,7 @@ fn list_accounts() -> i64 {
 fn usage() {
     println!("folosire: email cont | lista [n] | citeste <nr|fisier.eml> | atasamente <nr> <dosar> |");
     println!("          salveaza <nr> <fisier.eml> | trimite <catre> <subiect> <fisier-text> [atasament...] |");
-    println!("          dosare | cauta <text> | dosar <nume> <comanda...> | noi | veghe [minute] |");
+    println!("          dosare | cauta <text> | necitite [n] | cu-stea [n] | dosar <nume> <comanda...> | noi | veghe [minute] |");
     println!("          sterge <nr> (in cos) | muta <nr> <dosar> | citita <nr> | necitita <nr> | stea <nr> | fara-stea <nr> |");
     println!("          redirectioneaza <nr> <catre> [fisier-text] | conturi | contul <nume> [comanda...] |");
     println!("          adrese [text] | adrese adauga <adresa> | ciorne");
@@ -1403,6 +1426,11 @@ fn main() -> i64 {
         }),
         ("noi", 1) => new_mail(&c, false).map(|_| true),
         ("cauta", n) if n >= 2 => print_search(&c, &args[1..].join(" ")).map(|_| true),
+        ("necitite" | "cu-stea", 1 | 2) => {
+            let f = if cmd == "necitite" { mail::Filter::Unread } else { mail::Filter::Starred };
+            let n = if args.len() == 2 { number(args[1]) } else { Ok(20) };
+            n.and_then(|n| print_filtered(&c, f, n.min(1000) as usize)).map(|_| true)
+        }
         _ => {
             usage();
             Ok(false)

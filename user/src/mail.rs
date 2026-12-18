@@ -1045,6 +1045,14 @@ pub struct ImapLine {
 }
 
 /// A short look at one message in the mailbox.
+/// P6-TUF-110: which messages the list shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Filter {
+    All,
+    Unread,
+    Starred,
+}
+
 pub struct Summary {
     pub number: u32,
     /// Its UID (fixed while the folder's UIDVALIDITY stays; the number moves when a message before it goes).
@@ -1382,14 +1390,28 @@ impl<C: Conn> Imap<C> {
     }
 
     /// The messages of the open folder whose headers or text contain `text` (SEARCH TEXT; the server compares,
-    /// without regard to case). Sequence numbers, smallest first.
-    pub fn search(&mut self, text: &str) -> Result<Vec<u32>, String> {
+    /// without regard to case), only those not read yet or only those with a star when `filter` says so (P6-TUF-110:
+    /// UNSEEN, FLAGGED, RFC 3501 6.4.4; the keys side by side must all hold). An empty `text` = no TEXT key.
+    /// Sequence numbers, smallest first.
+    pub fn search(&mut self, text: &str, filter: Filter) -> Result<Vec<u32>, String> {
         let q = imap_quoted(text);
         let tb = text.as_bytes();
-        let pieces: [Result<&str, &[u8]>; 2] = match &q {
-            Some(q) => [Ok("SEARCH TEXT "), Ok(q)],
-            None => [Ok("SEARCH CHARSET UTF-8 TEXT "), Err(tb)],
+        let key = match filter {
+            Filter::All => "",
+            Filter::Unread => "UNSEEN ",
+            Filter::Starred => "FLAGGED ",
         };
+        let head = match (&q, text.is_empty()) {
+            (_, true) => format!("SEARCH {}", if key.is_empty() { "ALL" } else { key.trim_end() }),
+            (Some(_), false) => format!("SEARCH {}TEXT ", key),
+            (None, false) => format!("SEARCH CHARSET UTF-8 {}TEXT ", key),
+        };
+        let mut pieces: Vec<Result<&str, &[u8]>> = alloc::vec![Ok(head.as_str())];
+        match (&q, text.is_empty()) {
+            (_, true) => {}
+            (Some(q), false) => pieces.push(Ok(q)),
+            (None, false) => pieces.push(Err(tb)),
+        }
         let (_, lines) = self.command(&pieces).map_err(|e| format!("cautarea: {}", e.trim()))?;
         let mut out: Vec<u32> = Vec::new();
         for l in &lines {

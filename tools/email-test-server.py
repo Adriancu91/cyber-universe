@@ -19,6 +19,7 @@ P6-TUF-103: FETCH may ask the FLAGS too (\Seen: message 1 of INBOX and the archi
 STORE <uid> +FLAGS.SILENT / -FLAGS.SILENT (\Seen) after SELECT. P6-524: for the even messages the FLAGS come after the
 headers (RFC 3501 lets a server answer the items in any order).
 P6-TUF-109: the star, \Flagged: none at the start; FETCH FLAGS says it, UID STORE +/-FLAGS.SILENT (\Flagged) changes it.
+P6-TUF-110: SEARCH ALL / UNSEEN / FLAGGED, alone or before TEXT (the window's filter).
 P6-TUF-101: EXAMINE also says UIDNEXT; SEARCH UID <a>:<b> (the new mail). P6-517: a message sent with "Stearsa" at the
 start of its subject takes a UID but is gone at once, as one deleted from the phone before the next look.
 SMTP checks what a real server would: AUTH PLAIN first, the envelope, then the message itself with Python's email
@@ -346,17 +347,26 @@ def imap(c):
                 c.send(f"* SEARCH{''.join(' ' + str(i) for i in found)}\r\n{t} OK SEARCH gata\r\n")
                 log(f"IMAP SEARCH UID {a[1].decode()} in {sel}: {found}")
                 continue
-            if len(a) == 4 and a[0].upper() == b"CHARSET" and a[1].upper() == b"UTF-8" and a[2].upper() == b"TEXT":
-                text = a[3].decode("utf-8")
-            elif len(a) == 2 and a[0].upper() == b"TEXT":
-                text = a[1].decode("ascii")
+            # P6-TUF-110: [CHARSET UTF-8] [UNSEEN | FLAGGED] [TEXT <text>], or ALL alone; the keys must all hold.
+            utf8 = len(a) >= 2 and a[0].upper() == b"CHARSET" and a[1].upper() == b"UTF-8"
+            if utf8:
+                a = a[2:]
+            want = None
+            if a and a[0].upper() in (b"UNSEEN", b"FLAGGED", b"ALL"):
+                want, a = a[0].upper().decode(), a[1:]
+            if len(a) == 2 and a[0].upper() == b"TEXT":
+                text = a[1].decode("utf-8" if utf8 else "ascii")
+            elif not a and want:
+                text = ""
             else:
-                c.send(f"{t} BAD SEARCH: doar [CHARSET UTF-8] TEXT <text>\r\n")
+                c.send(f"{t} BAD SEARCH: doar [CHARSET UTF-8] [UNSEEN | FLAGGED] TEXT <text>, sau ALL / UNSEEN / FLAGGED\r\n")
                 continue
             box = folder_box(sel)
-            found = [i + 1 for i, m in enumerate(box) if text.casefold() in searchable(m)]
+            with LOCK:
+                ok = {"UNSEEN": lambda m: id(m) not in SEEN, "FLAGGED": lambda m: id(m) in FLAGGED}.get(want, lambda m: True)
+                found = [i + 1 for i, m in enumerate(box) if ok(m) and text.casefold() in searchable(m)]
             c.send(f"* SEARCH{''.join(' ' + str(i) for i in found)}\r\n{t} OK SEARCH gata\r\n")
-            log(f"IMAP SEARCH {text!r} in {sel}: {found}")
+            log(f"IMAP SEARCH {want or ''} {text!r} in {sel}: {found}".replace("  ", " "))
         elif cmd == "FETCH" and sel:
             s, _, items = rest.decode().partition(" ")
             box = folder_box(sel)
