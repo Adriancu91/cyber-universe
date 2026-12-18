@@ -391,10 +391,12 @@ fn fetch(c: &Config, n: u32) -> Result<Vec<u8>, String> {
     })
 }
 
-/// One message of a list; `*` before the number = not read yet (P6-TUF-103).
+/// One message of a list; `*` before the number = not read yet (P6-TUF-103); `[stea]` at the end = marked important
+/// (P6-TUF-109).
 fn summary_line(s: &mail::Summary) -> String {
     let mark = if s.seen { ' ' } else { '*' };
-    format!("{}{:>4}  {}  {}  --  {}  ({})", mark, s.number, short_date(&s.date), cut(&s.from, 40), cut(&s.subject, 60), size_text(s.size))
+    let star = if s.flagged { "  [stea]" } else { "" };
+    format!("{}{:>4}  {}  {}  --  {}  ({}){}", mark, s.number, short_date(&s.date), cut(&s.from, 40), cut(&s.subject, 60), size_text(s.size), star)
 }
 
 /// ", 2 necitite", or nothing. When the list holds only the newest of `total`, it says so (P6-524): older ones may be
@@ -440,6 +442,19 @@ fn set_seen(c: &Config, n: u32, uid: Option<u32>, seen: bool) -> Result<String, 
         }
         imap.store_seen(s.uid, seen)?;
         Ok(format!("scrisoarea {} marcata {}: {}", n, if seen { "citita" } else { "necitita" }, s.subject))
+    })
+}
+
+/// P6-TUF-109: puts the star on message `n` (`on`) or takes it away; Ctrl+I in the window, `email stea / fara-stea <nr>`.
+fn set_flagged(c: &Config, n: u32, uid: Option<u32>, on: bool) -> Result<String, String> {
+    imap_login(c, |imap| {
+        imap.select(&c.folder)?;
+        let s = imap.summaries(n, n)?.into_iter().find(|s| s.number == n).ok_or(format!("scrisoarea {} nu exista in {}", n, c.folder))?;
+        if s.uid == 0 || uid.is_some_and(|u| u != s.uid) {
+            return Err("lista s-a schimbat intre timp; reincarc-o (Ctrl+L / email lista)".to_string());
+        }
+        imap.store_flagged(s.uid, on)?;
+        Ok(format!("scrisoarea {} {}: {}", n, if on { "are stea" } else { "fara stea" }, s.subject))
     })
 }
 
@@ -1238,7 +1253,7 @@ fn usage() {
     println!("folosire: email cont | lista [n] | citeste <nr|fisier.eml> | atasamente <nr> <dosar> |");
     println!("          salveaza <nr> <fisier.eml> | trimite <catre> <subiect> <fisier-text> [atasament...] |");
     println!("          dosare | cauta <text> | dosar <nume> <comanda...> | noi | veghe [minute] |");
-    println!("          sterge <nr> (in cos) | muta <nr> <dosar> | citita <nr> | necitita <nr> |");
+    println!("          sterge <nr> (in cos) | muta <nr> <dosar> | citita <nr> | necitita <nr> | stea <nr> | fara-stea <nr> |");
     println!("          redirectioneaza <nr> <catre> [fisier-text] | conturi | contul <nume> [comanda...] |");
     println!("          adrese [text] | adrese adauga <adresa> | ciorne");
     println!("contul: /usb/email.conf si parola in /usb/email.parola (vezi: ajutor email)");
@@ -1362,6 +1377,10 @@ fn main() -> i64 {
             true
         }),
         ("citita", 2) | ("necitita", 2) => number(args[1]).and_then(|n| set_seen(&c, n, None, cmd == "citita")).map(|t| {
+            println!("email: {}", t);
+            true
+        }),
+        ("stea", 2) | ("fara-stea", 2) => number(args[1]).and_then(|n| set_flagged(&c, n, None, cmd == "stea")).map(|t| {
             println!("email: {}", t);
             true
         }),

@@ -18,7 +18,7 @@
 //! the mark "read" (P6-TUF-103: opening a message sets it, Ctrl+U changes it).
 //! Inspiration (ideas only): the three screens of phone mail apps (list, message, compose). No code from them.
 
-use super::{Config, account_names, book_matches, book_shown, read_book, carried, config_named, cut, forward_subject, forward_text, raw_header, reply_all, reply_one, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, read_message, search, seen_now, send_message, set_seen, signature, signature_block, short_date, size_text, unread_text, write_new};
+use super::{Config, account_names, book_matches, book_shown, read_book, carried, config_named, cut, forward_subject, forward_text, raw_header, reply_all, reply_one, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, read_message, search, seen_now, send_message, set_flagged, set_seen, signature, signature_block, short_date, size_text, unread_text, write_new};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -54,6 +54,24 @@ const HEAD_TEXT: u32 = 0x00_FF_FF_FF;
 const BUTTON: u32 = 0x00_2E_6F_B0;
 const TEXT: u32 = 0x00_20_20_20;
 const SOFT: u32 = 0x00_60_6C_78;
+/// P6-TUF-109: the star of an important message.
+const STAR: u32 = 0x00_E8_A8_00;
+/// The star's rows around its centre: (dy, half width).
+const STAR_ROWS: [(i32, i32); 11] = [(-5, 0), (-4, 0), (-3, 1), (-2, 1), (-1, 5), (0, 4), (1, 3), (2, 3), (3, 4), (4, 5), (5, 5)];
+
+/// A small five-pointed star centred on (cx, cy), about 11 pixels across; the two lowest rows split into the two legs.
+fn star(c: &mut Canvas, cx: usize, cy: usize) {
+    for (dy, half) in STAR_ROWS {
+        let y = (cy as i32 + dy) as usize;
+        if dy >= 4 {
+            let gap = dy - 2;
+            c.fill((cx as i32 - half) as usize, y, (half - gap + 1) as usize, 1, STAR);
+            c.fill((cx as i32 + gap) as usize, y, (half - gap + 1) as usize, 1, STAR);
+        } else {
+            c.fill((cx as i32 - half) as usize, y, (2 * half + 1) as usize, 1, STAR);
+        }
+    }
+}
 const SEL: u32 = 0x00_D6_E6_F7;
 const LINE: u32 = 0x00_DD_E2_E8;
 const QUOTE: u32 = 0x00_3A_7D_44;
@@ -546,6 +564,26 @@ impl App {
         }
     }
 
+    /// Ctrl+I: the star (important) on <-> off, for the open message or the selected one (P6-TUF-109).
+    fn toggle_flagged(&mut self) {
+        let Some((n, uid)) = self.target() else { return self.no_target() };
+        let Some(on) = self.list.iter().find(|s| s.number == n).map(|s| !s.flagged) else { return };
+        if self.conf.is_err() {
+            return;
+        }
+        self.busy("Se schimba steaua...");
+        let Ok(conf) = &self.conf else { return };
+        match set_flagged(conf, n, Some(uid), on) {
+            Ok(t) => {
+                if let Some(s) = self.list.iter_mut().find(|s| s.number == n) {
+                    s.flagged = on;
+                }
+                self.say(t, false);
+            }
+            Err(e) => self.say(e, true),
+        }
+    }
+
     /// The message Delete / Ctrl+M act on: the open one, else the one selected in the list: (number, UID).
     fn target(&self) -> Option<(u32, u32)> {
         let n = if self.view == View::Read { self.number } else { self.list.get(self.sel)?.number };
@@ -970,7 +1008,7 @@ impl App {
         }
         match (self.view, k) {
             // While the search is being typed, its text is what the keys are about.
-            (View::List, TRASH | 'm' | 'u') if self.typing.is_some() => {}
+            (View::List, TRASH | 'm' | 'u' | 'i') if self.typing.is_some() => {}
             (_, 'n') => self.write_new_draft(),
             (View::List, 'l') => self.load_list(),
             (View::List, 'd') => self.load_folders(),
@@ -982,6 +1020,7 @@ impl App {
             (View::List | View::Read, TRASH) => self.move_to(None),
             (View::List | View::Read, 'm') => self.start_move(),
             (View::List | View::Read, 'u') => self.toggle_seen(),
+            (View::List | View::Read, 'i') => self.toggle_flagged(),
             (View::Read, 'r') => self.answer(false),
             (View::Read, 'a') => self.answer(true),
             (View::Read, 'g') => self.forward(),
@@ -1282,11 +1321,11 @@ impl App {
         let help = match self.view {
             View::List if self.typing.is_some() => "Scrie ce cauti, apoi Enter  (Esc renunta)",
             View::List if !self.query.is_empty() => "Enter deschide  Ctrl+F alta cautare  Esc toata lista  Ctrl+D dosare",
-            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+D dosare  Ctrl+L reincarca  Ctrl+K cont  Ctrl+O ciorne  Delete in cos  Ctrl+M muta  Ctrl+U necitita  Esc inchide",
+            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+D dosare  Ctrl+L reia  Ctrl+K cont  Ctrl+O ciorne  Del cos  Ctrl+M muta  Ctrl+U citita  Ctrl+I stea  Esc",
             View::Folders if self.moving.is_some() => "Sus/Jos  Enter muta scrisoarea aici  Esc renunta",
             View::Folders => "Sus/Jos  Enter deschide dosarul  Esc inapoi",
             View::Drafts => "Sus/Jos  Enter scrie ciorna mai departe  Esc inapoi",
-            View::Read => "Sus/Jos/Spatiu  Ctrl+R raspunde  Ctrl+A tuturor  Ctrl+G redirectioneaza  Ctrl+S atasamente  Ctrl+E .eml  Delete in cos  Ctrl+M muta  Ctrl+U necitita  Esc inapoi",
+            View::Read => "Sus/Jos  Ctrl+R raspunde  Ctrl+A tuturor  Ctrl+G redirectioneaza  Ctrl+S atasamente  Ctrl+E .eml  Del cos  Ctrl+M muta  Ctrl+U citita  Ctrl+I stea  Esc",
             View::Write => "Tab camp  Ctrl+T trimite  Esc renunta (ciorna ramane)  La Catre: Jos / Tab din agenda",
         };
         c.text(8, BAR_Y + 3, help, SOFT, 1);
@@ -1385,6 +1424,10 @@ impl App {
             let right = format!("{}  {}", short_date(&s.date), size_text(s.size));
             let rw = right.chars().count() * 6;
             c.text(W - 12 - rw, y + 8, &right, SOFT, 1);
+            if s.flagged {
+                // P6-TUF-109: a yellow star under the date (the font has none: drawn from bars).
+                star(c, W - 22, y + 30);
+            }
             let from = cut(if s.from.is_empty() { "(fara expeditor)" } else { &s.from }, (W - 36 - rw) / CHAR_W);
             let subject = cut(if s.subject.is_empty() { "(fara subiect)" } else { &s.subject }, COLS);
             if s.seen {
@@ -1557,7 +1600,7 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
     loop {
         let event = waiting.take().or_else(|| app.win.wait_event());
         let trashing = matches!(event, Some(Event::Key(KEY_DELETE))) && matches!(app.view, View::List | View::Read) && app.typing.is_none();
-        let marking = matches!(event, Some(Event::Ctrl('u')));
+        let marking = matches!(event, Some(Event::Ctrl('u' | 'i')));
         let switching = matches!(event, Some(Event::Ctrl('k')));
         let go_on = match event {
             None => break,
@@ -1576,7 +1619,7 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
         while (trashing || marking || switching) && waiting.is_none() {
             match app.win.wait_event_for(300) {
                 Ok(Some(Event::Key(KEY_DELETE))) if trashing => {}
-                Ok(Some(Event::Ctrl('u'))) if marking => {}
+                Ok(Some(Event::Ctrl('u' | 'i'))) if marking => {}
                 Ok(Some(Event::Ctrl('k'))) if switching => {}
                 Ok(Some(e)) => waiting = Some(e),
                 Ok(None) | Err(()) => break,

@@ -48,6 +48,8 @@ Contul se scrie pe stick, in /usb/email.conf, cate un rand "nume = valoare":
   utilizator = eu@gmail.com     nume = Numele Meu
 Dupa trimitere, o copie a scrisorii ramane in dosarul de trimise al contului (cel marcat de server; altul cu
 "trimise = <dosar>", niciuna cu "trimise = nu"). La Gmail si Outlook copia o face serverul singur.
+Steaua: o scrisoare importanta primeste o stea cu Ctrl+I (in lista sau deschisa); Ctrl+I din nou o ia. Steaua
+ramane pe server, deci o vezi si pe telefon. In terminal: email stea <nr>, email fara-stea <nr>; lista scrie [stea].
 Semnatura: "semnatura = Numele Meu\nTelefonul meu" in cont (\n = rand nou), sau "semnatura = /usb/semnatura.txt"
 (un fisier text, cel mult 12 randuri). Scrisorile noi, raspunsurile si redirectionarile incep cu ea sub "-- ";
 o poti sterge inainte sa trimiti. "email trimite" o pune la sfarsit, afara de textele care au deja una.

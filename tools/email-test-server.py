@@ -18,6 +18,7 @@ P6-TUF-104: `--toti` adds a 4th message to several people (reply to all).
 P6-TUF-103: FETCH may ask the FLAGS too (\Seen: message 1 of INBOX and the archive at the start, what APPEND puts); UID
 STORE <uid> +FLAGS.SILENT / -FLAGS.SILENT (\Seen) after SELECT. P6-524: for the even messages the FLAGS come after the
 headers (RFC 3501 lets a server answer the items in any order).
+P6-TUF-109: the star, \Flagged: none at the start; FETCH FLAGS says it, UID STORE +/-FLAGS.SILENT (\Flagged) changes it.
 P6-TUF-101: EXAMINE also says UIDNEXT; SEARCH UID <a>:<b> (the new mail). P6-517: a message sent with "Stearsa" at the
 start of its subject takes a UID but is gone at once, as one deleted from the phone before the next look.
 SMTP checks what a real server would: AUTH PLAIN first, the envelope, then the message itself with Python's email
@@ -103,6 +104,8 @@ LOCK = threading.Lock()
 # P6-TUF-103: the messages read (\Seen), by the identity of their bytes (the same object goes along when moved).
 # At the start message 1 of INBOX and the archive are read; messages 2 and 3 and all that SMTP brings are not.
 SEEN = {id(BOX[0])}
+# P6-TUF-109: the messages with a star (\Flagged), the same way; none at the start.
+FLAGGED = set()
 
 
 def archive():
@@ -291,7 +294,7 @@ def imap(c):
             if box is not None:
                 sel, writable = name, cmd == "SELECT"
                 n = len(box)
-                c.send(f"* {n} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen)\r\n* OK [UIDVALIDITY 7] ok\r\n* OK [UIDNEXT {folder_uids(name)[1]}] ok\r\n")
+                c.send(f"* {n} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen \\Flagged)\r\n* OK [UIDVALIDITY 7] ok\r\n* OK [UIDNEXT {folder_uids(name)[1]}] ok\r\n")
                 c.send(f"{t} OK [{'READ-ONLY' if cmd == 'EXAMINE' else 'READ-WRITE'}] {cmd} gata\r\n")
                 log(f"IMAP {cmd} {name} ({n} scrisori)")
             else:
@@ -376,7 +379,8 @@ def imap(c):
                             keep.append(h)
                     hb = b"\r\n".join(keep) + b"\r\n\r\n"
                     u = f"UID {uids[i - 1]} " if with_uid else ""
-                    flags = ("FLAGS (\\Seen)" if id(m) in SEEN else "FLAGS ()") if with_flags else ""
+                    names = [f for f, on in (("\\Seen", id(m) in SEEN), ("\\Flagged", id(m) in FLAGGED)) if on]
+                    flags = f"FLAGS ({' '.join(names)})" if with_flags else ""
                     late = " " + flags if flags and i % 2 == 0 else ""
                     if flags and not late:
                         u += flags + " "
@@ -401,16 +405,19 @@ def imap(c):
             uids = folder_uids(sel)[0]
             if not writable:
                 c.send(f"{t} NO [READ-ONLY] dosarul e deschis doar pentru citire (EXAMINE)\r\n")
-            elif how not in ("+FLAGS.SILENT (\\Seen)", "-FLAGS.SILENT (\\Seen)"):
-                c.send(f"{t} BAD STORE: doar +FLAGS.SILENT / -FLAGS.SILENT (\\Seen)\r\n")
+            elif how not in ("+FLAGS.SILENT (\\Seen)", "-FLAGS.SILENT (\\Seen)", "+FLAGS.SILENT (\\Flagged)", "-FLAGS.SILENT (\\Flagged)"):
+                c.send(f"{t} BAD STORE: doar +FLAGS.SILENT / -FLAGS.SILENT (\\Seen) sau (\\Flagged)\r\n")
             elif not uid_s.isdigit() or int(uid_s) not in uids:
                 c.send(f"{t} OK nicio scrisoare cu acest UID\r\n")  # as RFC 3501: a set with no message is no error
             else:
                 m = folder_box(sel)[uids.index(int(uid_s))]
+                star = "Flagged" in how
+                kind = FLAGGED if star else SEEN
                 with LOCK:
-                    (SEEN.add if how[0] == "+" else SEEN.discard)(id(m))
+                    (kind.add if how[0] == "+" else kind.discard)(id(m))
                 c.send(f"{t} OK STORE gata\r\n")
-                log(f"IMAP UID STORE {uid_s} in {sel}: {'citita' if how[0] == '+' else 'necitita'}")
+                what = ("cu stea" if how[0] == "+" else "fara stea") if star else ("citita" if how[0] == "+" else "necitita")
+                log(f"IMAP UID STORE {uid_s} in {sel}: {what}")
         elif cmd == "UID" and sel and rest.upper().startswith(b"MOVE "):
             # P6-TUF-102: UID MOVE <uid> <folder> (RFC 6851), one message at a time, only after SELECT.
             uid_s, _, r3 = rest[5:].partition(b" ")

@@ -516,6 +516,8 @@ fn run_tests() -> ! {
     test_email_signature(); // P6-TUF-108
     #[cfg(feature = "test-email-ciorne-cont")]
     test_email_drafts_kept(); // P6-532
+    #[cfg(feature = "test-email-stea")]
+    test_email_star(); // P6-TUF-109
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
@@ -4610,7 +4612,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6329,6 +6331,73 @@ parola = /etc/email.parola\n",
 /// P6-TUF-103, scenario `email-necitite`: the messages not read yet. At the start (the test server) INBOX has 3 messages,
 /// 2 and 3 not read. The window: the list with the marks (screenshot), Enter = read, Ctrl+U back and forth; then the
 /// terminal: the `*` of `email lista`, `citeste` marks, `necitita` / `citita` by hand, a message that does not exist.
+/// P6-TUF-109, scenario `email-stea`: the star on important messages (`\Flagged`, kept by the server, so the phone shows
+/// it too). The terminal: `email stea 2`, the list shows `[stea]`, a message that is not there is refused. The window:
+/// the list draws the star (screenshot after Ctrl+I put one on 3 as well), Ctrl+I on the open message takes it away,
+/// held down it changes once. Then `email fara-stea 2` and `email dosar Arhivă stea 1`.
+#[cfg(feature = "test-email-stea")]
+fn test_email_star() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test email: fisier");
+        fs::write(path, 0, data).expect("test email: scriere");
+    };
+    put(
+        "/etc/email.conf",
+        b"# test: the test mail server (an invented account)\nimap = test.cyber.local\nimap_port = 18453\n\
+smtp = test.cyber.local\nsmtp_port = 18454\nutilizator = proba@cyber.local\nnume = Proba Cyber\nadresa = 10.0.2.2\n\
+parola = /etc/email.parola\n",
+    );
+    put("/etc/email.parola", b"parola-de-proba\n");
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/email", args).expect("test: /bin/email");
+        let code = proc::wait(app);
+        serial_println!("test: email {} -> {}", args[1..].join(" "), code);
+        code
+    };
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    assert!(run(&["email", "stea", "2"]) == 0, "test email-stea: stea 2");
+    assert!(run(&["email", "lista"]) == 0, "test email-stea: lista");
+    assert!(run(&["email", "fara-stea", "9"]) == 1, "test email-stea: scrisoare care nu exista");
+    serial_println!("test: email-stea: terminal OK");
+
+    let app = proc::spawn_path("/bin/email", &["email"]).expect("test: /bin/email");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test email-stea: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(3000); // the list from the server
+    key(Key::Ctrl('i'), 4000); // the first row (3, the newest) gets a star too
+    serial_println!("EMAIL-STEA: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Enter, 4000); // 3 open
+    for _ in 0..4 {
+        key(Key::Ctrl('i'), 50); // held down: the star goes once
+    }
+    sched::sleep_ms(4000);
+    key(Key::Escape, 300);
+    // In the search box Ctrl+I touches no message.
+    key(Key::Ctrl('f'), 100);
+    key(Key::Ctrl('i'), 100);
+    key(Key::Escape, 100);
+    key(Key::Escape, 3000);
+    assert!(proc::wait(app) == 0, "test email-stea: fereastra nu iese cu 0");
+    serial_println!("test: email-stea: fereastra OK");
+
+    assert!(run(&["email", "lista"]) == 0, "test email-stea: lista dupa fereastra");
+    assert!(run(&["email", "fara-stea", "2"]) == 0, "test email-stea: fara-stea 2");
+    assert!(run(&["email", "dosar", "Arhiv\u{103}", "stea", "1"]) == 0, "test email-stea: Arhiva");
+    assert!(run(&["email", "dosar", "Arhiv\u{103}", "lista"]) == 0, "test email-stea: Arhiva lista");
+    serial_println!("test: email-stea OK");
+}
+
 #[cfg(feature = "test-email-necitite")]
 fn test_email_unread() {
     use drivers::keyboard::{Key, push_key};

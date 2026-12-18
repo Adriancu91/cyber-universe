@@ -95,6 +95,10 @@
   ≤ 12 rânduri) în cont. Fereastra o pune sub `-- ` (RFC 3676 4.3) în scrisoarea nouă, în răspuns (deasupra citatului) și
   în redirecționare; `email trimite` și `email redirectioneaza` o adaugă la sfârșit, afară de un text care are deja `-- `.
   O semnătură care nu se poate citi: fereastra o spune și scrie fără ea, terminalul refuză. Test: scenariul `email-semnatura`.
+- P6-TUF-109 (rândul 10, 5.6): steaua pe scrisorile importante — semnul IMAP `\Flagged` (RFC 3501 2.3.2), ținut de server,
+  deci se vede și pe telefon. Fereastra: o stea galbenă sub dată în listă, Ctrl+I o pune / o ia (pe scrisoarea deschisă sau
+  cea aleasă); terminalul: `email stea <nr>`, `email fara-stea <nr>`, iar `email lista` scrie `[stea]` la capătul rândului.
+  Test: scenariul `email-stea`.
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu
   atașamente; `.eml` se deschide din Fișiere. Test: scenariul `email-fereastra` (+ `tools/after-email-fereastra.sh`).
 - P6-TUF-97 (rândul 10, 5.6): `email` — citirea căsuței poștale (IMAP) și trimiterea (SMTP), cu atașamente, doar prin

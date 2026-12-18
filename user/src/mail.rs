@@ -1055,6 +1055,8 @@ pub struct Summary {
     pub date: String,
     /// Read already (the `\Seen` flag, P6-TUF-103); true when the server did not send the flags.
     pub seen: bool,
+    /// P6-TUF-109: marked important, with a star (the `\Flagged` flag; the phone shows the same).
+    pub flagged: bool,
 }
 
 pub struct Imap<C: Conn> {
@@ -1320,6 +1322,12 @@ impl<C: Conn> Imap<C> {
         self.command(&[Ok(&q)]).map(|_| ()).map_err(|e| format!("semnul citita: {}", e.trim()))
     }
 
+    /// P6-TUF-109: puts or takes away the star (UID STORE +/-FLAGS.SILENT (\Flagged), RFC 3501 2.3.2); only after SELECT.
+    pub fn store_flagged(&mut self, uid: u32, on: bool) -> Result<(), String> {
+        let q = format!("UID STORE {} {}FLAGS.SILENT (\\Flagged)", uid, if on { '+' } else { '-' });
+        self.command(&[Ok(&q)]).map(|_| ()).map_err(|e| format!("steaua: {}", e.trim()))
+    }
+
     fn open(&mut self, folder: &str, verb: &str) -> Result<u32, String> {
         let q = imap_quoted(&utf7_encode(folder)).ok_or("numele dosarului nu se poate scrie")?;
         let (_, lines) = self.command(&[Ok(verb), Ok(&q)]).map_err(|e| format!("dosarul {}: {}", folder, e.trim()))?;
@@ -1441,8 +1449,11 @@ impl<C: Conn> Imap<C> {
             let (h, _) = split_head(head);
             let get = |n: &str| header(&h, n).map(decode_words).unwrap_or_default();
             let uid = fetch_item(&l.text, "UID").unwrap_or(0);
-            let seen = fetch_flags(&l.text).is_none_or(|f| f.split_ascii_whitespace().any(|w| w.eq_ignore_ascii_case("\\Seen")));
-            out.push(Summary { number, uid, size: size.unwrap_or(0), from: get("From"), subject: get("Subject"), date: get("Date"), seen });
+            let flags = fetch_flags(&l.text);
+            let has = |f: &str| flags.is_some_and(|fl| fl.split_ascii_whitespace().any(|w| w.eq_ignore_ascii_case(f)));
+            let seen = flags.is_none() || has("\\Seen");
+            let flagged = has("\\Flagged");
+            out.push(Summary { number, uid, size: size.unwrap_or(0), from: get("From"), subject: get("Subject"), date: get("Date"), seen, flagged });
         }
         out.sort_by_key(|s| s.number);
         Ok(out)
