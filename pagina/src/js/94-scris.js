@@ -586,11 +586,13 @@ function clipCommand(d, kind) {
   d.clipping = true;
   try { return clipAction(d, kind); } finally { d.clipping = false; }
 }
+/** Without half of a letter at the end. */
+const wholeLetters = (x) => x.replace(/[\ud800-\udbff]$/, '');
 /** Writes over what is selected in a field, with both events. */
 function changeField(s, type, text, data, transfer = null) {
   const [a, b] = selectionOf(s), old = s.self.value, max = parseInt(hAttr(s.id, 'maxlength'), 10);
   let x = s.local === 'input' ? text.replace(/[\r\n]+/g, ' ') : text.replace(/\r\n?/g, '\n');
-  if (max >= 0 && inputType(s) !== 'number') x = x.slice(0, Math.max(0, max - (old.length - (b - a))));
+  if (max >= 0 && inputType(s) !== 'number') x = wholeLetters(x.slice(0, Math.max(0, max - (old.length - (b - a)))));
   if (!dispatch(s, s.self, inputEvent(InputEvent, 'beforeinput', { bubbles: true, cancelable: true, composed: true, inputType: type, data, dataTransfer: transfer }))) return;
   if (s.typedFrom === undefined) s.typedFrom = old;
   s.value = s.local === 'input' ? sanitize(s, old.slice(0, a) + x + old.slice(b)) : old.slice(0, a) + x + old.slice(b);

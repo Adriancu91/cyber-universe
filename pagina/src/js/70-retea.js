@@ -378,12 +378,12 @@ const forbiddenHeader = (k, v) => { const n = lower(k); return FORBIDDEN.has(n) 
 /** "CORS-safelisted request-header" */
 function safelisted(k, v) {
   if (v.length > 128) return false;
-  const bad = /[\x00-\x08\x10-\x1f"():<>?@[\\\]{}\x7f]/;
+  const bad = /[\x00-\x08\x0a-\x1f"():<>?@[\\\]{}\x7f]/;
   switch (lower(k)) {
     case 'accept': return !bad.test(v);
     case 'accept-language': case 'content-language': return /^[0-9A-Za-z *,\-.;=]*$/.test(v);
     case 'content-type': return !bad.test(v) && ['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain'].includes(lower(v.split(';')[0].trim()));
-    case 'range': return /^bytes=\d+-\d*$/.test(v);
+    case 'range': { const m = /^bytes=(\d+)-(\d*)$/.exec(v); return m !== null && (m[2] === '' || +m[2] >= +m[1]); }
     default: return false;
   }
 }
@@ -737,7 +737,9 @@ function readData(url) {
 const blobAt = (url) => (url.startsWith('blob:') ? X.blobs.get(url.split('#')[0]) : undefined);
 /** The headers of another site's answer that scripts may read. */
 function exposed(h, credentials) {
-  const open = (headerOf(h, 'access-control-expose-headers') ?? '').split(',').map((x) => lower(x.trim()));
+  // (One bad name, and the whole list says nothing.)
+  let open = (headerOf(h, 'access-control-expose-headers') ?? '').split(',').map((x) => lower(x.replace(/^[\t ]+|[\t ]+$/g, ''))).filter((x) => x !== '');
+  if (!open.every((x) => TOKEN.test(x))) open = [];
   return h.filter((x) => SAFELISTED_RESPONSE.has(lower(x[0])) || open.includes(lower(x[0])) || (open.includes('*') && !credentials));
 }
 // ---- files asked for before their turn (`<link rel=preload>`, the look ahead of the parser): whoever needs them later takes
@@ -780,6 +782,46 @@ function takeEarly(r, end) {
   };
   if (e.x) addTimer(() => give(e.x), 0, false, []); else e.waiting.push(give);
   return () => { wanted = false; };
+}
+/** "CORS-unsafe request-header names", sorted: too much of what is allowed is not allowed either. */
+function unsafeNames(headers) {
+  const much = headers.reduce((n, [k, v]) => n + (safelisted(k, v) ? v.length : 0), 0) > 1024;
+  return headers.filter(([k, v]) => much || !safelisted(k, v)).map((h) => lower(h[0])).sort();
+}
+/** The question asked before a request that the other site may not expect. */
+function askHeaders(method, origin, unsafe, ref, r, urls) {
+  const ask = [['Accept', '*/*'], ['Access-Control-Request-Method', method], ['Origin', origin]];
+  if (unsafe.length) ask.push(['Access-Control-Request-Headers', [...new Set(unsafe)].join(',')]);
+  if (ref !== null) ask.push(['Referer', ref]);
+  fetchMetadata(ask, { ...r, dest: '' }, urls);
+  return ask;
+}
+/** Does the answer let our origin read it? */
+const letsIn = (h, origin, credentials) => { const o = headerOf(h, 'access-control-allow-origin'); if (o === '*' && !credentials) return true; return o === origin && (!credentials || headerOf(h, 'access-control-allow-credentials') === 'true'); };
+// What other sites have allowed is remembered for a while (`Access-Control-Max-Age`): the same question is not asked again.
+const asKey = (origin, url, credentials, part) => `${origin} ${part} ${credentials} ${url.replace(/#.*$/s, '')}`;
+/** Has the other site allowed this already? `force` = even a plain method has to have been allowed. */
+function wasAllowed(key, method, unsafe, force) {
+  const l = X.allowedBefore?.get(key);
+  if (!l) return false;
+  if (l.until <= hNow()) { X.allowedBefore.delete(key); return false; }
+  return (l.methods.has(method) || l.methods.has('*') || (!force && ['GET', 'HEAD', 'POST'].includes(method))) && unsafe.every((n) => l.names.has(n) || (l.names.has('*') && n !== 'authorization'));
+}
+function rememberAllowed(key, a, method, credentials, force) {
+  const words = (n) => (headerOf(a.headers, n) ?? '').split(',').map((x) => x.trim()).filter((x) => x !== ''), methods = words('access-control-allow-methods'), said = (headerOf(a.headers, 'access-control-max-age') ?? '').trim();
+  const age = /^-?\d+$/.test(said) ? Math.max(0, Math.min(+said, 7200)) : 5, all = (X.allowedBefore ??= new Map());
+  if (methods.length === 0 && force) methods.push(method);
+  if (age === 0) { all.delete(key); return; }
+  if (all.size > 500) all.clear();
+  const star = (x) => x !== '*' || !credentials;
+  all.set(key, { until: hNow() + age * 1000, methods: new Set(methods.filter(star)), names: new Set(words('access-control-allow-headers').map(lower).filter(star)) });
+}
+/** Does the answer to the question let the request go? */
+function maySend(a, method, unsafe, origin, credentials) {
+  const words = (n) => (headerOf(a.headers, n) ?? '').split(',').map((x) => x.trim()), methods = words('access-control-allow-methods'), names = words('access-control-allow-headers').map(lower);
+  return [...methods, ...names].every((x) => x === '' || TOKEN.test(x)) && a.status >= 200 && a.status <= 299 && letsIn(a.headers, origin, credentials)
+    && (['GET', 'HEAD', 'POST'].includes(method) || methods.includes(method) || (methods.includes('*') && !credentials))
+    && unsafe.every((n) => names.includes(n) || (names.includes('*') && !credentials && n !== 'authorization'));
 }
 function doFetch(r, end) {
   if (r.doc === undefined) r = { ...r, doc: S(document) };
@@ -848,9 +890,7 @@ function doFetch(r, end) {
     if (!same && r.mode === 'no-cors' && r.redirect !== 'follow') { later({ error: 'redirect mode' }); return; }
     const cors = !same && r.mode === 'cors', credentials = r.credentials === 'include' || (r.credentials === 'same-origin' && same);
     if (!same && (p[USERNAME] !== '' || p[PASSWORD] !== '') && hops > 0) { later({ error: 'a redirect with a user name' }); return; }
-    // Too much of what is allowed is not allowed either.
-    const much = headers.reduce((n, [k, v]) => n + (safelisted(k, v) ? v.length : 0), 0) > 1024;
-    const unsafe = headers.filter(([k, v]) => much || !safelisted(k, v)).map((h) => lower(h[0])).sort();
+    const unsafe = unsafeNames(headers);
     const preflight = cors && (!['GET', 'HEAD', 'POST'].includes(method) || (unsafe.length > 0 && !r.simple) || r.forcePreflight);
     const sent = headers.slice();
     // A navigation that a service worker sends on is still of the page that has asked for it: its site, its cookies.
@@ -861,8 +901,7 @@ function doFetch(r, end) {
     if (headerOf(sent, 'accept') === null) sent.push(['Accept', acceptFor(r)]);
     if (headerOf(sent, 'accept-language') === null) sent.push(['Accept-Language', 'ro-RO,ro;q=0.9,en;q=0.8']);
     if (r.wants) askSignatures(sent, r.wants);
-    /** Does the answer let our origin read it? */
-    const allowed = (h) => { const o = headerOf(h, 'access-control-allow-origin'); if (o === '*' && !credentials) return true; return o === origin && (!credentials || headerOf(h, 'access-control-allow-credentials') === 'true'); };
+    const allowed = (h) => letsIn(h, origin, credentials);
     const main = () => {
       stop = exchange({ view: r.doc?.view, method, url: url.replace(/#.*$/s, ''), headers: sent, bytes, cookies: credentials, side: cookieSide({ ...by, method }, trail), cache: r.cache, part: partitionOf(r.doc) }, (a) => {
         if (stopped) return;
@@ -870,8 +909,11 @@ function doFetch(r, end) {
         clearSite(headerOf(a.headers, 'clear-site-data'), url, partitionOf(r.doc));
         if (!same || tainted || (nav && r.doc && p[ORIGIN] !== originOf(r.doc))) { const v = headerOf(a.headers, 'timing-allow-origin'), o = r.doc ? originText(r.doc) : origin; if (v === null || !v.split(',').some((t) => t.trim() === '*' || t.trim() === o)) open = false; }
         const refuse = (x) => { a.feed?.drop(); fin(x); };
-        if (cors && !allowed(a.headers)) { refuse({ error: 'the other site does not allow it (CORS)' }); return; }
+        // (What it has allowed before is forgotten too.)
+        if (cors && !allowed(a.headers)) { X.allowedBefore?.delete(asKey(origin, url, credentials, partitionOf(r.doc))); refuse({ error: 'the other site does not allow it (CORS)' }); return; }
         if (r.mode === 'no-cors' && !same && !resourceAllowed(a.headers, r.doc ? originOf(r.doc) : origin, url)) { refuse({ error: 'the other site keeps it for itself (Cross-Origin-Resource-Policy)' }); return; }
+        const halt = r.hop?.(a, url, ref) ?? null;
+        if (halt !== null) { refuse({ error: halt }); return; }
         const to = REDIRECTS.has(a.status) ? placeIn(a.headers) : null;
         if (REDIRECTS.has(a.status) && r.redirect !== 'follow') {
           if (r.redirect === 'error') { refuse({ error: 'a redirect' }); return; }
@@ -907,20 +949,14 @@ function doFetch(r, end) {
         if (nav) given(a); else checkAnswer(a, r, url, method, type, (a) => { if (!stopped) given(a); else a.feed?.drop(); }, (error) => { if (!stopped) refuse({ error }); });
       });
     };
-    if (!preflight) { main(); return; }
-    const ask = [['Accept', '*/*'], ['Access-Control-Request-Method', method], ['Origin', origin]];
-    if (unsafe.length) ask.push(['Access-Control-Request-Headers', [...new Set(unsafe)].join(',')]);
-    if (ref !== null) ask.push(['Referer', ref]);
-    fetchMetadata(ask, { ...r, dest: '' }, urls);
+    const key = preflight ? asKey(origin, url, credentials, partitionOf(r.doc)) : '';
+    if (!preflight || wasAllowed(key, method, unsafe, !!r.forcePreflight)) { main(); return; }
+    const ask = askHeaders(method, origin, unsafe, ref, r, urls);
     stop = exchange({ view: r.doc?.view, method: 'OPTIONS', url: url.replace(/#.*$/s, ''), headers: ask, bytes: null, cookies: false }, (a) => {
       a.feed?.drop();
       if (stopped) return;
-      const words = (n) => (a.error !== undefined ? [] : (headerOf(a.headers, n) ?? '').split(',').map((x) => x.trim()));
-      const methods = words('access-control-allow-methods'), names = words('access-control-allow-headers').map(lower);
-      const ok = a.error === undefined && [...methods, ...names].every((x) => x === '' || TOKEN.test(x)) && a.status >= 200 && a.status <= 299 && allowed(a.headers)
-        && (['GET', 'HEAD', 'POST'].includes(method) || methods.includes(method) || (methods.includes('*') && !credentials))
-        && unsafe.every((n) => names.includes(n) || (names.includes('*') && !credentials && n !== 'authorization'));
-      if (!ok) { fin({ error: 'the other site does not allow it (CORS)' }); return; }
+      if (a.error !== undefined || !maySend(a, method, unsafe, origin, credentials)) { fin({ error: 'the other site does not allow it (CORS)' }); return; }
+      rememberAllowed(key, a, method, credentials, !!r.forcePreflight);
       main();
     });
     };
@@ -936,6 +972,8 @@ function doFetch(r, end) {
       if (a.error !== undefined) { bad(a.error); return; }
       if ((a.type === 'opaque' && r.mode !== 'no-cors') || (a.type === 'opaqueredirect' && !nav && r.redirect !== 'manual') || (a.redirected && (nav || r.redirect !== 'follow'))) { bad('an answer of the service worker that does not fit the request'); return; }
       if (a.type === 'cors' && r.mode === 'same-origin') { bad('an answer of another site'); return; }
+      const halt = r.hop?.(a.type === 'opaqueredirect' ? a.hidden : a, a.url || url, r.doc ? referrerText(referrerUrl(r.doc), policy, p) : '') ?? null;
+      if (halt !== null) { bad(halt); return; }
       const inside = a.type === 'opaqueredirect' ? a.hidden : a, to = inside && REDIRECTS.has(inside.status) ? placeIn(inside.headers) : null;
       if (to !== null && (nav || (r.redirect === 'follow' && a.type !== 'opaqueredirect'))) {
         a.feed?.drop();
@@ -1191,23 +1229,52 @@ function xhrFailed(x, s, type) {
   if (s.turn !== turn) return;
   fire(x, 'loadend');
 }
-const syncHeaders = (url, method, p) => { const l = [], d = S(document); contextHeaders(l, { mode: 'cors', doc: d, dest: '' }, { p, urls: [url], origin: originText(d), method, cors: false, policy: policyOf(d) }); return l; };
-/** A synchronous request: the page engine waits for the answer (only the same site). */
+/** A synchronous request: the page engine waits for the answer. */
 function syncFetch(s, bytes) {
-  let url = s.url, method = s.method, moved = 0;
+  const d = S(document), home = originText(d), urls = [];
+  let url = s.url, method = s.method, moved = 0, origin = home, tainted = false, sent = s.headers, policy = policyOf(d);
+  const no = (why, i) => { s.ready = 4; tell({ error: why }, i); fail('NetworkError', `The request failed: ${why}`); };
+  const ask = (method, list, body, cookies) => {
+    const a = hRequestNow(method, url.replace(/#.*$/s, ''), list.map(([k, v]) => `${k}: ${v}`).join('\n'), body ? body.slice().buffer : null, cookies, cookieSide({ doc: d, method }, urls), 'default', partitionOf(d));
+    return a === null ? null : { status: a[0], text: a[1], headers: a[2] === '' ? [] : a[2].split('\n').map((l) => { const k = l.indexOf(':'); return [l.slice(0, k), trimValue(l.slice(k + 1))]; }), bytes: new Uint8Array(a[3]) };
+  };
   const begun = hNow(), tell = (x, hops) => { if (/^http/.test(s.url)) S(win).api.timing({ r: { by: 'xmlhttprequest', dest: '' }, x, url: s.url, begun, moved, hops, came: hNow(), size: x.bytes?.length ?? 0, open: x.error === undefined }); };
   for (let i = 0; i < 20; i++) {
     let p = hUrlParse(url, null);
     if (p[PROTOCOL] === 'data:' || p[PROTOCOL] === 'blob:') { fail('NetworkError', 'Not for synchronous requests'); }
-    if (X.policed && upgrades(S(document)) && p[PROTOCOL] === 'http:') { url = toHttps(p); p = hUrlParse(url, null); }
-    if (X.policed && policyStops(S(document), { dest: '' }, p, s.url, i)) { s.ready = 4; fail('NetworkError', 'The policy of the page (CSP) does not allow it'); }
-    const a = p[ORIGIN] === originText(S(document)) || p[PROTOCOL] === 'file:' ? hRequestNow(method, url.replace(/#.*$/s, ''), [...s.headers, ['Accept', '*/*'], ...syncHeaders(url, method, p)].map(([k, v]) => `${k}: ${v}`).join('\n'), bytes ? bytes.slice().buffer : null, true, 0, 'default', partitionOf(S(document))) : null;
-    if (a === null) { s.ready = 4; tell({ error: 'no answer' }, i); fail('NetworkError', 'The request failed'); }
-    const headers = a[2] === '' ? [] : a[2].split('\n').map((l) => { const k = l.indexOf(':'); return [l.slice(0, k), trimValue(l.slice(k + 1))]; });
-    const to = REDIRECTS.has(a[0]) ? headerOf(headers, 'location') : null;
-    if (to !== null) { const n = hUrlParse(to, url); if (n === null) fail('NetworkError'); url = n[HREF]; if (a[0] === 303 || (method === 'POST' && a[0] < 303)) { method = 'GET'; bytes = null; } moved = hNow(); continue; }
-    tell({ status: a[0], headers, type: 'basic', bytes: new Uint8Array(a[3]), url }, i);
-    s.answer = { status: a[0], text: a[1], headers, bytes: method === 'HEAD' ? new Uint8Array(0) : new Uint8Array(a[3]), url };
+    if (X.policed && upgrades(d) && p[PROTOCOL] === 'http:') { url = toHttps(p); p = hUrlParse(url, null); }
+    if (X.policed && policyStops(d, { dest: '' }, p, s.url, i)) { s.ready = 4; fail('NetworkError', 'The policy of the page (CSP) does not allow it'); }
+    if (!/^(?:https?|file):$/.test(p[PROTOCOL])) no('this address cannot be loaded', i);
+    const r = { mode: 'cors', doc: d, dest: '' };
+    if (mixed(r, url)) no('a page brought safely does not use plain http', i);
+    urls.push(url);
+    const same = p[PROTOCOL] === 'file:' || (!tainted && p[ORIGIN] === origin), credentials = same || s.with;
+    if (!same && i > 0 && (p[USERNAME] !== '' || p[PASSWORD] !== '')) no('a redirect with a user name', i);
+    const list = sent.slice(), ref = contextHeaders(list, r, { p, urls, origin, method, cors: !same, policy });
+    if (headerOf(list, 'accept') === null) list.push(['Accept', '*/*']);
+    if (!same) {
+      const unsafe = unsafeNames(sent);
+      const key = asKey(origin, url, credentials, partitionOf(d));
+      if ((unsafe.length > 0 || !['GET', 'HEAD', 'POST'].includes(method)) && !wasAllowed(key, method, unsafe, false)) { const q = ask('OPTIONS', askHeaders(method, origin, unsafe, ref, r, urls), null, false); if (q === null || !maySend(q, method, unsafe, origin, credentials)) no('the other site does not allow it (CORS)', i); rememberAllowed(key, q, method, credentials, false); }
+    }
+    const a = ask(method, list, bytes, credentials);
+    if (a === null) no('no answer', i);
+    if (!same && !letsIn(a.headers, origin, credentials)) no('the other site does not allow it (CORS)', i);
+    const to = REDIRECTS.has(a.status) ? placeIn(a.headers) : null;
+    if (to !== null) {
+      const n = hUrlParse(to, url);
+      if (n === null || (!/^https?:$/.test(n[PROTOCOL]))) no('a bad redirect', i);
+      if (a.status === 303 ? !['GET', 'HEAD'].includes(method) : method === 'POST' && a.status < 303) { method = 'GET'; bytes = null; sent = sent.filter((h) => !['content-encoding', 'content-language', 'content-location', 'content-type'].includes(lower(h[0]))); }
+      if (n[ORIGIN] !== p[ORIGIN]) { sent = sent.filter((h) => lower(h[0]) !== 'authorization'); if (p[ORIGIN] !== origin) origin = 'null'; }
+      if (!same) tainted = true;
+      policy = headerPolicy(headerOf(a.headers, 'referrer-policy')) || policy;
+      url = n[HREF]; moved = hNow();
+      continue;
+    }
+    let headers = a.headers.filter((x) => !['set-cookie', 'set-cookie2'].includes(lower(x[0])));
+    if (!same) headers = exposed(headers, credentials);
+    tell({ status: a.status, headers: a.headers, type: same ? 'basic' : 'cors', bytes: a.bytes, url }, i);
+    s.answer = { status: a.status, text: a.text, headers, bytes: method === 'HEAD' ? new Uint8Array(0) : a.bytes, url };
     s.ready = 4;
     fireReady(xhrOf(s));
     for (const t of ['load', 'loadend']) fire(xhrOf(s), t, s.answer.bytes.length, s.answer.bytes.length, true);

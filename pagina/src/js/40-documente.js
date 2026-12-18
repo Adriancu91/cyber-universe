@@ -302,7 +302,7 @@ function openForWriting(s) {
   replaceAll(null, s);
   s.parserScript = 0; s.held = false; s.ending = false;
   s.written = undefined;
-  s.opened = true;
+  s.opened = s.begun = true;
   if (s.view) s.readyState = 'loading';
   hOpenDoc(s.id);
 }

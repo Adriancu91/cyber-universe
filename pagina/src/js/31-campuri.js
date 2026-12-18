@@ -313,7 +313,8 @@ function tellValid(s) {
 
 const SELECTABLE = new Set(['text', 'search', 'url', 'tel', 'password']);
 const selects = (s) => s.local === 'textarea' || SELECTABLE.has(inputType(s));
-const selectionOf = (s) => { const n = s.self.value.length, [a, b, d] = s.selection ?? [0, 0, 'none']; return [Math.min(a, n), Math.min(b, n), d ?? 'none']; };
+/** (When the text that a `<textarea>` has until somebody writes in it changes, the place where one writes goes to its beginning.) */
+const selectionOf = (s) => { const v = s.self.value, n = v.length; if (s.value === undefined && s.selection && s.local === 'textarea') { if (s.selection.of === undefined) s.selection.of = v; else if (s.selection.of !== v) s.selection = [0, 0, 'none']; } const [a, b, d] = s.selection ?? [0, 0, 'none']; return [Math.min(a, n), Math.min(b, n), d ?? 'none']; };
 /** The selection in a field moved: `selectionchange` on the field, once for several changes. */
 function fieldMoved(s) {
   if (s.moveTold || !connected(s)) return;
@@ -323,6 +324,7 @@ function fieldMoved(s) {
 function setSelection(s, a, b, dir) {
   const n = s.self.value.length, end = Math.min(b, n), start = Math.min(a, end), d = dir === 'forward' || dir === 'backward' ? dir : 'none', old = selectionOf(s);
   s.selection = [start, end, d];
+  s.selection.of = s.self.value;
   if (old[0] === start && old[1] === end && old[2] === d) return;
   fieldMoved(s);
   if (s.selectTold) return;
@@ -401,7 +403,7 @@ member(G.HTMLLegendElement, { get form() { const p = hParent(E(this).id), s = p 
 
 const formListed = (s) => formControls(s, false);
 /** The pictures of a form count only by name, when no field has it. */
-const formPictures = (s) => hByTag(s.id, 'img').filter((id) => formOf(S(wrap(id))) === s.self);
+const formPictures = (s) => hByTag(rootState(s).id, 'img').filter((id) => formOf(S(wrap(id))) === s.self);
 const namesIt = (id, name) => hAttr(id, 'id') === name || hAttr(id, 'name') === name;
 function formNamed(s, name) {
   if (name === '' || s.noNames === X.version) return undefined;
@@ -429,7 +431,8 @@ function formProperty(t, k) {
   if (typeof k !== 'string') return undefined;
   const s = S(t), i = indexKey(k);
   if (i >= 0) { const id = formListed(s)[i]; return id === undefined ? undefined : { value: wrap(id), writable: false, enumerable: true, configurable: true }; }
-  const v = formNamed(s, k);
+  // (What a script has put on the form itself stays in front.)
+  const v = oGetDesc(t, k) === undefined ? formNamed(s, k) : undefined;
   return v === undefined ? undefined : { value: v, writable: false, enumerable: false, configurable: true };
 }
 const { defineProperty: rDefine, deleteProperty: rDelete } = Reflect;
@@ -465,7 +468,7 @@ function choicesArrived(ids) {
   }
   // What was chosen before it came; the last one wins.
   for (const s of list) {
-    if (s.local === 'option') { s.selected = true; onlyOption(s); const p = selectOf(s); if (p) { p.noneSelected = undefined; showField(p); } } else { s.checked = true; onlyRadio(s); }
+    if (s.local === 'option') { s.selected = true; onlyOption(s); const p = selectOf(s); if (p) { p.noneSelected = undefined; showField(p); } } else if (connected(s) || rootState(s).k !== ELEMENT || formOf(s) !== null) { s.checked = true; onlyRadio(s); }
   }
 }
 /** The text of an option, without what scripts and pictures in it say. */

@@ -24,6 +24,8 @@ Reguli:
   centru și răspunsurile din §7.
 - [~] **P6-519** (C-198 pasul 1.9, partea OS) faza „pe bucăți” în rularea #513: pașii 1–4 în `main`, doar SIMULARE. **Pasul 5** (`--faza-bucati`, același rând de două ori în listă)
   e scris pe `wip/P6-519`; **așteaptă** CI-ul cerut pe ramură (`kronos-gpu-antrenare-513-trecere`): verde → se unește. Proba pe placă cere „da” separat. Plan: acolo.
+- [x] **P6-535** (C-199) a douăzeci și una predare Navigator (hub `0740a9141`) în `js/` și `pagina/`: formularele din tabele, `<base target>`, ferestrele despărțite,
+  butoanele acoperite. Teste proprii 50 + 103; test262 48 954 / 48 974, rulat de noi. Nelegate de `web/`. Plan: `docs/plans/P6-535.md`.
 - [x] **P6-534** (PREDARE Cyber-GPU 18 dec 00:12; PLAN-OS 3.8) rândurile procesorului unei nopți întregi ajung și într-un fișier mic, `…-procesorul-513.txt`: la 1.7
   se pierduseră la trimitere (fișierul mare trece de 1 MiB) și viteza rămăsese nejudecată. QEMU `auto-randuri`, `auto-randuri-blocat`, `antrenare-model-513`. Nimic nou
   pentru placă. Plan: `docs/plans/P6-534.md`.

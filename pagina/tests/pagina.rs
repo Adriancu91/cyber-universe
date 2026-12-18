@@ -253,6 +253,8 @@ fn leaving_and_history() {
         p.key(true, "z", "KeyZ");
         click(&mut p, "b");
         click(&mut p, "g");
+        // (A form is sent in a task of its own.)
+        lines(&mut p);
         let n = &p.page().world.navigations;
         assert_eq!((n.len(), n[0].url.as_str(), n[0].new_window, n[0].by_user), (2, "https://exemplu.ro/alt?x=1", true, true));
         assert_eq!((n[1].method.as_str(), n[1].url.as_str(), n[1].body.as_deref()), ("POST", "https://exemplu.ro/trimite", Some(&b"n=a+b&r=z"[..])));
@@ -796,6 +798,7 @@ fn open_net(headers: &[(&str, &str)], html: &str, answer: impl Fn(&Request) -> O
     tree.world.all = true;
     tree.world.styled = true;
     tree.world.headers = headers.iter().map(|h| (h.0.to_string(), h.1.to_string())).collect();
+    tree.world.tabs = Some(Vec::new());
     tree.open(html);
     let mut p = Page::new(tree, Limits { max_steps: 50_000_000, ..Limits::default() }).expect("the prelude runs");
     p.load();
@@ -809,7 +812,8 @@ fn open_net(headers: &[(&str, &str)], html: &str, answer: impl Fn(&Request) -> O
         }
         for r in now {
             asked.push(format!("{} {}", r.method, r.url.trim_start_matches("https://exemplu.ro")));
-            let a = answer(&r).map(|(h, b)| Response { status: 200, status_text: "OK".into(), headers: h.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), body: b.into() });
+            // (A `#status` among the headers of the answer is its status.)
+            let a = answer(&r).map(|(h, b)| Response { status: h.iter().find(|h| h.0 == "#status").map_or(200, |h| h.1.parse().unwrap()), status_text: "OK".into(), headers: h.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), body: b.into() });
             p.response(r.id, a.ok_or_else(|| "no such host".into()));
         }
     }
@@ -1863,5 +1867,107 @@ fn the_collector_between_listeners() {
         p.mouse("down", Some(b), 5.0, 5.0, 0);
         p.mouse("up", Some(b), 5.0, 5.0, 0);
         assert_eq!(lines(&mut p), ["true 1200 0 0 599 true 1200 number object", "al doilea"]);
+    });
+}
+
+/// `Cross-Origin-Opener-Policy`: the page that wants a window of its own gets it, on the way too; a sign-in window of the same
+/// policy for popups stays; what is only tried out is told to the site.
+#[test]
+fn windows_kept_apart() {
+    run(|| {
+        let told = "<script>const c = new BroadcastChannel('x'); c.postMessage([location.pathname, opener !== null, name, location.origin].join(' '))</script>";
+        let go = |own: &[(&str, &str)], script: &str| {
+            let html = format!("<script>const c = new BroadcastChannel('x'); c.onmessage = (e) => {{ console.log(e.data); setTimeout(look, 500) }}; {script}</script>");
+            open_net(own, &html, |r: &Request| {
+                let (coop, body): (&'static str, &'static str) = match r.url.as_str() {
+                    "https://exemplu.ro/singur" => ("same-origin", told),
+                    "https://exemplu.ro/drum" => return Some((vec![("Cross-Origin-Opener-Policy", "same-origin"), ("Location", "/liber"), ("#status", "302")], "")),
+                    "https://exemplu.ro/stricat" => ("same-origin, same-origin", told),
+                    "https://exemplu.ro/liber" | "https://alt.ro/liber" => ("unsafe-none", told),
+                    "https://exemplu.ro/probat" => return Some((vec![("Cross-Origin-Opener-Policy-Report-Only", "same-origin; report-to=\"r\""), ("Reporting-Endpoints", "r=\"/rapoarte\"")], told)),
+                    "https://exemplu.ro/rapoarte" => ("unsafe-none", ""),
+                    _ => return None,
+                };
+                Some((vec![("Cross-Origin-Opener-Policy", coop), ("Content-Type", "text/html")], body))
+            })
+        };
+        let see = "const w = open('URL', 'nume'), look = () => console.log(w.closed, w.length, typeof w.document)";
+        let at = |own: &[(&str, &str)], url: &str| go(own, &see.replace("URL", url)).0;
+        assert_eq!(at(&[], "/liber"), ["/liber true nume https://exemplu.ro", "false 0 object"]);
+        assert_eq!(at(&[], "/stricat"), ["/stricat true nume https://exemplu.ro", "false 0 object"], "a header that cannot be read says nothing");
+        assert_eq!(at(&[], "/singur")[0], "/singur false  https://exemplu.ro");
+        assert!(at(&[], "/singur")[1].starts_with("true 0"));
+        assert_eq!(at(&[], "/drum")[0], "/liber false  https://exemplu.ro", "what was asked for on the way counts");
+        assert_eq!(at(&[("Cross-Origin-Opener-Policy", "same-origin")], "/singur")[0], "/singur true nume https://exemplu.ro");
+        assert_eq!(at(&[("Cross-Origin-Opener-Policy", "same-origin")], "/liber")[0], "/liber false  https://exemplu.ro");
+        assert_eq!(at(&[("Cross-Origin-Opener-Policy", "same-origin-allow-popups")], "/liber")[0], "/liber true nume https://exemplu.ro");
+        // A page with a policy of its own, and a window made of a `blob:` address.
+        let blob = "const w = open(URL.createObjectURL(new Blob(['<p>x'], { type: 'text/html' })), 'nume'); let k = 0; w.onload = () => console.log(w.document.body.textContent, w.opener === window)";
+        assert_eq!(go(&[("Content-Security-Policy", "img-src 'none'"), ("Cross-Origin-Opener-Policy", "same-origin")], blob).0, ["x true"]);
+        let (l, asked) = go(&[], &see.replace("URL", "/probat"));
+        assert_eq!(l, ["/probat true nume https://exemplu.ro", "false 0 object"], "only tried out: nothing changes");
+        assert_eq!(asked.iter().filter(|u| u.ends_with("/rapoarte")).count(), 2, "the navigation, then the use of the window: {asked:?}");
+    });
+}
+
+/// `IntersectionObserver` with `trackVisibility`: what lies over an element, what makes it paler, how often it looks.
+#[test]
+fn what_the_user_really_sees() {
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        tree.world.styled = true;
+        tree.world.laid = true;
+        tree.open(
+            "<!doctype html><style>body { margin: 0 } #t, #o { width: 100px; height: 100px }</style><div id=p><div id=t></div></div><div id=o>x</div><script>\
+             const l = [], at = []; new IntersectionObserver((e) => { for (const x of e) { l.push(x.isIntersecting, x.isVisible); at.push(x.time) } }, { trackVisibility: true, delay: 150 }).observe(t);\
+             const steps = [() => { o.style.marginTop = '-10px' }, () => { o.style.opacity = '0' }, () => { p.style.opacity = '.9' }, () => { p.style.opacity = ''; o.style.cssText = 'margin-top: 20px; box-shadow: 0 -30px 5px red' }, () => { o.style.cssText = 'margin-top: -50px; position: relative; z-index: -1' }, () => { t.style.display = 'none' }];\
+             const next = () => { console.log(l.splice(0).join()); const s = steps.shift(); if (!s) { console.log(at.every((x, i) => i === 0 || x - at[i - 1] >= 150)); return; } s(); setTimeout(next, 600) }; setTimeout(next, 600);\
+             const i = new IntersectionObserver(() => {}, { trackVisibility: true }); console.log(i.delay, i.trackVisibility, 'isVisible' in IntersectionObserverEntry.prototype);</script>",
+        );
+        let mut p = Page::new(tree, Limits { max_steps: 50_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        let l = lines(&mut p);
+        assert_eq!(l, ["100 true true", "true,true", "true,false", "true,true", "true,false", "", "true,true", "false,false", "true"], "(a shadow covers too: still not seen)");
+    });
+}
+
+/// Old sites write a form among the rows of a table: the HTML parser takes the fields out of it, but they stay its own and are sent
+/// with it, until the form or the field goes somewhere else.
+#[test]
+fn a_form_among_the_rows_of_a_table() {
+    run(|| {
+        let (l, asked) = open_net(
+            &[],
+            "<table><form id=f action=/cauta target=c><tr><td><input id=q name=q value=aur><td><select name=m><option>RON<option selected>EUR</select><td><input id=x name=x form=alt value=nu><tr><td><button id=b name=b value=da>Caută</button><a id=k href='javascript:void(0)' target=c onclick='f.submit()'>Trimite</a></form></table>\
+             <iframe name=c></iframe><input id=z name=z value=nu><script>console.log(f.contains(q), q.form === f, f.length, f.q === q, x.form, z.form, new URLSearchParams(new FormData(f)).toString());\
+             b.onclick = () => { f.submit(); q.value = 'argint' }; b.click();\
+             const g = document.createElement('div'); g.innerHTML = '<table><form id=h><tr><td><input id=i></table>'; document.body.append(g); const h = g.querySelector('form'); console.log(i.form === h); h.remove(); console.log(i.form, h.length); g.append(h); console.log(i.form);\
+             setTimeout(() => { document.body.append(f.parentNode); console.log(q.form === f); document.body.append(q); console.log(q.form, f.length) }, 500); document.querySelector('iframe').onload = (e) => { e.target.onload = null; k.click() }</script>",
+            |r| r.url.contains("/cauta").then(|| (vec![("Content-Type", "text/html")], "<p>gata")),
+        );
+        assert_eq!(l, ["false true 3 true null null q=aur&m=EUR", "true", "null 0", "null", "true", "null 2"]);
+        assert_eq!(asked, ["GET /cauta?q=argint&m=EUR&b=da", "GET /cauta?m=EUR"], "what the button sends, once; then the old kind of link that sends a form");
+    });
+}
+
+/// What another site has allowed is not asked again for a while; `<base target>` counts for links and forms.
+#[test]
+fn asked_once_and_base_target() {
+    run(|| {
+        let (l, asked) = open_net(
+            &[],
+            "<base target=c><iframe name=c></iframe><a id=a href=/unu>1</a><a id=b href=/doi target=_self download>2</a><script>\
+             const ask = (u, h) => fetch(u, { method: 'PUT', headers: h }).then((r) => console.log(r.status), (e) => console.log(e.name));\
+             (async () => { await ask('https://alt.ro/x', { a: 1 }); await ask('https://alt.ro/x', { a: 2 }); await ask('https://alt.ro/x', { b: 1 }); await ask('https://alt.ro/y', { a: 1 }); await ask('https://alt.ro/y', { a: 1 }); a.click(); b.click() })()</script>",
+            |r| {
+                let cors = |age| vec![("Access-Control-Allow-Origin", "*"), ("Access-Control-Allow-Methods", "PUT"), ("Access-Control-Allow-Headers", "a"), ("Access-Control-Max-Age", age)];
+                Some((if r.url.contains("alt.ro/x") { cors("60") } else if r.url.contains("alt.ro/y") { cors("0") } else { vec![("Content-Type", "text/html")] }, ""))
+            },
+        );
+        assert_eq!(l, ["200", "200", "TypeError", "200", "200"]);
+        let x = |m: &str, p: &str| format!("{m} https://alt.ro/{p}");
+        assert_eq!(asked, [x("OPTIONS", "x"), x("PUT", "x"), x("PUT", "x"), x("OPTIONS", "x"), x("OPTIONS", "y"), x("PUT", "y"), x("OPTIONS", "y"), x("PUT", "y"), "GET /unu".into()]);
     });
 }

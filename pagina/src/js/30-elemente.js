@@ -1185,7 +1185,7 @@ member(G.HTMLObjectElement, { get contentDocument() { return contentDocument(E(t
 member(G.HTMLEmbedElement, { getSVGDocument() { return contentDocument(E(this)); } });
 member(G.HTMLFrameElement, { get contentDocument() { return contentDocument(E(this)); }, get contentWindow() { return contentWindow(E(this)); } });
 /** What an attribute says about a side of an image that is not shown; undefined = nothing. */
-const sideSaid = (s, k) => { const n = parseInt(hAttr(s.id, k) ?? '', 10); return n >= 0 ? n : undefined; };
+const sideSaid = (s, k) => { const n = parseInt(hAttr(s.id, k) ?? '', 10); return n >= 0 ? n + 0 : undefined; };
 member(G.HTMLImageElement, {
   get width() { const s = E(this), r = hRects(s.id); return r.length ? Math.round(r[2]) : sideSaid(s, 'width') ?? natural(s, 'w'); }, set width(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'width', `${n > MOST ? 0 : n}`); },
   get height() { const s = E(this), r = hRects(s.id); return r.length ? Math.round(r[3]) : sideSaid(s, 'height') ?? natural(s, 'h'); }, set height(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'height', `${n > MOST ? 0 : n}`); },
@@ -1251,7 +1251,10 @@ member(G.HTMLTableColElement, clamped('span', 'span', 1, 1000, 1));
 
 const formOf = (s) => {
   const id = hAttr(s.id, 'form');
-  if (id !== null && connected(s)) { const r = rootState(s), f = firstById(r, id); return f && S(f).local === 'form' ? f : null; }
+  // (An attribute is stronger than the word of the parser, for good.)
+  if (id !== null && connected(s)) { hFormOf(s.id, true); const r = rootState(s), f = id === '' ? null : firstById(r, id); return f && S(f).local === 'form' ? f : null; }
+  const tied = hFormOf(s.id);
+  if (tied !== null) return wrap(tied);
   for (let p = hParent(s.id); p !== null; p = hParent(p)) if (hKind(p) === ELEMENT && hName(p)[0] === HTML && hName(p)[2] === 'form') return wrap(p);
   return null;
 };
@@ -1282,19 +1285,22 @@ member(G.HTMLLabelElement, {
 });
 const INPUT_TYPES = new Set(['hidden', 'text', 'search', 'tel', 'url', 'email', 'password', 'date', 'month', 'week', 'time', 'datetime-local', 'number', 'range', 'color', 'checkbox', 'radio', 'file', 'submit', 'image', 'reset', 'button']);
 const inputType = (s) => { const t = lower(hAttr(s.id, 'type') ?? ''); return INPUT_TYPES.has(t) ? t : 'text'; };
+member(G.HTMLDataListElement, { get options() { const s = E(this); return cached(s, 'options', () => collection(() => hByTag(s.id, 'option').filter((id) => hName(id)[0] === HTML))); } });
 member(G.HTMLInputElement, {
   get type() { return inputType(E(this)); }, set type(v) { changeAttr(E(this), null, null, 'type', str(v)); },
   get checked() { return isChecked(E(this)); }, set checked(v) { setChecked(E(this), !!v); },
   get files() { E(this); return null; }, get list() { const s = E(this), l = hAttr(s.id, 'list'), x = l && firstById(rootState(s), l); return x && S(x).local === 'datalist' ? x : null; },
   get size() { return upTo(hAttr(E(this).id, 'size'), 1, 20); }, set size(v) { const n = v >>> 0; if (n === 0) fail('IndexSizeError', 'The size cannot be 0'); changeAttr(E(this), null, null, 'size', `${n > MOST ? 20 : n}`); },
-  get width() { const s = E(this), r = hRects(s.id); return inputType(s) !== 'image' ? 0 : r.length ? Math.round(r[2]) : upTo(hAttr(s.id, 'width'), 0, 0); }, set width(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'width', `${n > MOST ? 0 : n}`); },
-  get height() { const s = E(this), r = hRects(s.id); return inputType(s) !== 'image' ? 0 : r.length ? Math.round(r[3]) : upTo(hAttr(s.id, 'height'), 0, 0); }, set height(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'height', `${n > MOST ? 0 : n}`); },
+  get width() { const s = E(this), r = hRects(s.id); return inputType(s) !== 'image' ? 0 : r.length ? Math.round(r[2]) : sideSaid(s, 'width') ?? s.picture?.w ?? 0; }, set width(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'width', `${n > MOST ? 0 : n}`); },
+  get height() { const s = E(this), r = hRects(s.id); return inputType(s) !== 'image' ? 0 : r.length ? Math.round(r[3]) : sideSaid(s, 'height') ?? s.picture?.h ?? 0; }, set height(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'height', `${n > MOST ? 0 : n}`); },
 });
 /** Of several buttons of a group that the text of the page marks, only the last one is. */
 function isChecked(s) {
   if (s.checked !== undefined) return s.checked;
   if (hAttr(s.id, 'checked') === null) return false;
   if (inputType(s) !== 'radio') return true;
+  // (Out of the page, without a form, nobody is together with anybody yet.)
+  if (!connected(s) && rootState(s).k === ELEMENT && formOf(s) === null) return true;
   const g = radioGroup(s);
   return g[g.length - 1] === s || !g.slice(g.indexOf(s) + 1).some((o) => o.checked === undefined && hAttr(o.id, 'checked') !== null) && !g.some((o) => o.checked === true);
 }
@@ -1515,6 +1521,23 @@ function formCharset(s, d) {
   return name === 'replacement' || name.startsWith('UTF-16') ? 'UTF-8' : name;
 }
 /** HTML 4.10.22.3 "form submission algorithm". `events` = with validation and the submit event (a button, requestSubmit). */
+/** "Plan to navigate": the form is sent in a moment. Only the last thing that a window was asked for counts; and when a
+ *  button sends the form, not what its listeners have sent before. */
+function planForm(s, w, go, byButton, url) {
+  // (A script runs later anyway.)
+  if (url.startsWith('javascript:')) { go(); return; }
+  const h = tabHolder(w);
+  if (byButton) timers.delete(s.sending);
+  timers.delete(h.sending);
+  const trusted = X.trustedClick;
+  h.sending = s.sending = addTimer(() => {
+    h.sending = s.sending = undefined;
+    if (S(w).dead) return;
+    const was = X.trustedClick;
+    X.trustedClick = trusted;
+    try { go(); } finally { X.trustedClick = was; }
+  }, 0, false, []);
+}
 function submitForm(s, submitter, events) {
   const d = docState(s);
   if (!connected(s) || !d.view || !allows(d, 'allow-forms')) return;
@@ -1527,21 +1550,23 @@ function submitForm(s, submitter, events) {
     s.submitting = true;
     try {
       if (hAttr(s.id, 'novalidate') === null && !(sub && hAttr(sub.id, 'formnovalidate') !== null) && !reportForm(s)) return;
-      if (!dispatch(s, s.self, makeEvent(win.SubmitEvent, 'submit', { bubbles: true, cancelable: true, submitter: sub ? submitter : null }))) return;
+      if (!dispatch(s, s.self, makeEvent(win.SubmitEvent, 'submit', { bubbles: true, cancelable: true, composed: true, submitter: sub ? submitter : null }))) return;
     } finally { s.submitting = false; }
   }
-  if (!connected(s)) return;
+  if (!connected(s) || !d.view || S(d.view).dead) return;
   const charset = formCharset(s, d), list = formEntries(s, sub ? submitter : null, charset);
+  // (Who hears of the list may have taken the form away.)
+  if (!connected(s) || !d.view || S(d.view).dead) return;
   const action = own('action'), u = action === null || action === '' ? d.url : docResolve(action, d);
   if (u === null) return;
   let method = u.startsWith('javascript:') && lower(own('method') ?? '') !== 'dialog' ? 'get' : lower(own('method') ?? 'get');
   if (method === 'dialog') { const dialog = s.self.closest('dialog'); if (dialog) dialog.close(sub ? hAttr(sub.id, 'value') ?? undefined : undefined); return; }
   if (X.policed && goingStops(d, u, true)) return;
-  const how = { form: true, by: d, policy: linkPolicy(s), user: userActive(), source: sub ? submitter : s.self, replace: d.whole !== true && !userActive() && (own('target') ?? '') === '' };
-  const target = own('target') ?? '', linked = linkedBy(s, target), text = list.map(([k, v]) => [crlf(k), crlf(typeof v === 'string' ? v : S(v).name)]);
+  const how = { form: true, by: d, policy: linkPolicy(s), user: userActive(), source: sub ? submitter : s.self, replace: d.whole !== true && !userActive() && targetOf(s, own('target')) === '' };
+  const target = targetOf(s, own('target')), linked = linkedBy(s, target), text = list.map(([k, v]) => [crlf(k), crlf(typeof v === 'string' ? v : S(v).name)]);
   if (method !== 'post') {
     const to = /^(https?|file|data):/.test(u) ? hUrlSet(u, SEARCH, `?${formText(text, charset)}`)[HREF] : u;
-    goTo(d.view, target, to, (w) => S(w).api.navigate(to, false, how), { linked, policy: how.policy });
+    goTo(d.view, target, to, (w) => planForm(s, w, () => S(w).api.navigate(to, false, how), events, to), { linked, policy: how.policy });
     return;
   }
   const type = lower(own('enctype') ?? '');
@@ -1549,13 +1574,13 @@ function submitForm(s, submitter, events) {
   how.fields = list;
   if (type === 'multipart/form-data') [bytes, mime] = multipart(list, charset);
   else if (type === 'text/plain') { mime = type; bytes = new Uint8Array(hEncodeText(charset, text.map(([k, v]) => `${k}=${v}\r\n`).join(''))); } else { mime = 'application/x-www-form-urlencoded'; bytes = utf8(formText(text, charset)); }
-  goTo(d.view, target, u, (w) => {
+  goTo(d.view, target, u, (w) => planForm(s, w, () => {
     const f = tabHolder(w);
     if (f === X.tab && S(w).nav && !S(w).nav.goingTo({ type: how.replace ? 'replace' : 'push', url: u, user: how.user && !!X.trustedClick, source: sourceFor(how, S(S(w).api.document)), form: fieldsFor(how) })) return;
     if (f === X.tab) hNavigate(u, 'POST', bytes.slice().buffer, mime, false, false, userActive(), null, ...comesFrom(d, how.policy, u, 'POST'));
     else if (ALL) goFrame(f, u, false, { ...how, method: 'POST', bytes, type: mime });
     else exchange({ method: 'POST', url: u, headers: [['Content-Type', mime], ['Accept', 'text/html,*/*']], bytes, cookies: true }, (a) => { if (a.error === undefined) queueFrame(f, u, utf8Text(a.bytes), (headerOf(a.headers, 'content-type') ?? 'text/html').split(';')[0].trim()); });
-  }, { method: 'POST', body: bytes.slice().buffer, type: mime, linked, policy: how.policy });
+  }, events, u), { method: 'POST', body: bytes.slice().buffer, type: mime, linked, policy: how.policy });
 }
 
 // ---- constraint validation (HTML 4.10.21)

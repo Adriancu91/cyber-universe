@@ -7585,6 +7585,16 @@ pub fn outer_object(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -
     Ok(Value::Obj(o))
 }
 
+/// `watch(object, traps)` of the prelude: from now on everything done to an `outer` object goes through these proxy traps.
+pub fn watch_object(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if let (Some(o), Some(h)) = (args.first().and_then(slot_obj), args.get(1).and_then(slot_obj)) {
+        if let Some(Object { kind: Kind::Proxy { handler, away: Some(_), .. }, .. }) = vm.obj_mut(o) {
+            *handler = Some(h);
+        }
+    }
+    Ok(Value::Undefined)
+}
+
 /// `caller()` of the prelude: the global object of the page's script that led here; undefined when there is none.
 /// `caller(true)`: that of the script with which the work of now began ("entry settings").
 pub fn caller(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {

@@ -66,6 +66,7 @@ function holdWindow(s, w) {
   s.stands = newRealm.outer(w, narrowWindow(w), s.stands);
   state.outer = s.stands;
   state.api.standsFor(s.stands);
+  if (X.watching) newRealm.watch(s.stands, watcher);
   markSite(w);
   if (!s.tab) hFrameShows(s.id, S(state.api.document).id);
 }
@@ -118,13 +119,14 @@ function narrowWindow(w) {
   const METHODS = new Set(['postMessage', 'close', 'focus', 'blur']), getters = oCreate(null);
   const seen = new Proxy(oCreate(null), {
     get(t, k) {
+      if (X.watching) touched(w, k);
       if (typeof k === 'string' && Object.hasOwn(known, k)) return METHODS.has(k) ? known[k] : known[k]();
       const f = frameAt(k);
       if (f !== undefined) return f;
       if (k === 'then' || OPEN_SYMBOLS.has(k)) return undefined;
       return denied();
     },
-    set(t, k, v) { if (k !== 'location') denied(); go(str(v), false); return true; },
+    set(t, k, v) { if (k !== 'location') denied(); if (X.watching) touched(w, k); go(str(v), false); return true; },
     has(t, k) { if (k === 'then' || OPEN_SYMBOLS.has(k) || (typeof k === 'string' && Object.hasOwn(known, k)) || frameAt(k) !== undefined) return true; return denied(); },
     getPrototypeOf: () => null, setPrototypeOf: (t, p) => p === null, isExtensible: () => true, preventExtensions: () => false,
     getOwnPropertyDescriptor(t, k) {
@@ -161,8 +163,8 @@ function activeIn(w) {
 function mayMove(from, to) {
   if (from === to) return true;
   const d = S(S(from).api.document);
-  // A frame of another site does not take the whole page away unless the user pressed something in it.
-  if (S(from).frame && topOf(from) === to && !reaches(d, S(S(to).api.document)) && !activeIn(from)) return false;
+  // A frame of another site does not take the whole page away unless the user pressed something in it, or the page has let it (`sandbox`).
+  if (S(from).frame && topOf(from) === to && !reaches(d, S(S(to).api.document)) && !activeIn(from) && !d.sandbox?.has('allow-top-navigation')) return false;
   if (!d.sandbox) return true;
   for (let w = to; S(w).frame; ) { w = docState(S(w).frame).view ?? null; if (w === null) return false; if (w === from) return true; }
   if (S(to).frame) return false;
@@ -282,6 +284,8 @@ function goFrame(s, url, first, how = {}) {
 function queueFrame(s, url, text, contentType, how = {}) {
   // Nothing starts from the last events of a page on its way out.
   if (s.leaving) return;
+  // (A form that was about to go there does not any more; `#` and `javascript:void(0)` do not come here.)
+  if (s.sending && !how.script) { timers.delete(s.sending); s.sending = undefined; }
   if (text === null && url.startsWith('about:blank')) { text = ''; contentType = 'text/html'; }
   // (Addresses that are not brought over the network do not come by `doFetch`.)
   const stopped = X.policed && !s.tab && !how.ready && /^(?:data|blob):/.test(url) && policyStops(docState(s), { dest: s.local }, hUrlParse(url, null) ?? [], url);
@@ -332,7 +336,11 @@ function openFrame(token, ok, contentType, url, charset = undefined) {
   if (!local) for (const p of policies) if (p.dirs.sandbox && !p.report) cspBox = boxWith(cspBox, p.dirs.sandbox);
   if (cspBox) box = new Set([...cspBox].filter((x) => box === null || box.has(x)));
   const opaque = !ok || (box !== null && !box.has('allow-same-origin'));
-  if (S(old).initial && (opaque ? ok && originOf(S(S(old).api.document)).startsWith('null:') : same)) {
+  // (A page without an address of its own has the opener policy of the one that has asked for it.)
+  const maker = address.startsWith('blob:') ? blobAt(address)?.by : undefined, giver = maker?.view ? maker : from;
+  if (s.tab && ok && !answer && !f.script) { f.parting ??= partingOf(s, f.by); partAt(s, f, address, opaque ? `null:${doc}` : originOf(inherits ? from : { url: address, id: doc }), box === null ? openerPolicyFrom(giver) : NO_COOP, giver.endpoints, ''); }
+  const coop = ok && f.parting ? f.parting.coop : f.script ? old0.coop : NO_COOP, cut = !!f.parting?.cut;
+  if (!cut && S(old).initial && (opaque ? ok && originOf(S(S(old).api.document)).startsWith('null:') : same)) {
     S(S(old).api.document).view = null;
     S(old).api.open(doc, address, type);
     if (inherits) { const d = S(S(old).api.document); d.fallbackBase = baseUrl(from); d.origin = originOf(from); }
@@ -341,14 +349,17 @@ function openFrame(token, ok, contentType, url, charset = undefined) {
     if (!s.tab) hFrameShows(s.id, doc);
   } else {
     if (stays) keepPage(s); else killWindow(old);
+    if (cut) partTab(s, old, stays);
     const w = makeWindow(s, doc, address, type, true, from);
     putSandbox(S(S(w).api.document), box);
     // (What could not be brought is a page of nobody.)
     if (!ok) { S(S(w).api.document).origin = `null:${doc}`; S(S(w).api.document).failed = true; }
     holdWindow(s, w);
   }
+  if (ok && !cut && f.parting?.tried) wouldPart(s);
   const d = S(S(s.frame).api.document), first = S(old).initial && !f.entry;
   d.feed = f.feed;
+  if (s.tab) d.coop = coop;
   d.maker = inherits ? from : address.startsWith('data:') ? f.by : undefined;
   const oldEntry = S(old).initial ? null : s.entry;
   if (d.maker && d.view) S(d.view).api.onlySecure();
@@ -421,7 +432,7 @@ function newTab(from, name, linked) {
   // (One press opens one window.)
   X.pressedAt = -Infinity;
   manyWindows();
-  const t = { tab: id, frame: null, going: null, from: d, opener: linked ? tabHolder(from) : null, group: linked ? tabOf(from).group : id, targetName: name, gone: false, closing: false, box: d.sandbox && !d.sandbox.has('allow-popups-to-escape-sandbox') ? d.sandbox : null, session: new Map() };
+  const t = { tab: id, frame: null, going: null, from: d, opener: linked ? tabHolder(from) : null, group: linked ? tabOf(from).group : id, apart: linked ? tabOf(from).apart : undefined, maker: originOf(d), targetName: name, gone: false, closing: false, box: d.sandbox && !d.sandbox.has('allow-popups-to-escape-sandbox') ? d.sandbox : null, session: new Map() };
   // It begins with a copy of what the session has kept.
   if (linked) { const mine = `session${tabOf(from).tab} `; S(from).api.keepSession(); for (const [k, a] of X.storage) if (k.startsWith(mine)) t.session.set(k.slice(mine.length), new Map(a.map)); }
   let w;
@@ -430,6 +441,8 @@ function newTab(from, name, linked) {
   if (!linked) blank.origin = `null:${blank.id}`; else blank.shares = d;
   putSandbox(blank, t.box);
   if (d.csp) setPolicies(blank, copyPolicies(d));
+  blank.coop = linked ? openerPolicyFrom(d) : NO_COOP;
+  blank.endpoints = d.endpoints;
   S(w).initial = true;
   S(w).around = [];
   t.at = 0;

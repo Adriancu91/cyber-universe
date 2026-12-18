@@ -27,6 +27,8 @@ function showFocus(s) {
 }
 /** The focus goes to `s`, or (null) to the document `doc` itself: away from what had it there. `always` = even if it was not there at all (a click). */
 function focusElement(s, doc = docState(s), always = false) {
+  // A label that cannot have the focus gives it to its field.
+  if (s && s.local === 'label' && s.ns === HTML && !s.focusHere && !canFocus(s)) { const c = s.self.control; if (c === null) return; s = S(c); }
   if (s && s.shadow && S(s.shadow).delegatesFocus) {
     const a = doc.active;
     if (a && includesShadow(S(s.shadow), a)) return;

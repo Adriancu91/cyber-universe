@@ -332,16 +332,24 @@ function toFragment(u, replace, how = undefined) {
 /** A link was followed (`a`, `area`). */
 function followLink(a) {
   const s = S(a), d = docState(s), v = d.view, url = s.ns === SVG ? svgAttr(s, 'href') : hAttr(s.id, 'href');
-  if (!v || S(v).dead || url === null) return;
+  if (!v || S(v).dead || url === null || (s.local === 'area' && !connected(s))) return;
   const u = docResolve(url, d), download = hAttr(s.id, 'download');
   if (u === null) return;
-  if (download !== null) { const n = S(v).nav; if (n && !n.goingTo({ type: 'push', url: u, user: !!X.trustedClick, source: s.self, download })) return; hNavigate(u, 'GET', null, '', false, false, userActive(), download); return; }
-  goTo(v, hAttr(s.id, 'target') ?? '', u, (w) => S(w).api.navigate(u, false, { by: d, policy: linkPolicy(s), user: userActive(), source: s.self }), { linked: linkedBy(s), policy: linkPolicy(s) });
+  // (What the link says of its address is what it said when it was followed.)
+  const policy = linkPolicy(s), target = targetOf(s), linked = linkedBy(s, target);
+  if (download !== null) { const n = S(v).nav; if (n && !n.goingTo({ type: 'push', url: u, user: !!X.trustedClick, source: s.self, download })) return; hNavigate(u, 'GET', null, '', false, false, userActive(), download, ...comesFrom(d, policy, u)); return; }
+  goTo(v, target, u, (w) => S(w).api.navigate(u, false, { by: d, policy, user: userActive(), source: s.self }), { linked, policy });
 }
 /** The referrer policy a link asks for. */
 function linkPolicy(s) { if (hTokens(lower(hAttr(s.id, 'rel') ?? '')).includes('noreferrer')) return 'no-referrer'; const p = lower(hAttr(s.id, 'referrerpolicy') ?? ''); return REFERRER_POLICIES.has(p) ? p : ''; }
+/** "Get an element's target": its own (`said`), else that of `<base target>`. */
+function targetOf(s, said = hAttr(s.id, 'target')) {
+  if (said === null) for (const id of hByTag(docState(s).id, 'base')) { said = hName(id)[0] === HTML ? hAttr(id, 'target') : null; if (said !== null) break; }
+  // (A name made of a piece of the page that was not closed in time tells it to nobody.)
+  return said === null ? '' : /[\t\n\r]/.test(said) && said.includes('<') ? '_blank' : said;
+}
 /** Can the page opened by this link or form reach this one (`rel`, `target=_blank`)? */
-function linkedBy(s, target = hAttr(s.id, 'target') ?? '') {
+function linkedBy(s, target = targetOf(s)) {
   const rel = hTokens(lower(hAttr(s.id, 'rel') ?? ''));
   return !rel.includes('noopener') && !rel.includes('noreferrer') && (lower(target) !== '_blank' || rel.includes('opener'));
 }
@@ -362,7 +370,9 @@ function goTo(from, target, u, go, { method = 'GET', body = null, type = '', lin
   // A sandboxed frame may not open windows or take the page around it somewhere else.
   if (w !== null) { if (!mayMove(from, w)) return null; go(w, false); return w; }
   if (d.sandbox && !d.sandbox.has('allow-popups')) return null;
-  w = newTab(from, t === '_blank' ? '' : target, linked);
+  // (Nor does a frame of another site get a window that it can reach, when the page around it wants to be alone.)
+  if (linked && S(from).frame) { const top = S(S(topOf(from)).api.document); if (top.coop?.v.startsWith('same-origin') && top.coop.v !== 'same-origin-allow-popups' && !sameOrigin(d, top)) { linked = false; target = '_blank'; } }
+  w = newTab(from, t === '_blank' || target === '_blank' ? '' : target, linked);
   if (w === null) hNavigate(u, method, body, type, false, true, userActive(), null, ...comesFrom(d, policy, u, method)); else go(w, true);
   return w;
 }
@@ -389,8 +399,10 @@ function openWindow(url, target, features) {
   if (url !== '' && u === null) fail('SyntaxError', `'${url}' is not a valid address`);
   const f = windowFeatures(features), referrer = !featureOn(f.noreferrer), linked = referrer && !featureOn(f.noopener);
   const how = { by: S(S(from).api.document), policy: referrer ? '' : 'no-referrer', user: userActive() };
+  let apart = !linked;
   const w = goTo(win, target === '' ? '_blank' : target, u ?? 'about:blank', (x, fresh) => {
     if (fresh) {
+      apart = S(x).tab.opener === null;
       // What was asked for its size and place, and whether it is a small window without bars (a "popup").
       const t = S(x).tab, n = (k) => { const m = /^[+-]?\d+/.exec(f[k] ?? ''); return m ? parseInt(m[0], 10) : 0; }, names = Object.keys(f).filter((k) => k !== 'noopener' && k !== 'noreferrer');
       t.size = [n('width') !== 0 ? Math.max(n('width'), 100) : hViewport()[0], n('height') !== 0 ? Math.max(n('height'), 100) : hViewport()[1], Math.max(n('left'), 0), Math.max(n('top'), 0)];
@@ -400,7 +412,7 @@ function openWindow(url, target, features) {
     if (u !== null) S(x).api.navigate(u, false, how);
     if (linked && x !== win) tabHolder(x).opener = tabHolder(win);
   }, { linked, policy: how.policy });
-  return w !== null && linked ? windowSeenBy(S(document), w) : null;
+  return w !== null && !apart ? windowSeenBy(S(document), w) : null;
 }
 
 /** The state of `history`; when the page is gone nothing of it can be read. */
@@ -545,8 +557,9 @@ const NAMED_TAGS = new Set(['embed', 'form', 'img', 'object']);
 function namedOnWindow(k) {
   if (k === '') return undefined;
   const named = childFrames(S(document)).find((f) => holderName(f) === k);
-  // (A frame of another site does not show through.)
-  if (named) return reaches(S(document), S(S(named.frame).api.document)) ? contentWindow(named) : undefined;
+  // (A frame of another site does not show through, unless an element has the name as its `id`.)
+  if (named && (reaches(S(document), S(S(named.frame).api.document)) || hNamed(S(document).id, k).some((id) => hAttr(id, 'id') === k))) return contentWindow(named);
+  if (named) return undefined;
   // (Scripts that use these names ask for the same ones again and again.)
   if (namedAt !== X.version || namedIn !== document) { namedAt = X.version; namedIn = document; namedSeen.clear(); }
   let l = namedSeen.get(k);
@@ -570,7 +583,7 @@ brand(win, {
     get document() { return document; },
     /** A "secure context": brought safely, like all the pages around it. A page without an address of its own is like the one that made it. */
     secure() { const d = S(document); if (d.maker?.view && !S(d.maker.view).dead) return S(d.maker.view).api.secure(); if (frame?.worker && d.url.startsWith('data:')) return frame.secure; const u = /^(?:about|data|blob):/.test(d.url) ? (d.fallbackBase?.startsWith('data:') ? originOf(d) : d.fallbackBase ?? originOf(d)) : d.url; if (d.url.startsWith('about:') && frame?.parent && !S(frame.parent).dead) return S(frame.parent).api.secure(); return /^(?:https|file):|^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)/.test(u) && (!frame?.parent || frame.worker || S(frame.parent).dead || S(frame.parent).api.secure()); },
-    storage: storageOf, sendLater: () => sendLater(win), onlySecure: () => onlySecure(), navigate, placeNow: () => placeNow(), moved: movedTo, toFragment, remember: (state) => { S(history).state = structuredClone(state); },
+    named: (k) => oGetDesc(win, k) === undefined && namedOnWindow(k) !== undefined, storage: storageOf, sendLater: () => sendLater(win), onlySecure: () => onlySecure(), navigate, placeNow: () => placeNow(), moved: movedTo, toFragment, remember: (state) => { S(history).state = structuredClone(state); },
     open(id, url, contentType) { X.makers.set(id, makeWrapper); document = wrap(id); const s = S(document); s.url = url; s.view = win; s.readyState = 'loading'; s.contentType = contentType; S(history).state = null; onlySecure(); return win; },
   },
 });
@@ -622,7 +635,7 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
     matchMedia,
     alert(t) { if (X.input) X.input.shown ??= hNow(); hLog(`[alert] ${t === undefined ? '' : str(t)}`); }, confirm() { return false; }, prompt() { return null; },
     scroll(...a) { return scrollPage(a, false); }, scrollTo(...a) { return scrollPage(a, false); }, scrollBy(...a) { return scrollPage(a, true); },
-    focus() { focusWindow(win, caller()); }, blur() {}, close() { const t = S(win).tab; if (t && t.tab) closeTab(t); }, stop() { if (!S(win).dead) stopLoading(win); }, print() {}, moveTo() {}, moveBy() {}, resizeTo() {}, resizeBy() {},
+    focus() { focusWindow(win, caller()); }, blur() {}, close() { const t = S(win).tab; if (t && t.tab && !S(win).dead) closeTab(t); }, stop() { if (!S(win).dead) stopLoading(win); }, print() {}, moveTo() {}, moveBy() {}, resizeTo() {}, resizeBy() {},
     open(url = '', target = '_blank', features = '') { return openWindow(usv(url), str(target), strNullEmpty(features)); },
     postMessage(message, target, transfer) {
       if (arguments.length < 1) few(1, arguments.length);
