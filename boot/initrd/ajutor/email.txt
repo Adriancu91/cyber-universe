@@ -23,6 +23,8 @@ Din terminal:
   email trimite <catre> <subiect> <fisier-text> [atasament...]   (mai multi destinatari: a@x.ro,b@y.ro)
   email dosare                     dosarele contului (Trimise, Arhiva, ...)
   email cauta <text>               scrisorile care au textul (in antete sau in text; mari / mici nu conteaza)
+  email necitite [n]               doar scrisorile necitite din tot dosarul (cele mai noi n, 20 daca lipseste)
+  email cu-stea [n]                doar scrisorile cu stea
   email dosar <nume> <comanda>     o comanda de mai sus in alt dosar, de ex.: email dosar Arhivă lista
   email noi                        ce a venit in INBOX de la ultima privire; vestea apare pe bara de jos
   email sterge <nr>                muta scrisoarea in Cos (de acolo o poti aduce inapoi: email dosar Coș muta <nr> INBOX)
@@ -50,6 +52,10 @@ Dupa trimitere, o copie a scrisorii ramane in dosarul de trimise al contului (ce
 "trimise = <dosar>", niciuna cu "trimise = nu"). La Gmail si Outlook copia o face serverul singur.
 Steaua: o scrisoare importanta primeste o stea cu Ctrl+I (in lista sau deschisa); Ctrl+I din nou o ia. Steaua
 ramane pe server, deci o vezi si pe telefon. In terminal: email stea <nr>, email fara-stea <nr>; lista scrie [stea].
+Filtrul: in fereastra, Ctrl+T arata doar necititele, inca o data doar cele cu stea, inca o data iar toate; Esc
+inapoi la toata lista. Serverul cauta in tot dosarul, nu doar in cele mai noi 50. Merge si impreuna cu Ctrl+F.
+Mai multe deodata: in lista, Spatiu alege scrisoarea (si trece la urmatoarea), Ctrl+A le alege pe toate. Apoi
+Del, Ctrl+M, Ctrl+U sau Ctrl+I lucreaza pe toate cele alese. Esc renunta la alegere.
 Semnatura: "semnatura = Numele Meu\nTelefonul meu" in cont (\n = rand nou), sau "semnatura = /usb/semnatura.txt"
 (un fisier text, cel mult 12 randuri). Scrisorile noi, raspunsurile si redirectionarile incep cu ea sub "-- ";
 o poti sterge inainte sa trimiti. "email trimite" o pune la sfarsit, afara de textele care au deja una.
