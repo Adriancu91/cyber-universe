@@ -1076,6 +1076,9 @@ pub struct Summary {
     pub seen: bool,
     /// P6-TUF-109: marked important, with a star (the `\Flagged` flag; the phone shows the same).
     pub flagged: bool,
+    /// P6-TUF-115: has attachments, by its Content-Type: `multipart/mixed` is what the mail programs send a letter with
+    /// files as (RFC 2046 5.1.3); `alternative` / `related` are one text in two forms or with its pictures.
+    pub attached: bool,
 }
 
 pub struct Imap<C: Conn> {
@@ -1496,7 +1499,7 @@ impl<C: Conn> Imap<C> {
     }
 
     fn summaries_set(&mut self, range: &str) -> Result<Vec<Summary>, String> {
-        let (_, lines) = self.command(&[Ok("FETCH "), Ok(range), Ok(" (UID FLAGS RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])")])?;
+        let (_, lines) = self.command(&[Ok("FETCH "), Ok(range), Ok(" (UID FLAGS RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT CONTENT-TYPE)])")])?;
         let mut out = Vec::new();
         for l in &lines {
             let Some(number) = fetch_number(&l.text) else { continue };
@@ -1515,7 +1518,9 @@ impl<C: Conn> Imap<C> {
             let has = |f: &str| flags.is_some_and(|fl| fl.split_ascii_whitespace().any(|w| w.eq_ignore_ascii_case(f)));
             let seen = flags.is_none() || has("\\Seen");
             let flagged = has("\\Flagged");
-            out.push(Summary { number, uid, size: size.unwrap_or(0), from: get("From"), subject: get("Subject"), date: get("Date"), seen, flagged });
+            let ctype = header(&h, "Content-Type").unwrap_or("");
+            let attached = ctype.trim_start().get(..15).is_some_and(|t| t.eq_ignore_ascii_case("multipart/mixed"));
+            out.push(Summary { number, uid, size: size.unwrap_or(0), from: get("From"), subject: get("Subject"), date: get("Date"), seen, flagged, attached });
         }
         out.sort_by_key(|s| s.number);
         Ok(out)

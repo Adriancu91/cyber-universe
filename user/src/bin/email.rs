@@ -393,11 +393,12 @@ fn fetch(c: &Config, n: u32) -> Result<Vec<u8>, String> {
 }
 
 /// One message of a list; `*` before the number = not read yet (P6-TUF-103); `[stea]` at the end = marked important
-/// (P6-TUF-109).
+/// (P6-TUF-109); `[atasamente]` after it = sent with files (P6-TUF-115).
 fn summary_line(s: &mail::Summary) -> String {
     let mark = if s.seen { ' ' } else { '*' };
     let star = if s.flagged { "  [stea]" } else { "" };
-    format!("{}{:>4}  {}  {}  --  {}  ({}){}", mark, s.number, short_date(&s.date), cut(&s.from, 40), cut(&s.subject, 60), size_text(s.size), star)
+    let clip = if s.attached { "  [atasamente]" } else { "" };
+    format!("{}{:>4}  {}  {}  --  {}  ({}){}{}", mark, s.number, short_date(&s.date), cut(&s.from, 40), cut(&s.subject, 60), size_text(s.size), star, clip)
 }
 
 /// ", 2 necitite", or nothing. When the list holds only the newest of `total`, it says so (P6-524): older ones may be

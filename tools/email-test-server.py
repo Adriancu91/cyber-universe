@@ -19,6 +19,7 @@ P6-TUF-103: FETCH may ask the FLAGS too (\Seen: message 1 of INBOX and the archi
 STORE <uid> +FLAGS.SILENT / -FLAGS.SILENT (\Seen) after SELECT. P6-524: for the even messages the FLAGS come after the
 headers (RFC 3501 lets a server answer the items in any order).
 P6-TUF-109: the star, \Flagged: none at the start; FETCH FLAGS says it, UID STORE +/-FLAGS.SILENT (\Flagged) changes it.
+P6-TUF-115: the list FETCH may ask CONTENT-TYPE among the header fields (the paperclip of a message with attachments).
 P6-TUF-110: SEARCH ALL / UNSEEN / FLAGGED, alone or before TEXT (the window's filter).
 P6-TUF-101: EXAMINE also says UIDNEXT; SEARCH UID <a>:<b> (the new mail). P6-517: a message sent with "Stearsa" at the
 start of its subject takes a UID but is gone at once, as one deleted from the phone before the next look.
@@ -381,6 +382,10 @@ def imap(c):
             s, _, items = rest.decode().partition(" ")
             box = folder_box(sel)
             nums = sorted({i for part in s.split(",") for i in seqset(part, len(box)) if 1 <= i <= len(box)})
+            # P6-TUF-115: the list may ask the Content-Type too (multipart/mixed = with attachments).
+            with_type = items.endswith("(DATE FROM SUBJECT CONTENT-TYPE)])")
+            items = items.replace(" CONTENT-TYPE)])", ")])")
+            fields = (b"date", b"from", b"subject", b"content-type") if with_type else (b"date", b"from", b"subject")
             with_uid = items in ("(UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])", "(UID FLAGS RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])")
             with_flags = "FLAGS" in items
             if with_uid or items == "(RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])":
@@ -394,7 +399,7 @@ def imap(c):
                             if on:
                                 keep.append(h)
                             continue
-                        on = h.split(b":")[0].strip().lower() in (b"date", b"from", b"subject")
+                        on = h.split(b":")[0].strip().lower() in fields
                         if on:
                             keep.append(h)
                     hb = b"\r\n".join(keep) + b"\r\n\r\n"
@@ -404,7 +409,7 @@ def imap(c):
                     late = " " + flags if flags and i % 2 == 0 else ""
                     if flags and not late:
                         u += flags + " "
-                    c.send(f"* {i} FETCH ({u}RFC822.SIZE {len(m)} BODY[HEADER.FIELDS (DATE FROM SUBJECT)] {{{len(hb)}}}\r\n".encode() + hb + late.encode() + b")\r\n")
+                    c.send(f"* {i} FETCH ({u}RFC822.SIZE {len(m)} BODY[HEADER.FIELDS (DATE FROM SUBJECT{' CONTENT-TYPE' if with_type else ''})] {{{len(hb)}}}\r\n".encode() + hb + late.encode() + b")\r\n")
                 if writable and box:  # P6-520: a server may speak of another message at any time (RFC 3501 7)
                     c.send(f"* {len(box)} FETCH (UID {uids[-1]} FLAGS (\\Seen))\r\n")
                 c.send(f"{t} OK FETCH gata\r\n")

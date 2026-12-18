@@ -121,6 +121,9 @@
   (`mail::clean_name`). Test: scenariile `email-deschide` și `email-deschide-capcane` (P6-541).
 - P6-TUF-114 (rândul 10, 5.6): un clic pe rândul atașamentului (scris cu culoarea butoanelor) îl deschide ca tasta
   lui, și după al nouălea; un clic pe antetul „Atasamente” nu face nimic. Test: scenariul `email-deschide` (clicurile).
+- P6-TUF-115 (rândul 10, 5.6): agrafa în listă pentru scrisorile cu atașamente (`Summary.attached`: antetul
+  `Content-Type` cerut odată cu celelalte antete, `multipart/mixed` = cu fișiere); terminalul scrie `[atasamente]`.
+  Test: scenariul `email` (lista din terminal).
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu
   atașamente; `.eml` se deschide din Fișiere. Test: scenariul `email-fereastra` (+ `tools/after-email-fereastra.sh`).
 - P6-TUF-97 (rândul 10, 5.6): `email` — citirea căsuței poștale (IMAP) și trimiterea (SMTP), cu atașamente, doar prin
