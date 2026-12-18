@@ -5,7 +5,7 @@
 //!               P6-TUF-110: Ctrl+T all -> only unread -> only starred (the server searches; Esc back to all)
 //!               P6-TUF-111: Space chooses messages (Ctrl+A all); Del, Ctrl+M, Ctrl+U, Ctrl+I then act on all chosen
 //!   the folders the folders of the account with their kind (Enter or a click opens one; Esc back)
-//!   a message   headers, the text wrapped to the window, the attachments (Up / Down / Space scroll; Ctrl+R answer,
+//!   a message   headers, the text wrapped to the window, the attachments (1-9 or a click opens one; Up / Down / Space scroll; Ctrl+R answer,
 //!               Ctrl+S save the attachments in <stick or disk>/primite, Ctrl+E save the message in
 //!               <stick or disk>/email/scrisoare-N.eml; Esc back)
 //!   writing     To, Subject, Attachments (paths, separated by commas), the text (Tab moves between them;
@@ -47,6 +47,8 @@ const FOLDER_ROWS: usize = (BAR_Y - TOP) / FOLDER_H;
 const TEXT_ROWS: usize = (BAR_Y - TOP - 8) / LINE_H;
 /// How many of the newest messages are listed.
 const SHOWN: u32 = 50;
+/// P6-544: how far apart (in pixels, each way) the two halves of a double click may be.
+const SAME_SPOT: usize = 8;
 /// The writing view: the three one-line fields, then the text.
 const FIELD_H: usize = 30;
 const LABEL_W: usize = 150;
@@ -190,6 +192,8 @@ struct App {
     raw: Vec<u8>,
     msg: Option<mail::Message>,
     lines: Vec<(String, u32)>,
+    /// The line of `lines` with the first attachment (P6-TUF-114: a click on an attachment's line opens it).
+    att_first: usize,
     scroll: usize,
     /// Opened on a file: Esc in the message closes the window.
     from_file: bool,
@@ -572,9 +576,11 @@ impl App {
             }
         }
         if !m.attachments.is_empty() {
-            lines.push((format!("Atasamente: {} (1-9 deschide unul, Ctrl+S le salveaza)", m.attachments.len()), SOFT));
+            lines.push((format!("Atasamente: {} (clic sau 1-9 deschide unul, Ctrl+S le salveaza)", m.attachments.len()), SOFT));
+            self.att_first = lines.len();
             for (i, a) in m.attachments.iter().enumerate() {
-                lines.push((cut(&format!("  [{}] {} ({}, {})", i + 1, a.name, a.ctype, size_text(a.data.len() as u64)), COLS), SOFT));
+                // In the buttons' colour: a click on the line opens it.
+                lines.push((cut(&format!("  [{}] {} ({}, {})", i + 1, a.name, a.ctype, size_text(a.data.len() as u64)), COLS), BUTTON));
             }
         }
         lines.push((String::new(), TEXT));
@@ -1678,6 +1684,15 @@ impl App {
                     self.open_selected();
                 }
             }
+            // P6-TUF-114: a click on an attachment's line opens it, like its digit key (also past the ninth).
+            // P6-544: only a line that is drawn; the strip under the last one is part of none.
+            View::Read if (TOP + 8..TOP + 8 + TEXT_ROWS * LINE_H).contains(&y) => {
+                let line = self.scroll + (y - TOP - 8) / LINE_H;
+                let n = self.msg.as_ref().map_or(0, |m| m.attachments.len());
+                if (self.att_first..self.att_first + n).contains(&line) {
+                    self.open_attachment(line - self.att_first);
+                }
+            }
             View::Write if self.file_row(x, y).is_some() => {
                 if let Some((name, folder)) = self.file_row(x, y).and_then(|i| self.files().get(i).cloned()) {
                     self.take_file(&name, folder);
@@ -2062,6 +2077,7 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
         raw: Vec::new(),
         msg: None,
         lines: Vec::new(),
+        att_first: 0,
         scroll: 0,
         from_file: file.is_some(),
         draft: Draft::new(),
@@ -2107,6 +2123,12 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
             Some(Event::Key(k @ '1'..='9')) if app.view == View::Read => Some(k),
             _ => None,
         };
+        // P6-544: a double click is one click. Its second half would act on what the first one brought under the mouse: an
+        // attachment of the letter just opened, or the next letter after the Delete button.
+        let clicked = match event {
+            Some(Event::Click { x, y, buttons }) if buttons & 1 != 0 => Some((x, y)),
+            _ => None,
+        };
         let spaced = (matches!(event, Some(Event::Key(' '))) && app.view == View::List && app.typing.is_none()).then_some(app.sel);
         let go_on = match event {
             None => break,
@@ -2125,13 +2147,15 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
         // (P6-TUF-111). Only the same key: Ctrl+U then Ctrl+I = both (P6-536), Ctrl+T then Ctrl+A too (P6-538). Space held
         // walks down the list choosing; on the last row, where it stays, it would choose and let go in turn (P6-538).
         let at_end = spaced == Some(app.sel);
-        while (trashing || once.is_some() || at_end || taking || opening.is_some()) && waiting.is_none() {
+        while (trashing || once.is_some() || at_end || taking || opening.is_some() || clicked.is_some()) && waiting.is_none() {
             match app.win.wait_event_for(300) {
                 Ok(Some(Event::Key(KEY_DELETE))) if trashing => {}
                 Ok(Some(Event::Ctrl(k))) if once == Some(k) => {}
                 Ok(Some(Event::Key(' '))) if at_end => {}
                 Ok(Some(Event::Key('\n'))) if taking => {}
                 Ok(Some(Event::Key(k))) if opening == Some(k) => {}
+                // Only the same spot: a click elsewhere is another one and is not lost.
+                Ok(Some(Event::Click { x, y, .. })) if clicked.is_some_and(|(cx, cy)| x.abs_diff(cx) <= SAME_SPOT && y.abs_diff(cy) <= SAME_SPOT) => {}
                 Ok(Some(e)) => waiting = Some(e),
                 Ok(None) | Err(()) => break,
             }

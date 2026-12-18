@@ -13,7 +13,8 @@ Dupa trimitere, fisierul ciornei trece in email/ciorne/trimise; daca o lasi iar 
 email/ciorne/vechi. Nu se sterge nimic. In terminal: email ciorne. O ciorna pleaca din contul din care a fost scrisa.
 Atasamentele unei scrisori redirectionate nu raman in ciorna: fereastra scrie cu rosu care lipsesc.
 In scrisoarea deschisa, tastele 1-9 deschid atasamentul cu acel numar in programul lui (poze, PDF, tabele...);
-copia lui ramane in email/deschise. Un program primit nu se deschide de aici, orice nume ar avea (Ctrl+S il salveaza).
+copia lui ramane in email/deschise. Un clic pe randul atasamentului face la fel (si dupa al noualea).
+Un program primit nu se deschide de aici, orice nume ar avea (Ctrl+S il salveaza).
 Un fisier .eml se deschide din Fisiere (sau "email <fisier.eml>"), fara cont.
 Din terminal:
   email cont                       contul folosit (parola nu se arata niciodata)

@@ -119,6 +119,8 @@
   Un fișier binar fără program e doar păstrat, și se spune unde. Un program (ELF, orice nume ar avea) sau un pachet `.cum` nu se
   deschide și nu se păstrează de aici; tasta ținută apăsată deschide o dată; un nume lung se taie înaintea extensiei
   (`mail::clean_name`). Test: scenariile `email-deschide` și `email-deschide-capcane` (P6-541).
+- P6-TUF-114 (rândul 10, 5.6): un clic pe rândul atașamentului (scris cu culoarea butoanelor) îl deschide ca tasta
+  lui, și după al nouălea; un clic pe antetul „Atasamente” nu face nimic. Test: scenariul `email-deschide` (clicurile).
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu
   atașamente; `.eml` se deschide din Fișiere. Test: scenariul `email-fereastra` (+ `tools/after-email-fereastra.sh`).
 - P6-TUF-97 (rândul 10, 5.6): `email` — citirea căsuței poștale (IMAP) și trimiterea (SMTP), cu atașamente, doar prin

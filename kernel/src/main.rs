@@ -532,6 +532,8 @@ fn run_tests() -> ! {
     test_email_open(); // P6-TUF-113
     #[cfg(feature = "test-email-deschide-capcane")]
     test_email_open_traps(); // P6-541
+    #[cfg(feature = "test-email-clic-capcane")]
+    test_email_click_traps(); // P6-544
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
@@ -4626,7 +4628,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide", feature = "test-email-deschide-capcane"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide", feature = "test-email-deschide-capcane", feature = "test-email-clic-capcane"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6748,6 +6750,7 @@ parola = /disk/email.parola\n",
 #[cfg(feature = "test-email-deschide")]
 fn test_email_open() {
     use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
     assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
     add_test_root();
     let put = |path: &str, data: &[u8]| {
@@ -6823,6 +6826,22 @@ parola = /etc/email.parola\n",
     opened("tabel.csv");
     assert!(fs::read_all("/disk/email/deschise/tabel.csv").is_ok_and(|d| d == b"alt continut\n"), "test email-deschide: scris peste tabel.csv");
     assert!(fs::read_all("/disk/email/deschise/tabel-2.csv").is_ok_and(|d| d == b"nume,suma\nAna,12\nIon,7\n"), "test email-deschide: tabel-2.csv");
+    // P6-TUF-114: a click on an attachment's line opens it. The message's lines: De la, Catre, Data, Subiect, the
+    // "Atasamente" header (a click there does nothing), then [1] nota.txt, [2] tabel.csv, [3] date.bin.
+    let click_line = |line: usize| {
+        let (ox, oy) = ui::window_of(app).expect("test email-deschide: fereastra");
+        let (x, y) = (ox + 100, oy + 40 + 8 + line * 22 + 11);
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(300);
+    };
+    click_line(4);
+    assert!(ui::top_window().is_some_and(|(o, _)| o == app), "test email-deschide: clicul pe antet a deschis ceva");
+    click_line(7);
+    click_line(5);
+    opened("nota.txt (clic)");
     key(Key::Escape, 300);
     key(Key::Down, 100);
     key(Key::Enter, 3000); // message 3, with the picture
@@ -6926,6 +6945,126 @@ parola = /etc/email.parola\n",
     assert!(fs::kind("/disk/email/deschise/nota-2.txt").is_err(), "test email-deschide-capcane: a doua copie a notei");
     assert!(proc::kill(app), "test email-deschide-capcane: fereastra .eml");
     serial_println!("test: email-deschide-capcane OK");
+}
+
+/// P6-544, scenario `email-clic-capcane`: what a click must not do. Three letters to oneself; the first (message 4, the
+/// list's third row) has an attachment whose line lies, in the open letter, right under that row. A double click on the row
+/// opens the letter only; a double click on the attachment's line opens it once; a double click on "Sterge" moves one
+/// letter to the trash (the list has that button at the same place). Then a saved letter with 30 attachments: the strip
+/// under the last line shown opens nothing, the tenth one opens by a click, and after one line of scroll the eleventh.
+#[cfg(feature = "test-email-clic-capcane")]
+fn test_email_click_traps() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test email: fisier");
+        fs::write(path, 0, data).expect("test email: scriere");
+    };
+    put(
+        "/etc/email.conf",
+        b"# test: the test mail server (an invented account)\nimap = test.cyber.local\nimap_port = 18453\n\
+smtp = test.cyber.local\nsmtp_port = 18454\nutilizator = proba@cyber.local\nnume = Proba Cyber\nadresa = 10.0.2.2\n\
+parola = /etc/email.parola\n",
+    );
+    put("/etc/email.parola", b"parola-de-proba\n");
+    if fs::kind("/disk/t").is_err() {
+        fs::create("/disk/t", fs::Kind::Dir).expect("test email-clic-capcane: dosar");
+    }
+    put("/disk/t/corp.txt", b"Un fisier.\n");
+    put("/disk/t/nota.txt", b"o nota\n");
+    for args in [
+        &["email", "trimite", "proba@cyber.local", "Cu nota", "/disk/t/corp.txt", "/disk/t/nota.txt"][..],
+        &["email", "trimite", "proba@cyber.local", "A cincea", "/disk/t/corp.txt"][..],
+        &["email", "trimite", "proba@cyber.local", "A sasea", "/disk/t/corp.txt"][..],
+    ] {
+        let app = proc::spawn_path("/bin/email", args).expect("test: /bin/email");
+        assert!(proc::wait(app) == 0, "test email-clic-capcane: trimite");
+    }
+    let on_top = |owner: u64, what: &str| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ui::top_window().is_some_and(|(o, _)| o == owner) {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test email-clic-capcane: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    // `times` quick clicks at (x, y) of the window's contents.
+    let click = |app: u64, x: usize, y: usize, times: usize| {
+        let (ox, oy) = ui::window_of(app).expect("test email-clic-capcane: fereastra");
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: ((ox + x) as isize - cx as isize) as i16, dy: ((oy + y) as isize - cy as isize) as i16, buttons: 0 });
+        for _ in 0..times {
+            push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+            push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+            sched::sleep_ms(20);
+        }
+    };
+    // The one program started: stopped, then no second window may come up.
+    let opened_once = |app: u64, what: &str| {
+        let deadline = arch::x86_64::apic::ticks() + 15 * arch::x86_64::apic::HZ;
+        let other = loop {
+            if let Some((o, _)) = ui::top_window().filter(|(o, _)| *o != app) {
+                break o;
+            }
+            assert!(arch::x86_64::apic::ticks() < deadline, "test email-clic-capcane: {} nu s-a deschis", what);
+            sched::sleep_ms(50);
+        };
+        sched::sleep_ms(2500);
+        assert!(proc::kill(other), "test email-clic-capcane: {}", what);
+        sched::sleep_ms(1000);
+        on_top(app, "a doua fereastra dupa un singur dublu clic");
+        serial_println!("test: email-clic-capcane: {} deschis o data", what);
+    };
+    // Line `n` of an open letter.
+    let line = |n: usize| 40 + 8 + n * 22 + 11;
+
+    let app = proc::spawn_path("/bin/email", &["email"]).expect("test: /bin/email");
+    on_top(app, "fereastra nu apare");
+    sched::sleep_ms(3000); // the list from the server: 6, 5, 4, 3, 2, 1
+    // De la, Catre, Data, Subiect, Atasamente, then [1] nota.txt: line 5, inside the list's third row (136..184).
+    assert!((136..184).contains(&line(5)));
+    click(app, 100, line(5), 2);
+    sched::sleep_ms(4000);
+    assert!(ui::top_window().is_some_and(|(o, _)| o == app), "test email-clic-capcane: dublu clic in lista a deschis atasamentul");
+    assert!(fs::kind("/disk/email/deschise/nota.txt").is_err(), "test email-clic-capcane: atasament pastrat fara sa fie cerut");
+    serial_println!("EMAIL-CLIC-CAPCANE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    click(app, 100, line(5), 2);
+    opened_once(app, "nota.txt");
+    // "Sterge", the same place in the letter and in the list: one letter goes, not two.
+    click(app, 836, 20, 2);
+    sched::sleep_ms(4000);
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 0, "test email-clic-capcane: fereastra nu iese cu 0");
+    let app = proc::spawn_path("/bin/email", &["email", "lista"]).expect("test: /bin/email"); // how many are left
+    assert!(proc::wait(app) == 0, "test email-clic-capcane: lista");
+
+    let mut eml = alloc::string::String::from("From: ana@exemplu.ro\r\nSubject: Treizeci\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nMulte.\r\n");
+    for i in 1..=30 {
+        eml += &alloc::format!("--b\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=\"f-{:02}.txt\"\r\n\r\nfisierul {}\r\n", i, i);
+    }
+    eml += "--b--\r\n";
+    put("/disk/t/treizeci.eml", eml.as_bytes());
+    let app = proc::spawn_path("/bin/email", &["email", "/disk/t/treizeci.eml"]).expect("test: /bin/email");
+    on_top(app, "scrisoarea din fisier nu apare");
+    sched::sleep_ms(1000);
+    // De la, Subiect, Atasamente, then the 30 files: line 2 + n is file n; 25 lines are shown (0..=24).
+    click(app, 100, line(25), 1);
+    sched::sleep_ms(2000);
+    assert!(ui::top_window().is_some_and(|(o, _)| o == app), "test email-clic-capcane: un atasament care nu se vede s-a deschis");
+    assert!(fs::kind("/disk/email/deschise/f-23.txt").is_err(), "test email-clic-capcane: f-23.txt pastrat");
+    click(app, 100, line(12), 1);
+    opened_once(app, "al zecelea atasament");
+    assert!(fs::read_all("/disk/email/deschise/f-10.txt").is_ok_and(|d| d.starts_with(b"fisierul 10")), "test email-clic-capcane: f-10.txt");
+    push_key(Key::Down); // one line of scroll
+    sched::sleep_ms(500);
+    click(app, 100, line(12), 1);
+    opened_once(app, "al unsprezecelea, dupa derulare");
+    assert!(fs::kind("/disk/email/deschise/f-11.txt").is_ok(), "test email-clic-capcane: f-11.txt");
+    assert!(proc::kill(app), "test email-clic-capcane: fereastra .eml");
+    serial_println!("test: email-clic-capcane OK");
 }
 
 /// P6-TUF-110, scenario `email-filtru`: the list filter. At the start (the test server) INBOX has 3 messages, 2 and 3
