@@ -22,6 +22,9 @@ Reguli:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
 - [~] **P6-523** (C-202, prioritar în etapa 3) puntea Claude ↔ OS, conector MCP propriu: **planul e scris**, `docs/plans/P6-523.md`; codul **așteaptă** citirea de către
   centru și răspunsurile din §7.
+- [x] **P6-546** (cererea laborator-tuf 18 dec 18:20) `wip/tuf-email-clic` (`bd9708f`) unită din nou, pentru o probă care pica uneori („cadre pierdute după ELF”).
+  Cauza era în proba comună de după fiecare scenariu: număra memoria cât încă se închidea un program. Reparată acolo, plus aceeași scăpare în
+  `email-clic-capcane`. Doar probe. Plan: `docs/plans/P6-546.md`.
 - [x] **P6-TUF-114 unită, P6-544** (cererea laborator-tuf 18 dec 15:50; PLAN-OS 5.6) e-mailul: clic pe rândul atașamentului îl deschide. La verificare, patru defecte
   reparate, între care: dublu clic pe o scrisoare din listă pornea un atașament; dublu clic pe „Sterge” ducea în Coș două scrisori. Scenariu nou `email-clic-capcane`.
   Neprobat pe un cont adevărat. Plan: `docs/plans/P6-544.md`.
