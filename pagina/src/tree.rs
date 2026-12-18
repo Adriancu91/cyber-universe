@@ -21,6 +21,34 @@ pub const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 pub const XMLNS_NS: &str = "http://www.w3.org/2000/xmlns/";
 pub const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
 
+/// The answer of `Pagina::css_motion`.
+#[derive(Clone, Debug, Default)]
+pub struct Motion {
+    /// Has any style changed since the last question?
+    pub changed: bool,
+    /// In tree order.
+    pub list: Vec<Moved>,
+}
+/// An element whose style has changed, and that has, or had until now, a `transition-duration` or `transition-delay` above
+/// zero or an `animation-name`. Only those that are shown (no element above has `display: none`; their own may be).
+#[derive(Clone, Debug)]
+pub struct Moved {
+    pub el: Node,
+    /// "" = the element itself, else `::before`, `::after`…
+    pub pseudo: String,
+    /// It was not shown before: there is no style to come from (but that of `@starting-style`).
+    pub fresh: bool,
+    /// The longhands whose computed values are not what they were (for a fresh one: not those of `@starting-style`).
+    pub changed: Vec<String>,
+}
+/// Whose values: of now, of the last question before this one, or now with the rules of `@starting-style`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Moment {
+    Now,
+    Before,
+    Starting,
+}
+
 /// The numbers are the DOM Standard's `nodeType` values.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -405,6 +433,21 @@ pub trait Pagina {
     /// moment (`width` = "12.5", `transform` = "matrix(…) rotate(3)"): the element is drawn with it, though `attr` goes on
     /// giving the old one; `None` = none any more. Properties of CSS come through `set_animated_style`.
     fn set_animated_attribute(&mut self, _el: Node, _name: &str, _value: Option<&str>) {}
+    /// What CSS may set in motion (`transition`, `animation`) since the last question about this document; the question
+    /// itself is the "style change event" of CSS Transitions. Asked before each frame and whenever a script looks at a
+    /// style or at a size, so "nothing has changed" must be a quick answer. Who answers leaves transitions and animations
+    /// to the bridge: it tells the events and gives the values of each moment through `set_animated_style` and
+    /// `set_animated_pseudo`. `None` = the page engine runs them itself, and tells with `Page::css_motion`.
+    fn css_motion(&mut self, _doc: Node) -> Option<Motion> {
+        None
+    }
+    /// The computed value (a `width` of `auto` is "auto", without what `set_animated_style` gave) of a property at that
+    /// moment; `pseudo` = "" for the element itself.
+    fn motion_style(&mut self, _el: Node, _pseudo: &str, _property: &str, _when: Moment) -> Option<String> {
+        None
+    }
+    /// `set_animated_style` for `::before` and the like.
+    fn set_animated_pseudo(&mut self, _el: Node, _pseudo: &str, _style: &str) {}
     /// The elements of `doc` shown over all the others, the last one on top: open popovers and modal dialogs (those whose
     /// `marks` have "modal" also get a `::backdrop`, and what is behind them gets no clicks).
     fn set_top_layer(&mut self, _doc: Node, _els: &[Node]) {}

@@ -152,6 +152,7 @@ test-email-stea = ["qemu-test"] # P6-TUF-109: the star on important messages
 test-email-filtru = ["qemu-test"] # P6-TUF-110: the list filter (all / unread / starred)
 test-email-alese = ["qemu-test"] # P6-TUF-111: several messages chosen at once
 test-email-fisiere = ["qemu-test"] # P6-TUF-112: the attachments chosen from a list of files
+test-email-alese-refuz = ["qemu-test"] # P6-538: several messages at once, when the server refuses
 test-foto = ["qemu-test"] # P6-TUF-59: the image editor
 test-agenda = ["qemu-test"] # P6-TUF-60: agenda and contacts
 test-inregistrare = ["qemu-test"] # P6-TUF-61: sound recording

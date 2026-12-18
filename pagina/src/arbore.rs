@@ -7,7 +7,8 @@ use crate::stil::{Sheets, Styles};
 use crate::tree::*;
 use crate::url::Url;
 use crate::xml;
-use alloc::collections::BTreeMap;
+use alloc::boxed::Box;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
@@ -139,7 +140,8 @@ impl World {
 }
 
 pub struct Arbore {
-    items: Vec<Item>,
+    /// (Shared with the pictures of it that `css_motion` keeps.)
+    items: Vec<Rc<Item>>,
     /// Places of forgotten nodes.
     free: Vec<Node>,
     empty: Rc<str>,
@@ -162,6 +164,8 @@ pub struct Arbore {
     /// Counts the changes; the layouts made, with the count they are good for.
     version: u64,
     layouts: BTreeMap<Node, (u64, Rc<Layout>)>,
+    /// The page as it was when `css_motion` was asked about a document: now, and the time before.
+    moments: BTreeMap<Node, (u64, Box<Arbore>, Option<Box<Arbore>>)>,
     /// What the frames show; the sizes of the pictures.
     frames: Vec<(Node, Node)>,
     sizes: BTreeMap<Node, (f64, f64)>,
@@ -184,7 +188,7 @@ impl Arbore {
 
     /// A page with an empty document (node 0).
     pub fn new(html: bool) -> Self {
-        let mut a = Arbore { items: Vec::new(), free: Vec::new(), empty: "".into(), html_ns: HTML_NS.into(), parsers: Vec::new(), xml: Vec::new(), scripts: Vec::new(), log: None, parsed: Vec::new(), fields: Vec::new(), later: Vec::new(), line: 1, random: 0x9E37_79B9_7F4A_7C15, styles: Styles::default(), version: 0, layouts: BTreeMap::new(), frames: Vec::new(), sizes: BTreeMap::new(), densities: BTreeMap::new(), world: World::default() };
+        let mut a = Arbore { items: Vec::new(), free: Vec::new(), empty: "".into(), html_ns: HTML_NS.into(), parsers: Vec::new(), xml: Vec::new(), scripts: Vec::new(), log: None, parsed: Vec::new(), fields: Vec::new(), later: Vec::new(), line: 1, random: 0x9E37_79B9_7F4A_7C15, styles: Styles::default(), version: 0, layouts: BTreeMap::new(), moments: BTreeMap::new(), frames: Vec::new(), sizes: BTreeMap::new(), densities: BTreeMap::new(), world: World::default() };
         a.new_document(html);
         a
     }
@@ -220,12 +224,12 @@ impl Arbore {
     }
 
     fn at(&self, n: Node) -> Option<&Item> {
-        self.items.get(n as usize)
+        self.items.get(n as usize).map(|i| &**i)
     }
 
     fn at_mut(&mut self, n: Node) -> Option<&mut Item> {
         self.version += 1;
-        self.items.get_mut(n as usize)
+        self.items.get_mut(n as usize).map(Rc::make_mut)
     }
 
     fn parent_element(&self, doc: Node) -> Option<Node> {
@@ -302,6 +306,69 @@ impl Arbore {
             }
         }
         list(el)
+    }
+    /// The nodes and the sheets as they are now.
+    fn picture(&self) -> Box<Arbore> {
+        let mut a = Arbore::new(true);
+        (a.items, a.styles) = (self.items.clone(), self.styles.clone());
+        (a.world.view, a.world.window) = (self.world.view, self.world.window);
+        a.world.styled = true;
+        a.styles.still = true;
+        a.styles.animated.clear();
+        Box::new(a)
+    }
+    /// The elements of a document that are shown, with those in shadow trees; (the last ones: with `display: none`, but
+    /// nothing around them has it).
+    fn shown(&mut self, doc: Node) -> Vec<Node> {
+        let mut styles = core::mem::take(&mut self.styles);
+        let (mut out, mut wait) = (Vec::new(), alloc::vec![doc]);
+        while let Some(x) = wait.pop() {
+            if self.kind(x) == Some(NodeKind::Element) {
+                out.push(x);
+                if styles.computed(self, x, "display").as_deref() == Some("none") {
+                    continue;
+                }
+            }
+            let mut kids = Vec::new();
+            for from in self.shadow_of(x).into_iter().chain([x]) {
+                let mut c = self.first_child(from);
+                while let Some(k) = c {
+                    if self.kind(k) == Some(NodeKind::Element) {
+                        kids.push(k);
+                    }
+                    c = self.next_sibling(k);
+                }
+            }
+            wait.extend(kids.into_iter().rev());
+        }
+        self.styles = styles;
+        out
+    }
+    /// Does any sheet or attribute of the document speak of transitions or animations?
+    fn stirs(&mut self, doc: Node) -> bool {
+        let moves = |t: &str| t.contains("transition") || t.contains("animation");
+        if self.items.iter().any(|i| i.kind == NodeKind::Element && i.attrs.iter().any(|a| &*a.local == "style" && moves(&a.value))) {
+            return true;
+        }
+        let mut roots = alloc::vec![doc];
+        roots.extend(self.items.iter().filter_map(|i| i.shadow));
+        let mut styles = core::mem::take(&mut self.styles);
+        let found = roots.into_iter().any(|r| styles.any(self, r, &moves));
+        self.styles = styles;
+        found
+    }
+    fn shadow_of(&self, n: Node) -> Option<Node> {
+        self.at(n)?.shadow
+    }
+    fn motion_value(&mut self, el: Node, pseudo: &str, property: &str, starting: bool) -> Option<String> {
+        let mut s = core::mem::take(&mut self.styles);
+        s.starting = Some(el).filter(|_| starting);
+        let animated = core::mem::take(&mut s.animated);
+        let v = if pseudo.is_empty() { s.computed(self, el, property) } else { s.pseudo(self, el, pseudo, property) };
+        s.starting = None;
+        s.animated = animated;
+        self.styles = s;
+        v
     }
     /// The layout of a document, made again when something has changed.
     fn layout(&mut self, doc: Node) -> Option<Rc<Layout>> {
@@ -408,12 +475,12 @@ impl Arbore {
         let at = match self.free.pop() {
             Some(n) if (n as usize) < self.items.len() => n as usize,
             _ => {
-                self.items.push(item.clone());
+                self.items.push(Rc::new(item.clone()));
                 self.items.len() - 1
             }
         };
-        self.items[at] = item;
-        (at as Node, &mut self.items[at])
+        self.items[at] = Rc::new(item);
+        (at as Node, Rc::make_mut(&mut self.items[at]))
     }
 }
 
@@ -988,7 +1055,8 @@ impl Pagina for Arbore {
         if !self.world.styled {
             return None;
         }
-        if self.world.laid {
+        let own = self.styles.animated.get(&el).is_some_and(|l| l.iter().any(|d| d.0 == property));
+        if self.world.laid && !own {
             if let Some(v) = self.used(el, property) {
                 return Some(v);
             }
@@ -997,6 +1065,83 @@ impl Pagina for Arbore {
         let v = s.computed(self, el, property);
         self.styles = s;
         v
+    }
+
+    fn css_motion(&mut self, doc: Node) -> Option<Motion> {
+        if !self.world.styled {
+            return None;
+        }
+        let was = self.moments.remove(&doc);
+        if let Some(m) = was {
+            if m.0 == self.version {
+                self.moments.insert(doc, m);
+                return Some(Motion::default());
+            }
+            self.moments.insert(doc, (self.version, self.picture(), Some(m.1)));
+        } else {
+            self.moments.insert(doc, (self.version, self.picture(), None));
+        }
+        let (version, mut now, mut before) = self.moments.remove(&doc)?;
+        // (Most pages of the tests have nothing that moves.)
+        if !now.stirs(doc) && !before.as_mut().is_some_and(|b| b.stirs(doc)) {
+            self.moments.insert(doc, (version, now, before));
+            return Some(Motion { changed: true, list: Vec::new() });
+        }
+        let mut list = Vec::new();
+        let shown = now.shown(doc);
+        let mut names = BTreeSet::new();
+        for a in [Some(&mut now), before.as_mut()].into_iter().flatten() {
+            let mut styles = core::mem::take(&mut a.styles);
+            let mut roots = alloc::vec![doc];
+            roots.extend(shown.iter().filter_map(|x| a.shadow_of(*x)));
+            for root in roots {
+                styles.names(&**a, root, &mut names);
+            }
+            a.styles = styles;
+        }
+        if names.iter().any(|n| n.starts_with("transition") || n.starts_with("animation")) {
+            let seen: BTreeSet<Node> = before.as_mut().map(|b| b.shown(doc).into_iter().filter(|x| b.motion_value(*x, "", "display", false).as_deref() != Some("none")).collect()).unwrap_or_default();
+            let moves = |a: &mut Arbore, el: Node, pseudo: &str| {
+                let some = |v: Option<String>| v.is_some_and(|v| v.split(',').any(|t| t.trim().trim_start_matches('-').chars().any(|c| ('1'..='9').contains(&c))));
+                some(a.motion_value(el, pseudo, "transition-duration", false)) || some(a.motion_value(el, pseudo, "transition-delay", false)) || a.motion_value(el, pseudo, "animation-name", false).is_some_and(|v| v != "none")
+            };
+            let there = |a: &mut Arbore, el: Node, pseudo: &str| pseudo.is_empty() || (pseudo == "::marker" && a.motion_value(el, "", "display", false).as_deref() == Some("list-item")) || (pseudo == "::backdrop" && a.at(el).is_some_and(|i| i.marks.split(' ').any(|m| m == "modal" || m == "popover-open")) && a.motion_value(el, "", "display", false).as_deref() != Some("none")) || (a.motion_value(el, pseudo, "content", false).is_some_and(|c| c != "none" && c != "normal") && a.motion_value(el, "", "display", false).as_deref() != Some("none"));
+            for el in shown {
+                for pseudo in ["", "::marker", "::backdrop", "::before", "::after"] {
+                    if !there(&mut now, el, pseudo) {
+                        continue;
+                    }
+                    let mut old = before.as_mut();
+                    if !(seen.contains(&el) && old.as_mut().is_some_and(|b| there(b, el, pseudo))) {
+                        old = None;
+                    }
+                    if !moves(&mut now, el, pseudo) && !old.as_mut().is_some_and(|b| moves(b, el, pseudo)) {
+                        continue;
+                    }
+                    let fresh = old.is_none();
+                    let changed: Vec<String> = names.iter().filter(|n| {
+                        let then = match old.as_mut() {
+                            Some(b) => b.motion_value(el, pseudo, n, false),
+                            None => now.motion_value(el, pseudo, n, true),
+                        };
+                        then != now.motion_value(el, pseudo, n, false)
+                    }).cloned().collect();
+                    if fresh || !changed.is_empty() {
+                        list.push(Moved { el, pseudo: pseudo.into(), fresh, changed });
+                    }
+                }
+            }
+        }
+        self.moments.insert(doc, (version, now, before));
+        Some(Motion { changed: true, list })
+    }
+    fn motion_style(&mut self, el: Node, pseudo: &str, property: &str, when: Moment) -> Option<String> {
+        let doc = self.owner_document(el);
+        match when {
+            Moment::Now => self.motion_value(el, pseudo, property, false),
+            Moment::Starting => self.motion_value(el, pseudo, property, true),
+            Moment::Before => self.moments.get_mut(&doc)?.2.as_mut()?.motion_value(el, pseudo, property, false),
+        }
     }
 
     fn script_line(&self, _script: Node) -> u32 {
@@ -1092,6 +1237,10 @@ impl Pagina for Arbore {
         self.world.decode?("", b)
     }
     fn set_animated_style(&mut self, el: Node, style: &str) {
+        if self.world.styled {
+            if style.is_empty() { self.styles.animated.remove(&el) } else { self.styles.animated.insert(el, crate::stil::declarations(style)) };
+            self.layouts.clear();
+        }
         if self.world.animated.len() < 1000 {
             self.world.animated.push((el, style.into()));
         }

@@ -176,6 +176,8 @@ struct App {
     filter: mail::Filter,
     /// P6-TUF-111: the UIDs chosen with Space in the list; Del, Ctrl+M, Ctrl+U and Ctrl+I then act on all of them.
     chosen: Vec<u32>,
+    /// P6-538: the folder's UIDVALIDITY when the list came (the UIDs above mean nothing under another one).
+    validity: u32,
     folders: Vec<mail::Folder>,
     /// P6-TUF-102: the message being moved (number, UID, the view it came from) while the folders are shown.
     moving: Option<(u32, u32, View)>,
@@ -442,13 +444,14 @@ impl App {
                 let first = if total > SHOWN { total - SHOWN + 1 } else { 1 };
                 let mut l = if total == 0 { Vec::new() } else { imap.summaries(first, total)? };
                 l.reverse();
-                Ok((total as usize, l))
+                Ok((total as usize, l, imap.uid_validity))
             })
         } else {
             search(conf, &self.query, self.filter, SHOWN as usize)
         };
         match r {
-            Ok((total, l)) => {
+            Ok((total, l, validity)) => {
+                self.validity = validity;
                 let folder = self.conf.as_ref().map(|c| c.folder.clone()).unwrap_or_default();
                 self.total = total as u32;
                 self.list = l;
@@ -701,7 +704,8 @@ impl App {
         self.say(t, false);
     }
 
-    /// P6-TUF-111: `what` on every chosen message, in one session; then the list again (the choice goes).
+    /// P6-TUF-111: `what` on every chosen message, in one session; then the list again (the choice goes). P6-538: refused
+    /// (an account without a trash, say), what is still in the list stays chosen, so another key can be tried.
     fn act_on_chosen(&mut self, what: Many) {
         if self.conf.is_err() {
             return;
@@ -709,7 +713,7 @@ impl App {
         self.busy("Se lucreaza pe scrisorile alese...");
         let Ok(conf) = &self.conf else { return };
         let uids = self.chosen.clone();
-        let r = act_on_many(conf, &uids, &what);
+        let r = act_on_many(conf, &uids, self.validity, &what);
         let sel = self.sel;
         self.view = View::List;
         match r {
@@ -720,7 +724,12 @@ impl App {
             }
             // Nothing done, or done in part: the list as the server has it now, and why.
             Err(e) => {
+                let validity = self.validity;
                 self.load_list();
+                self.sel = sel.min(self.list.len().saturating_sub(1));
+                if self.validity == validity {
+                    self.chosen = uids.into_iter().filter(|u| self.list.iter().any(|s| s.uid == *u)).collect();
+                }
                 self.say(e, true);
             }
         }
@@ -1631,7 +1640,8 @@ impl App {
             View::List if !self.chosen.is_empty() => "Spatiu alege  Ctrl+A toate  Del cos  Ctrl+M muta  Ctrl+U citite / necitite  Ctrl+I stea  Esc renunta la alegere",
             View::List if !self.query.is_empty() => "Enter deschide  Ctrl+F alta cautare  Ctrl+T arata  Esc toata lista  Ctrl+D dosare",
             View::List if self.filter != mail::Filter::All => "Enter deschide  Ctrl+T arata altele  Esc toata lista  Ctrl+F cauta  Ctrl+U citita  Ctrl+I stea  Del cos  Ctrl+M muta",
-            View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+T arata  Ctrl+D dosare  Ctrl+K cont  Ctrl+O ciorne  Del cos  Ctrl+M muta  Ctrl+U citita  Ctrl+I stea",
+            View::List => "Enter deschide  Spatiu alege  Ctrl+F cauta  Ctrl+T arata  Ctrl+D dosare  Ctrl+K cont  Ctrl+O ciorne  Del cos  Ctrl+M muta  Ctrl+U citita  Ctrl+I stea",
+            View::Folders if matches!(self.moving, Some((0, _, _))) => "Sus/Jos  Enter muta aici scrisorile alese  Esc renunta",
             View::Folders if self.moving.is_some() => "Sus/Jos  Enter muta scrisoarea aici  Esc renunta",
             View::Folders => "Sus/Jos  Enter deschide dosarul  Esc inapoi",
             View::Drafts => "Sus/Jos  Enter scrie ciorna mai departe  Esc inapoi",
@@ -1923,6 +1933,7 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
         query: String::new(),
         filter: mail::Filter::All,
         chosen: Vec::new(),
+        validity: 0,
         folders: Vec::new(),
         moving: None,
         fsel: 0,
@@ -1967,11 +1978,11 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
     loop {
         let event = waiting.take().or_else(|| app.win.wait_event());
         let trashing = matches!(event, Some(Event::Key(KEY_DELETE))) && matches!(app.view, View::List | View::Read) && app.typing.is_none();
-        let marking = match event {
-            Some(Event::Ctrl(k @ ('u' | 'i'))) => Some(k),
+        let once = match event {
+            Some(Event::Ctrl(k @ ('u' | 'i' | 'k' | 't' | 'a'))) => Some(k),
             _ => None,
         };
-        let switching = matches!(event, Some(Event::Ctrl('k' | 't' | 'a')));
+        let spaced = (matches!(event, Some(Event::Key(' '))) && app.view == View::List && app.typing.is_none()).then_some(app.sel);
         let go_on = match event {
             None => break,
             Some(Event::Key(k)) => app.key(k),
@@ -1985,12 +1996,15 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
         app.draw();
         // Delete held down repeats, and the repeats wait while the server answers: one press moves one message, so they
         // are dropped until the key has been up for 300 ms (P6-520). Ctrl+U the same: held, it would end either way (P6-524);
-        // Ctrl+K too: held, it would stop at any account (P6-528); Ctrl+T at any filter (P6-TUF-110), Ctrl+A at any choice (P6-TUF-111).
-        while (trashing || marking.is_some() || switching) && waiting.is_none() {
+        // Ctrl+K too: held, it would stop at any account (P6-528); Ctrl+T at any filter (P6-TUF-110), Ctrl+A at any choice
+        // (P6-TUF-111). Only the same key: Ctrl+U then Ctrl+I = both (P6-536), Ctrl+T then Ctrl+A too (P6-538). Space held
+        // walks down the list choosing; on the last row, where it stays, it would choose and let go in turn (P6-538).
+        let at_end = spaced == Some(app.sel);
+        while (trashing || once.is_some() || at_end) && waiting.is_none() {
             match app.win.wait_event_for(300) {
                 Ok(Some(Event::Key(KEY_DELETE))) if trashing => {}
-                Ok(Some(Event::Ctrl(k))) if marking == Some(k) => {} // the same key only: Ctrl+U then Ctrl+I = both (P6-536)
-                Ok(Some(Event::Ctrl('k' | 't' | 'a'))) if switching => {}
+                Ok(Some(Event::Ctrl(k))) if once == Some(k) => {}
+                Ok(Some(Event::Key(' '))) if at_end => {}
                 Ok(Some(e)) => waiting = Some(e),
                 Ok(None) | Err(()) => break,
             }

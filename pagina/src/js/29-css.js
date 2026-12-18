@@ -117,6 +117,7 @@ function defineGrammar() {
   says('background-position-y', 'top center bottom y-start y-end len pct {1,2} #');
   says('background-repeat', 'repeat-x repeat-y repeat space round no-repeat {1,2} #');
   says('background-blend-mode', 'normal multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion hue saturation color luminosity #');
+  says('text-decoration-inset', 'auto len {1,2}');
   says('transition-duration animation-duration', 'auto time+ #');
   says('transition-delay animation-delay', 'time #');
   says('transition-property', 'none all ident #');
@@ -314,8 +315,46 @@ function longhandValue(k, v) {
   if (out.some((x) => x.length < g.least || WIDE.has(x[0]))) return null;
   if (g.most > 1) for (const x of out) if (x.length > 1 && (x.includes('none') || x.includes('normal') || x.includes('auto') && k !== 'background-size')) return null;
   if (k === 'background-repeat') for (const x of out) { const i = ['repeat no-repeat', 'no-repeat repeat'].indexOf(x.join(' ')); if (i >= 0) x.splice(0, 2, i ? 'repeat-y' : 'repeat-x'); else if (x.length > 1 && /-[xy]/.test(x.join())) return null; }
+  if (MOVING.test(k)) { const l = movingParts(k, out.map((x) => x[0])); return l === null ? null : l.join(', '); }
   if (g.most === 2) for (const x of out) if (x[0] === x[1] && /radius$|^background-(?:size|repeat)$/.test(k)) x.pop();
   return out.map((x) => x.join(' ')).join(', ');
+}
+const MOVING = /^(?:transition-property|animation-name|(?:transition|animation)-timing-function)$/;
+/** The lists of transitions and animations: what their grammar does not say; null = wrong. */
+function movingParts(k, l) {
+  if (k === 'transition-property') return l.some((x) => lower(x) === 'default' || WIDE.has(lower(x)) || (x === 'none' && l.length > 1)) ? null : l;
+  if (k === 'animation-name') {
+    const out = l.map((x) => (x[0] !== '"' ? (lower(x) === 'default' || WIDE.has(lower(x)) ? null : x) : ((n) => (n === '' ? null : /^(?:none|default|initial|inherit|unset|revert|revert-layer)$/i.test(n) ? x : win.CSS.escape(n)))(unquoted(x).replace(/\\([0-9a-f]{1,6})\s?/gi, (_, h) => String.fromCodePoint(Math.min(0x10ffff, parseInt(h, 16)))))));
+    return out.includes(null) ? null : out;
+  }
+  const out = l.map((x) => { if (/calc|var\(|sign|min\(|max\(|clamp/i.test(x)) return x; try { return parseEasing(x).text; } catch { return null; } });
+  return out.includes(null) ? null : out;
+}
+/** A sum of numbers or times (`calc(2 * 3s)`) → [number, "" or "s"]; null = we cannot tell. */
+function mathOf(t) {
+  let i = 0;
+  const space = () => { while (/\s/.test(t[i] ?? '')) i++; };
+  const one = () => {
+    space();
+    const f = /^(?:calc)?\(/i.exec(t.slice(i));
+    if (f) { i += f[0].length; const v = sum(); space(); if (t[i++] !== ')') return null; return v; }
+    const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(m?s)?(?![\w%])/i.exec(t.slice(i));
+    if (!m) return null;
+    i += m[0].length;
+    return m[2] === undefined ? [+m[1], ''] : [lower(m[2]) === 'ms' ? +m[1] / 1000 : +m[1], 's'];
+  };
+  const product = () => { let v = one(); for (;;) { space(); const o = t[i]; if (v === null || (o !== '*' && o !== '/')) return v; i++; const w = one(); if (w === null || (o === '/' ? w[1] !== '' : v[1] !== '' && w[1] !== '')) return null; v = o === '*' ? [v[0] * w[0], v[1] || w[1]] : [v[0] / w[0], v[1]]; } };
+  const sum = () => { let v = product(); for (;;) { space(); const o = t[i]; if (v === null || (o !== '+' && o !== '-')) return v; i++; const w = product(); if (w === null || w[1] !== v[1]) return null; v = [o === '+' ? v[0] + w[0] : v[0] - w[0], v[1]]; } };
+  const v = one();
+  space();
+  return v === null || i < t.length || v[0] - v[0] !== 0 ? null : v;
+}
+/** The computed value of a longhand of transitions and animations, from what the page engine says. */
+function computedMotion(k, v) {
+  if (v === null || v === '' || WIDE.has(lower(v))) return INITIAL.get(k) ?? (k === 'animation-composition' ? 'replace' : /^animation-range/.test(k) ? 'normal' : '');
+  const t = cssTaken(k, v);
+  if (typeof t !== 'string') return INITIAL.get(k) ?? v;
+  return /-(?:duration|delay|iteration-count)$/.test(k) ? listOf(t).map((x) => { const n = /^[a-z]+$/i.test(x) ? null : mathOf(x); return n === null ? x : `${cssNumber(`${n[0]}`)}${n[1]}`; }).join(', ') : t;
 }
 /** A value only looked at as a whole. */
 function anyValue(k, v) {

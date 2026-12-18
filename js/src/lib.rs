@@ -493,6 +493,11 @@ impl<H: Host> Engine<H> {
         self.vm.imports.iter().find(|x| x.id == id).map_or(0, |x| x.tag)
     }
 
+    /// The module or script that asks for import `id`, by its name ("" = not known).
+    pub fn import_referrer(&self, id: u32) -> &str {
+        self.vm.imports.iter().find(|x| x.id == id).map_or("", |x| &x.referrer)
+    }
+
     /// The global object of the realm where import `id` was asked for.
     pub fn import_global(&self, id: u32) -> Option<u32> {
         let r = self.vm.imports.iter().find(|x| x.id == id)?.realm;

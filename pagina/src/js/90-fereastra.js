@@ -34,7 +34,7 @@ function addTimer(f, delay, repeat, args, nested = 0) {
   return id;
 }
 // X.plan: a binary heap with the moments of the timers; those of deleted timers are dropped when they reach the top.
-const sooner = (a, b) => a.at < b.at || (a.at === b.at && a.t.id < b.t.id);
+const sooner = (a, b) => a.at < b.at || (a.at === b.at && (a.t.first === b.t.first ? a.t.id < b.t.id : a.t.first === true));
 function planTimer(at, t) {
   const h = X.plan, x = { at, t };
   let i = h.length;
@@ -344,7 +344,7 @@ function followLink(a) {
 function linkPolicy(s) { if (hTokens(lower(hAttr(s.id, 'rel') ?? '')).includes('noreferrer')) return 'no-referrer'; const p = lower(hAttr(s.id, 'referrerpolicy') ?? ''); return REFERRER_POLICIES.has(p) ? p : ''; }
 /** "Get an element's target": its own (`said`), else that of `<base target>`. */
 function targetOf(s, said = hAttr(s.id, 'target')) {
-  if (said === null) for (const id of hByTag(docState(s).id, 'base')) { said = hName(id)[0] === HTML ? hAttr(id, 'target') : null; if (said !== null) break; }
+  if (said === null || said === '') for (const id of hByTag(docState(s).id, 'base')) { said = hName(id)[0] === HTML ? hAttr(id, 'target') : null; if (said !== null) break; }
   // (A name made of a piece of the page that was not closed in time tells it to nobody.)
   return said === null ? '' : /[\t\n\r]/.test(said) && said.includes('<') ? '_blank' : said;
 }
@@ -740,8 +740,8 @@ function parsed(ids, end) {
     }
     if (X.customElementsUsed && connected(s)) upgradeIfDefined(id);
     if (X.policed || s.local === 'meta') policedElement(s);
-    if (s.local === 'details' && s.ns === HTML) detailsArrived(s, true);
-    if (s.local === 'style') styleLoads(s);
+    if (s.local === 'details' && s.ns === HTML) detailsArrived(s, true); else if (s.local === 'dialog') dialogArrived(s);
+    if (s.local === 'style') styleLoads(s, true);
     if ((s.local === 'iframe' || s.local === 'frame') && connected(s)) createFrame(s);
     else if (isPlug(s)) plugChanged(s);
     else if (s.ns === SVG && TIMED.has(s.local)) smilArrived(s);
@@ -778,17 +778,19 @@ function planRefresh(d) {
   if (d.planned) return;
   d.planned = true;
   const metas = hByTags(d.id, 'meta').map((id) => S(wrap(id))).filter((m) => lower(hAttr(m.id, 'http-equiv') ?? '') === 'refresh').map((m) => hAttr(m.id, 'content') ?? '');
-  for (const text of [d.refresh, ...metas]) {
+  for (const text of [d.refresh, ...metas]) if (planText(d, text)) return;
+}
+/** false = it says nothing. */
+function planText(d, text) {
     const m = text ? /^[\t\n\f\r ]*(\d*)(?:\.[\d.]*)?(?:[\t\n\f\r ]*[;,][\t\n\f\r ]*|[\t\n\f\r ]+|$)(.*)$/s.exec(text) : null;
-    if (!m || (m[1] === '' && !/^[\t\n\f\r ]*\./.test(text))) continue;
+    if (!m || (m[1] === '' && !/^[\t\n\f\r ]*\./.test(text))) return false;
     let to = m[2].replace(/^url[\t\n\f\r ]*=[\t\n\f\r ]*/i, '');
     if (/^['"]/.test(to)) { const q = to[0], end = to.indexOf(q, 1); to = end > 0 ? to.slice(1, end) : to.slice(1); }
     const u = to === '' ? d.url : docResolve(to, d);
-    if (u === null || u.startsWith('javascript:') || (d.sandbox && !d.sandbox.has('allow-scripts'))) return;
+    if (u === null || u.startsWith('javascript:') || (d.sandbox && !d.sandbox.has('allow-scripts'))) return true;
     const w = d.view;
     addTimer(() => { if (!S(w).dead && S(S(w).api.document) === d) S(w).api.navigate(u, true, { by: d, reload: u === d.url }); }, +m[1] * 1000, false, []);
-    return;
-  }
+    return true;
 }
 /** `window.stop()` */
 function stopLoading(w) {

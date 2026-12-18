@@ -524,6 +524,8 @@ fn run_tests() -> ! {
     test_email_chosen(); // P6-TUF-111
     #[cfg(feature = "test-email-fisiere")]
     test_email_files(); // P6-TUF-112
+    #[cfg(feature = "test-email-alese-refuz")]
+    test_email_chosen_refused(); // P6-538
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
@@ -4618,7 +4620,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-fisiere"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6478,6 +6480,68 @@ parola = /etc/email.parola\n",
     assert!(run(&["email", "dosar", "Co\u{219}", "lista"]) == 0, "test email-alese: cosul");
     assert!(run(&["email", "dosar", "Arhiv\u{103}", "lista"]) == 0, "test email-alese: Arhiva");
     serial_println!("test: email-alese OK");
+}
+
+/// P6-538, scenario `email-alese-refuz`: several messages at once, when the server refuses (no trash; message 1 cannot be
+/// moved; the archive made again between the list and the key). Ctrl+T with Ctrl+A right after it: both count. Del: no
+/// trash, the two stay chosen, so Ctrl+I then stars them. All three to the archive: two go, the third is refused, the
+/// window says both and keeps it chosen. In the archive, Space held down to the last row leaves all four chosen, and
+/// Ctrl+U does nothing, because the UIDs may mean other messages now.
+#[cfg(feature = "test-email-alese-refuz")]
+fn test_email_chosen_refused() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test email: fisier");
+        fs::write(path, 0, data).expect("test email: scriere");
+    };
+    put(
+        "/etc/email.conf",
+        b"# test: the test mail server (an invented account)\nimap = test.cyber.local\nimap_port = 18453\n\
+smtp = test.cyber.local\nsmtp_port = 18454\nutilizator = proba@cyber.local\nnume = Proba Cyber\nadresa = 10.0.2.2\n\
+parola = /etc/email.parola\n",
+    );
+    put("/etc/email.parola", b"parola-de-proba\n");
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let app = proc::spawn_path("/bin/email", &["email"]).expect("test: /bin/email");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test email-alese-refuz: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(3000); // the list from the server: 3, 2, 1
+    key(Key::Ctrl('t'), 50); // only unread: 3 and 2
+    key(Key::Ctrl('a'), 4000); // both, though asked while the list was still coming
+    key(Key::Delete, 4000); // no trash: refused, still chosen
+    key(Key::Ctrl('i'), 4000); // so they get the star
+    key(Key::Escape, 3000); // the whole list
+    key(Key::Ctrl('a'), 300);
+    key(Key::Ctrl('m'), 3000);
+    key(Key::Down, 300); // INBOX, Arhivă
+    key(Key::Enter, 4000); // 3 and 2 go, 1 is refused and stays chosen
+    serial_println!("EMAIL-ALESE-REFUZ: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Escape, 300); // "nicio scrisoare aleasa": it was still chosen
+    key(Key::Ctrl('d'), 3000);
+    key(Key::Down, 300);
+    key(Key::Enter, 3000); // the archive: 4 messages
+    for _ in 0..9 {
+        key(Key::Char(' '), 50); // held down, past the last row
+    }
+    sched::sleep_ms(500);
+    key(Key::Ctrl('u'), 4000); // another UIDVALIDITY: nothing marked
+    key(Key::Escape, 300);
+    key(Key::Escape, 3000);
+    assert!(proc::wait(app) == 0, "test email-alese-refuz: fereastra nu iese cu 0");
+    serial_println!("test: email-alese-refuz: fereastra OK");
+    let app = proc::spawn_path("/bin/email", &["email", "dosar", "Arhiv\u{103}", "lista"]).expect("test: /bin/email");
+    assert!(proc::wait(app) == 0, "test email-alese-refuz: Arhiva");
+    serial_println!("test: email-alese-refuz OK");
 }
 
 /// P6-TUF-112, scenario `email-fisiere`: the attachments chosen from the files' list, not typed. On the disk:

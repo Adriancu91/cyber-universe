@@ -72,6 +72,7 @@ const PRELUDE: &[&str] = &[
     include_str!("js/85-intl.js"),
     include_str!("js/86-baze.js"),
     include_str!("js/89-animatii.js"),
+    include_str!("js/89-miscari.js"),
     include_str!("js/87-canvas.js"),
     include_str!("js/87-webgl-nume.js"),
     include_str!("js/87-webgl.js"),
@@ -106,7 +107,7 @@ ops!(
     kind, parent, first, last, next, prev, owner, name, data, setData, ids, create, newDoc, insert, remove, adopt, attr, attrNs, attrs, setAttr,
     removeAttr, query, matches, byTag, byClass, byAttr, contains, order, text, content, shadow, parseFragment, parseDoc, children, kids, firstByAttr, named, childCount, log, now,
     url, resolve, index, on, isHtml, quirks, html, xml, validName, rects, style, viewport, scroll, setScroll, redraw, forget, loadText, rootOf, elements, hit, byTags, watch, target, urlParse, urlSet, utf8, decode, began, pageEncoding, decodePart, encodeText, encoding, percentDecode, percentBytes, hash, crypto, pack, request, cancel, requestNow, stored, store, cookies, setCookie, navigate, historyChanged, historyGo, historyOthers, random, sheet, sheetText, image, socketOpen, socketSend, socketClose, getAttr, inHtml, leaf, blobKeep, blobDrop, importRule, importHash, animated, loadsFonts, addFont, dropFont, localFont, cNew, cDrop, cReset, cEmpty, cShow, cSave, cRestore, cMatrix, cPaint, cSet, cDash, cShadow, cFilter, cPath, cFill, cStroke, cClip, cRect, cHit, cDraw, cRead, cWrite, cSnap, cPicture, cNode, cDecode, cColor, cPng, cText, gl, glNames, glNew, glWork, glExtensions, glPicture, sound, media, trace, animatedAttr, expectedHash, like, looseNodes, dropNodes, nowLoose, marks, field, focus, loadScript, database, setDatabase, dropDatabase,
-    place, pour, setText, putAttr, up, active, clone, size, custom, light, htmlShadow, write, openDoc, closeDoc, closest, tokens, script, frame, worker, stopDoc, endDoc, told, marked, topLayer, full, hitIn, textRects, scrollSize, frameShows, clip, setClip, site, openTab, tabShows, closeTab, all, got, gotHead, gotBytes, gotEnd, hold, letGo, due, showImage, referrer, headers, policed, forbidStyle, underPolicy, scriptLine, withHandlers, sheetWaits, nodesIn, hostOf, cleanRules, cleanParse, cleanPage, cleanOpen, cleanMore, cleanDrop, services, paintable, clearSite, pseudoStyle, imageDensity, formOf,
+    motion, motionStyle, animatedPseudo, place, pour, setText, putAttr, up, active, clone, size, custom, light, htmlShadow, write, openDoc, closeDoc, closest, tokens, script, frame, worker, stopDoc, endDoc, told, marked, topLayer, full, hitIn, textRects, scrollSize, frameShows, clip, setClip, site, openTab, tabShows, closeTab, all, got, gotHead, gotBytes, gotEnd, hold, letGo, due, showImage, referrer, headers, policed, forbidStyle, underPolicy, scriptLine, withHandlers, sheetWaits, nodesIn, hostOf, cleanRules, cleanParse, cleanPage, cleanOpen, cleanMore, cleanDrop, services, paintable, clearSite, pseudoStyle, imageDensity, formOf,
 );
 
 /// The parent of a document that is in a tab of its own.
@@ -368,11 +369,11 @@ impl<P: Pagina + 'static> Bridge<P> {
         if c == parent || Some(c) == before || before.is_some_and(|b| p.parent(b) != Some(parent)) || p.owner_document(c) != p.owner_document(parent) {
             return 0;
         }
-        let deep = p.first_child(c).is_some();
+        let deep = p.first_child(c).is_some() || p.local_name(c) == "template";
         let (shadows, policed) = (&self.shadows, self.policed);
         let starts = |p: &P, x: Node| {
             let name = p.local_name(x);
-            matches!(name, "script" | "iframe" | "frame" | "details" | "link" | "meta" | "object" | "embed" | "image" | "video" | "audio" | "source" | "track" | "animate" | "set" | "animateTransform" | "animateMotion") || (name == "input" && attr(p, x, "type").is_some_and(|t| t.eq_ignore_ascii_case("image"))) || (policed && under_policy(p, x)) || (custom && name.contains('-')) || shadows.contains_key(&x)
+            matches!(name, "script" | "iframe" | "frame" | "details" | "dialog" | "link" | "meta" | "object" | "embed" | "image" | "video" | "audio" | "source" | "track" | "animate" | "set" | "animateTransform" | "animateMotion") || (name == "input" && attr(p, x, "type").is_some_and(|t| t.eq_ignore_ascii_case("image"))) || (policed && under_policy(p, x)) || (custom && name.contains('-')) || shadows.contains_key(&x)
         };
         let mut look = false;
         if kind == Some(NodeKind::Element) && (deep || starts(p, c)) {
@@ -682,7 +683,7 @@ impl<P: Pagina + 'static> Bridge<P> {
                     && (matches!(p.local_name(n), "iframe" | "frame" | "animate" | "set" | "animateTransform" | "animateMotion")
                         || (policed && (p.local_name(n) == "meta" || under_policy(p, n)))
                         || (all && matches!(p.local_name(n), "img" | "link" | "object" | "embed" | "video" | "audio" | "source" | "track" | "input" | "image"))
-                        || (0..p.attr_count(n)).filter_map(|i| p.attr_at(n, i)).any(|a| a.local.starts_with("on") || a.local == "shadowrootmode" || a.local == "customelementregistry" || (a.local == "open" && p.local_name(n) == "details") || (watch == 1 && a.local == "is"))
+                        || (0..p.attr_count(n)).filter_map(|i| p.attr_at(n, i)).any(|a| a.local.starts_with("on") || a.local == "shadowrootmode" || a.local == "customelementregistry" || (a.local == "open" && matches!(p.local_name(n), "details" | "dialog")) || (watch == 1 && a.local == "is"))
                         || (watch == 1 && p.local_name(n).contains('-')))
             });
         }
@@ -1721,6 +1722,23 @@ impl<P: Pagina + 'static> Bridge<P> {
             }
             Op::hit => list(p.hit_test(num(a, 0), num(a, 1))),
             Op::style => p.computed_style(n, text(a, 1)).map_or(V::Null, V::String),
+            Op::motion => match p.css_motion(n) {
+                None => V::Null,
+                Some(m) if !m.changed => V::Bool(false),
+                Some(m) => V::List(m.list.into_iter().flat_map(|x| [V::Number(f64::from(x.el)), V::String(x.pseudo), V::Bool(x.fresh), V::String(x.changed.join(" "))]).collect()),
+            },
+            Op::motionStyle => {
+                let when = match num(a, 3) as u8 {
+                    1 => Moment::Before,
+                    2 => Moment::Starting,
+                    _ => Moment::Now,
+                };
+                p.motion_style(n, text(a, 1), text(a, 2), when).map_or(V::Null, V::String)
+            }
+            Op::animatedPseudo => {
+                p.set_animated_pseudo(n, text(a, 1), text(a, 2));
+                V::Undefined
+            }
             Op::pseudoStyle => p.pseudo_style(n, text(a, 1), text(a, 2)).map_or(V::Null, V::String),
             Op::viewport => {
                 let (w, h) = p.viewport();
@@ -2801,9 +2819,23 @@ impl<P: Pagina + 'static> Page<P> {
         self.hook("mayPaint", &[V::Null]) != V::Bool(false)
     }
 
+    /// Call it just before you draw a frame: the transitions and animations of CSS that the last changes start begin now, so
+    /// that this frame shows their first moment (only if `Pagina::css_motion` answers).
+    pub fn before_paint(&mut self) {
+        self.hook("settle", &[]);
+    }
+
     /// The page has been drawn; `content` = with some text or picture in it. Only the first times count (`performance`).
     pub fn painted(&mut self, content: bool) {
         self.hook("painted", &[V::Bool(content)]);
+    }
+
+    /// A transition or an animation of a style sheet has come to this point (only for a page engine that runs them itself:
+    /// `Pagina::css_motion` gives `None`). `kind` = `transitionrun`, `transitionstart`, `transitionend`,
+    /// `transitioncancel`, `animationstart`, `animationiteration`, `animationend`, `animationcancel`; `name` = the property
+    /// or the animation; `elapsed` in seconds, without the delay; `pseudo` = "" or `::before`…
+    pub fn css_motion(&mut self, el: Node, kind: &str, name: &str, elapsed: f64, pseudo: &str) {
+        self.hook("cssMotion", &[V::Number(f64::from(el)), V::String(kind.into()), V::String(name.into()), V::Number(elapsed), V::String(pseudo.into())]);
     }
 
     /// Milliseconds until the next timer; `None` = no timer is waiting.

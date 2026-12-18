@@ -19,6 +19,7 @@ const SIDES = ['top', 'right', 'bottom', 'left'];
 const insetsOf = (s, what, tail = '') => SIDES.map((x) => pxOfStyle(s, `${what}-${x}${tail}`));
 /** The rectangles of an element; those of the shapes in a picture come from their own numbers. */
 function rectsOf(s) {
+  styleMoves(docState(s));
   const r = hRects(s.id);
   if (r.length !== 0 || s.ns !== SVG || !connected(s)) return r;
   let b = null, m = null;
@@ -91,6 +92,7 @@ oDefine(DOMRectList.prototype, Symbol.iterator, { value: Array.prototype.values,
 const rectListHandler = listHandler({ items: (s) => s.items });
 const rectList = (items) => makeList(DOMRectList.prototype, rectListHandler, { items });
 function clientSize(s, i) {
+  styleMoves(docState(s));
   if (isWindow(s)) return Math.round(viewOfState(s)[i]);
   if (hRects(s.id).length === 0 || inLine(s)) return 0;
   return Math.round(innerBox(s, 'border')[2 + i]);
@@ -98,6 +100,7 @@ function clientSize(s, i) {
 const viewOfState = (s) => { const d = docState(s); return alive_(d) ? viewOf(d) : [0, 0]; };
 function scrollSizeOf(s, i) {
   const d = docState(s);
+  styleMoves(d);
   if (isWindow(s)) { const a = hScrollSize(d.id), v = viewOfState(s)[i]; return Math.round(a === null ? v : Math.max(a[i], v)); }
   if (hRects(s.id).length === 0 || inLine(s)) return 0;
   const a = hScrollSize(s.id);
@@ -220,6 +223,7 @@ function offsetParentOf(s) {
   return null;
 }
 function offsetOf(s, i) {
+  styleMoves(docState(s));
   const r = hRects(s.id), d = docState(s);
   if (r.length === 0 || s === bodyState(d)) return 0;
   const p = offsetParentOf(s), page = () => hScroll(alive_(d) ? S(d.view).api.pageKey() : null)[i];

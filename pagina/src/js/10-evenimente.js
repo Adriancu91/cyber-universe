@@ -285,8 +285,8 @@ eventClass('ProgressEvent', Event, [['lengthComputable', 'bool', false], ['loade
 eventSpecs.get(eventClass('PromiseRejectionEvent', Event, [['promise', 'any', undefined], ['reason', 'any', undefined]])).needs = 'promise';
 eventSpecs.get(eventClass('SubmitEvent', Event, [['submitter', 'any', null]])).convert.submitter = (v) => { if (v !== null && !(v instanceof win.HTMLElement)) throw new TypeError('not an HTMLElement'); return v; };
 eventClass('CloseEvent', Event, [['wasClean', 'bool', false], ['code', 'ushort', 0], ['reason', 'str', '']]);
-eventClass('AnimationEvent', Event, [['animationName', 'str', ''], ['elapsedTime', 'double', 0], ['pseudoElement', 'str', '']]);
-eventClass('TransitionEvent', Event, [['propertyName', 'str', ''], ['elapsedTime', 'double', 0], ['pseudoElement', 'str', '']]);
+eventClass('AnimationEvent', Event, [['animationName', 'str', ''], ['elapsedTime', 'double', 0], ['pseudoElement', 'str', ''], ['animation', 'any', null]]);
+eventClass('TransitionEvent', Event, [['propertyName', 'str', ''], ['elapsedTime', 'double', 0], ['pseudoElement', 'str', ''], ['animation', 'any', null]]);
 {
   const spec = eventSpecs.get(eventClass('FormDataEvent', Event, [['formData', 'any', undefined]]));
   spec.needs = 'formData';

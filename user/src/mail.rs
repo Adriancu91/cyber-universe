@@ -1044,7 +1044,6 @@ pub struct ImapLine {
     pub literals: Vec<Vec<u8>>,
 }
 
-/// A short look at one message in the mailbox.
 /// P6-TUF-110: which messages the list shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Filter {
@@ -1053,6 +1052,7 @@ pub enum Filter {
     Starred,
 }
 
+/// A short look at one message in the mailbox.
 pub struct Summary {
     pub number: u32,
     /// Its UID (fixed while the folder's UIDVALIDITY stays; the number moves when a message before it goes).

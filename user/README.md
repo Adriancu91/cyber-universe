@@ -112,6 +112,7 @@
   fișierele cu mărimea; Jos / Sus alege, Enter / Tab ia fișierul (cu „, ” după el) sau deschide dosarul, literele scrise
   strâng lista, Esc o ascunde, un clic ia rândul. Un nume scris întreg nu e luat din listă (Tab merge mai departe, ca
   înainte). Fișierele luate deja nu mai apar. Test: scenariul `email-fisiere`.
+  scrisoare dispărută între timp (mutată de pe telefon) e numărată în mesaj. Test: scenariile `email-alese` și `email-alese-refuz` (serverul refuză: ce s-a făcut se spune, restul rămâne ales).
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu
   atașamente; `.eml` se deschide din Fișiere. Test: scenariul `email-fereastra` (+ `tools/after-email-fereastra.sh`).
 - P6-TUF-97 (rândul 10, 5.6): `email` — citirea căsuței poștale (IMAP) și trimiterea (SMTP), cu atașamente, doar prin

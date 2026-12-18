@@ -4,8 +4,8 @@ Măsura: `navigator/CLAUDE.md` §5 — test262 `e4a5a93b`, `test/language` + `te
 Comanda: `cargo run --release --example test262 -- <copia test262>` (din `navigator/js/`).
 
 ## Ultima măsurătoare
-2026-12-17 · **48 954 / 48 974 = 100,0 %** · language 23 959 / 23 979 (99,9 %) · built-ins 23 909 / 23 909 (100,0 %) · annexB 1 086 / 1 086 (100,0 %)
-(100,0 % e rotunjit: 99,96 %; 0 căderi, 0 teste peste bugetul de pași; măsurată din nou în sesiunea 23, după singura schimbare a motorului; măsurătoarea întreagă ~5–7 min pe 2 nuclee)
+2026-12-18 · **48 954 / 48 974 = 100,0 %** · language 23 959 / 23 979 (99,9 %) · built-ins 23 909 / 23 909 (100,0 %) · annexB 1 086 / 1 086 (100,0 %)
+(100,0 % e rotunjit: 99,96 %; 0 căderi, 0 teste peste bugetul de pași; măsurată din nou în sesiunea 24, după singura schimbare a motorului; măsurătoarea întreagă ~5–7 min pe 2 nuclee)
 (ce lipsește, 20 de teste: toate cer decoratorii `@nume`, o propunere care nu e în standard)
 Separat, nenumărat: `test/intl402/Temporal` 204 / 2 066 — cele picate cer `Intl` sau alte calendare; dintre cele care țin doar de fusuri pică unul, unde baza IANA 2026f spune altceva decât testul (`CST6CDT`).
 
@@ -115,3 +115,4 @@ Testul vechi de viteză (`--example viteza`, fixat la J4): 1 342 → ≈ 600–8
 | 2026-12-17 | N3b: B6, părțile 48–52 (cheile și criptarea, Trusted Types, obiectul `navigation`, funcții mici pe care le caută site-urile, `URLPattern`); în motor: `eval` și `new Function` întreabă gazda și când primesc un obiect, nu un text — sesiunea 20 | 48 954 / 48 974 | 100,0 % |
 | 2026-12-17 | N3b: B6, părțile 56–60 (fișiere verificate, pornirea fără internet, măsurile de încărcare, focusul prin cadre, ieșirea din cont); în motor: un defect vechi la curățarea memoriei (între doi ascultători ai aceluiași eveniment puteau fi șterse obiecte încă folosite de `map` / `flatMap`), pe care test262 nu îl prinde — sesiunea 22. După măsurătoare s-a schimbat doar felul în care e compilată funcția reparată (`#[inline(never)]`) | 48 954 / 48 974 | 100,0 % |
 | 2026-12-17 | N3b: B6, părțile 61–64 (fluxurile de date, Brotli, stilurile din scripturi, pozele); în motor: o singură unealtă nouă pentru legătură (`react`: așteaptă o promisiune fără ca pagina să vadă) — sesiunea 23 | 48 954 / 48 974 | 100,0 % |
+| 2026-12-18 | N3b: B6, părțile 65–68 (ferestrele despărțite de alte site-uri, `IntersectionObserver` întreg, câmpurile formularelor din tabele, cererile între site-uri); în motor: o singură unealtă nouă pentru legătură (`watch`: află ce folosește o pagină din fereastra alteia) — sesiunea 24 | 48 954 / 48 974 | 100,0 % |

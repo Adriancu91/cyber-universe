@@ -22,6 +22,8 @@ P6-TUF-109: the star, \Flagged: none at the start; FETCH FLAGS says it, UID STOR
 P6-TUF-110: SEARCH ALL / UNSEEN / FLAGGED, alone or before TEXT (the window's filter).
 P6-TUF-101: EXAMINE also says UIDNEXT; SEARCH UID <a>:<b> (the new mail). P6-517: a message sent with "Stearsa" at the
 start of its subject takes a UID but is gone at once, as one deleted from the phone before the next look.
+P6-538 (`--refuz`, scenario `email-alese-refuz`): no trash, UID MOVE of message 1 of INBOX is refused, and the archive
+opened with SELECT has another UIDVALIDITY than with EXAMINE (as if it had been made again between the two).
 SMTP checks what a real server would: AUTH PLAIN first, the envelope, then the message itself with Python's email
 parser (Date, From, To, Subject, Message-ID, MIME-Version present, no defects, lines <= 998 octets, CRLF only, the
 attachments decodable). A good message is put at the end of the mailbox, so IMAP shows it next; a bad one gets 554 and
@@ -36,6 +38,7 @@ from email import encoders
 
 USER, PASSWORD = "proba@cyber.local", "parola-de-proba"
 PLAIN = "--plain" in sys.argv
+REFUSE = "--refuz" in sys.argv
 D = sys.path[0] + "/../tls/tests/data"
 
 
@@ -299,7 +302,8 @@ def imap(c):
             if box is not None:
                 sel, writable = name, cmd == "SELECT"
                 n = len(box)
-                c.send(f"* {n} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen \\Flagged)\r\n* OK [UIDVALIDITY 7] ok\r\n* OK [UIDNEXT {folder_uids(name)[1]}] ok\r\n")
+                validity = 8 if REFUSE and writable and name.startswith("Arhiv") else 7
+                c.send(f"* {n} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen \\Flagged)\r\n* OK [UIDVALIDITY {validity}] ok\r\n* OK [UIDNEXT {folder_uids(name)[1]}] ok\r\n")
                 # P6-536: `Proiect 01` keeps no star (a real server may say so); the others keep both flags.
                 c.send(f"* OK [PERMANENTFLAGS (\\Seen{'' if name == 'Proiect 01' else ' \\Flagged'})] ok\r\n")
                 c.send(f"{t} OK [{'READ-ONLY' if cmd == 'EXAMINE' else 'READ-WRITE'}] {cmd} gata\r\n")
@@ -444,6 +448,8 @@ def imap(c):
                 c.send(f"{t} NO [READ-ONLY] dosarul e deschis doar pentru citire (EXAMINE)\r\n")
             elif d is None or d[1] is None or "Noselect" in d[0]:
                 c.send(f"{t} NO [TRYCREATE] nu exista dosarul\r\n")
+            elif REFUSE and sel.upper() == "INBOX" and uid_s == b"1":
+                c.send(f"{t} NO [CANNOT] scrisoarea e pastrata de server\r\n")
             elif not uid_s.isdigit() or not move_out(sel, int(uid_s), dest):
                 c.send(f"{t} NO nu exista scrisoarea\r\n")
             else:

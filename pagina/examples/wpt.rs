@@ -711,6 +711,7 @@ fn one(t: &str) {
                 AHEAD.fetch_add((at - now()).ceil() as u64, Ordering::Relaxed);
             }
             if now() >= at {
+                page.before_paint();
                 page.painted(true);
                 (drawn, paint_at) = (Some(page.page().version()), None);
                 continue;
