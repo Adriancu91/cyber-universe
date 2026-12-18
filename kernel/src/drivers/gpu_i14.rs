@@ -14176,13 +14176,17 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     const ARENA_RESERVE: u64 = 256 << 20;
     let board = permit.is_some();
     // P6-519 step 2 (C-198 step 1.9): Kronos's patch phase, K symbols per position (0 = the token step of today).
-    let patch_k = super::gpu_tur::TRAIN_513_PATCH_K.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-519 step 5: a `--faza-bucati` row takes the phase its checkpoint is at.
+    let patch_row = super::gpu_tur::TRAIN_513_PATCH_ROW.load(core::sync::atomic::Ordering::SeqCst);
+    let row_tokens = patch_row && row_phase_513(board, lines, p);
+    let patch_k = if patch_row { if row_tokens { 0 } else { 4 } } else { super::gpu_tur::TRAIN_513_PATCH_K.load(core::sync::atomic::Ordering::SeqCst) };
     // P6-519 step 4: this run is the token phase that continues a patch phase (the K of that phase; 0 = not asked).
-    let phase_change = super::gpu_tur::TRAIN_513_PHASE_CHANGE.load(core::sync::atomic::Ordering::SeqCst);
+    let phase_change = patch_row || super::gpu_tur::TRAIN_513_PHASE_CHANGE.load(core::sync::atomic::Ordering::SeqCst);
     let after_k = if phase_change && patch_k == 0 { 4usize } else { 0 };
     let rec_cap = ((ctx.rec.size / 16) as usize).saturating_sub(1).min(STRIDE as usize - 1);
     let (a, mut bsz, tl, steps, piece, split) = if board {
-        (train::M513, 2usize, 512usize, 10usize, PIECE_513, rec_cap)
+        // P6-519: 512 symbols per window = 128 patches of 4.
+        (train::M513, 2usize, 512usize / patch_k.max(1), 10usize, PIECE_513, rec_cap)
     } else if phase_change {
         // P6-519 step 4: one model for both phases, as at #513 (the same weights): context 64, windows of 64 symbols,
         // read as 16 patches of 4 or as 64 tokens.
@@ -14416,7 +14420,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else if pkg_windows {
         // P6-435 c: the package's windows (on the board the file in `PACHET_513_DIR`, the data = W2; in SIMULARE a list
         // made in memory over the test disk's data, with its refusals checked first).
-        let got = if patch_k > 0 { am::sim_package_patches_513(bsz, tl * patch_k, per_step, steps, patch_k) } else if after_k > 0 { am::sim_package_after_patches_513(bsz, tl, per_step, steps, after_k) } else if board { am::package_windows_513(bsz, tl, per_step, steps) } else { am::sim_package_windows_513(bsz, tl, per_step, steps) };
+        // P6-519 step 5: with a patch phase, both phases read the package's one list (K = 4).
+        let got = if board && (patch_k > 0 || after_k > 0) { crate::shell::antrenare_ferestre::package_batches_513(am::PACHET_513_DIR, true, bsz, a.ctx, per_step, steps, after_k > 0) } else if patch_k > 0 { am::sim_package_patches_513(bsz, tl * patch_k, per_step, steps, patch_k) } else if after_k > 0 { am::sim_package_after_patches_513(bsz, tl, per_step, steps, after_k) } else if board { am::package_windows_513(bsz, tl, per_step, steps) } else { am::sim_package_windows_513(bsz, tl, per_step, steps) };
         match got.and_then(|(d, line)| micro_of(Ok(d)).map(|d| (d, line))) {
             Ok((d, line)) => {
                 lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, line));
@@ -16813,6 +16818,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 lines.push(format!(
                     "{}: kronos --gpu: {}: trecerea la simboluri (P6-519 pasul 4) REFUZATA inainte de primul pas: in {} nu e punctul fazei pe bucati incheiate a aceleiasi retete: {}; nimic trimis, punctul neatins",
                     p, tag, ckpt_path, why
+                ));
+                return Ok(false);
+            }
+            // P6-519 step 5: the same `--faza-bucati` row once more, after both its phases: nothing left to do (its
+            // checkpoint and its model stay) unless a new run was agreed.
+            Err(why) if patch_row && !probe && ckpt_513_row_done(ckpt_dir, ckpt_path, &ckpt_sig) => {
+                lines.push(format!(
+                    "{}: kronos --gpu: {}: randul --faza-bucati (P6-519 pasul 5) REFUZAT inainte de primul pas: ambele lui faze sunt gata ({}); o rulare noua cere `antrenare punct-nou` inainte; nimic trimis, punctul neatins",
+                    p, tag, why
                 ));
                 return Ok(false);
             }
@@ -20495,6 +20509,29 @@ pub fn ckpt_513_after_patches(patch: &str) -> Option<String> {
     let (n, tail) = rest.split_once(';')?;
     let n: usize = n.parse().ok()?;
     Some(format!("{}; lot {} x {};{}; dupa bucati {}", head, lot, n.checked_mul(k)?, tail, k))
+}
+
+/// P6-519 step 5: the phase a `--faza-bucati` row runs now (`shell::reluare::row_phase`), from the checkpoint the run
+/// itself would take; `true` = the tokens. Says so in `lines`.
+fn row_phase_513(board: bool, lines: &mut Vec<String>, p: &str) -> bool {
+    use core::sync::atomic::Ordering::SeqCst;
+    let steps = super::gpu_tur::TRAIN_513_STEPS.load(SeqCst);
+    let steps = if board { steps } else { steps.min(SIM_STEPS_513_MAX) };
+    let (dir, path) = ckpt_513_place(board, steps <= super::gpu_tur::TRAIN_513_PROBE_MAX.load(SeqCst));
+    let h = crate::shell::punct_control::head(path).ok();
+    let point = h.as_ref().map(|h| (h.get("semnatura").unwrap_or("?"), h.get("oprit"), h.get("pas").and_then(|x| x.parse().ok()).unwrap_or(0)));
+    let agreed = crate::fs::kind(&format!("{}/{}", dir, crate::shell::antrenare_model513::AGREE_FILE)).is_ok();
+    let (tokens, why) = crate::shell::reluare::row_phase(point, steps, agreed);
+    lines.push(format!("{}: kronos --gpu: randul cere faza pe bucati (--faza-bucati, P6-519 pasul 5); acum: {} ({})", p, if tokens { "faza pe SIMBOLURI, din punctul fazei pe bucati" } else { "faza pe BUCATI" }, why));
+    tokens
+}
+
+/// P6-519 step 5: is the checkpoint in `path` the finished token phase of the row whose patch phase is signed `patch`?
+/// Not when a new run was agreed (`antrenare punct-nou`).
+fn ckpt_513_row_done(dir: &str, path: &str, patch: &str) -> bool {
+    let Some(token) = ckpt_513_after_patches(patch) else { return false };
+    crate::fs::kind(&format!("{}/{}", dir, crate::shell::antrenare_model513::AGREE_FILE)).is_err()
+        && crate::shell::punct_control::head(path).is_ok_and(|h| h.get("semnatura") == Some(token.as_str()))
 }
 
 /// P6-519 step 2: what a step needs from its batch, on a token plan (x = inputs, y = targets) or on a patch plan (x = the

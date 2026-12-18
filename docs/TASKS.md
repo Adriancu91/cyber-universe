@@ -22,8 +22,8 @@ Reguli:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
 - [~] **P6-523** (C-202, prioritar în etapa 3) puntea Claude ↔ OS, conector MCP propriu: **planul e scris**, `docs/plans/P6-523.md`; codul **așteaptă** citirea de către
   centru și răspunsurile din §7.
-- [~] **P6-519** (C-198 pasul 1.9, partea OS) faza „pe bucăți” în rularea #513: pașii 1–4 în `main`, doar SIMULARE. **Pasul 5** (`--faza-bucati`, același rând de două ori în listă)
-  e scris pe `wip/P6-519`; **așteaptă** CI-ul cerut pe ramură (`kronos-gpu-antrenare-513-trecere`): verde → se unește. Proba pe placă cere „da” separat. Plan: acolo.
+- [x] **P6-519** (C-198 pasul 1.9, partea OS) faza „pe bucăți” în rularea #513: toți cei 5 pași în `main`, doar SIMULARE (`--faza-bucati`, același rând de două ori în listă).
+  `kronos-gpu-antrenare-513-trecere` verde în CI 762. **Proba pe placă așteaptă „da”-ul lui Adrian** (4 programe noi + pachetul S174 pe disc); până atunci rândul e refuzat pe nume.
 - [x] **P6-535** (C-199) a douăzeci și una predare Navigator (hub `0740a9141`) în `js/` și `pagina/`: formularele din tabele, `<base target>`, ferestrele despărțite,
   butoanele acoperite. Teste proprii 50 + 103; test262 48 954 / 48 974, rulat de noi. Nelegate de `web/`. Plan: `docs/plans/P6-535.md`.
 - [x] **P6-534** (PREDARE Cyber-GPU 18 dec 00:12; PLAN-OS 3.8) rândurile procesorului unei nopți întregi ajung și într-un fișier mic, `…-procesorul-513.txt`: la 1.7

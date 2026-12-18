@@ -797,6 +797,11 @@ pub static TRAIN_513_PATCH_K: core::sync::atomic::AtomicUsize = core::sync::atom
 /// gives both phases the same small model); refused on the board.
 pub static TRAIN_513_PHASE_CHANGE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-519 step 5: a row with Kronos's patch phase (`test-placa … --ferestre-pachet --faza-bucati`): the run takes the phase
+/// its checkpoint is at (`shell::reluare::row_phase`): patches first, then, when the same row is run again, the tokens. Set
+/// by the cycle and, in the test build, by `gpu bucati513-sim rand`; on the board refused (4 programs that never ran there).
+pub static TRAIN_513_PATCH_ROW: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-261 (C-168 p.2): #513's step on Kronos's real data (`test-placa … --antrenare-513 … --date-reale`): #513's own start
 /// weights from the stick (`antrenare_mini::REAL_513_DIR`), the batches drawn with seed 1134 as oracle S141, AdamW lr 5e-5,
 /// judged against S141 on steps 1–10. Without the weights or the data the step does not run (the reason by name). Set

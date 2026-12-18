@@ -7,8 +7,8 @@
 //!
 //! [`Bucati513`] gives the patch windows as Cyber-GPU's patch plan takes them (`[lot, (n + 1)·K]`); the token side is
 //! `antrenare_mini::windows_batches_513` with the list's K. `antrenare ferestre-bucati <dosar> [--trecere <pas>]` checks a
-//! real package the way Kronos asks (§6 1–4) and `--proba` does it on a list made in memory. Processor only, read only:
-//! the step on the board still refuses K ≠ 1 (steps 2–5 of `docs/plans/P6-519.md`).
+//! real package the way Kronos asks (§6 1–4) and `--proba` does it on a list made in memory (and once from `/tmp`, the road
+//! of `--faza-bucati`, [`package_batches_513`]). Processor only: on the board the phase is refused without Adrian's "da".
 
 use alloc::format;
 use alloc::string::String;
@@ -174,6 +174,65 @@ fn package(dir: &str) -> Result<(Windows, String), String> {
     Ok((w, format!("{}: pachetul {}: reteta {}, faza pe bucati {} s (trecerea e dupa ceas; pasul de aici e doar pentru verificare)", NAME, dir, a.reteta, patch_s)))
 }
 
+/// P6-519 step 5: the batches of one phase of a `--faza-bucati` run from the package in `dir` (checked by [`package`]):
+/// `tokens` = the phase after the change (same starts, context + 1 symbols), else the patches. `context` in symbols;
+/// `w2` = the data must be W2 (the board). Returns the batches and the line of the report.
+pub fn package_batches_513(dir: &str, w2: bool, numar: usize, context: usize, per_step: usize, steps: usize, tokens: bool) -> Result<(am::Loturi513, String), String> {
+    let (w, line) = package(dir)?;
+    let (ix, what) = am::windows_data_513(w2)?;
+    let k = w.k;
+    let l = if tokens {
+        am::windows_batches_513(&w, ix, numar, context, per_step, steps, &what, k)?
+    } else {
+        am::Loturi513::bucati(format!("{}; ferestrele fazei pe bucati (P6-519), K = {}", what, k), Bucati513::new(&w, ix, numar, context, per_step, steps)?)
+    };
+    // The first batch read now: a disk that cannot give it stops the row before anything is sent.
+    l.batch(0).map_err(|e| format!("lotul pasului 1: {}", e))?;
+    Ok((l, format!("{}; acum {}: {} pasi x {} loturi x {} ferestre de {} simboluri", line, if tokens { "pe simboluri" } else { "pe bucati" }, steps, per_step, numar, context + if tokens { 1 } else { k as usize })))
+}
+
+/// `--proba`, the drum of `--faza-bucati` (step 5): a package on the disk (`/tmp`: the recipe of the T433 fixture, the list
+/// `w`, `SHA256SUMS`) read for both phases = the list's windows; a list changed after `SHA256SUMS` was written is refused.
+fn proba_package(w: &Windows, list: &[u8], ix: &Index, context: usize, steps: usize) -> Result<String, String> {
+    const DIR: &str = "/tmp/pachet-bucati";
+    let recipe = super::antrenare_reteta::FIXTURE.as_bytes();
+    let sha = super::antrenare::sha256_hex;
+    let put = |n: &str, b: &[u8]| -> Result<(), String> {
+        use crate::fs::{self, FsError, Kind};
+        let path = format!("{}/{}", DIR, n);
+        let made = match fs::create(&path, Kind::File) {
+            Err(FsError::AlreadyExists) => fs::truncate(&path, 0),
+            r => r,
+        };
+        made.and_then(|_| fs::write(&path, 0, b).map(|_| ())).map_err(|e| format!("{}: {}", path, e.message()))
+    };
+    let _ = crate::fs::create_dirs(DIR);
+    put("reteta.json", recipe)?;
+    put("ferestre.bin", list)?;
+    put("SHA256SUMS", format!("{}  ferestre.bin\n{}  reteta.json\n", sha(list), sha(recipe)).as_bytes())?;
+    let read = |tokens: bool, steps: usize| package_batches_513(DIR, false, 6, context, 4, steps, tokens).map(|(l, _)| l);
+    let (patches, tokens) = (read(false, steps)?, read(true, steps)?);
+    for k in 0..steps * 4 {
+        let (p, t) = (patches.batch(k)?.0, tokens.batch(k)?);
+        for j in 0..6 {
+            let s = w.start(k * 6 + j).map_or(0, |s| s as u64);
+            let data = date_bucati::slice(ix, s, s + context as u64 + 4)?;
+            if p[j * (context + 4)..(j + 1) * (context + 4)] != data[..] || t.0[j * context..(j + 1) * context] != data[..context] || t.1[j * context..(j + 1) * context] != data[1..context + 1] {
+                return Err(format!("pachetul de pe disc: lotul {}, fereastra {} nu e cea din lista", k, j));
+            }
+        }
+    }
+    let long = read(false, steps + 1).is_err() && read(true, steps + 1).is_err();
+    let mut bad = list.to_vec();
+    let last = bad.len() - 1;
+    bad[last] ^= 1;
+    put("ferestre.bin", &bad)?;
+    if !long || read(false, steps).is_ok() || read(true, steps).is_ok() {
+        return Err(String::from("pachetul de pe disc: o lista schimbata sau prea scurta a fost primita"));
+    }
+    Ok(format!("{}: proba: pachetul cu K = 4 citit de pe disc pentru --faza-bucati: {} loturi pe bucati si {} pe simboluri = lista, ACEIASI BITI; refuzate: lista schimbata, prea putini pasi", NAME, steps * 4, steps * 4))
+}
+
 fn run(dir: &str, at: Option<usize>) -> Result<Vec<String>, String> {
     let (w, line) = package(dir)?;
     let (ix, what) = am::windows_data_513(true)?;
@@ -193,10 +252,8 @@ fn proba() -> Result<Vec<String>, String> {
     let mut g = Mt19937::new(1163);
     let starts: Vec<i64> = (0..n).map(|_| g.randint(room) as i64).collect();
     let groups: Vec<u8> = (0..n).map(|i| (i % 2) as u8).collect();
-    let make = |k: u32, st: &[i64]| -> Result<Windows, String> {
-        let f = gpu_compute::kfe1::write(STEPS as u64, 2, 12, CONTEXT as u32, k, &["en", "ro"], st, &groups).map_err(|e| format!("{}", e))?;
-        Windows::parse(&f).map_err(|e| format!("{}", e))
-    };
+    let write = |k: u32, st: &[i64]| gpu_compute::kfe1::write(STEPS as u64, 2, 12, CONTEXT as u32, k, &["en", "ro"], st, &groups).map_err(|e| format!("{}", e));
+    let make = |k: u32, st: &[i64]| -> Result<Windows, String> { Windows::parse(&write(k, st)?).map_err(|e| format!("{}", e)) };
     let w = make(4, &starts)?;
     let on_patches = |w: &Windows, numar: usize, steps: usize| Bucati513::new(w, ix.clone(), numar, CONTEXT, 4, steps).is_err();
     let on_tokens = |w: &Windows, k: u32| am::windows_batches_513(w, ix.clone(), 6, CONTEXT, 4, STEPS, &what, k).is_err();
@@ -221,6 +278,7 @@ fn proba() -> Result<Vec<String>, String> {
     }
     let mut out = check(&w, &ix, &what, 2)?;
     out.push(format!("{}: proba: refuzate {} din {}; lot 6 x 4 = lot 12 x 2, {} pasi, ACEIASI BITI", NAME, refused.iter().filter(|r| **r).count(), refused.len(), STEPS));
+    out.push(proba_package(&w, &write(4, &starts)?, &ix, CONTEXT, STEPS)?);
     out.push(format!("{}: proba: TRECE", NAME));
     Ok(out)
 }

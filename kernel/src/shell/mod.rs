@@ -1930,6 +1930,7 @@ fn gpu(args: &[&str]) {
             match args.get(1).copied() {
                 Some(v @ ("0" | "4")) if args.len() == 2 || (v == "4" && args.len() == 3 && args[2] == "cap") => {
                     crate::drivers::gpu_tur::TRAIN_513_PATCH_K.store(if v == "4" { 4 } else { 0 }, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_PATCH_ROW.store(false, core::sync::atomic::Ordering::SeqCst);
                     // `cap`: over a `pas-dw-sim nt-plin-q8-…`, the f16 head too, as the board's own chain has it
                     // (`--pas-q8-v10 --pas-q8-cap`; `pas-dw-sim off` clears it).
                     if args.len() == 3 {
@@ -1943,7 +1944,15 @@ fn gpu(args: &[&str]) {
                     crate::drivers::gpu_tur::TRAIN_513_PHASE_CHANGE.store(args[2] == "1", core::sync::atomic::Ordering::SeqCst);
                     out!("gpu bucati513-sim: trecerea la simboluri din punctul fazei pe bucati = {}\n", if args[2] == "1" { "DA" } else { "NU" });
                 }
-                _ => out!("folosire: gpu bucati513-sim <0|4> [cap] | trecere <0|1>\n"),
+                // P6-519 step 5: the row `--faza-bucati` itself: the phase comes from its checkpoint (with the f16 head, as `4 cap`).
+                Some("rand") if args.len() == 2 => {
+                    use core::sync::atomic::Ordering::SeqCst;
+                    crate::drivers::gpu_tur::TRAIN_513_PATCH_ROW.store(true, SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_Q8_V10_IN_CYCLE.store(true, SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_Q8_CAP_IN_CYCLE.store(true, SeqCst);
+                    out!("gpu bucati513-sim: randul --faza-bucati = DA, cu capul f16\n");
+                }
+                _ => out!("folosire: gpu bucati513-sim <0|4> [cap] | trecere <0|1> | rand\n"),
             }
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu bucati513-sim: exista doar in build-ul de test (pe placa faza pe bucati cere \"da\" separat)\n");

@@ -288,7 +288,7 @@ impl Loturi513 {
     }
 
     /// The `k`-th batch drawn (0-based), whatever the step.
-    fn batch(&self, k: usize) -> Result<(Vec<u32>, Vec<u32>), String> {
+    pub(super) fn batch(&self, k: usize) -> Result<(Vec<u32>, Vec<u32>), String> {
         match &self.from {
             Sursa513::Ram(b) => Ok(b[k].clone()),
             from => {

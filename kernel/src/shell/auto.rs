@@ -693,6 +693,10 @@ struct BoardStart {
 /// P6-139 (C-158 point 5): after the keys, the slot of this board test in the power-on (the n-th; refused past the limit
 /// or after a board that did not come back) and the safety clock pushed on.
 fn board_start(i9: &str) -> Result<BoardStart, String> {
+    // P6-519 step 5: refused before a test slot is taken and before anything touches the board.
+    if let Some(why) = super::ciclu::patch_phase_refused(i9) {
+        return Err(String::from(why));
+    }
     let nth = super::ciclu::board_slot()?;
     keep_alive(BOARD_TEST_MS);
     let how = if nth == 1 { "gpu recupereaza, apoi lantul" } else { "fara gpu recupereaza: resetul din interior la inceputul lantului" };
