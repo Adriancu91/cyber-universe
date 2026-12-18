@@ -29,6 +29,7 @@ pub mod copii; // P6-TUF-41: backups on the stick
 pub mod sanatate; // P6-TUF-47: the health report at boot, for the panel
 pub mod ciclu;
 pub mod coada;
+pub mod coada_lista; // P6-549 (C-203): a whole list (a night) as one row of the hub's queue
 pub mod urgenta; // P6-463 (C-200): the emergency stop through the hub
 pub mod compara;
 pub mod date_bucati;

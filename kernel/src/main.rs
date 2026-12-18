@@ -10046,6 +10046,81 @@ fn test_ghpush() {
     let st = alloc::string::String::from_utf8(fs::read_all("/etc/coada-stare.txt").unwrap_or_default()).unwrap_or_default();
     assert!(st.contains("Q-10 \u{b7} GATA") && st.contains("randul listei `uptime` rulat pana la capat"), "test: coada: randul listei: {}", st);
     info!("test: coada OS (P6-453): randul listei automate (uptime) rulat fara placa, GATA in starea cozii OK");
+    // P6-549 (C-203): a whole list as one row. (1) Found at boot after its version was put in place: run by the automatic
+    // list's own code, no restart, GATA with its result; the cycle's report has the list's. (2) A refused line = ESUAT.
+    {
+        use shell::coada_lista as cl;
+        let state_now = || {
+            assert!(take(&[R, shell::coada::STATE_HUB, "/etc/coada-stare.txt"], "starea cozii (lista)") == 0);
+            alloc::string::String::from_utf8(fs::read_all("/etc/coada-stare.txt").unwrap_or_default()).unwrap_or_default()
+        };
+        let cycle = |id: u32, lines: &[&str]| {
+            let row = cl::store(&cl::check(id, lines).expect("test: lista")).expect("test: lista pe stick");
+            put("/etc/hub/ciclu.txt", alloc::format!("faza=test\ncomanda=Q-{id}\nversiune=os-42\ni9=c135\nrand={row}\ninceput={now}\n").as_bytes());
+            shell::ciclu::resume();
+            assert!(!shell::ciclu::in_progress() && fs::kind("/etc/auto/teste.txt").is_err() && fs::kind("/etc/auto/in-lucru.txt").is_err(), "test: coada lista: urme ramase");
+            assert!(!shell::auto::unattended(), "test: coada lista: ceasul de siguranta a ramas pornit");
+        };
+        cycle(20, &["  ceas 60", "  ore-max 1", "  reia 1", "  uptime", "  mem"]);
+        let st = state_now();
+        assert!(st.contains("Q-20 \u{b7} GATA") && st.contains("REZULTAT: 2 rulate, 0 refuzate"), "test: coada lista: {}", st);
+        cycle(21, &["  uptime", "  run kronos --model ultimul-513 --examen /etc/x.txt"]);
+        let st = state_now();
+        assert!(st.contains("Q-21 \u{b7} ESUAT") && st.contains("1 rulate, 1 refuzate"), "test: coada lista: {}", st);
+        let mut reports: alloc::vec::Vec<_> = fs::list("/etc/raport").unwrap_or_default().into_iter().map(|(n, _)| n).filter(|n| n.starts_with("ciclu-")).collect();
+        reports.sort();
+        let texts: alloc::vec::Vec<_> = reports.iter().map(|n| alloc::string::String::from_utf8_lossy(&fs::read_all(&alloc::format!("/etc/raport/{n}")).unwrap_or_default()).into_owned()).collect();
+        assert!(texts.iter().any(|t| t.contains("comanda: Q-20") && t.contains("== [2/2] mem ==") && t.contains("CICLU GATA (os-42)")), "test: coada lista: raportul ciclului nu are raportul listei");
+        assert!(texts.iter().any(|t| t.contains("comanda: Q-21") && t.contains("REFUZAT: ultimul-513: ")), "test: coada lista: ultimul-513 fara model trebuia refuzat");
+        // (3) A list cut off by a restart: the boot finds it, the next round writes its end; (4) one stopped by the
+        // emergency stop: ESUAT and the queue stopped, the row after it never starts; (5) a wrong list is never started.
+        let queue_is = |rows: &str, state: &str| {
+            put("/etc/coada-nou.md", rows.as_bytes());
+            assert!(run(good, &["/etc/coada-nou.md", R, "placa/coada-os.md"], "coada OS in hub (lista)") == 0);
+            put("/etc/coada-stare-noua.md", state.as_bytes());
+            assert!(run(good, &["/etc/coada-stare-noua.md", R, shell::coada::STATE_HUB], "starea cozii pusa de test") == 0);
+        };
+        let on_stick = |id: u32| {
+            let text = cl::check(id, &["uptime", "mem"]).expect("test: lista");
+            let word = cl::store(&text).expect("test: lista");
+            let sha = alloc::string::String::from(cl::stored_word(&word).expect("test: suma listei"));
+            put("/etc/hub/coada-lista-stare.txt", alloc::format!("comanda=Q-{id}\nversiune=os-42\nlista={sha}\n").as_bytes());
+            put("/etc/auto/teste.txt", text.as_bytes());
+            sha
+        };
+        put("/etc/hub/coada-pornita", b"");
+        let sha = on_stick(22);
+        put("/etc/auto/raport-taiat.txt", b"in lucru: uptime\n");
+        put("/etc/auto/in-lucru.txt", alloc::format!("/etc/auto/raport-taiat.txt\nlista sha256 {sha}\n").as_bytes());
+        shell::auto::run_if_present();
+        queue_is("- Q-22 \u{b7} os-42 \u{b7} lista\n  uptime\n  mem\n", "# Starea\nQ-22 \u{b7} PORNIT 01:00 \u{b7} os-42\n");
+        shell::coada::round();
+        let st = state_now();
+        assert!(st.contains("Q-22 \u{b7} ESUAT") && st.contains("lista taiata") && !st.contains("OPRITA"), "test: coada lista taiata: {}", st);
+        on_stick(23);
+        shell::auto::close_for_emergency("oprit de urgenta (proba)");
+        queue_is(
+            "- Q-23 \u{b7} os-42 \u{b7} lista\n  uptime\n  mem\n- Q-24 \u{b7} os-42 \u{b7} lista\n  uptime\n",
+            "# Starea\nQ-23 \u{b7} PORNIT 01:00 \u{b7} os-42\n",
+        );
+        shell::coada::round();
+        shell::coada::round();
+        let st = state_now();
+        assert!(st.contains("Q-23 \u{b7} ESUAT") && st.contains("coada: OPRITA (oprire de urgenta la Q-23") && !st.contains("Q-24"), "test: coada oprita de urgenta: {}", st);
+        // (6) No board test left in this power-on: the row waits (said once), it is not a failure.
+        while shell::ciclu::board_slot().is_ok() {}
+        queue_is(
+            "- Q-25 \u{b7} os-42 \u{b7} lista\n  uptime\n  rm -r /\n- Q-26 \u{b7} os-42 \u{b7} lista\n  test-placa\n",
+            "# Starea\n",
+        );
+        shell::coada::round();
+        shell::coada::round();
+        let st = state_now();
+        assert!(st.contains("Q-25 \u{b7} ESUAT") && st.contains("rand gresit") && !st.contains("Q-25 \u{b7} PORNIT"), "test: coada lista gresita: {}", st);
+        assert!(st.matches("Q-26 \u{b7} ASTEAPTA").count() == 1 && !st.contains("Q-26 \u{b7} PORNIT"), "test: coada fara locuri pe placa: {}", st);
+        let _ = fs::remove("/etc/hub/coada-pornita");
+        info!("test: coada OS (P6-549): lista intreaga GATA / refuzata, taiata, oprita de urgenta, asteptarea unei reporniri OK");
+    }
     let _ = fs::remove("/etc/update.conf");
     let _ = fs::remove("/etc/hub/permite-test-placa");
     info!("test: ciclu-test: refuzat fara cheile lui Adrian, oprit curat la actualizare OK");

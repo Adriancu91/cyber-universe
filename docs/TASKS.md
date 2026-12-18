@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-549**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-550**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -16,6 +16,15 @@ Reguli:
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
 > `verificat` la C-191: centrul, 8 dec 14:10 — coada pornește de la nr. 2.
 
+> **Ordinea din C-203 (Adrian, 18 dec 22:35 „grăbim mutarea”):** (1) câte o cerere gata pentru fiecare noapte din cele 7; (2) 3.1 coada din hub;
+> (3) actualizarea singură, semnată (3.5 din PLAN-OS; „3.4” în C-203); (4) OS-ul pe SSD-ul Kingston (3.6; „3.5” în C-203; DA 18 dec 22:39, la probă);
+> (5) Kronos pornit din OS (3.7); (6) C-202; (7) pagina de telefon. E-mailul, uneltele de birou și Navigatorul: după mutare.
+
+- [x] **P6-549** (C-203 punctul 2, PLAN-OS 3.1) coada din hub: o noapte întreagă (lista ei cu `ore-max`, `reia`, antrenarea, nota română) ca un singur rând, deci fără
+  stick schimbat de centru. `ultimul-513` = modelul ultimei antrenări terminate. Raportul și oprirea paznicului la capătul oricărui rând; `ASTEAPTA` când placa nu mai
+  are locuri; oprirea de urgență oprește și coada. Proba pe placă: `CERERE DE PROBĂ` în hub. Plan: `docs/plans/P6-549.md`.
+- [ ] **C-203 punctul 3** actualizarea din OS, semnată, singură între rulări (PLAN-OS 3.5): partea OS; cheia reală e a lui Adrian. Bancul: laboratorul.
+- [ ] **C-203 punctul 4** OS-ul instalat pe SSD-ul Kingston + pornirea de pe el (PLAN-OS 3.6), cu ce e în `/usb` (setări, seif, liste) când nu e stick.
 - [ ] **Paznicul și examenele lungi din listă** — așteaptă Adrian (nota centrului 16 dec 02:55: deocamdată nu se schimbă). În listă, paznicul pe nucleu armat de un
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:

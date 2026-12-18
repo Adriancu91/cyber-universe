@@ -114,6 +114,30 @@ Comenzile manuale `gpu lant` / `run kronos --gpu` cer în continuare DA la tasta
   `ESUAT · CICLU ESUAT: timp depasit (<min> min de la inceput, maxim <N> min)`. Un ceas dat înapoi nu oprește ciclul.
 - **2 eșecuri la rând** → `coada: OPRITA` (o dată); o pornește din nou doar Adrian, prin centru.
 
+### O listă întreagă ca un singur rând (P6-549, C-203: nopțile fără stick schimbat de centru)
+```
+- Q-1 · cand-<NNN><literă> · lista
+  ceas 60
+  ore-max 7
+  reia 2
+  paznic
+  antrenare punct-nou
+  test-placa …
+- Q-2 · cand-<NNN><literă> · lista
+  ceas 90
+  run kronos --model ultimul-513 --examen /usb/antrenare/validare/1/validare_curata.txt
+```
+- Rândurile listei stau imediat sub rând, cu cel puțin două spații în față; `#` = comentariu. Toate se verifică înainte de pornire (aceeași
+  listă albă, aceleași chei); un rând greșit = `ESUAT · rand gresit`, nimic pornit. O rulare lungă cere `ore-max N`; cel mult 4 teste pe placă.
+- OS-ul o pune singur în `auto/teste.txt` (cu `ramai`) și o rulează lista automată de mai sus: `ore-max`, `reia` după o pană, oprirea de urgență.
+- `GATA` = tot a rulat, nimic refuzat, niciun `NU TRECE` / `NU A TERMINAT` / `oprit la`; altfel `ESUAT`. Nota scurtă începe cu verdictul
+  antrenării sau cu nota română (`EXAMEN: bpb …`); raportul listei ajunge în hub în `ciclu-<data>.txt`.
+- `ultimul-513` = modelul scris din ultimul punct #513 terminat (și în lista de pe stick). Nu există sau antrenarea nu e terminată → rând refuzat.
+- Fără locuri de test pe placă în pornirea asta: `ASTEAPTA` în starea cozii, o singură dată; nu e eșec. Cu fișierul `/usb/hub/coada-reporneste` OS-ul
+  repornește singur — se pune **abia după** ce BIOS-ul pornește întâi OS-ul (altfel repornirea duce în Windows).
+- Oprirea de urgență în timpul listei: `ESUAT` + `coada: OPRITA`. O repornire cu `reporneste` (nivelul 3) lasă lista cu `reia` să continue, ca până acum.
+- Pornirea: `/usb/hub/asculta` + `/usb/hub/coada-pornita` pe stick. Până la BIOS, rândurile cer versiunea deja pornită.
+
 ### Fereastra Windows pentru Kronos (P6-461, PLAN-OS 3.3; oprită până la cheia lui Adrian)
 - Centrul pune în coadă un rând `- Q-<nr> · windows · <minute>` (10–960). Când ajunge la el (după testul care rulează),
   OS-ul — doar cu `/usb/hub/permite-windows-o-data` pe stick și placa liberă — scrie în hub

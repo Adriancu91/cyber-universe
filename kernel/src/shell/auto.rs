@@ -20,19 +20,22 @@
 //! P6-109 (C-159): `live <minute>` opens the live channel (shell/live.rs); the safety clock is pushed on while it works.
 //! Idea: unattended test runners that boot once into a test image (CI hardware labs); our own code.
 
-use super::raport;
+use super::{coada_lista, raport};
 use crate::fs::{self, FsError, Kind};
 use alloc::{format, string::String, vec::Vec};
 use core::sync::atomic::{AtomicU64, Ordering};
 
 /// Where the list and the reports live: the stick; in the `auto` test builds the test disk.
-#[cfg(not(feature = "test-auto"))]
+#[cfg(not(any(feature = "test-auto", feature = "test-ghpush")))]
 pub(super) const DIR: &str = "/usb/auto";
+/// The `ghpush` test build has no stick (as `hubcmd::dir`).
+#[cfg(feature = "test-ghpush")]
+pub(super) const DIR: &str = "/etc/auto";
 #[cfg(feature = "test-auto")]
 pub(super) const DIR: &str = "/disk/auto";
 
 const DEFAULT_MINUTES: u64 = 10;
-const MAX_MINUTES: u64 = 120;
+pub(super) const MAX_MINUTES: u64 = 120;
 const MAX_COMMANDS: usize = 100;
 
 /// Uptime (ms) after which the safety clock restarts the machine; 0 = not armed.
@@ -161,6 +164,7 @@ pub fn run_if_present() {
         let raw = String::from_utf8_lossy(&raw).into_owned();
         if let Some(sha) = marker_list_sha(&raw).filter(|sha| *sha != list_sha) {
             let prev = String::from(raw.lines().next().unwrap_or("").trim());
+            coada_lista::ended(sha, "ESUAT", "lista taiata; pe stick era deja alta lista", &prev);
             other_marker(&prev, sha, &list_sha, &marker);
             other_list = Some(prev);
         }
@@ -182,6 +186,7 @@ pub fn run_if_present() {
             if plan.resumes > 0 {
                 say(&format!("auto: lista cere reluarea (reia {}), dar NU se reia: {}\n", plan.resumes, why));
             }
+            coada_lista::ended(&list_sha, "ESUAT", &format!("lista taiata (pana, blocare sau repornire): {}", why), &prev);
             interrupted_why(&list, &marker, &prev, &stamp, (plan.resumes > 0).then_some(why.as_str()), plan.stay_on);
             return;
         }
@@ -248,6 +253,8 @@ pub fn run_if_present() {
     let start = crate::time::uptime_ms().unwrap_or(0);
     let (mut ran, mut refused) = (0usize, 0usize);
     let mut refused_notes = 0usize;
+    // P6-549: what the board tests and the exams of the list said, for the queue's state.
+    let mut results: Vec<String> = Vec::new();
     let total = plan.commands.len();
     LIST_LOOP.store(true, Ordering::Release);
     for (i, cmd) in plan.commands.iter().enumerate().skip(first_row) {
@@ -264,6 +271,7 @@ pub fn run_if_present() {
             out.add(&format!("\nREZULTAT: {} rulate, {} refuzate, {} s; oprita de urgenta\n", ran, refused, secs));
             watch_stop(&mut out);
             DEADLINE_MS.store(0, Ordering::Relaxed);
+            coada_lista::ended(&list_sha, coada_lista::EMERGENCY, "oprire de urgenta in timpul listei", &report);
             close_list(&list, &marker, &stamp);
             LIST_LOOP.store(false, Ordering::Release);
             super::urgenta::finish_from_list();
@@ -314,6 +322,7 @@ pub fn run_if_present() {
             match outcome {
                 Ok(text) => {
                     out.add(&text);
+                    results.extend(coada_lista::results_of(&text));
                     ran += 1;
                 }
                 Err(why) => {
@@ -359,16 +368,30 @@ pub fn run_if_present() {
         }
         say(&format!("auto: [{}/{}] {}\n", i + 1, total, cmd));
         out.add(&format!("in lucru: {} (de la {})\n", cmd, now_text()));
+        // P6-549: `ultimul-513` = the model of the last finished #513 run (its step is known only now).
+        let full = match coada_lista::with_last_model(cmd) {
+            Ok(full) => full,
+            Err(why) => {
+                refused += 1;
+                say(&format!("auto: [{}/{}] REFUZAT: {} ({})\n", i + 1, total, cmd, why));
+                out.add(&format!("REFUZAT: {} (nimic nu s-a rulat)\n", why));
+                continue;
+            }
+        };
+        if full != *cmd {
+            out.add(&format!("{} = {}\n", coada_lista::LAST_MODEL, full));
+        }
         let t0 = crate::time::uptime_ms().unwrap_or(0);
         super::emit_capture_begin();
         super::program_capture_begin();
-        super::dispatch(cmd);
+        super::dispatch(&full);
         let mut text = super::emit_capture_end();
         text.push_str(&super::program_capture_end());
         let ms = crate::time::uptime_ms().unwrap_or(0).saturating_sub(t0);
         crate::print!("{}", text);
         crate::serial_print!("{}", text);
         out.add(&text);
+        results.extend(coada_lista::results_of(&text));
         out.add(&format!("-- gata in {} ms\n", ms));
         ran += 1;
     }
@@ -391,6 +414,8 @@ pub fn run_if_present() {
     out.add(&raport::build("bucla automata (dupa lista)"));
     say(&format!("auto: {}; raport: {}\n", summary, report));
     out.add(&format!("\n{}\n", summary));
+    let (what, note) = coada_lista::verdict(&summary, refused, &results);
+    coada_lista::ended(&list_sha, what, &note, &report);
     if plan.stay_on {
         stay_on(&mut out, &list, &marker, &stamp, plan.stay_ms > 0);
         return;
@@ -968,7 +993,11 @@ pub fn close_for_emergency(line: &str) {
         return;
     }
     let marker = format!("{}/in-lucru.txt", DIR);
-    if let Some(path) = LIST_REPORT.lock().clone() {
+    let report = LIST_REPORT.lock().clone();
+    if let Ok(bytes) = fs::read_all(&list) {
+        coada_lista::ended(&super::antrenare::sha256_hex(&bytes), coada_lista::EMERGENCY, line, report.as_deref().unwrap_or(""));
+    }
+    if let Some(path) = report {
         Report::open(&path).add(&format!("\n== {} ({}) ==\n", line, now_text()));
     }
     DEADLINE_MS.store(0, Ordering::Relaxed);

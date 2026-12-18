@@ -3,6 +3,8 @@
 //! both cycle keys hold: it takes the next row, writes `PORNIT` in the hub and starts `ciclu::start_row`; the cycle's
 //! report (`ciclu::report`, after the restart) writes `GATA` / `ESUAT` through `note_end` (plan `docs/plans/P6-351.md`).
 //!
+//! P6-549 (C-203): a row may also be a whole automatic list (`coada_lista.rs`), a night of training for instance.
+//!
 //! One writer per file (the hub's rule):
 //! - `placa/coada-os.md`, written ONLY by the command centre, one test per line:
 //!   `- Q-<nr> · os-<N> · test-placa <options>` (or `cand-<N><letter>`, a TUF candidate prerelease, P6-348);
@@ -12,7 +14,7 @@
 //! means the cycle was cut (a restart in the middle): that row is resumed, never started a second time from zero.
 //! Two cycle failures in a row (ESUAT, wrong rows not counted) stop the queue.
 //! Idea: job queues of hardware test labs; our own code and format.
-use super::{auto, ciclu, hubcmd};
+use super::{auto, ciclu, coada_lista, hubcmd};
 use crate::fs::{self, Kind};
 use alloc::{format, string::String, vec::Vec};
 
@@ -35,6 +37,8 @@ pub struct Row {
     pub release: String,
     /// The `test-placa …` line, checked by the same rules as `auto/teste.txt`.
     pub test: String,
+    /// P6-549: the whole list of a `lista` row, checked; empty for the others.
+    pub list: String,
 }
 
 /// What the OS should do next.
@@ -140,7 +144,11 @@ fn parts(line: &str) -> Vec<&str> {
 /// (titles, notes) are ignored; a line starting with `- Q-` that cannot even give an id is ignored too.
 pub fn queue(text: &str) -> Vec<Result<Row, (u32, String)>> {
     let mut out = Vec::new();
-    for line in text.lines() {
+    let lines: Vec<&str> = text.lines().collect();
+    for (at, line) in lines.iter().enumerate() {
+        if coada_lista::belongs(line) {
+            continue; // P6-549: a line of the list above it, never a row
+        }
         let Some(rest) = line.trim().strip_prefix("- ") else { continue };
         let p = parts(rest);
         let Some(id) = p.first().and_then(|w| row_id(w)) else { continue };
@@ -154,12 +162,17 @@ pub fn queue(text: &str) -> Vec<Result<Row, (u32, String)>> {
         let row = match p.as_slice() {
             // P6-461 (PLAN-OS 3.3): a Windows window for Kronos, `- Q-<nr> · windows · <minutes>`.
             [_, WINDOWS_ROW, minutes] => windows_minutes(minutes)
-                .map(|_| Row { id, release: String::from(WINDOWS_ROW), test: String::from(*minutes) }),
+                .map(|_| Row { id, release: String::from(WINDOWS_ROW), test: String::from(*minutes), list: String::new() }),
             [_, release, test] => {
+                let below: Vec<&str> = lines[at + 1..].iter().take_while(|l| coada_lista::belongs(l)).copied().collect();
                 if !release_ok(release) {
                     Err(format!("versiunea `{}` nu e os-<numar> sau cand-<numar><litera>", release))
+                } else if *test == coada_lista::WORD {
+                    coada_lista::check(id, &below).map(|list| Row { id, release: String::from(*release), test: String::from(*test), list })
+                } else if !below.is_empty() {
+                    Err(String::from("are randuri dedesubt, dar nu e un rand `lista`"))
                 } else {
-                    row_kind(test).map(|_| Row { id, release: String::from(*release), test: String::from(*test) })
+                    row_kind(test).map(|_| Row { id, release: String::from(*release), test: String::from(*test), list: String::new() })
                 }
             }
             _ => Err(String::from("forma corecta: `- Q-<nr> · os-<N> · test-placa <optiuni>` (sau un rand al listei automate)")),
@@ -319,7 +332,12 @@ pub fn note_end(id: &str, body: &str) -> String {
         return format!("NU ({} nu e un rand al cozii)", id);
     };
     let (what, note) = end_of(body);
-    match append_state(&state_line(nr, what, &hhmm(), &note)) {
+    let mut line = state_line(nr, what, &hhmm(), &note);
+    // P6-549: somebody stopped the machine on purpose: the next row must not start by itself at the next boot.
+    if coada_lista::outcome(id).is_some_and(|(what, ..)| what == coada_lista::EMERGENCY) {
+        line.push_str(&format!("{} (oprire de urgenta la {}; o porneste doar Adrian, prin centru)\n", STOPPED, id));
+    }
+    match append_state(&line) {
         Ok(()) => format!("da ({} {})", what, note),
         Err(e) => format!("NU ({}); runda urmatoare il noteaza ESUAT fara capat", e),
     }
@@ -335,6 +353,30 @@ fn windows_ready() -> Result<(), String> {
         return Err(String::from("ruleaza o comanda pe placa video; plec dupa ea"));
     }
     Ok(())
+}
+
+/// P6-549: on the stick only once the BIOS starts the OS first (before that a restart ends in Windows): the queue may then
+/// restart the machine when this power-on has no board test left for the next row.
+const RESTART_KEY: &str = "coada-reporneste";
+/// The row whose wait was already written in the hub in this power-on.
+static WAITING: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// P6-549: whether the board tests of `r` fit in this power-on. If not: a restart (with the key), or ASTEAPTA in the hub,
+/// once; either way the row is not started and not failed.
+fn board_free(r: &Row) -> bool {
+    let Err((why, cold)) = ciclu::slots_for(coada_lista::boards_in(if r.list.is_empty() { &r.test } else { &r.list })) else { return true };
+    let restart = !cold && fs::kind(&format!("{}/{}", hubcmd::dir(), RESTART_KEY)).is_ok();
+    if WAITING.swap(r.id, core::sync::atomic::Ordering::SeqCst) != r.id {
+        let next = if restart { "repornesc" } else { "trebuie o repornire in OS (centrul)" };
+        let sent = append_state(&state_line(r.id, "ASTEAPTA", &hhmm(), &format!("{}; {}", why.replace('\u{b7}', "-"), next)));
+        auto::say(&format!("coada: Q-{} asteapta: {}; {} (scris in hub: {})\n", r.id, why, next, if sent.is_ok() { "da" } else { "NU" }));
+    }
+    if restart {
+        let _ = fs::flush_all();
+        crate::sched::sleep_ms(1000);
+        crate::power::reboot(None);
+    }
+    false
 }
 
 /// `HH:MM` of the board's clock plus `minutes`.
@@ -369,7 +411,7 @@ fn leave(r: &Row) {
 /// One look at the queue (the `hub asculta` loop, after the hub commands). Does nothing without the switch on the stick
 /// or while a cycle is in progress. A started row restarts the machine when its version is not the one on the stick.
 pub fn round() {
-    if fs::kind(&switch_path()).is_err() || ciclu::in_progress() {
+    if fs::kind(&switch_path()).is_err() || ciclu::in_progress() || super::urgenta::stop_asked() {
         return;
     }
     let d = hubcmd::dir();
@@ -407,6 +449,12 @@ pub fn round() {
                 crate::pornire::Trip::NotBack(why) => (state_line(r.id, "ESUAT", &hhmm(), &why), None),
                 crate::pornire::Trip::None => (state_line(r.id, "ESUAT", &hhmm(), "fara capat: nicio plecare in Windows pe stick"), None),
             },
+            // P6-549: a list cut off and ended at a later boot (or whose end did not reach the hub): its end is on the stick.
+            Next::Resume(r) if !r.list.is_empty() => {
+                let id = format!("Q-{}", r.id);
+                ciclu::finish_row(&id, &r.release, &r.test, &coada_lista::end_text(&id, &r.release));
+                return;
+            }
             // PORNIT without an end and no cycle on the stick: the cycle ended but its line never reached the hub.
             Next::Resume(r) => (state_line(r.id, "ESUAT", &hhmm(), "fara capat in hub (raportul ciclului e in rezultate/os-automat)"), None),
             Next::Start(r) if r.is_windows() => {
@@ -423,6 +471,9 @@ pub fn round() {
                     auto::say(&format!("coada: Q-{} asteapta: {}\n", r.id, e));
                     return;
                 }
+                if !board_free(&r) {
+                    return;
+                }
                 (state_line(r.id, "PORNIT", &hhmm(), &r.release), Some(r))
             }
         };
@@ -437,9 +488,13 @@ pub fn round() {
         }
         let id = format!("Q-{}", r.id);
         auto::say(&format!("coada: {} pornit: {} pe {}\n", id, r.test, r.release));
-        let text = ciclu::start_row(&id, &r.release, &r.test); // restarts the machine when a new version was put in place
+        let row = if r.list.is_empty() { Ok(r.test.clone()) } else { coada_lista::store(&r.list) };
+        let text = match row {
+            Ok(row) => ciclu::start_row(&id, &r.release, &row), // restarts the machine when a new version was put in place
+            Err(e) => format!("CICLU OPRIT: lista nu se poate scrie pe stick ({}); nimic pornit\n", e),
+        };
         auto::say(&text);
-        auto::say(&format!("coada: {}: capatul in hub: {}\n", id, note_end(&id, &text)));
+        ciclu::finish_row(&id, &r.release, &r.test, &text);
         return;
     }
 }
@@ -539,6 +594,13 @@ pub fn self_test() {
     assert!(matches!(next(&wq, &s), Next::Wrong(21, _)));
     assert!(matches!(queue(&wq)[4], Ok(ref r) if r.is_windows() && windows_minutes(&r.test) == Ok(960)));
     assert!(windows_minutes("+30").is_err() && windows_minutes("10").is_ok());
+    // 13. (P6-549) A whole list is one row; a wrong line refuses it; indented lines are never rows of their own.
+    let nq = format!("- Q-40 \u{b7} cand-1a \u{b7} lista\n  ceas 60\n  uptime\n  - Q-99 \u{b7} os-1 \u{b7} {t}\n\n- Q-41 \u{b7} cand-1a \u{b7} lista\n  ceas 60\n  {t}\n  mem\n- Q-42 \u{b7} os-1 \u{b7} uptime\n  mem\n- Q-43 \u{b7} os-1 \u{b7} lista {}\n", "a".repeat(64));
+    let rows = queue(&nq);
+    assert!(rows.len() == 4 && matches!(rows[0], Err((40, _))) && matches!(rows[2], Err((42, _))) && matches!(rows[3], Err((43, _))), "coada: liste {:?}", rows);
+    assert!(matches!(rows[1], Ok(ref r) if r.test == "lista" && coada_lista::boards_in(&r.list) == 1 && r.list.ends_with("ceas 60\ntest-placa --tablou-viteza\nmem\n")), "coada: {:?}", rows[1]);
+    assert!(matches!(next("- Q-5 \u{b7} os-1 \u{b7} lista\n  mem\n", &state_line(5, "ASTEAPTA", "08:00", "x")), Next::Start(ref r) if r.id == 5), "coada: ASTEAPTA nu e un capat");
+    coada_lista::self_test();
     crate::info!("test: coada OS (P6-461): fereastra Windows `windows \u{b7} <minute>` primita, formele gresite refuzate OK");
     crate::info!("test: coada OS (P6-351): citire, reluare, randuri gresite, oprire dupa {} esecuri, capatul ciclului OK", STOP_AFTER);
     crate::info!("test: coada OS (P6-453): randurile listei automate primite, paznicul si cuvintele listei refuzate OK");

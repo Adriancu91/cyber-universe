@@ -379,6 +379,23 @@ pub fn exported_model(dir: &str, done: usize, sig: &str) -> Option<String> {
     names.into_iter().map(|n| format!("{}/{}", dir, n)).find(|p| is_model_of(p, &sursa))
 }
 
+/// P6-549: the model written from the last #513 checkpoint on the own disk, when that run is over: found by the
+/// checkpoint's signature, so a model of the same step from another run is never taken.
+pub fn last_model() -> Result<String, String> {
+    let h = pc::head(CKPT_513_PATH)?;
+    if h.get("fel") != Some(CKPT_513_KIND) {
+        return Err(format!("{} nu e un punct #513", CKPT_513_PATH));
+    }
+    let sig = h.get("semnatura").unwrap_or("-");
+    let done: usize = h.get("pas").and_then(|v| v.parse().ok()).ok_or_else(|| format!("{}: pasul nu se citeste", CKPT_513_PATH))?;
+    let total: Option<usize> = sig.split(';').find_map(|part| part.trim().strip_prefix("pasi ")).and_then(|v| v.trim().parse().ok());
+    if h.get("oprit").is_none() && total.is_none_or(|t| done < t) {
+        return Err(format!("antrenarea din {} nu e terminata (pasul {})", CKPT_513_PATH, done));
+    }
+    exported_model(crate::drivers::gpu_i14::CKPT_513_DIR, done, sig)
+        .ok_or_else(|| format!("langa {} nu e modelul pasului {} (`antrenare model-513` il scrie)", CKPT_513_PATH, done))
+}
+
 /// P6-471 (C-201 p.1): where the model of `sursa` after `done` steps goes: `model_513_pas_<done>.kgr` when free or
 /// already this checkpoint's model; else (another run's model of the same step) `model_513_pas_<done>-<k>.kgr`, the
 /// first free or own one — another run's model is never written over.

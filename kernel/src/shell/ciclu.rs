@@ -1315,7 +1315,8 @@ pub fn parse_state(text: &str) -> Option<State> {
             "versiune" => tag = Some(String::from(v)),
             "i9" if i9_ok(v) => i9 = String::from(v),
             // P6-453: a queue row may also be a line of the automatic list (`coada::row_kind`, checked again here).
-            "rand" if super::coada::row_kind(v).is_ok() => row = Some(String::from(v)),
+            // P6-549: or a whole list, kept next to it on the stick (`lista <sha256>`).
+            "rand" if super::coada_lista::stored_word(v).is_some() || super::coada::row_kind(v).is_ok() => row = Some(String::from(v)),
             "inceput" => started = v.parse::<u64>().ok(),
             _ => {}
         }
@@ -1459,6 +1460,24 @@ fn begin(mut s: State) -> String {
     text
 }
 
+/// P6-549: the end of a queue row that ran without a restart (or of a list found ended at boot): the same as after a
+/// restart — the watchdog's feeding stops, the report goes to the hub, then GATA / ESUAT in the queue's state.
+pub fn finish_row(id: &str, tag: &str, row: &str, body: &str) {
+    let s = State { phase: Phase::TestStarted, id: String::from(id), tag: String::from(tag), i9: String::from(I9_DEFAULT), row: Some(String::from(row)), started: None };
+    report(&s, body, None);
+}
+
+/// P6-549: whether `need` more board tests fit in this power-on (nothing taken). `Err((why, cold))`: `cold` = the board is
+/// stuck, so a restart alone is not known to help.
+pub fn slots_for(need: usize) -> Result<(), (String, bool)> {
+    use core::sync::atomic::Ordering;
+    if need == 0 {
+        return Ok(());
+    }
+    let stuck = BOARD_STUCK.lock().clone();
+    slot_decision(BOARD_RUNS.load(Ordering::SeqCst) + need - 1, stuck.as_deref()).map(|_| ()).map_err(|why| (why, stuck.is_some()))
+}
+
 /// The hub command a cycle answers (the same words Adrian's command had).
 fn command_of(s: &State) -> String {
     if let Some(r) = &s.row {
@@ -1478,11 +1497,24 @@ fn test(s: &mut State) -> String {
         clear_state();
         return format!("CICLU OPRIT: starea nu se poate scrie ({}); nimic scris in placa\n", e);
     }
+    // P6-549 (C-203): a whole list: from here on it is the automatic list's (its own marker, resume and end on the stick).
+    if let Some(sha) = s.row.as_deref().and_then(super::coada_lista::stored_word) {
+        crate::info!("ciclu-test {}: lista cozii pe {}", s.id, s.tag);
+        clear_state();
+        return super::coada_lista::run(&s.id, &s.tag, sha);
+    }
     // P6-453 (PLAN-OS 3.1): a queue row that is a line of the automatic list runs as the list runs it (no board slot).
     if let Some(r) = s.row.clone() {
         if super::coada::row_kind(&r) == Ok(super::coada::RowKind::List) {
             crate::info!("ciclu-test {}: randul listei pe {}: {}", s.id, s.tag, r);
-            let (text, ms) = list_row(&r);
+            let full = match super::coada_lista::with_last_model(&r) {
+                Ok(full) => full,
+                Err(why) => {
+                    clear_state();
+                    return format!("CICLU OPRIT: {}; nimic rulat\n", why);
+                }
+            };
+            let (text, ms) = list_row(&full);
             clear_state();
             return format!("{}\nCICLU GATA ({}): randul listei `{}` rulat pana la capat in {} ms (ce a spus e mai sus)\n", text, s.tag, r, ms);
         }
