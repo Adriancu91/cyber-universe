@@ -42,3 +42,5 @@ raportul se trimite și în hub, în `rezultate/os-actualizari/`, cu `gh-trimite
 - Scenariul `revenire` (stick de test cu scriere): fără marcaj = pornire normală; „de-incercat” → „in-incercare” →
   confirmat după întârziere; „in-incercare” → fișierele vechi la loc, `revenit.txt` scris; fără copie veche → marcajul
   șters, nimic atins.
+- Bancul laboratorului (P6-TUF-117): `tools/banc-actualizare.sh` = lanțul peste patru porniri adevărate pe același disc
+  (A; B în încercare, confirmată; C neconfirmată → înapoi la B; B), de pe stick și de pe SSD (SATA).

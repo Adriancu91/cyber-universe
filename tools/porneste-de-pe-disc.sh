@@ -2,10 +2,11 @@
 # P6-TUF-116 (C-203, the bench for 3.4 / 3.5): boots a disk image in QEMU as the machine's ONLY disk (no ISO, no stick),
 # the way the workstation will boot from its Kingston SSD, and checks the serial output.
 #
-#   tools/porneste-de-pe-disc.sh IMAGINE [--sata | --nvme] [--secunde N] [--scrie] [--stick IMG]
+#   tools/porneste-de-pe-disc.sh IMAGINE [--sata | --nvme | --usb] [--secunde N] [--scrie] [--stick IMG]
 #                                [--astept TEXT]... [--nu TEXT]... [--jurnal FISIER]
 #
 #   --sata / --nvme  how the disk is attached (default: --sata, like the Kingston SSD of the workstation)
+#   --usb            the image as the only USB stick instead (the way the OS boots today), to compare with the SSD
 #   --secunde N      at most N seconds for every --astept line (default 90)
 #   --scrie          the image is written to (default: snapshot, the image stays as it was)
 #   --stick IMG      a USB stick next to the disk (snapshot), e.g. to compare with the boot from the stick
@@ -26,6 +27,7 @@ while (( $# )); do
     case "$1" in
         --sata) BUS=sata ;;
         --nvme) BUS=nvme ;;
+        --usb) BUS=usb ;;
         --secunde) SECS="$2"; shift ;;
         --scrie) SNAP=off ;;
         --stick) STICK="$2"; shift ;;
@@ -51,6 +53,8 @@ args=(-machine q35 -m 2G -smp 2 -display none -no-reboot -nic none -serial "file
 [[ -w /dev/kvm ]] && args+=(-enable-kvm -cpu host)
 if [[ $BUS == nvme ]]; then
     args+=(-device nvme,serial=kingston-ssd,drive=ssd)
+elif [[ $BUS == usb ]]; then
+    args+=(-device qemu-xhci -device usb-storage,drive=ssd)
 else
     args+=(-device ahci,id=sata -device ide-hd,drive=ssd,bus=sata.0,model=KINGSTON-SA400)
 fi
