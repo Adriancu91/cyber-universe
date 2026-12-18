@@ -12,6 +12,9 @@
 //!               Ctrl+T send; Esc twice gives up and keeps the draft in <stick or disk>/email/ciorne);
 //!               P6-TUF-106: while To is typed, the matching people of the address book drop down under it
 //!               (Up / Down choose, Tab or Enter take one, Esc hides them)
+//!               P6-TUF-112: in Attachments the files of a folder drop down under it (<stick or disk> at first, then
+//!               the folder of the last file taken): Down / Up choose, Enter or Tab take a file (", " after it, for
+//!               the next one) or open a folder, ".." goes up, typing narrows the list, Esc hides it
 //!   the drafts  P6-TUF-107: Ctrl+O in the list: the drafts kept by Esc, newest first; Enter writes one again. Once it is
 //!               sent (or kept again), its old file goes to ciorne/trimise (ciorne/vechi): out of the list, not deleted
 //! `email <file.eml>` opens a saved message straight away, without an account (Files opens `.eml` files this way).
@@ -204,6 +207,52 @@ const BOOK_ROWS: usize = 5;
 /// Where that list is drawn: right under the "Catre" field.
 const BOOK_Y: usize = TOP + 10 + FIELD_H - 4;
 const BOOK_ROW_H: usize = LINE_H + 4;
+/// P6-TUF-112: the files' list under "Atasamente": its top, and how many names it shows at once.
+const FILES_Y: usize = TOP + 10 + 3 * FIELD_H - 4;
+const FILE_ROWS: usize = 8;
+
+/// P6-TUF-112: where the path being typed in "Atasamente" starts (paths are split by commas only, as `send` does).
+fn last_path(f: &[char]) -> usize {
+    let mut start = f.iter().rposition(|&c| c == ',').map_or(0, |i| i + 1);
+    while start < f.len() && f[start] == ' ' {
+        start += 1;
+    }
+    start
+}
+
+/// `dir` + `/` + `name`, without a double slash at the root.
+fn join(dir: &str, name: &str) -> String {
+    if dir == "/" { format!("/{}", name) } else { format!("{}/{}", dir, name) }
+}
+
+/// The folder a path is in ("/" for "/a", "" for a bare name).
+fn parent(path: &str) -> &str {
+    match path.rfind('/') {
+        Some(0) => "/",
+        Some(i) => &path[..i],
+        None => "",
+    }
+}
+
+/// The names in `dir`, folders first, then the files, each group by name; hidden names (".cos", ".unde") left out.
+fn dir_entries(dir: &str) -> Vec<(String, bool)> {
+    let mut buf = alloc::vec![0u8; 16 * 1024];
+    let n = cyber_user::list(dir, &mut buf);
+    if n < 0 {
+        return Vec::new();
+    }
+    let mut v: Vec<(String, bool)> = buf[..n as usize]
+        .split(|&b| b == b'\n')
+        .filter_map(|l| core::str::from_utf8(l).ok())
+        .filter(|l| !l.is_empty() && !l.starts_with('.'))
+        .map(|l| match l.strip_suffix('/') {
+            Some(d) => (d.to_string(), true),
+            None => (l.to_string(), false),
+        })
+        .collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+    v
+}
 
 /// Where the address being typed starts: after the last comma outside quotes and `<>` (as `mail::address_list` splits).
 fn last_item(f: &[char]) -> usize {
@@ -979,6 +1028,87 @@ impl App {
         self.say(format!("din agenda: {}", entry), false);
     }
 
+    /// P6-TUF-112: the folder whose files drop down under "Atasamente", and the start of the name typed in it. Nothing
+    /// typed: the folder of the last file taken, or the stick (the disk). A name without a folder is looked for there too.
+    fn file_place(&self) -> (String, String) {
+        let f = &self.draft.fields[2];
+        let start = last_path(f);
+        let typed: String = f[start..].iter().collect();
+        if typed.contains('/') {
+            let dir = parent(&typed);
+            let name = &typed[typed.rfind('/').map_or(0, |i| i + 1)..];
+            return (if dir.is_empty() { "/".to_string() } else { dir.to_string() }, name.to_string());
+        }
+        let before: String = f[..start].iter().collect();
+        let last = before.split(',').map(|p| p.trim()).filter(|p| p.starts_with('/')).last();
+        let dir = last.map(parent).filter(|d| !d.is_empty()).unwrap_or(root());
+        (dir.to_string(), typed)
+    }
+
+    /// P6-TUF-112: what the list under "Atasamente" shows: ".." (when not at the root and nothing is typed), then the
+    /// folders and files whose names start with what is typed (any case); the files already taken are left out.
+    fn files(&self) -> Vec<(String, bool)> {
+        let d = &self.draft;
+        if self.view != View::Write || d.focus != 2 || d.hidden {
+            return Vec::new();
+        }
+        let (dir, typed) = self.file_place();
+        let typed = typed.to_lowercase();
+        let field: String = d.fields[2].iter().collect();
+        let taken: Vec<&str> = field.split(',').map(|p| p.trim()).collect();
+        let mut v: Vec<(String, bool)> = Vec::new();
+        if dir != "/" && typed.is_empty() {
+            v.push(("..".to_string(), true));
+        }
+        v.extend(dir_entries(&dir).into_iter().filter(|(n, folder)| n.to_lowercase().starts_with(&typed) && (*folder || !taken.contains(&join(&dir, n).as_str()))));
+        v
+    }
+
+    /// P6-TUF-112: the row Enter / Tab would take: none until an arrow chose one or a name is being typed, and none when
+    /// the name typed is already a whole file's (Tab then goes on, as when a path is typed by hand).
+    fn file_chosen(&self, found: &[(String, bool)]) -> Option<usize> {
+        let d = &self.draft;
+        if found.is_empty() {
+            return None;
+        }
+        if !d.moved {
+            let typed = self.file_place().1;
+            if typed.is_empty() || found.iter().any(|(n, folder)| !folder && *n == typed) {
+                return None;
+            }
+        }
+        Some(d.pick.min(found.len() - 1))
+    }
+
+    /// P6-TUF-112: a file takes the place of what was typed, with ", " after it (the list starts again for the next
+    /// one); a folder is opened (its path and "/"), ".." goes one folder up.
+    fn take_file(&mut self, name: &str, folder: bool) {
+        let (dir, _) = self.file_place();
+        let path = match name {
+            ".." => {
+                let up = parent(&dir);
+                if up == "/" || up.is_empty() { "/".to_string() } else { format!("{}/", up) }
+            }
+            _ if folder => format!("{}/", join(&dir, name)),
+            _ => join(&dir, name),
+        };
+        let f = &mut self.draft.fields[2];
+        f.truncate(last_path(f));
+        if f.last().is_some_and(|&c| c != ' ') {
+            f.push(' ');
+        }
+        f.extend(path.chars());
+        if folder {
+            let shown = path.trim_end_matches('/');
+            self.say(format!("dosarul {}", if shown.is_empty() { "/" } else { shown }), false);
+        } else {
+            f.extend(", ".chars());
+            let n = f.iter().collect::<String>().split(',').filter(|p| !p.trim().is_empty()).count();
+            self.say(format!("atasat: {} ({} {})", name, n, if n == 1 { "fisier" } else { "fisiere" }), false);
+        }
+        (self.draft.pick, self.draft.moved) = (0, false);
+    }
+
     fn send(&mut self) {
         if let Err(e) = &self.conf {
             let e = e.clone();
@@ -1225,6 +1355,28 @@ impl App {
                 }
             }
             View::Write => {
+                let files = self.files();
+                if !files.is_empty() {
+                    let chosen = self.file_chosen(&files);
+                    let d = &mut self.draft;
+                    match (k, chosen) {
+                        ('\u{1b}', _) => d.hidden = true,
+                        (KEY_DOWN, None) => (d.pick, d.moved) = (0, true),
+                        (KEY_DOWN, Some(p)) => (d.pick, d.moved) = ((p + 1).min(files.len() - 1), true),
+                        // Up from the first row lets the list go (Enter / Tab then leave the field, as before).
+                        (KEY_UP, Some(0)) => (d.pick, d.moved) = (0, false),
+                        (KEY_UP, Some(p)) => (d.pick, d.moved) = (p - 1, true),
+                        ('\t' | '\n', Some(p)) => {
+                            let (name, folder) = files[p].clone();
+                            self.take_file(&name, folder);
+                        }
+                        _ => {
+                            self.draft.esc_once = false;
+                            self.edit(k);
+                        }
+                    }
+                    return true;
+                }
                 let found = self.suggestions();
                 if !found.is_empty() {
                     let chosen = self.chosen(found.len());
@@ -1257,13 +1409,20 @@ impl App {
         let d = &mut self.draft;
         if k == '\t' {
             d.focus = (d.focus + 1) % 4;
+            (d.pick, d.hidden, d.moved) = (0, false, false);
             return;
         }
         if d.focus < 3 {
             let f = &mut d.fields[d.focus];
             match k {
-                '\n' | KEY_DOWN => d.focus += 1,
-                KEY_UP if d.focus > 0 => d.focus -= 1,
+                '\n' | KEY_DOWN => {
+                    d.focus += 1;
+                    (d.pick, d.hidden, d.moved) = (0, false, false);
+                }
+                KEY_UP if d.focus > 0 => {
+                    d.focus -= 1;
+                    (d.pick, d.hidden, d.moved) = (0, false, false);
+                }
                 '\u{8}' => {
                     f.pop();
                     (d.pick, d.hidden, d.moved) = (0, false, false);
@@ -1349,6 +1508,20 @@ impl App {
         (n > 0 && inside).then(|| (y.saturating_sub(BOOK_Y + 2) / BOOK_ROW_H).min(n - 1))
     }
 
+    /// P6-TUF-112: the row of the files' list at this point (row 0 is the folder's name).
+    fn file_row(&self, x: usize, y: usize) -> Option<usize> {
+        let found = self.files();
+        let rows = found.len().min(FILE_ROWS);
+        let inside = (LABEL_W..W - 12).contains(&x) && (FILES_Y + 2 + BOOK_ROW_H..FILES_Y + 2 + (rows + 1) * BOOK_ROW_H).contains(&y);
+        (rows > 0 && inside).then(|| self.files_top(&found) + (y - FILES_Y - 2 - BOOK_ROW_H) / BOOK_ROW_H)
+    }
+
+    /// The first of the files' rows shown: the chosen one stays in sight.
+    fn files_top(&self, found: &[(String, bool)]) -> usize {
+        let p = self.file_chosen(found).unwrap_or(0);
+        p.saturating_sub(FILE_ROWS - 1).min(found.len().saturating_sub(FILE_ROWS))
+    }
+
     fn click(&mut self, x: usize, y: usize) -> bool {
         if y < TOP {
             if let Some(&(_, _, _, k)) = self.button_xs().iter().find(|(bx, w, _, _)| (*bx..bx + w).contains(&x)) {
@@ -1378,6 +1551,11 @@ impl App {
                     self.open_selected();
                 }
             }
+            View::Write if self.file_row(x, y).is_some() => {
+                if let Some((name, folder)) = self.file_row(x, y).and_then(|i| self.files().get(i).cloned()) {
+                    self.take_file(&name, folder);
+                }
+            }
             // P6-531: the address book's list lies over the fields and the text; a click there is for it.
             View::Write if self.book_row(x, y).is_some() => {
                 if let Some(e) = self.book_row(x, y).and_then(|i| self.suggestions().get(i).cloned()) {
@@ -1386,8 +1564,9 @@ impl App {
             }
             View::Write if y < ED_Y => {
                 let f = (y - TOP - 10) / FIELD_H;
-                if f < 3 {
-                    self.draft.focus = f;
+                if f < 3 && f != self.draft.focus {
+                    let d = &mut self.draft;
+                    (d.focus, d.pick, d.hidden, d.moved) = (f, 0, false, false);
                 }
             }
             View::Write if y < BAR_Y => {
@@ -1444,6 +1623,7 @@ impl App {
             View::Read => self.draw_message(),
             View::Write => self.draw_write(),
         }
+        let files_shown = !self.files().is_empty();
         let c = &mut self.c;
         c.fill(0, BAR_Y, W, H - BAR_Y, BAR);
         let help = match self.view {
@@ -1456,6 +1636,7 @@ impl App {
             View::Folders => "Sus/Jos  Enter deschide dosarul  Esc inapoi",
             View::Drafts => "Sus/Jos  Enter scrie ciorna mai departe  Esc inapoi",
             View::Read => "Sus/Jos  Ctrl+R raspunde  Ctrl+A tuturor  Ctrl+G redirectioneaza  Ctrl+S atasamente  Ctrl+E .eml  Del cos  Ctrl+M muta  Ctrl+U citita  Ctrl+I stea  Esc",
+            View::Write if files_shown => "Jos/Sus alege  Enter ia fisierul sau deschide dosarul  .. dosarul de sus  Esc ascunde lista  Tab camp  Ctrl+T trimite",
             View::Write => "Tab camp  Ctrl+T trimite  Esc renunta (ciorna ramane)  La Catre: Jos / Tab din agenda",
         };
         c.text(8, BAR_Y + 3, help, SOFT, 1);
@@ -1618,6 +1799,9 @@ impl App {
     fn draw_write(&mut self) {
         let found = self.suggestions();
         let chosen = self.chosen(found.len());
+        let files = self.files();
+        let (fchosen, ftop) = (self.file_chosen(&files), self.files_top(&files));
+        let dir = self.file_place().0;
         let d = &mut self.draft;
         if d.row < d.top {
             d.top = d.row;
@@ -1664,6 +1848,32 @@ impl App {
             c.text(14, y + 2, &shown, colour, 2);
             if i == d.row && d.focus == 3 {
                 c.fill(14 + (d.col - start) * CHAR_W, y, 2, LINE_H - 2, CURSOR);
+            }
+        }
+        // P6-TUF-112: the files under "Atasamente": the folder's name, then its folders and files.
+        if !files.is_empty() {
+            let (x, y, w, rh) = (LABEL_W, FILES_Y, W - LABEL_W - 12, BOOK_ROW_H);
+            let rows = files.len().min(FILE_ROWS);
+            c.fill(x, y, w, (rows + 1) * rh + 4, FOCUS);
+            c.fill(x + 2, y + 2, w - 4, (rows + 1) * rh, FIELD_BG);
+            let more = if files.len() > FILE_ROWS { format!("  ({} nume, Jos pentru restul)", files.len()) } else { String::new() };
+            c.fill(x + 2, y + 2, w - 4, rh, BAR);
+            c.text(x + 8, y + 8, &cut(&format!("in {}{}", dir, more), (w - 16) / 6), SOFT, 1);
+            for (i, (name, folder)) in files.iter().enumerate().skip(ftop).take(FILE_ROWS) {
+                let ry = y + 2 + (i - ftop + 1) * rh;
+                if fchosen == Some(i) {
+                    c.fill(x + 2, ry, w - 4, rh, SEL);
+                }
+                let size = if *folder { String::new() } else { let n = cyber_user::stat(&join(&dir, name)); if n >= 0 { size_text(n as u64) } else { String::new() } };
+                let room = (w - 24) / CHAR_W - size.len() - 1;
+                if name == ".." {
+                    c.text(x + 8, ry + 4, ".. (dosarul de sus)", SOFT, 2);
+                } else if *folder {
+                    c.text(x + 8, ry + 4, &cut(&format!("{}/", name), room), BUTTON, 2);
+                } else {
+                    c.text(x + 8, ry + 4, &cut(name, room), TEXT, 2);
+                    c.text(x + w - 12 - size.len() * CHAR_W, ry + 4, &size, SOFT, 2);
+                }
             }
         }
         // P6-TUF-106: the address book's people under "Catre", over the fields below it.

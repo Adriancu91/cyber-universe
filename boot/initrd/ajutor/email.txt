@@ -56,6 +56,9 @@ Filtrul: in fereastra, Ctrl+T arata doar necititele, inca o data doar cele cu st
 inapoi la toata lista. Serverul cauta in tot dosarul, nu doar in cele mai noi 50. Merge si impreuna cu Ctrl+F.
 Mai multe deodata: in lista, Spatiu alege scrisoarea (si trece la urmatoarea), Ctrl+A le alege pe toate. Apoi
 Del, Ctrl+M, Ctrl+U sau Ctrl+I lucreaza pe toate cele alese. Esc renunta la alegere.
+Atasamentele se aleg dintr-o lista: in campul Atasamente apar fisierele de pe stick (apoi din dosarul ultimului
+fisier luat). Jos / Sus alege, Enter ia fisierul sau deschide dosarul, ".." urca un dosar, literele scrise
+strang lista, Esc o ascunde. Calea se poate scrie si de mana, ca inainte.
 Semnatura: "semnatura = Numele Meu\nTelefonul meu" in cont (\n = rand nou), sau "semnatura = /usb/semnatura.txt"
 (un fisier text, cel mult 12 randuri). Scrisorile noi, raspunsurile si redirectionarile incep cu ea sub "-- ";
 o poti sterge inainte sa trimiti. "email trimite" o pune la sfarsit, afara de textele care au deja una.
