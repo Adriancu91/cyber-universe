@@ -542,7 +542,7 @@ impl App {
             }
         }
         if !m.attachments.is_empty() {
-            lines.push((format!("Atasamente: {} (Ctrl+S le salveaza)", m.attachments.len()), SOFT));
+            lines.push((format!("Atasamente: {} (1-9 deschide unul, Ctrl+S le salveaza)", m.attachments.len()), SOFT));
             for (i, a) in m.attachments.iter().enumerate() {
                 lines.push((cut(&format!("  [{}] {} ({}, {})", i + 1, a.name, a.ctype, size_text(a.data.len() as u64)), COLS), SOFT));
             }
@@ -826,6 +826,57 @@ impl App {
             self.say(format!("{} atasamente salvate in {}", saved, dir), false);
         } else {
             self.say(format!("{} salvate in {}; {}", saved, dir, problems.join("; ")), true);
+        }
+    }
+
+    /// P6-TUF-113: attachment `i` of the open message, opened in the program for its kind (as Files does): first kept in
+    /// <stick or disk>/email/deschise (the same bytes there already are used again, other bytes get "-2", "-3" ...).
+    fn open_attachment(&mut self, i: usize) {
+        let Some(m) = &self.msg else { return };
+        let Some(a) = m.attachments.get(i) else {
+            let n = m.attachments.len();
+            let said = if n == 0 { "scrisoarea nu are atasamente".to_string() } else { format!("scrisoarea are {} atasamente (1-{})", n, n) };
+            return self.say(said, false);
+        };
+        let (name, data) = (mail::clean_name(&a.name), a.data.clone());
+        let dir = format!("{}/email/deschise", root());
+        if let Err(e) = ensure_dir(&format!("{}/email", root())).and_then(|_| ensure_dir(&dir)) {
+            return self.say(e, true);
+        }
+        let (stem, ext) = match name.rsplit_once('.') {
+            Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{}", e)),
+            _ => (name.clone(), String::new()),
+        };
+        let mut path = String::new();
+        for n in 1..100 {
+            let p = if n == 1 { format!("{}/{}", dir, name) } else { format!("{}/{}-{}{}", dir, stem, n, ext) };
+            if cyber_user::stat(&p) == cyber_user::E_NOT_FOUND {
+                if let Err(e) = write_new(&p, &data) {
+                    return self.say(e, true);
+                }
+                let _ = cyber_user::sync(&dir);
+                path = p;
+                break;
+            }
+            if read_file(&p, data.len() + 1).is_ok_and(|d| d == data) {
+                path = p;
+                break;
+            }
+        }
+        if path.is_empty() {
+            return self.say(format!("{}: prea multe copii in {}", name, dir), true);
+        }
+        let app = cyber_user::opener::app_for(&path);
+        // The editor is for text only; anything else is kept and said so.
+        let head = &data[..data.len().min(1024)];
+        if app == "/bin/editor" && (head.contains(&0) || core::str::from_utf8(head).is_err_and(|e| e.error_len().is_some())) {
+            return self.say(format!("{}: niciun program pentru el inca; pastrat in {}", name, path), false);
+        }
+        let r = cyber_user::spawn_with(app, &path);
+        if r < 0 {
+            self.say(format!("{} nu porneste: {}", app.trim_start_matches("/bin/"), error_text(r)), true);
+        } else {
+            self.say(format!("deschis cu {}: {}", app.trim_start_matches("/bin/"), path), false);
         }
     }
 
@@ -1360,6 +1411,8 @@ impl App {
                     ' ' => self.scroll = (self.scroll + TEXT_ROWS - 1).min(last),
                     KEY_HOME => self.scroll = 0,
                     KEY_END => self.scroll = last,
+                    // P6-TUF-113: 1..9 open that attachment in its program.
+                    '1'..='9' => self.open_attachment(k as usize - '1' as usize),
                     _ => {}
                 }
             }
@@ -1645,7 +1698,7 @@ impl App {
             View::Folders if self.moving.is_some() => "Sus/Jos  Enter muta scrisoarea aici  Esc renunta",
             View::Folders => "Sus/Jos  Enter deschide dosarul  Esc inapoi",
             View::Drafts => "Sus/Jos  Enter scrie ciorna mai departe  Esc inapoi",
-            View::Read => "Sus/Jos  Ctrl+R raspunde  Ctrl+A tuturor  Ctrl+G redirectioneaza  Ctrl+S atasamente  Ctrl+E .eml  Del cos  Ctrl+M muta  Ctrl+U citita  Ctrl+I stea  Esc",
+            View::Read => "1-9 deschide  Ctrl+R raspunde  Ctrl+A tuturor  Ctrl+G redirectioneaza  Ctrl+S salveaza  Ctrl+E .eml  Del cos  Ctrl+M muta  Ctrl+U citita  Ctrl+I stea  Esc",
             View::Write if files_shown => "Jos/Sus alege  Enter ia fisierul sau deschide dosarul  .. dosarul de sus  Esc ascunde lista  Tab camp  Ctrl+T trimite",
             View::Write => "Tab camp  Ctrl+T trimite  Esc renunta (ciorna ramane)  La Catre: Jos / Tab din agenda",
         };

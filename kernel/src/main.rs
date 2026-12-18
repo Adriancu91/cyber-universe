@@ -524,6 +524,8 @@ fn run_tests() -> ! {
     test_email_chosen(); // P6-TUF-111
     #[cfg(feature = "test-email-fisiere")]
     test_email_files(); // P6-TUF-112
+    #[cfg(feature = "test-email-deschide")]
+    test_email_open(); // P6-TUF-113
     #[cfg(feature = "test-email-alese-refuz")]
     test_email_chosen_refused(); // P6-538
     #[cfg(feature = "test-foto")]
@@ -4620,7 +4622,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-deschide"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6632,6 +6634,100 @@ parola = /etc/email.parola\n",
         assert!(got == want, "test email-fisiere: {} are alti octeti ({} o)", name, got.len());
     }
     serial_println!("test: email-fisiere OK");
+}
+
+/// P6-TUF-113, scenario `email-deschide`: an attachment opened straight from the message, in its program. From the
+/// terminal a letter to oneself with nota.txt, tabel.csv and date.bin (message 4); /disk/email/deschise/tabel.csv is
+/// already there with other bytes. The window: message 4; 9 = no such attachment; 3 = date.bin, no program for it,
+/// kept (screenshot); 1 = the editor (stopped by the test), 1 again = the same copy, no second one; 2 = the tables on
+/// tabel-2.csv; message 3: 1 = the picture viewer on its PNG.
+#[cfg(feature = "test-email-deschide")]
+fn test_email_open() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test email: fisier");
+        fs::write(path, 0, data).expect("test email: scriere");
+    };
+    put(
+        "/etc/email.conf",
+        b"# test: the test mail server (an invented account)\nimap = test.cyber.local\nimap_port = 18453\n\
+smtp = test.cyber.local\nsmtp_port = 18454\nutilizator = proba@cyber.local\nnume = Proba Cyber\nadresa = 10.0.2.2\n\
+parola = /etc/email.parola\n",
+    );
+    put("/etc/email.parola", b"parola-de-proba\n");
+    for d in ["/disk/t", "/disk/email", "/disk/email/deschise"] {
+        if fs::kind(d).is_err() {
+            fs::create(d, fs::Kind::Dir).expect("test email-deschide: dosar");
+        }
+    }
+    put("/disk/t/corp.txt", b"Trei fisiere.\n");
+    put("/disk/t/nota.txt", b"o nota\n");
+    put("/disk/t/tabel.csv", b"nume,suma\nAna,12\nIon,7\n");
+    put("/disk/t/date.bin", &[0, 1, 2, 255, 0, 9]);
+    put("/disk/email/deschise/tabel.csv", b"alt continut\n");
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/email", args).expect("test: /bin/email");
+        let code = proc::wait(app);
+        serial_println!("test: email {} -> {}", args[1..].join(" "), code);
+        code
+    };
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    assert!(run(&["email", "trimite", "proba@cyber.local", "Trei", "/disk/t/corp.txt", "/disk/t/nota.txt", "/disk/t/tabel.csv", "/disk/t/date.bin"]) == 0, "test email-deschide: trimite");
+    let app = proc::spawn_path("/bin/email", &["email"]).expect("test: /bin/email");
+    let on_top = |owner: u64, what: &str| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ui::top_window().is_some_and(|(o, _)| o == owner) {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test email-deschide: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    // The program the key started: its window on top, then stopped, so that the keys go to the mail window again.
+    let opened = |what: &str| {
+        let deadline = arch::x86_64::apic::ticks() + 15 * arch::x86_64::apic::HZ;
+        let other = loop {
+            if let Some((o, _)) = ui::top_window().filter(|(o, _)| *o != app) {
+                break o;
+            }
+            assert!(arch::x86_64::apic::ticks() < deadline, "test email-deschide: {} nu s-a deschis", what);
+            sched::sleep_ms(50);
+        };
+        sched::sleep_ms(1000);
+        assert!(proc::kill(other), "test email-deschide: {}", what);
+        on_top(app, "fereastra e-mailului nu revine");
+        serial_println!("test: email-deschide: {} deschis", what);
+    };
+    on_top(app, "fereastra nu apare");
+    sched::sleep_ms(3000); // the list from the server: 4, 3, 2, 1
+    key(Key::Enter, 3000); // message 4
+    key(Key::Char('9'), 300);
+    key(Key::Char('3'), 1000);
+    serial_println!("EMAIL-DESCHIDE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    assert!(fs::read_all("/disk/email/deschise/date.bin").is_ok_and(|d| d == [0, 1, 2, 255, 0, 9]), "test email-deschide: date.bin");
+    key(Key::Char('1'), 100);
+    opened("nota.txt");
+    key(Key::Char('1'), 100);
+    opened("nota.txt");
+    assert!(fs::kind("/disk/email/deschise/nota-2.txt").is_err(), "test email-deschide: a doua copie a notei");
+    key(Key::Char('2'), 100);
+    opened("tabel.csv");
+    assert!(fs::read_all("/disk/email/deschise/tabel.csv").is_ok_and(|d| d == b"alt continut\n"), "test email-deschide: scris peste tabel.csv");
+    assert!(fs::read_all("/disk/email/deschise/tabel-2.csv").is_ok_and(|d| d == b"nume,suma\nAna,12\nIon,7\n"), "test email-deschide: tabel-2.csv");
+    key(Key::Escape, 300);
+    key(Key::Down, 100);
+    key(Key::Enter, 3000); // message 3, with the picture
+    key(Key::Char('1'), 100);
+    opened("poza");
+    key(Key::Escape, 300);
+    key(Key::Escape, 3000);
+    assert!(proc::wait(app) == 0, "test email-deschide: fereastra nu iese cu 0");
+    serial_println!("test: email-deschide OK");
 }
 
 /// P6-TUF-110, scenario `email-filtru`: the list filter. At the start (the test server) INBOX has 3 messages, 2 and 3

@@ -112,6 +112,10 @@
   fișierele cu mărimea; Jos / Sus alege, Enter / Tab ia fișierul (cu „, ” după el) sau deschide dosarul, literele scrise
   strâng lista, Esc o ascunde, un clic ia rândul. Un nume scris întreg nu e luat din listă (Tab merge mai departe, ca
   înainte). Fișierele luate deja nu mai apar. Test: scenariul `email-fisiere`.
+- P6-TUF-113 (rândul 10, 5.6): atașamentul deschis direct din scrisoare. Tastele 1–9 deschid atașamentul cu acel număr în
+  programul lui, ales după extensie ca în Fișiere (`opener::app_for`): poze, PDF, tabele, text în editor. Copia rămâne în
+  `<stick sau disc>/email/deschise`; aceiași octeți deja acolo sunt folosiți din nou, alți octeți primesc „-2”, „-3”.
+  Un fișier binar fără program e doar păstrat, și se spune unde. Test: scenariul `email-deschide`.
   scrisoare dispărută între timp (mutată de pe telefon) e numărată în mesaj. Test: scenariile `email-alese` și `email-alese-refuz` (serverul refuză: ce s-a făcut se spune, restul rămâne ales).
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu
   atașamente; `.eml` se deschide din Fișiere. Test: scenariul `email-fereastra` (+ `tools/after-email-fereastra.sh`).
