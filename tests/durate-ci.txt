@@ -212,7 +212,7 @@ kronos-gpu-mm-tc-100k 627
 kronos-gpu-mm-tc-64k 177
 kronos-gpu-mm-tc-diag 356
 kronos-gpu-mm-tc-f16 521
-kronos-gpu-mm-tc-f16-dxdw 1250
+kronos-gpu-mm-tc-f16-dxdw 1650
 kronos-gpu-mm-tc-pf 162
 kronos-gpu-mm-tc-v4 270
 kronos-gpu-mm-tc-v5 192
