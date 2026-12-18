@@ -1330,7 +1330,13 @@ impl App {
         };
         // As many letters as fit before the first button.
         let room = buttons.iter().map(|b| b.0).min().unwrap_or(W).saturating_sub(24) / CHAR_W;
-        c.text(12, 10, &cut(&title, room.max(8)), HEAD_TEXT, 2);
+        // P6-536: the open message shows its star too, before the subject.
+        let starred = self.view == View::Read && self.list.iter().any(|s| s.number == self.number && s.flagged);
+        if starred {
+            star(c, 18, TOP / 2);
+        }
+        let (x, room) = if starred { (32, room.saturating_sub(2)) } else { (12, room) };
+        c.text(x, 10, &cut(&title, room.max(8)), HEAD_TEXT, 2);
         for &(bx, w, label, _) in &buttons {
             c.fill(bx, 7, w, TOP - 14, BUTTON);
             c.text(bx + 8, 10, label, HEAD_TEXT, 2);
@@ -1475,7 +1481,7 @@ impl App {
                 star(c, W - 22, y + 30);
             }
             let from = cut(if s.from.is_empty() { "(fara expeditor)" } else { &s.from }, (W - 36 - rw) / CHAR_W);
-            let subject = cut(if s.subject.is_empty() { "(fara subiect)" } else { &s.subject }, COLS);
+            let subject = cut(if s.subject.is_empty() { "(fara subiect)" } else { &s.subject }, if s.flagged { COLS - 2 } else { COLS }); // P6-536: not under the star
             if s.seen {
                 c.text(12, y + 4, &from, TEXT, 2);
                 c.text(12, y + 26, &subject, SOFT, 2);
@@ -1647,7 +1653,10 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
     loop {
         let event = waiting.take().or_else(|| app.win.wait_event());
         let trashing = matches!(event, Some(Event::Key(KEY_DELETE))) && matches!(app.view, View::List | View::Read) && app.typing.is_none();
-        let marking = matches!(event, Some(Event::Ctrl('u' | 'i')));
+        let marking = match event {
+            Some(Event::Ctrl(k @ ('u' | 'i'))) => Some(k),
+            _ => None,
+        };
         let switching = matches!(event, Some(Event::Ctrl('k' | 't')));
         let go_on = match event {
             None => break,
@@ -1663,10 +1672,10 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
         // Delete held down repeats, and the repeats wait while the server answers: one press moves one message, so they
         // are dropped until the key has been up for 300 ms (P6-520). Ctrl+U the same: held, it would end either way (P6-524);
         // Ctrl+K too: held, it would stop at any account (P6-528); Ctrl+T at any filter (P6-TUF-110).
-        while (trashing || marking || switching) && waiting.is_none() {
+        while (trashing || marking.is_some() || switching) && waiting.is_none() {
             match app.win.wait_event_for(300) {
                 Ok(Some(Event::Key(KEY_DELETE))) if trashing => {}
-                Ok(Some(Event::Ctrl('u' | 'i'))) if marking => {}
+                Ok(Some(Event::Ctrl(k))) if marking == Some(k) => {} // the same key only: Ctrl+U then Ctrl+I = both (P6-536)
                 Ok(Some(Event::Ctrl('k' | 't'))) if switching => {}
                 Ok(Some(e)) => waiting = Some(e),
                 Ok(None) | Err(()) => break,

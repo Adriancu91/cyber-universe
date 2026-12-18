@@ -1076,6 +1076,8 @@ pub struct Imap<C: Conn> {
     /// 0 when the server did not say.
     pub uid_next: u32,
     pub uid_validity: u32,
+    /// False when the selected mailbox says it keeps no star: PERMANENTFLAGS without `\Flagged` (RFC 3501 7.1; P6-536).
+    pub keeps_stars: bool,
 }
 
 /// A folder of the account.
@@ -1211,7 +1213,7 @@ impl<C: Conn> Imap<C> {
         if !g.starts_with("* OK") && !g.starts_with("* PREAUTH") {
             return Err(format!("nu pare un server IMAP: {}", g.chars().take(80).collect::<String>()));
         }
-        Ok(Imap { r, tag: 0, exists: 0, uid_next: 0, uid_validity: 0 })
+        Ok(Imap { r, tag: 0, exists: 0, uid_next: 0, uid_validity: 0, keeps_stars: true })
     }
 
     /// Sends a command made of pieces: plain text, or strings that go as literals (waiting for "+").
@@ -1331,7 +1333,11 @@ impl<C: Conn> Imap<C> {
     }
 
     /// P6-TUF-109: puts or takes away the star (UID STORE +/-FLAGS.SILENT (\Flagged), RFC 3501 2.3.2); only after SELECT.
+    /// Such a server would answer OK and forget the star when the connection ends, so it is refused here (P6-536).
     pub fn store_flagged(&mut self, uid: u32, on: bool) -> Result<(), String> {
+        if !self.keeps_stars {
+            return Err("dosarul acesta nu pastreaza stele (asa spune serverul)".to_string());
+        }
         let q = format!("UID STORE {} {}FLAGS.SILENT (\\Flagged)", uid, if on { '+' } else { '-' });
         self.command(&[Ok(&q)]).map(|_| ()).map_err(|e| format!("steaua: {}", e.trim()))
     }
@@ -1340,6 +1346,7 @@ impl<C: Conn> Imap<C> {
         let q = imap_quoted(&utf7_encode(folder)).ok_or("numele dosarului nu se poate scrie")?;
         let (_, lines) = self.command(&[Ok(verb), Ok(&q)]).map_err(|e| format!("dosarul {}: {}", folder, e.trim()))?;
         (self.uid_next, self.uid_validity) = (0, 0);
+        self.keeps_stars = true; // a server that does not say keeps them all (RFC 3501 7.1)
         for l in &lines {
             let mut w = l.text.split(' ');
             if let (Some("*"), Some(n), Some(k)) = (w.next(), w.next(), w.next()) {
@@ -1349,6 +1356,10 @@ impl<C: Conn> Imap<C> {
             }
             // `* OK [UIDNEXT 4392] ...`, `* OK [UIDVALIDITY 3857529045] ...`
             let up = l.text.to_ascii_uppercase();
+            if let Some(p) = up.find("[PERMANENTFLAGS (") {
+                let kept = up[p + 17..].split(')').next().unwrap_or("");
+                self.keeps_stars = kept.split_ascii_whitespace().any(|f| f == "\\FLAGGED");
+            }
             for (key, slot) in [("[UIDNEXT ", &mut self.uid_next), ("[UIDVALIDITY ", &mut self.uid_validity)] {
                 if let Some(p) = up.find(key) {
                     *slot = up[p + key.len()..].split(|c: char| !c.is_ascii_digit()).next().and_then(|d| d.parse().ok()).unwrap_or(0);

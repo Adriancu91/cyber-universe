@@ -296,6 +296,8 @@ def imap(c):
                 sel, writable = name, cmd == "SELECT"
                 n = len(box)
                 c.send(f"* {n} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen \\Flagged)\r\n* OK [UIDVALIDITY 7] ok\r\n* OK [UIDNEXT {folder_uids(name)[1]}] ok\r\n")
+                # P6-536: `Proiect 01` keeps no star (a real server may say so); the others keep both flags.
+                c.send(f"* OK [PERMANENTFLAGS (\\Seen{'' if name == 'Proiect 01' else ' \\Flagged'})] ok\r\n")
                 c.send(f"{t} OK [{'READ-ONLY' if cmd == 'EXAMINE' else 'READ-WRITE'}] {cmd} gata\r\n")
                 log(f"IMAP {cmd} {name} ({n} scrisori)")
             else:

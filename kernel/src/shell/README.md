@@ -143,6 +143,9 @@
 
 - **`copii`** — copiile de rezervă (P6-TUF-41), vezi `copii.rs`.
 
+- **`antrenare model-pe-stick [<pas>...]` (P6-537, C-201, `antrenare_pe_stick.rs`):** modelele `model_513_pas_<N>.kgr` de pe discul
+  propriu pe stick, în `/usb/kgr-din-os/`, recitite și comparate (SHA-256); nu scrie peste alt fișier. Merge și în listă. Depinde de `fs`
+  și de ceasul listei (`auto.rs`). Test: scenariul `antrenare-model-pe-stick`.
 - **`antrenare model-513 [<punct.ck>] [--referinta]` (P6-432 a, C-197, `antrenare_model513.rs`):** modelul ultimului punct
   de control #513 (`/disk/antrenare/punct-513/punct.ck`, altfel cel din SIMULARE) scris lângă el ca KGR1 F32
   (`model_513_pas_<N>.kgr`, prin `.part` + redenumire, recitit), cu tokenizerul #513 luat din `kronos_513_q8_0.kgr`

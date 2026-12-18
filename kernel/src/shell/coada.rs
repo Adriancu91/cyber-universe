@@ -503,6 +503,7 @@ pub fn self_test() {
     for (line, want) in [
         ("antrenare copiaza-pachet", Ok(RowKind::List)),
         ("antrenare model-513", Ok(RowKind::List)),
+        ("antrenare model-pe-stick 32990 66480", Ok(RowKind::List)),
         ("run kronos --model /disk/antrenare/punct-513/model_513_pas_400000.kgr --note-kronos /usb/antrenare", Ok(RowKind::List)),
         ("cpu proba-rezervare 500", Ok(RowKind::List)),
     ] {
