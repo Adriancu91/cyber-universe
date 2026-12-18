@@ -1432,8 +1432,12 @@ fn begin(mut s: State) -> String {
         return format!("CICLU OPRIT inainte de actualizare: starea nu se poate scrie ({}); nimic schimbat\n", e);
     }
     auto::say(&format!("ciclu-test {}: {}: actualizez la {}\n", id, auto::now_text(), tag));
-    let (code, printed) = run_program("/bin/actualizeaza", &["actualizeaza", "--versiune", tag]);
-    let mut text = format!("== ciclu-test {} ==\n-- actualizeaza --versiune {} (codul {})\n{}", tag, tag, code, printed);
+    // P6-550: an older return must not be read as this one's; the `actualizare` row takes only a signed release.
+    crate::revenire::forget_return(STICK);
+    let only_signed = s.row.as_deref() == Some(super::coada::UPDATE_ROW);
+    let args: &[&str] = if only_signed { &["actualizeaza", "--semnat", "--versiune", tag] } else { &["actualizeaza", "--versiune", tag] };
+    let (code, printed) = run_program("/bin/actualizeaza", args);
+    let mut text = format!("== ciclu-test {} ==\n-- {} (codul {})\n{}", tag, args.join(" "), code, printed);
     if code != 0 {
         clear_state();
         text.push_str("\nCICLU OPRIT la actualizare: versiunea de pe stick a ramas cea veche; nicio scriere in placa\n");
@@ -1445,7 +1449,8 @@ fn begin(mut s: State) -> String {
         text.push_str(&format!("\nCICLU OPRIT: starea nu se poate scrie ({}); testul nu porneste\n", e));
         return text;
     }
-    if on_trial() {
+    // P6-550: the row asks for the version to RUN, also when it is already on the stick but another one was started.
+    if on_trial() || (only_signed && crate::versiune::restart_needed().is_some()) {
         text.push_str(&format!("\nversiunea {} e pe stick; repornesc in ea; testul si raportul vin dupa repornire, in acelasi fisier\n", tag));
         if s.row.is_none() {
             let o = hubcmd::Order { id: String::from(id), command: command_of(&s) };
@@ -1490,8 +1495,20 @@ fn command_of(s: &State) -> String {
     }
 }
 
+/// P6-550 (C-203 point 3): the end of an `actualizare` row: nothing is run, the card is not touched.
+fn update_end(s: &State) -> String {
+    clear_state();
+    match crate::revenire::updated(STICK, &s.tag) {
+        Ok(what) => format!("CICLU GATA ({}): {}\n", s.tag, what),
+        Err(why) => format!("CICLU ESUAT: actualizarea: {}; nicio scriere in placa\n", why),
+    }
+}
+
 /// Step 3: the card back to its start state, then the chain without `DA` (both keys were checked when the command came).
 fn test(s: &mut State) -> String {
+    if s.row.as_deref() == Some(super::coada::UPDATE_ROW) {
+        return update_end(s);
+    }
     s.phase = Phase::TestStarted;
     if let Err(e) = write_state(s) {
         clear_state();
@@ -5006,7 +5023,8 @@ fn report(s: &State, body: &str, ms: Option<u64>) {
 pub fn resume() {
     let Some(mut s) = read_state() else { return };
     // P6-351 step 4: a queue cycle past its time (the machine was off, or restarted again and again) is not tested late.
-    if s.row.is_some() && s.phase != Phase::Update {
+    // P6-550: an `actualizare` row runs no test, so being late is no reason to go back to the old version.
+    if s.row.as_deref().is_some_and(|r| r != super::coada::UPDATE_ROW) && s.phase != Phase::Update {
         let max = max_min();
         if let Some(min) = too_long(s.started, rtc_secs(), max) {
             clear_state();
@@ -5022,8 +5040,7 @@ pub fn resume() {
             return;
         }
     }
-    let returned = fs::read_all(&format!("{}/boot/revenit.txt", STICK))
-        .is_ok_and(|t| String::from_utf8_lossy(&t).contains(s.tag.as_str()));
+    let returned = crate::revenire::returned_from(STICK, &s.tag);
     match decide(Some(s.phase), on_trial(), returned) {
         AtBoot::Nothing => {}
         AtBoot::UpdateCut => {

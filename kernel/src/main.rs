@@ -9613,18 +9613,25 @@ fn test_update() {
     assert!(run(Some(b"tok-nesemnat"), "fara semnatura") == 1, "test: o versiune nesemnata trebuia refuzata");
     assert!(run(Some(b"tok-strain"), "semnatura straina") == 1, "test: o semnatura straina trebuia refuzata");
     assert!(fs::read_all("/disk/boot/kernel").ok() == Some(old_kernel.clone()), "test: o versiune refuzata a atins nucleul");
+    let _ = fs::create("/disk/VERSIUNE", fs::Kind::File); // a real stick always has it (the copy in boot/vechi/ needs all three)
+    fs::write("/disk/VERSIUNE", 0, b"commit test-dinainte\n").expect("test: VERSIUNE");
     assert!(run(Some(b"tok-bun\n"), "actualizare") == 0, "test: actualizarea a esuat");
     assert!(fs::read_all("/disk/ACTUALIZARE.toml").is_ok_and(|m| m.starts_with(b"versiune = 42\n")), "test: ACTUALIZARE.toml lipseste");
     // P6-50: the running version kept in boot/vechi/, the next boot marked as a trial.
     assert!(fs::read_all("/disk/boot/vechi/kernel").ok() == Some(old_kernel.clone()), "test: boot/vechi/kernel nu e nucleul vechi");
     assert!(fs::read_all("/disk/boot/incercare.txt").is_ok_and(|m| m.starts_with(b"de-incercat\nos-42")), "test: marcajul de incercare lipseste");
     info!("test: actualizare: versiunea veche pastrata in boot/vechi/, marcaj de-incercat os-42");
+    let kept_is_old = || fs::read_all("/disk/boot/vechi/kernel").ok() == Some(old_kernel.clone());
     assert!(run(Some(b"tok-bun"), "a doua oara") == 0, "test: a doua rulare a esuat");
     // P6-75 (C-105): an exact release: one that does not exist changes nothing; os-42 is already there.
     assert!(run_with(Some(b"tok-bun"), &["--versiune", "os-41"], "versiune inexistenta") == 1, "test: os-41 trebuia sa pice");
     assert!(run_with(Some(b"tok-bun"), &["--versiune", "42"], "versiune scrisa gresit") == 1, "test: `42` trebuia refuzat");
     assert!(run_with(Some(b"tok-bun"), &["--versiune", "os-42"], "versiunea os-42") == 0, "test: --versiune os-42 a esuat");
     assert!(fs::read_all("/disk/boot/kernel").is_ok_and(|k| k.len() == 1_300_007), "test: --versiune a stricat nucleul");
+    // P6-550: an unsigned version already on the stick is no error when asked for by name (nothing is taken); else refused.
+    assert!(run_with(Some(b"tok-nesemnat"), &["--versiune", "os-42"], "nesemnata, deja pe stick") == 0, "test: versiunea nesemnata de pe stick");
+    assert!(run_with(Some(b"tok-nesemnat"), &["--semnat", "--versiune", "os-42"], "nesemnata, ceruta semnata") == 1, "test: --semnat cu o versiune nesemnata");
+    assert!(run_with(Some(b"tok-nesemnat"), &["--versiune", "os-42", "--forteaza"], "nesemnata, fortata") == 1, "test: --forteaza a luat o versiune nesemnata");
     assert!(fs::read_all("/disk/boot/kernel").is_ok_and(|k| k != old_kernel && k.len() == 1_300_007), "test: nucleul nu e cel nou");
     // P6-TUF-25: no silent downgrade (os-40 after os-42), only when asked by name; no jump over `minim`.
     assert!(run(Some(b"tok-vechi"), "versiune mai veche") == 1, "test: coborarea la os-40 trebuia refuzata");
@@ -9632,6 +9639,9 @@ fn test_update() {
     assert!(run_with(Some(b"tok-vechi"), &["--versiune", "os-40"], "intoarcere ceruta") == 0, "test: --versiune os-40 a esuat");
     assert!(fs::read_all("/disk/ACTUALIZARE.toml").is_ok_and(|m| m.starts_with(b"versiune = 40\n")), "test: os-40 nu e pe stick");
     assert!(run(Some(b"tok-bun"), "inapoi la os-42") == 0, "test: inapoi la os-42 a esuat");
+    // P6-550: none of these versions ever started: boot/vechi/ still holds the one that runs.
+    assert!(kept_is_old(), "test: boot/vechi/ a pierdut versiunea buna");
+    info!("test: actualizare: versiuni nepornite inlocuite, in boot/vechi/ a ramas cea buna");
     // P6-TUF-25 step 2: the background check (`actualizeaza --automat`): never while busy, nothing without the key,
     // a big release only announced, a security fix installed by itself unless the policy says `intreaba`.
     let put = |p: &str, data: &[u8]| {
@@ -9641,6 +9651,13 @@ fn test_update() {
     };
     let version_is = |v: &[u8]| fs::read_all("/disk/VERSIUNE").is_ok_and(|x| x.starts_with(v));
     assert!(revenire::check_once("/disk").is_none(), "test: cu versiunea os-42 in incercare nu trebuia sa verifice");
+    // P6-550: not during a trial; not a version that failed here, unless asked for by name; `--semnat` needs the key.
+    put("/disk/boot/incercare.txt", b"in-incercare\nos-42\n");
+    assert!(run(Some(b"tok-securitate"), "in timpul incercarii") == 1 && version_is(b"commit test-actualizare-42"), "test: actualizare in timpul incercarii");
+    put("/disk/boot/picata.txt", b"os-45\n");
+    put("/disk/boot/incercare.txt", b"de-incercat\nos-42\n");
+    assert!(run(Some(b"tok-securitate"), "versiune picata") == 0 && version_is(b"commit test-actualizare-42"), "test: versiunea picata s-a luat singura");
+    fs::remove("/disk/boot/picata.txt").expect("test: picata.txt");
     fs::remove("/disk/boot/incercare.txt").expect("test: marcajul");
     let _ = fs::create("/disk/auto", fs::Kind::Dir);
     put("/disk/auto/teste.txt", b"stare\n");
@@ -9649,6 +9666,7 @@ fn test_update() {
     put("/etc/update-test.token", b"tok-securitate");
     let no_key = b"host = test.cyber.local\nport = 18445\naddress = 10.0.2.2\ntoken = /etc/update-test.token\ndir = /disk\ncheie = /etc/nu-exista.pub\n";
     put("/etc/update.conf", no_key);
+    assert!(run_with(Some(b"tok-securitate"), &["--semnat"], "semnat fara cheie") == 1 && version_is(b"commit test-actualizare-42"), "test: --semnat fara cheie");
     assert!(revenire::check_once("/disk") == Some(0) && version_is(b"commit test-actualizare-42"), "test: fara cheie nu trebuia nimic");
     put("/etc/update.conf", conf);
     put("/etc/update-test.token", b"tok-mare");
@@ -9670,7 +9688,20 @@ fn test_update() {
     assert!(fs::read_all("/disk/boot/incercare.txt").is_ok_and(|m| m.starts_with(b"de-incercat\nos-45")), "test: os-45 nu e in incercare");
     info!("test: actualizare in fundal: ocupat = nimic, fara cheie = nimic, mare = anuntata, securitate = instalata singura");
     fs::remove("/disk/boot/incercare.txt").expect("test: marcajul");
-    assert!(run_with(Some(b"tok-bun"), &["--versiune", "os-42"], "inapoi la os-42 cerut") == 0, "test: --versiune os-42 a esuat");
+    // P6-550: on a stick whose kernel works with the graphics card, the release's kernel of the same kind (over 12 MiB).
+    put("/disk/boot/kernel", b"nucleu vechi cu gardul Bus Master in el");
+    assert!(run_with(Some(b"tok-bun"), &["--semnat", "--versiune", "os-42"], "nucleul placii") == 0, "test: nucleul placii a esuat");
+    assert!(fs::read_all("/disk/boot/kernel").is_ok_and(|k| k.len() > 12 * 1024 * 1024 && k[65_530..].starts_with(b"gardul Bus Master")), "test: nu e nucleul placii");
+    assert!(fs::read_all("/disk/boot/vechi/kernel").is_ok_and(|k| k.starts_with(b"nucleu vechi cu gardul")), "test: nucleul placii vechi nu e pastrat");
+    fs::remove("/disk/boot/incercare.txt").expect("test: marcajul");
+    // The small test disk has no room for a second large kernel next to its copy: refused, nothing lost, nothing left behind.
+    assert!(run_with(Some(b"tok-bun"), &["--versiune", "os-42", "--forteaza"], "disc plin") == 1, "test: discul plin trebuia sa opreasca actualizarea");
+    assert!(fs::read_all("/disk/boot/vechi/kernel").is_ok_and(|k| k.starts_with(b"nucleu vechi cu gardul")), "test: discul plin a stricat boot/vechi/");
+    assert!(fs::read_all("/disk/boot/kernel").is_ok_and(|k| k.len() > 12 * 1024 * 1024), "test: discul plin a stricat nucleul");
+    assert!(fs::kind("/disk/boot/vechi/kernel.nou").is_err() && fs::kind("/disk/boot/kernel.nou").is_err(), "test: au ramas fisiere .nou");
+    info!("test: actualizare: nucleul placii (peste 12 MiB) inlocuit cu unul de acelasi fel, cel vechi pastrat si cu discul plin OK");
+    put("/disk/boot/kernel", b"nucleu obisnuit");
+    assert!(run_with(Some(b"tok-bun"), &["--versiune", "os-42", "--forteaza"], "inapoi la os-42 cerut") == 0, "test: --versiune os-42 a esuat");
     info!("test: actualizarea OK (fara token refuzat, suma gresita fara schimbari, copie veche refacuta, la zi a doua oara, --versiune)");
 }
 
@@ -10118,6 +10149,31 @@ fn test_ghpush() {
         let st = state_now();
         assert!(st.contains("Q-25 \u{b7} ESUAT") && st.contains("rand gresit") && !st.contains("Q-25 \u{b7} PORNIT"), "test: coada lista gresita: {}", st);
         assert!(st.matches("Q-26 \u{b7} ASTEAPTA").count() == 1 && !st.contains("Q-26 \u{b7} PORNIT"), "test: coada fara locuri pe placa: {}", st);
+        // P6-550: the `actualizare` row: waits (once) without the signing key, then without the restart key; with both it
+        // starts, only signed, and the update stops here (the stick is not marked). Found at boot, even 3 h late, it says how
+        // the update ended (here no release on the stick), runs nothing and never goes back to the old version.
+        let update = |id: u32| alloc::format!("- Q-{id} \u{b7} os-42 \u{b7} actualizare\n");
+        queue_is(&update(27), "# Starea\n");
+        shell::coada::round();
+        shell::coada::round();
+        let st = state_now();
+        assert!(st.matches("Q-27 \u{b7} ASTEAPTA").count() == 1 && st.contains("nu are cheia de semnare") && !st.contains("PORNIT"), "test: coada actualizare fara cheie: {}", st);
+        put("/etc/cheie-actualizari.pub", b"04\n");
+        queue_is(&update(28), "# Starea\n");
+        shell::coada::round();
+        let st = state_now();
+        assert!(st.contains("Q-28 \u{b7} ASTEAPTA") && st.contains("coada-reporneste") && !st.contains("PORNIT"), "test: coada actualizare fara repornire: {}", st);
+        put("/etc/hub/coada-reporneste", b"");
+        shell::coada::round();
+        let st = state_now();
+        assert!(st.contains("Q-28 \u{b7} PORNIT") && st.contains("Q-28 \u{b7} ESUAT") && st.contains("CICLU OPRIT la actualizare"), "test: coada actualizare: {}", st);
+        put("/etc/hub/ciclu.txt", alloc::format!("faza=test\ncomanda=Q-29\nversiune=os-42\ni9=c135\nrand=actualizare\ninceput={}\n", now - 3 * 3600).as_bytes());
+        shell::ciclu::resume();
+        let st = state_now();
+        assert!(!shell::ciclu::in_progress() && st.contains("Q-29 \u{b7} ESUAT") && st.contains("pe stick nu e os-42") && !st.contains("timp depasit"), "test: capatul actualizarii: {}", st);
+        let _ = fs::remove("/etc/cheie-actualizari.pub");
+        let _ = fs::remove("/etc/hub/coada-reporneste");
+        info!("test: coada OS (P6-550): randul actualizare asteapta cheia si repornirea, porneste doar semnat, capatul dupa repornire OK");
         let _ = fs::remove("/etc/hub/coada-pornita");
         info!("test: coada OS (P6-549): lista intreaga GATA / refuzata, taiata, oprita de urgenta, asteptarea unei reporniri OK");
     }

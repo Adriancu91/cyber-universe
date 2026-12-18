@@ -138,6 +138,10 @@ Comenzile manuale `gpu lant` / `run kronos --gpu` cer în continuare DA la tasta
 - Oprirea de urgență în timpul listei: `ESUAT` + `coada: OPRITA`. O repornire cu `reporneste` (nivelul 3) lasă lista cu `reia` să continue, ca până acum.
 - Pornirea: `/usb/hub/asculta` + `/usb/hub/coada-pornita` pe stick. Până la BIOS, rândurile cer versiunea deja pornită.
 
+### Actualizarea ca rând al cozii (P6-550, C-203)
+`- Q-<nr> · os-<N> · actualizare`: doar o versiune oficială, semnată; nu rulează nimic, nu atinge placa video. Cere `/usb/hub/coada-reporneste` și cheia de
+semnare în OS; altfel `ASTEAPTA`. `GATA` = versiunea nouă merge (cu ce s-a schimbat), `ESUAT` = merge cea veche. Nu poate sta într-o `lista`. Detalii: `docs/ACTUALIZARE.md`.
+
 ### Fereastra Windows pentru Kronos (P6-461, PLAN-OS 3.3; oprită până la cheia lui Adrian)
 - Centrul pune în coadă un rând `- Q-<nr> · windows · <minute>` (10–960). Când ajunge la el (după testul care rulează),
   OS-ul — doar cu `/usb/hub/permite-windows-o-data` pe stick și placa liberă — scrie în hub

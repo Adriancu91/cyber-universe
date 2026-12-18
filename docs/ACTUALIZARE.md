@@ -14,6 +14,19 @@
    sistemul rulează singur `actualizeaza` și, când e o versiune nouă, repornește în ea (ca încercare, cu revenire).
    O versiune aflată în încercare nu e înlocuită până nu e confirmată.
 
+## Din coada hub-ului, semnată, între rulări (P6-550, C-203)
+`- Q-<nr> · os-<N> · actualizare` în `placa/coada-os.md`: OS-ul ia exact acea versiune oficială, verifică semnătura proiectului, păstrează versiunea
+de acum, repornește în cea nouă și, după ce se confirmă, scrie `GATA` cu ce s-a schimbat. Dacă versiunea nouă nu pornește, se întoarce la cea veche
+și scrie `ESUAT`. Coada ia rândurile pe rând, deci actualizarea vine mereu după rularea dinainte, niciodată în timpul ei.
+- **Îi trebuie:** cheia de semnare în OS (`/etc/cheie-actualizari.pub`, făcută doar de Adrian: `tools/cheie-actualizari.py nou` pe TUF) și fișierul
+  `/usb/hub/coada-reporneste` (se pune după ce BIOS-ul pornește întâi OS-ul). Lipsește ceva = `ASTEAPTA`, nu eșec.
+- Prima versiune care are cheia în ea ajunge pe stick pusă de centru, ca până acum; de la ea încolo merge singur.
+- **Odată cheia în OS, din rețea intră doar versiuni semnate** (`os-<N>`). Candidații bancului (`cand-…`) nu sunt semnați: îi pune centrul pe stick;
+  rândurile cozii care cer candidatul aflat deja pe stick merg mai departe.
+- Nucleul e mereu de același fel cu cel de pe stick: cel care lucrează cu placa video (`kernel-gpu-scrie`) rămâne de acest fel.
+- O versiune care n-a pornit e ținută minte în `boot/picata.txt` și nu mai e luată singură; o ia doar o cerere pe nume.
+- O versiune pusă peste una care n-a apucat să pornească nu strică `boot/vechi/`: acolo rămâne ultima versiune bună.
+
 ## Limita (spusă cinstit)
 Un nucleu nou care pică **înainte să citească stick-ul** (de ex. la pornirea USB) nu poate reveni singur, pentru că nu
 ajunge la marcaj. Fișierele vechi rămân însă în `boot/vechi/`: se pun la loc de mână (din Windows, copiind

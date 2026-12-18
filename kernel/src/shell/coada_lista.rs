@@ -57,8 +57,10 @@ pub fn check(id: u32, lines: &[&str]) -> Result<String, String> {
             ["ramai"] => {}
             ["ceas" | "ore-max" | "reia" | "ramai", ..] => return Err(format!("in lista: `{}` nu are forma buna", l)),
             _ => {
-                if coada::row_kind(l).map_err(|why| format!("in lista: `{}`: {}", l, why))? != coada::RowKind::List {
-                    boards += 1;
+                match coada::row_kind(l).map_err(|why| format!("in lista: `{}`: {}", l, why))? {
+                    coada::RowKind::List => {}
+                    coada::RowKind::Board(_) => boards += 1,
+                    coada::RowKind::Update => return Err(format!("in lista: `{}` e un rand al cozii, nu al unei liste", l)),
                 }
                 commands += 1;
             }

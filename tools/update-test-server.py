@@ -11,6 +11,7 @@ P6-TUF-25 (signed releases): every release has ACTUALIZARE.toml and SHA256SUMS.s
 SHA256SUMS made with a TEST key derived from a fixed text (not a secret: it only exists for this scenario).
 "tok-nesemnat" gets os-42 without SHA256SUMS.sig, "tok-strain" one signed with another key, "tok-vechi" has os-40 as
 the latest release (a downgrade), "tok-sarit" has os-43 whose manifest asks for at least version 43 on the stick.
+P6-550: the release also has `kernel-gpu-scrie` (12 MiB) and, in the manifest, `schimbari`.
 Step 2 (`actualizeaza --automat`): "tok-mare" has os-44, a big release (fel mare), "tok-securitate" os-45, a fix.
 `update-test-server.py --files DIR` only writes the release files to DIR (used by tools/after-update.sh).
 `update-test-server.py --cheie` prints the test public key (hex of 04||x||y; tools/build.sh puts it in the initrd).
@@ -55,9 +56,12 @@ def release_files(version=42, key=KEY):
         "initrd.tar": data("initrd", 700_416),
         "limine.conf": b"timeout: 0\n\n/Cyber Universe OS (actualizat)\n    protocol: limine\n    kernel_path: boot():/boot/kernel\n",
         "limine-uefi-cd.bin": data("cd", 300_000),
+        # P6-550: the kernel for a stick that works with the graphics card (its mark inside, across two 64 KiB pieces; larger
+        # than the 12 MiB one answer could have before).
+        "kernel-gpu-scrie": data("nucleu-placa", 65_530) + b"gardul Bus Master" + data("nucleu-placa-2", 12 * 1024 * 1024),
         "cyber-universe-usb.img": b"nu se descarca",
         "ACTUALIZARE.toml": (f'versiune = {version}\nfel = "{"mare" if version == 44 else "securitate"}"\nminim = {43 if version == 43 else 0}\n'
-                             'note = "proba de actualizare semnata"\n').encode(),
+                             'note = "proba de actualizare semnata"\nschimbari = "P6-1: una; P6-2: doua"\n').encode(),
         "VERSIUNE": f"commit test-actualizare-{version}\ndata 2026-10-22T00:00:00Z\n".encode(),
     }
     sums = "".join(f"{hashlib.sha256(v).hexdigest()}  {k}\n" for k, v in files.items())

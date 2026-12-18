@@ -31,6 +31,8 @@ const KEPT: [(&str, &str); 3] =
     [("boot/kernel", "boot/vechi/kernel"), ("boot/initrd.tar", "boot/vechi/initrd.tar"), ("VERSIUNE", "boot/vechi/VERSIUNE")];
 const MARKER: &str = "boot/incercare.txt";
 const STORY: &str = "boot/revenit.txt";
+/// P6-550: the version that failed its trial; `/bin/actualizeaza` takes it again only when asked for by name.
+const FAILED: &str = "boot/picata.txt";
 const CONFIRM_AFTER_MS: u64 = 60_000;
 const TRIAL_LIMIT_MS: u64 = 5 * 60_000;
 
@@ -80,6 +82,49 @@ fn read_marker(dir: &str) -> Option<(String, String)> {
     Some((state, version))
 }
 
+/// P6-550: a version waits for its confirmation right now (its first boot).
+pub fn confirming(dir: &str) -> bool {
+    read_marker(dir).is_some_and(|(s, _)| s == "in-incercare")
+}
+
+/// P6-550: the story of an older return out of the way, before version `tag` is tried (again).
+pub fn forget_return(dir: &str) {
+    let _ = fs::remove(&path(dir, STORY));
+}
+
+/// P6-550: the last return was from version `tag` (a whole word: `os-76` is not `os-766`).
+pub fn returned_from(dir: &str, tag: &str) -> bool {
+    fs::read_all(&path(dir, STORY)).is_ok_and(|t| {
+        String::from_utf8_lossy(&t).split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).any(|w| w == tag)
+    })
+}
+
+/// P6-550: the end of the queue's `actualizare` row, once the machine runs from the stick at `dir`: `Ok` = release `tag`
+/// is in place and confirmed, with what changed (its signed manifest); `Err` = why not.
+pub fn updated(dir: &str, tag: &str) -> Result<String, String> {
+    if read_marker(dir).is_some() {
+        return Err(format!("{} e pe stick, dar n-a fost confirmata", tag));
+    }
+    let failed = fs::read_all(&path(dir, FAILED)).unwrap_or_default();
+    if returned_from(dir, tag) || String::from_utf8_lossy(&failed).trim() == tag {
+        return Err(format!("{} nu a pornit bine; merge versiunea veche", tag));
+    }
+    let text = String::from_utf8_lossy(&fs::read_all(&path(dir, "ACTUALIZARE.toml")).unwrap_or_default()).into_owned();
+    let field = |k: &str| {
+        text.lines().filter_map(|l| l.split_once('=')).find(|(n, _)| n.trim() == k).map(|(_, v)| String::from(v.trim().trim_matches('"')))
+    };
+    if field("versiune").map(|n| format!("os-{}", n)).as_deref() != Some(tag) {
+        return Err(format!("pe stick nu e {}", tag));
+    }
+    let commit = |p: &str| {
+        let v = fs::read_all(&path(dir, p)).unwrap_or_default();
+        let line = String::from_utf8_lossy(&v).lines().next().unwrap_or("").trim().replace("commit ", "");
+        line.chars().take(8).collect::<String>()
+    };
+    let changes = field("schimbari").or_else(|| field("note")).filter(|t| !t.is_empty()).unwrap_or_else(|| String::from("fara lista de schimbari"));
+    Ok(format!("{} merge (commit {}, inainte {}); schimbari: {}", tag, commit("VERSIUNE"), commit("boot/vechi/VERSIUNE"), changes))
+}
+
 /// Reads the marker on the stick mounted at `dir` and acts on it (see the module comment). Never restarts by itself.
 pub fn at_boot(dir: &str) -> Outcome {
     let Some((state, version)) = read_marker(dir) else { return Outcome::Normal };
@@ -105,6 +150,7 @@ pub fn at_boot(dir: &str) -> Outcome {
                     now_text()
                 );
                 let _ = write_file(&path(dir, STORY), note.as_bytes());
+                let _ = write_file(&path(dir, FAILED), format!("{}\n", version).as_bytes());
                 report(dir, &format!("REVENIRE: {}", note));
                 let _ = fs::remove(&path(dir, MARKER));
                 let _ = fs::flush(&path(dir, MARKER));
@@ -299,6 +345,9 @@ fn trial() {
     let version = read_marker(&dir).map(|(_, v)| v).unwrap_or_default();
     match fs::remove(&path(&dir, MARKER)).and_then(|_| fs::flush(&path(&dir, "boot"))) {
         Ok(()) => {
+            if fs::read_all(&path(&dir, FAILED)).is_ok_and(|t| String::from_utf8_lossy(&t).trim() == version) {
+                let _ = fs::remove(&path(&dir, FAILED)); // P6-550: it failed before, now it runs
+            }
             let secs = crate::time::uptime_ms().unwrap_or(0) / 1000;
             crate::info!("actualizare: versiunea {} confirmata (merge de {} s)", version, secs);
             report(&dir, &format!("CONFIRMAT: versiunea {} a pornit si a mers {} s fara probleme ({})\n", version, secs, now_text()));
@@ -414,6 +463,19 @@ pub fn self_test() {
     assert!(get("boot/kernel") == b"nucleu VECHI" && get("boot/initrd.tar") == b"initrd VECHI" && get("VERSIUNE") == b"commit vechi\n", "test: fisierele vechi nu sunt la loc");
     assert!(fs::kind(&path(d, MARKER)).is_err() && get(STORY).windows(6).any(|w| w == b"os-999"), "test: marcaj sters, revenit.txt scris");
     assert!(fs::kind("/usb/boot/kernel.nou").is_err(), "test: a ramas kernel.nou");
+    // P6-550: the failed version is remembered, by its whole name; `updated` (the queue's row) says what happened.
+    assert!(get(FAILED) == b"os-999\n", "test: boot/picata.txt lipseste");
+    assert!(returned_from(d, "os-999") && !returned_from(d, "os-99"), "test: revenit.txt: numele intreg");
+    assert!(updated(d, "os-999").is_err_and(|e| e.contains("merge versiunea veche")), "test: updated dupa revenire");
+    forget_return(d);
+    let _ = fs::remove(&path(d, FAILED));
+    put("ACTUALIZARE.toml", b"versiune = 999\nfel = \"mica\"\nminim = 0\nnote = \"n\"\nschimbari = \"P6-1: una; P6-2: doua\"\n");
+    assert!(updated(d, "os-99").is_err_and(|e| e.contains("pe stick nu e os-99")), "test: updated: alta versiune");
+    assert!(updated(d, "os-999").is_ok_and(|t| t.contains("os-999 merge") && t.contains("P6-2: doua")), "test: updated: {:?}", updated(d, "os-999"));
+    put(MARKER, b"de-incercat\nos-999\n");
+    assert!(updated(d, "os-999").is_err_and(|e| e.contains("confirmata")) && !confirming(d), "test: updated: in incercare");
+    let _ = fs::remove(&path(d, MARKER));
+    crate::info!("test: revenire: versiunea picata tinuta minte, capatul randului actualizare OK");
     assert!(reports() >= 2, "test: raportul revenirii lipseste");
     crate::info!("test: revenire: versiunea neconfirmata inlocuita cu cea veche");
     // 3. Return asked, nothing to return to -> marker removed, nothing touched.

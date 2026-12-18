@@ -317,6 +317,8 @@ jobs:
           if tools/verifica-rand.py "test-placa --tablou-viteza --baza"; then echo "randul gresit a fost primit"; exit 1; fi
           # P6-412: the choice of the candidates `candidat.sh` may delete (one with a probe waiting stays).
           tools/candidati-de-sters.py --proba
+          # P6-550: the line about what changed, for the manifest of a release.
+          tools/ce-s-a-schimbat.py --proba
           # P6-414: the CI tiers (tests/istoric.txt never holds a scenario of the board's safety set).
           python3 tools/shard.py --proba
           # P6-480: a failed scenario says first how it ended (the TUF note keeps only the first lines).
@@ -351,6 +353,13 @@ jobs:
 
       - name: Fișierele pentru Release (P6-07)
         if: matrix.parte == 'stick' && needs.hotarare.outputs.release == 'true'
+        # P6-TUF-25 / P6-550: the manifest of the release and, once Adrian made the key, its signature.
+        env:
+          VERSIUNE_OS: ${{ github.run_number }}
+          MESAJ_COMMIT: ${{ github.event.head_commit.message }}
+          CHEIE_SEMNARE_ACTUALIZARI: ${{ secrets.CHEIE_SEMNARE_ACTUALIZARI }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: tools/release-files.sh
 
       - name: Fișierele pentru Release

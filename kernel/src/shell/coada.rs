@@ -5,6 +5,9 @@
 //!
 //! P6-549 (C-203): a row may also be a whole automatic list (`coada_lista.rs`), a night of training for instance.
 //!
+//! P6-550 (C-203 point 3): `- Q-<nr> · os-<N> · actualizare` runs nothing: the signed official release goes on the stick, the
+//! machine restarts into it, and the row is GATA once it confirmed (with what changed), ESUAT when the old one came back.
+//!
 //! One writer per file (the hub's rule):
 //! - `placa/coada-os.md`, written ONLY by the command centre, one test per line:
 //!   `- Q-<nr> · os-<N> · test-placa <options>` (or `cand-<N><letter>`, a TUF candidate prerelease, P6-348);
@@ -56,6 +59,11 @@ pub enum Next {
     Wrong(u32, String),
 }
 
+/// P6-550: the command of a row that only updates the OS.
+pub const UPDATE_ROW: &str = "actualizare";
+/// The project's public key inside the OS (`/bin/actualizeaza` checks the releases with it).
+const SIGN_KEY: &str = "/etc/cheie-actualizari.pub";
+
 /// P6-461 (PLAN-OS 3.3): the release word of a queue row that is a Windows window, not a test.
 pub const WINDOWS_ROW: &str = "windows";
 /// The window's length, in minutes (the night 19:00-07:00 fits; longer is a decision for Adrian, not a row).
@@ -76,6 +84,11 @@ pub fn windows_minutes(word: &str) -> Result<u32, String> {
 }
 
 impl Row {
+    /// P6-550: only an update of the OS.
+    pub fn is_update(&self) -> bool {
+        self.test == UPDATE_ROW && !self.is_windows()
+    }
+
     /// P6-461: a Windows window (not a test).
     pub fn is_windows(&self) -> bool {
         self.release == WINDOWS_ROW
@@ -102,6 +115,8 @@ pub enum RowKind {
     /// One line of the automatic list (`auto/teste.txt`), by the same allow-list (`auto::allowed`): `antrenare
     /// copiaza-pachet`, `antrenare model-513`, `run kronos --model … --note-kronos …`, `cpu …`, `hw`, …
     List,
+    /// P6-550: `actualizare`: only the update itself.
+    Update,
 }
 
 /// P6-453: a queue row's command: a `test-placa …` row (same rules as the list) or one allowed line of the automatic
@@ -114,6 +129,7 @@ pub fn row_kind(test: &str) -> Result<RowKind, String> {
     }
     let words: Vec<&str> = test.split_whitespace().collect();
     match words.as_slice() {
+        [UPDATE_ROW] => Ok(RowKind::Update),
         ["paznic", "proba" | "proba-nucleu", ..] => {
             Err(String::from("`paznic proba` reporneste calculatorul intentionat: doar in lista automata, nu in coada"))
         }
@@ -167,6 +183,8 @@ pub fn queue(text: &str) -> Vec<Result<Row, (u32, String)>> {
                 let below: Vec<&str> = lines[at + 1..].iter().take_while(|l| coada_lista::belongs(l)).copied().collect();
                 if !release_ok(release) {
                     Err(format!("versiunea `{}` nu e os-<numar> sau cand-<numar><litera>", release))
+                } else if *test == UPDATE_ROW && !release.starts_with("os-") {
+                    Err(String::from("actualizare: doar o versiune oficiala, os-<numar> (candidatii nu sunt semnati)"))
                 } else if *test == coada_lista::WORD {
                     coada_lista::check(id, &below).map(|list| Row { id, release: String::from(*release), test: String::from(*test), list })
                 } else if !below.is_empty() {
@@ -361,21 +379,47 @@ const RESTART_KEY: &str = "coada-reporneste";
 /// The row whose wait was already written in the hub in this power-on.
 static WAITING: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
+/// Said in the hub once in this power-on: row `r` waits, and what it waits for. It is not started and not failed.
+fn wait(r: &Row, why: &str, next: &str) {
+    if WAITING.swap(r.id, core::sync::atomic::Ordering::SeqCst) != r.id {
+        let sent = append_state(&state_line(r.id, "ASTEAPTA", &hhmm(), &format!("{}; {}", why.replace('\u{b7}', "-"), next)));
+        auto::say(&format!("coada: Q-{} asteapta: {}; {} (scris in hub: {})\n", r.id, why, next, if sent.is_ok() { "da" } else { "NU" }));
+    }
+}
+
+fn may_restart() -> bool {
+    fs::kind(&format!("{}/{}", hubcmd::dir(), RESTART_KEY)).is_ok()
+}
+
 /// P6-549: whether the board tests of `r` fit in this power-on. If not: a restart (with the key), or ASTEAPTA in the hub,
 /// once; either way the row is not started and not failed.
 fn board_free(r: &Row) -> bool {
     let Err((why, cold)) = ciclu::slots_for(coada_lista::boards_in(if r.list.is_empty() { &r.test } else { &r.list })) else { return true };
-    let restart = !cold && fs::kind(&format!("{}/{}", hubcmd::dir(), RESTART_KEY)).is_ok();
-    if WAITING.swap(r.id, core::sync::atomic::Ordering::SeqCst) != r.id {
-        let next = if restart { "repornesc" } else { "trebuie o repornire in OS (centrul)" };
-        let sent = append_state(&state_line(r.id, "ASTEAPTA", &hhmm(), &format!("{}; {}", why.replace('\u{b7}', "-"), next)));
-        auto::say(&format!("coada: Q-{} asteapta: {}; {} (scris in hub: {})\n", r.id, why, next, if sent.is_ok() { "da" } else { "NU" }));
-    }
+    let restart = !cold && may_restart();
+    wait(r, &why, if restart { "repornesc" } else { "trebuie o repornire in OS (centrul)" });
     if restart {
         let _ = fs::flush_all();
         crate::sched::sleep_ms(1000);
         crate::power::reboot(None);
     }
+    false
+}
+
+/// P6-550: whether an `actualizare` row may start now: the signing key in the OS, a restart that comes back into the OS,
+/// nothing long running. If not: ASTEAPTA, once.
+fn update_free(r: &Row) -> bool {
+    let (why, next) = if fs::kind(SIGN_KEY).is_err() {
+        (String::from("OS-ul nu are cheia de semnare a proiectului"), "o face doar Adrian (tools/cheie-actualizari.py nou)")
+    } else if !may_restart() {
+        (format!("lipseste {}/{}", hubcmd::dir(), RESTART_KEY), "o repornire ar duce in Windows cat BIOS-ul nu porneste intai OS-ul")
+    } else if let Some(job) = super::lucrare::running_job() {
+        (format!("lucrarea {} e in curs", job), "actualizez dupa ea")
+    } else if crate::net::telecomanda::board_running() {
+        (String::from("ruleaza o comanda pe placa video"), "actualizez dupa ea")
+    } else {
+        return true;
+    };
+    wait(r, &why, next);
     false
 }
 
@@ -413,6 +457,9 @@ fn leave(r: &Row) {
 pub fn round() {
     if fs::kind(&switch_path()).is_err() || ciclu::in_progress() || super::urgenta::stop_asked() {
         return;
+    }
+    if crate::revenire::confirming("/usb") {
+        return; // P6-550: this version's first minute: nothing starts (or updates again) before it is confirmed
     }
     let d = hubcmd::dir();
     let local_q = format!("{}/coada-os.md", d);
@@ -455,6 +502,11 @@ pub fn round() {
                 ciclu::finish_row(&id, &r.release, &r.test, &coada_lista::end_text(&id, &r.release));
                 return;
             }
+            // P6-550: the update ended but its line never reached the hub: the stick says how.
+            Next::Resume(r) if r.is_update() => match crate::revenire::updated("/usb", &r.release) {
+                Ok(what) => (state_line(r.id, "GATA", &hhmm(), &end_of(&format!("CICLU GATA ({}): {}", r.release, what)).1), None),
+                Err(why) => (state_line(r.id, "ESUAT", &hhmm(), &format!("actualizarea: {}", why)), None),
+            },
             // PORNIT without an end and no cycle on the stick: the cycle ended but its line never reached the hub.
             Next::Resume(r) => (state_line(r.id, "ESUAT", &hhmm(), "fara capat in hub (raportul ciclului e in rezultate/os-automat)"), None),
             Next::Start(r) if r.is_windows() => {
@@ -471,7 +523,7 @@ pub fn round() {
                     auto::say(&format!("coada: Q-{} asteapta: {}\n", r.id, e));
                     return;
                 }
-                if !board_free(&r) {
+                if !(if r.is_update() { update_free(&r) } else { board_free(&r) }) {
                     return;
                 }
                 (state_line(r.id, "PORNIT", &hhmm(), &r.release), Some(r))
@@ -600,6 +652,12 @@ pub fn self_test() {
     assert!(rows.len() == 4 && matches!(rows[0], Err((40, _))) && matches!(rows[2], Err((42, _))) && matches!(rows[3], Err((43, _))), "coada: liste {:?}", rows);
     assert!(matches!(rows[1], Ok(ref r) if r.test == "lista" && coada_lista::boards_in(&r.list) == 1 && r.list.ends_with("ceas 60\ntest-placa --tablou-viteza\nmem\n")), "coada: {:?}", rows[1]);
     assert!(matches!(next("- Q-5 \u{b7} os-1 \u{b7} lista\n  mem\n", &state_line(5, "ASTEAPTA", "08:00", "x")), Next::Start(ref r) if r.id == 5), "coada: ASTEAPTA nu e un capat");
+    // 14. (P6-550) `actualizare`: only an official release, never inside a list, no board test in it.
+    let uq = "- Q-50 \u{b7} os-770 \u{b7} actualizare\n- Q-51 \u{b7} cand-766a \u{b7} actualizare\n- Q-52 \u{b7} os-770 \u{b7} actualizare --forteaza\n- Q-53 \u{b7} os-770 \u{b7} lista\n  actualizare\n";
+    assert!(matches!(next(uq, ""), Next::Start(ref r) if r.id == 50 && r.is_update() && coada_lista::boards_in(&r.test) == 0), "coada: actualizare {:?}", next(uq, ""));
+    let rows = queue(uq);
+    assert!(rows.len() == 4 && matches!(rows[1], Err((51, ref w)) if w.contains("oficiala")) && rows[2].is_err() && rows[3].is_err(), "coada: actualizare {:?}", rows);
+    crate::info!("test: coada OS (P6-550): randul `actualizare` primit doar pentru os-<numar>, niciodata in lista OK");
     coada_lista::self_test();
     crate::info!("test: coada OS (P6-461): fereastra Windows `windows \u{b7} <minute>` primita, formele gresite refuzate OK");
     crate::info!("test: coada OS (P6-351): citire, reluare, randuri gresite, oprire dupa {} esecuri, capatul ciclului OK", STOP_AFTER);

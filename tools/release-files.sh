@@ -50,7 +50,12 @@ if [[ -n "${VERSIUNE_OS:-}" ]]; then
     [[ "${MESAJ_COMMIT:-}" == *"[mare]"* ]] && FEL="mare"
     [[ "${MESAJ_COMMIT:-}" == *"[securitate]"* ]] && FEL="securitate"
     NOTE="$(printf '%s' "${MESAJ_COMMIT:-}" | head -n1 | tr -d '"\\' | cut -c1-120)"
-    printf 'versiune = %s\nfel = "%s"\nminim = 0\nnote = "%s"\n' "$VERSIUNE_OS" "$FEL" "$NOTE" > "$OUT/ACTUALIZARE.toml"
+    # P6-550: what changed since the last official release, from the titles of the code commits (a nightly run has no commit
+    # message of its own). Only words: `fel` still comes from the last commit's message alone, so what installs by itself
+    # ([securitate]) is never widened here; without them the release is made all the same.
+    SCHIMBARI="$(python3 "$ROOT/tools/ce-s-a-schimbat.py" || true)"
+    [[ -n "$NOTE" || -z "$SCHIMBARI" ]] || NOTE="$(printf '%s' "$SCHIMBARI" | cut -c1-120)"
+    printf 'versiune = %s\nfel = "%s"\nminim = 0\nnote = "%s"\nschimbari = "%s"\n' "$VERSIUNE_OS" "$FEL" "$NOTE" "$SCHIMBARI" > "$OUT/ACTUALIZARE.toml"
     FILES+=(ACTUALIZARE.toml)
 fi
 ( cd "$OUT" && sha256sum "${FILES[@]}" > SHA256SUMS )

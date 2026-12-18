@@ -141,6 +141,70 @@ pub fn request(
     Ok(Response { status, location, etag, content_type, disposition, body })
 }
 
+/// P6-550: a GET whose 200 answer goes to `sink` piece by piece, so a file larger than the program's heap can be saved
+/// (a release's kernel is ~48 MiB). Only answers with a Content-Length of at most `max`; any other status comes back
+/// with an empty body (a redirect has its `location`).
+#[allow(dead_code)] // used by /bin/actualizeaza only
+#[allow(clippy::too_many_arguments)]
+pub fn download(
+    prog: &str,
+    address: Option<&str>,
+    host: &str,
+    port: u16,
+    path: &str,
+    headers: &str,
+    max: usize,
+    sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+) -> Result<Response, String> {
+    // SAFETY: programs have one thread, and this buffer is used for one connection at a time.
+    let buf = unsafe { &mut *core::ptr::addr_of_mut!(TLS_BUF) };
+    let Some((mut io, mut tls)) = cyber_user::https::open(prog, host, port, address, buf) else {
+        return Err(format!("nu m-am putut conecta la {}", host));
+    };
+    let req = format!("GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: CyberUniverse-{}\r\n{}Connection: close\r\n\r\n", path, host, prog, headers);
+    tls.send(&mut io, req.as_bytes()).map_err(|e| format!("trimitere: {:?}", e))?;
+    let mut chunk = vec![0u8; 16 * 1024];
+    let mut head: Vec<u8> = Vec::new();
+    let end = loop {
+        if let Some(i) = head.windows(4).position(|w| w == b"\r\n\r\n") {
+            break i;
+        }
+        if head.len() > 64 * 1024 {
+            return Err("antet HTTP prea mare".to_string());
+        }
+        match tls.recv(&mut io, &mut chunk) {
+            Ok(0) | Err(cyber_tls::Error::Io) => return Err(format!("raspuns HTTP de neinteles ({} octeti)", head.len())),
+            Ok(n) => head.extend_from_slice(&chunk[..n]),
+            Err(e) => return Err(format!("primire: {:?}", e)),
+        }
+    };
+    let text = String::from_utf8_lossy(&head[..end]).into_owned();
+    let field = |name: &str| text.lines().skip(1).filter_map(|l| l.split_once(':')).find(|(k, _)| k.trim().eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string());
+    let status: u16 = text.split(' ').nth(1).and_then(|s| s.parse().ok()).ok_or("raspuns HTTP fara cod")?;
+    if status == 200 {
+        let len: usize = field("content-length").and_then(|v| v.parse().ok()).ok_or("raspuns fara lungime (Content-Length)")?;
+        if len > max {
+            return Err(format!("raspuns prea mare ({} KiB)", len >> 10));
+        }
+        let first = &head[end + 4..];
+        let mut got = first.len().min(len);
+        sink(&first[..got])?;
+        while got < len {
+            match tls.recv(&mut io, &mut chunk) {
+                Ok(0) | Err(cyber_tls::Error::Io) => return Err(format!("conexiune intrerupta ({} din {} octeti)", got, len)),
+                Ok(n) => {
+                    let n = n.min(len - got);
+                    sink(&chunk[..n])?;
+                    got += n;
+                }
+                Err(e) => return Err(format!("primire: {:?}", e)),
+            }
+        }
+    }
+    let _ = tls.close(&mut io);
+    Ok(Response { status, location: field("location"), etag: None, content_type: None, disposition: None, body: Vec::new() })
+}
+
 /// "https://host[:port]/path" -> (host, port, path).
 #[allow(dead_code)] // used by /bin/actualizeaza, not by /bin/gh-trimite
 pub fn split_url(url: &str) -> Option<(String, u16, String)> {

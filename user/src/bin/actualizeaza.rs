@@ -27,6 +27,11 @@
 //! any other new release is only announced in `<stick>/actualizare-disponibila.txt` (versiune, fel, note) for Adrian
 //! to install with a click (`actualizari_mari = oprit` = not even announced). Without the key nothing is installed
 //! by itself.
+//! P6-550 (C-203 point 3): the files go to the stick piece by piece (the kernel of the test stick has ~48 MiB); the kernel
+//! put in place is of the same kind as the one on the stick (`kernel-gpu-scrie`, which may write to the graphics card, or
+//! `kernel`); `--semnat` = only with the project's key in the OS and a signed release that has its manifest (the queue's
+//! `actualizare` row); a version on the stick that never started is replaced without losing the good one in
+//! `boot/vechi/`; one that failed its trial (`boot/picata.txt`, revenire.rs) is taken again only when asked for by name.
 //! Exit code 0 = updated or already up to date, 1 = nothing changed because of an error.
 #![no_std]
 #![no_main]
@@ -37,6 +42,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use alloc::format;
 use core::sync::atomic::{AtomicBool, Ordering};
+use cyber_crypto::Digest;
 use cyber_crypto::sha2::Sha256;
 use cyber_json::Value;
 use cyber_user::println;
@@ -48,8 +54,17 @@ cyber_user::heap!(28 * 1024 * 1024);
 mod http_client;
 use http_client::{read_file, split_url};
 
-/// The largest response we keep in memory (the biggest file of a release, the kernel, is ~4 MiB).
-const MAX_BODY: usize = 12 * 1024 * 1024;
+/// The largest response kept in memory (the lists and the manifest; the files themselves go straight to the stick).
+const MAX_BODY: usize = 4 * 1024 * 1024;
+/// P6-550: the largest file of a release (`kernel-gpu-scrie` has ~48 MiB on 18 Dec 2026).
+const MAX_FILE: usize = 256 * 1024 * 1024;
+/// P6-550: the text only a kernel that may write to the graphics card has (checked by tools/release-files.sh both ways).
+const BOARD_MARK: &[u8] = b"gardul Bus Master";
+/// Its name in a release; on the stick both kinds are `boot/kernel`.
+const BOARD_KERNEL: &str = "kernel-gpu-scrie";
+/// The trial marker, and the version that failed its trial (written by kernel/src/revenire.rs).
+const TRIAL: &str = "boot/incercare.txt";
+const FAILED: &str = "boot/picata.txt";
 /// Release file -> place on the stick (docs/USB.md, variant B). VERSIUNE goes last, so it changes only when the
 /// rest did.
 const FILES: [(&str, &str); 7] = [
@@ -88,10 +103,12 @@ struct Manifest {
     kind: String,
     minimum: u32,
     notes: String,
+    /// P6-550: what changed since the release before (one line; empty in older manifests).
+    changes: String,
 }
 
 fn manifest(text: &str) -> Option<Manifest> {
-    let mut m = Manifest { version: 0, kind: String::from("mare"), minimum: 0, notes: String::new() };
+    let mut m = Manifest { version: 0, kind: String::from("mare"), minimum: 0, notes: String::new(), changes: String::new() };
     for line in text.lines() {
         let Some((k, v)) = line.split_once('=') else { continue };
         let v = v.trim().trim_matches('"');
@@ -100,6 +117,7 @@ fn manifest(text: &str) -> Option<Manifest> {
             "fel" if matches!(v, "securitate" | "mica" | "mare") => m.kind = v.to_string(),
             "minim" => m.minimum = v.parse().unwrap_or(0),
             "note" => m.notes = v.to_string(),
+            "schimbari" => m.changes = v.to_string(),
             _ => {}
         }
     }
@@ -171,8 +189,9 @@ fn config() -> Config {
 }
 
 /// GET of an API address (with the token), following up to 5 redirects; the token is sent only to the API host,
-/// never to the file storage the API redirects to (its address is already signed).
-fn get_api(c: &Config, token: Option<&str>, path: &str, accept: &str) -> Result<Vec<u8>, String> {
+/// never to the file storage the API redirects to (its address is already signed). With `sink` the answer goes there,
+/// piece by piece (P6-550), and the returned body is empty.
+fn get(c: &Config, token: Option<&str>, path: &str, accept: &str, mut sink: Option<&mut dyn FnMut(&[u8]) -> Result<(), String>>) -> Result<Vec<u8>, String> {
     let auth = token.map(|t| format!("Authorization: Bearer {}\r\n", t)).unwrap_or_default();
     let mut target = (c.host.clone(), c.port, path.to_string());
     for _ in 0..6 {
@@ -181,7 +200,10 @@ fn get_api(c: &Config, token: Option<&str>, path: &str, accept: &str) -> Result<
         } else {
             format!("Accept: {}\r\n", accept)
         };
-        let r = http_client::request("actualizeaza", c.address.as_deref(), &target.0, target.1, "GET", &target.2, &headers, &[], MAX_BODY)?;
+        let r = match sink.as_mut() {
+            Some(s) => http_client::download("actualizeaza", c.address.as_deref(), &target.0, target.1, &target.2, &headers, MAX_FILE, &mut **s)?,
+            None => http_client::request("actualizeaza", c.address.as_deref(), &target.0, target.1, "GET", &target.2, &headers, &[], MAX_BODY)?,
+        };
         match r.status {
             200 => return Ok(r.body),
             301 | 302 | 303 | 307 | 308 => {
@@ -200,6 +222,10 @@ fn get_api(c: &Config, token: Option<&str>, path: &str, accept: &str) -> Result<
         }
     }
     Err("prea multe redirectionari".to_string())
+}
+
+fn get_api(c: &Config, token: Option<&str>, path: &str, accept: &str) -> Result<Vec<u8>, String> {
+    get(c, token, path, accept, None)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -228,30 +254,136 @@ fn make_parents(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Writes `data` as a new file `path` (an old one with that name is deleted first) and reads it back.
-fn write_checked(path: &str, data: &[u8], sum: &[u8; 32]) -> Result<(), String> {
-    let _ = cyber_user::remove(path);
-    make_parents(path)?;
-    let r = cyber_user::create(path, false);
-    if r < 0 {
-        return Err(format!("{}: {}", path, cyber_user::error_text(r)));
+/// P6-550: a new file written piece by piece, with its SHA-256 counted on the way (an old one with that name is deleted
+/// first). `finish` closes it and reads it back.
+struct Writer {
+    path: String,
+    fd: i64,
+    sum: Sha256,
+    size: usize,
+}
+
+impl Writer {
+    fn create(path: &str) -> Result<Writer, String> {
+        let _ = cyber_user::remove(path);
+        make_parents(path)?;
+        let r = cyber_user::create(path, false);
+        if r < 0 {
+            return Err(format!("{}: {}", path, cyber_user::error_text(r)));
+        }
+        let fd = cyber_user::open(path);
+        if fd < 0 {
+            return Err(format!("{}: {}", path, cyber_user::error_text(fd)));
+        }
+        Ok(Writer { path: path.to_string(), fd, sum: Sha256::new(), size: 0 })
     }
-    let fd = cyber_user::open(path);
-    if fd < 0 {
-        return Err(format!("{}: {}", path, cyber_user::error_text(fd)));
+
+    fn put(&mut self, data: &[u8]) -> Result<(), String> {
+        for part in data.chunks(64 * 1024) {
+            let n = cyber_user::write(self.fd as u64, part);
+            if n != part.len() as i64 {
+                return Err(format!("{}: scriere: {}", self.path, if n < 0 { cyber_user::error_text(n) } else { "incompleta" }));
+            }
+        }
+        self.sum.update(data);
+        self.size += data.len();
+        Ok(())
     }
-    for part in data.chunks(64 * 1024) {
-        let n = cyber_user::write(fd as u64, part);
-        if n != part.len() as i64 {
-            cyber_user::close(fd);
-            return Err(format!("{}: scriere: {}", path, if n < 0 { cyber_user::error_text(n) } else { "incompleta" }));
+
+    /// The sum of what was written, once the file read back has the same one.
+    fn finish(mut self) -> Result<([u8; 32], usize), String> {
+        cyber_user::close(self.fd);
+        self.fd = -1;
+        let sum: [u8; 32] = core::mem::replace(&mut self.sum, Sha256::new()).finish();
+        match sum_of_file(&self.path) {
+            Some((back, size)) if back == sum && size == self.size => Ok((sum, size)),
+            _ => Err(format!("{}: ce am citit inapoi nu e ce am scris", self.path)),
         }
     }
-    cyber_user::close(fd);
-    match read_file(path, data.len()) {
-        Some(back) if back.len() == data.len() && Sha256::digest(&back) == *sum => Ok(()),
-        _ => Err(format!("{}: ce am citit inapoi nu e ce am scris", path)),
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        if self.fd >= 0 {
+            cyber_user::close(self.fd);
+        }
     }
+}
+
+/// Every piece of a file, in order, to `each`; false = the file cannot be read (to its end).
+fn each_piece(path: &str, each: &mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<bool, String> {
+    let fd = cyber_user::open(path);
+    if fd < 0 {
+        return Ok(false);
+    }
+    let mut buf = alloc::vec![0u8; 64 * 1024];
+    let out = loop {
+        let n = cyber_user::read(fd, &mut buf);
+        if n <= 0 {
+            break Ok(n == 0);
+        }
+        if let Err(e) = each(&buf[..n as usize]) {
+            break Err(e);
+        }
+    };
+    cyber_user::close(fd);
+    out
+}
+
+fn sum_of_file(path: &str) -> Option<([u8; 32], usize)> {
+    let (mut sum, mut size) = (Sha256::new(), 0);
+    let whole = each_piece(path, &mut |p| {
+        sum.update(p);
+        size += p.len();
+        Ok(())
+    });
+    (whole == Ok(true)).then(|| (sum.finish(), size))
+}
+
+/// P6-550: whether the kernel on the stick is the one that may write to the graphics card.
+fn board_kernel(path: &str) -> bool {
+    let (mut tail, mut found): (Vec<u8>, bool) = (Vec::new(), false);
+    let _ = each_piece(path, &mut |p| {
+        // The text may lie across two pieces: the end of the one before stays in front of this one's beginning.
+        tail.extend_from_slice(&p[..p.len().min(BOARD_MARK.len())]);
+        found |= has_mark(&tail) || has_mark(p);
+        tail = p[p.len().saturating_sub(BOARD_MARK.len())..].to_vec();
+        Ok(())
+    });
+    found
+}
+
+fn has_mark(data: &[u8]) -> bool {
+    data.windows(BOARD_MARK.len()).any(|w| w[0] == BOARD_MARK[0] && w == BOARD_MARK)
+}
+
+/// Writes `data` as a new file `path` (an old one with that name is deleted first) and reads it back.
+fn write_checked(path: &str, data: &[u8]) -> Result<(), String> {
+    let mut w = Writer::create(path)?;
+    w.put(data)?;
+    w.finish().map(|_| ())
+}
+
+/// P6-550: a copy of `from` at `to`, written next to it and swapped in only when whole (a full stick leaves the old copy).
+/// Ok(false) = there is no `from`.
+fn copy_checked(from: &str, to: &str) -> Result<bool, String> {
+    if !exists(from) {
+        return Ok(false);
+    }
+    let new = format!("{}.nou", to);
+    let mut w = Writer::create(&new)?;
+    if !each_piece(from, &mut |p| w.put(p))? {
+        return Err(format!("{} nu se poate citi pana la capat", from));
+    }
+    w.finish()?;
+    let _ = cyber_user::remove(to);
+    let r = cyber_user::rename(&new, to);
+    if r < 0 { Err(format!("{}: redenumire: {}", to, cyber_user::error_text(r))) } else { Ok(true) }
+}
+
+/// The lines of a small file on the stick (the trial marker, the failed version).
+fn lines_of(path: &str) -> Vec<String> {
+    read_file(path, 4096).map(|t| String::from_utf8_lossy(&t).lines().map(|l| l.trim().to_string()).collect()).unwrap_or_default()
 }
 
 /// If an earlier update stopped in the middle of putting files in place, the old file waits as `<name>.vechi`:
@@ -278,6 +410,9 @@ fn cleanup(c: &Config) {
     for (_, rel) in FILES {
         let _ = cyber_user::remove(&format!("{}.nou", path_of(c, rel)));
     }
+    for (_, kept) in KEPT {
+        let _ = cyber_user::remove(&format!("{}.nou", path_of(c, kept)));
+    }
 }
 
 fn main() -> i64 {
@@ -288,7 +423,7 @@ fn main() -> i64 {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--forteaza" | "--automat" => {}
+            "--forteaza" | "--automat" | "--semnat" => {}
             "--versiune" => {
                 let tag = args.get(i + 1).cloned().unwrap_or_default();
                 if !valid_tag(&tag) {
@@ -299,7 +434,7 @@ fn main() -> i64 {
                 i += 1;
             }
             other => {
-                println!("actualizeaza: optiune necunoscuta: {} (folosire: actualizeaza [--forteaza] [--versiune os-<numar>])", other);
+                println!("actualizeaza: optiune necunoscuta: {} (folosire: actualizeaza [--forteaza] [--semnat] [--versiune os-<numar>])", other);
                 return 1;
             }
         }
@@ -311,7 +446,8 @@ fn main() -> i64 {
         println!("actualizeaza: --automat nu merge cu --forteaza sau --versiune");
         return 1;
     }
-    match run(&c, force, wanted.as_deref(), auto) {
+    let signed = args.iter().any(|a| a == "--semnat");
+    match run(&c, force, signed, wanted.as_deref(), auto) {
         Ok(()) => 0,
         Err(e) => {
             cleanup(&c);
@@ -339,7 +475,7 @@ fn valid_tag(tag: &str) -> bool {
     })
 }
 
-fn run(c: &Config, force: bool, wanted: Option<&str>, auto: Option<Policy>) -> Result<(), String> {
+fn run(c: &Config, force: bool, signed: bool, wanted: Option<&str>, auto: Option<Policy>) -> Result<(), String> {
     if !exists(&path_of(c, "cyber.rw")) {
         return Err(format!(
             "stick-ul ({}) nu e marcat pentru scriere: pune pe el, in radacina, un fisier gol numit cyber.rw",
@@ -347,6 +483,10 @@ fn run(c: &Config, force: bool, wanted: Option<&str>, auto: Option<Policy>) -> R
         ));
     }
     repair(c);
+    let trial = lines_of(&path_of(c, TRIAL));
+    if trial.first().is_some_and(|s| s == "in-incercare") {
+        return Err(format!("versiunea {} e chiar acum in incercare: asteapta confirmarea ei (un minut)", trial.get(1).map_or("?", |v| v.as_str())));
+    }
     // P6-23: the token file is visible only to a program that asks for it; given up right after reading.
     let _ = cyber_user::rights::ask_secret(&c.token);
     let token = read_file(&c.token, 512).map(|t| String::from_utf8_lossy(&t).trim().to_string()).filter(|t| !t.is_empty());
@@ -393,6 +533,12 @@ fn run(c: &Config, force: bool, wanted: Option<&str>, auto: Option<Policy>) -> R
     // P6-TUF-25: the signature over SHA256SUMS (it lists every file, the manifest too).
     let has = |name: &str| assets.iter().any(|a| a.get("name").and_then(Value::as_str) == Some(name));
     let key = public_key(&c.key);
+    if signed && key.is_none() {
+        return Err(format!("OS-ul nu are cheia de semnare a proiectului ({}): cu --semnat iau doar versiuni semnate", c.key));
+    }
+    if signed && !has("ACTUALIZARE.toml") {
+        return Err(format!("versiunea {} nu are ACTUALIZARE.toml: cu --semnat nu o iau", tag));
+    }
     if auto.is_some() && key.is_none() {
         println!("actualizeaza: automat: OS-ul nu are cheia de semnare ({}): nu instalez si nu anunt nimic singur", c.key);
         return Ok(());
@@ -400,6 +546,13 @@ fn run(c: &Config, force: bool, wanted: Option<&str>, auto: Option<Policy>) -> R
     match key {
         Some(Ok(key)) => {
             if !has("SHA256SUMS.sig") {
+                // P6-550: the version asked for by name is already the one on the stick (the centre put a TUF candidate there by
+                // hand): nothing is taken, so the queue's rows go on with it.
+                let same = || read_file(&path_of(c, "VERSIUNE"), 4096).is_some_and(|v| download("VERSIUNE").is_ok_and(|d| d == v));
+                if wanted.is_some() && !force && !signed && same() {
+                    println!("actualizeaza: stick-ul are deja {} (nesemnata, pusa de mana), nimic de facut", tag);
+                    return Ok(());
+                }
                 return Err(format!("versiunea {} nu e semnata: OS-ul ia doar versiuni semnate de proiect", tag));
             }
             let sig = download("SHA256SUMS.sig")?;
@@ -424,6 +577,9 @@ fn run(c: &Config, force: bool, wanted: Option<&str>, auto: Option<Policy>) -> R
             return Err(format!("ACTUALIZARE.toml spune versiunea {}, dar eticheta e {}", m.version, tag));
         }
         println!("actualizeaza: fel: {} (versiunea {}){}{}", m.kind, m.version, if m.notes.is_empty() { "" } else { " - " }, m.notes);
+        if !m.changes.is_empty() {
+            println!("actualizeaza: ce s-a schimbat: {}", m.changes);
+        }
         if let Some(cur) = &on_stick {
             if m.version < cur.version && wanted.is_none() {
                 return Err(format!(
@@ -447,6 +603,12 @@ fn run(c: &Config, force: bool, wanted: Option<&str>, auto: Option<Policy>) -> R
     if !force && current.as_deref() == Some(&version[..]) {
         println!("actualizeaza: stick-ul are deja aceasta versiune, nimic de facut");
         let _ = cyber_user::remove(&path_of(c, ANNOUNCED));
+        return Ok(());
+    }
+    // P6-550: a version that failed its trial on this machine is not taken again by itself (with `actualizare-automata` it
+    // would come back at every boot).
+    if wanted.is_none() && !force && lines_of(&path_of(c, FAILED)).first() == Some(&tag) {
+        println!("actualizeaza: {} a picat la prima pornire pe calculatorul asta: n-o mai iau singur (la cerere: actualizeaza --versiune {})", tag, tag);
         return Ok(());
     }
     // P6-TUF-25 step 2: by itself only a security fix (signed: the key was checked above); the rest waits for a click.
@@ -481,24 +643,41 @@ fn run(c: &Config, force: bool, wanted: Option<&str>, auto: Option<Policy>) -> R
     }
 
     let files = files_of(&has);
+    // P6-550: the kernel of the same kind as the one on the stick, else the machine could no longer train on its card.
+    let board = board_kernel(&path_of(c, "boot/kernel"));
+    if board && !has(BOARD_KERNEL) {
+        return Err(format!("pe stick e nucleul care lucreaza cu placa video, iar {} nu are {}: nu o iau", tag, BOARD_KERNEL));
+    }
+    let asset = |name: &'static str| if board && name == "kernel" { BOARD_KERNEL } else { name };
     // 1. Every file downloaded, checked and written next to the old one as <name>.nou.
     for &(name, rel) in &files {
+        let name = asset(name);
         let sum = sum_of(name)?;
-        let data = if name == "VERSIUNE" { version.clone() } else { download(name)? };
-        let got = Sha256::digest(&data);
+        let mut w = Writer::create(&format!("{}.nou", path_of(c, rel)))?;
+        if name == "VERSIUNE" {
+            w.put(&version)?;
+        } else {
+            get(c, token.as_deref(), &url_of(name)?, "application/octet-stream", Some(&mut |p| w.put(p)))?;
+        }
+        let (got, size) = w.finish()?;
         if got != sum {
             return Err(format!("{}: suma SHA-256 nu se potriveste ({}…, asteptat {}…)", name, &hex(&got)[..12], &hex(&sum)[..12]));
         }
-        write_checked(&format!("{}.nou", path_of(c, rel)), &data, &sum)?;
-        println!("actualizeaza: {} ({} KiB) descarcat, verificat, scris", rel, data.len().div_ceil(1024));
+        println!("actualizeaza: {} ({} KiB) descarcat, verificat, scris", rel, size.div_ceil(1024));
     }
-    // P6-50: a copy of the running version, for the automatic return.
-    for (rel, kept) in KEPT {
-        let Some(old) = read_file(&path_of(c, rel), MAX_BODY) else { continue };
-        let sum: [u8; 32] = Sha256::digest(&old).into();
-        write_checked(&path_of(c, kept), &old, &sum)?;
+    if board {
+        println!("actualizeaza: nucleul care lucreaza cu placa video ({}), ca acela de pe stick", BOARD_KERNEL);
     }
-    println!("actualizeaza: versiunea de acum pastrata in boot/vechi/ (pentru revenire)");
+    // P6-50: a copy of the running version, for the automatic return. P6-550: when the version on the stick never started
+    // (`de-incercat`), boot/vechi/ already holds the last good one and stays as it is.
+    if trial.first().is_some_and(|s| s == "de-incercat") && KEPT.iter().all(|(_, kept)| exists(&path_of(c, kept))) {
+        println!("actualizeaza: {} de pe stick n-a pornit niciodata: in boot/vechi/ ramane ultima versiune buna", trial.get(1).map_or("?", |v| v.as_str()));
+    } else {
+        for (rel, kept) in KEPT {
+            copy_checked(&path_of(c, rel), &path_of(c, kept))?;
+        }
+        println!("actualizeaza: versiunea de acum pastrata in boot/vechi/ (pentru revenire)");
+    }
     if cyber_user::sync(&c.dir) < 0 {
         println!("actualizeaza: atentie: stick-ul nu a confirmat golirea memoriei");
     }
@@ -524,8 +703,7 @@ fn run(c: &Config, force: bool, wanted: Option<&str>, auto: Option<Policy>) -> R
     }
     // P6-50: the next boot is a trial of the new version.
     let marker = format!("de-incercat\n{}\n", tag);
-    let sum: [u8; 32] = Sha256::digest(marker.as_bytes()).into();
-    if let Err(e) = write_checked(&path_of(c, "boot/incercare.txt"), marker.as_bytes(), &sum) {
+    if let Err(e) = write_checked(&path_of(c, TRIAL), marker.as_bytes()) {
         println!("actualizeaza: atentie: marcajul de incercare nu s-a scris ({}); versiunea noua porneste fara revenire automata", e);
     }
     if cyber_user::sync(&c.dir) < 0 {
