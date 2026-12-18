@@ -469,21 +469,41 @@ pub enum Many {
 
 /// P6-TUF-111: `what` for every message of the open folder with one of `uids` (from the window's list), in one session.
 /// By UID, so the numbers moving after each MOVE do not matter; a UID gone meanwhile (moved from the phone) is counted.
-fn act_on_many(c: &Config, uids: &[u32], what: &Many) -> Result<String, String> {
+/// P6-538: `validity` is the folder's UIDVALIDITY when the list came: another one now means that the same UIDs may be
+/// other messages (RFC 3501 2.3.1.1), so nothing is done. A refusal half way says how many were done before it.
+fn act_on_many(c: &Config, uids: &[u32], validity: u32, what: &Many) -> Result<String, String> {
     imap_login(c, |imap| {
         let target = match what {
             Many::Move(d) => Some(move_target(c, imap, d.as_deref())?),
             _ => None,
         };
         imap.select(&c.folder)?;
+        if imap.uid_validity != validity {
+            return Err("dosarul s-a schimbat intre timp; alege din nou".to_string());
+        }
         let there = imap.search_uid_set(uids)?;
+        let done_text = |done: usize| {
+            let one = done == 1;
+            let did = match what {
+                Many::Seen(true) => (if one { "marcata citita" } else { "marcate citite" }).to_string(),
+                Many::Seen(false) => (if one { "marcata necitita" } else { "marcate necitite" }).to_string(),
+                Many::Flagged(true) => "cu stea".to_string(),
+                Many::Flagged(false) => "fara stea".to_string(),
+                Many::Move(_) => format!("{} in {}", if one { "mutata" } else { "mutate" }, target.as_deref().unwrap_or("")),
+            };
+            format!("{} {} {}", done, if one { "scrisoare" } else { "scrisori" }, did)
+        };
         let mut done = 0;
         for &u in uids.iter().filter(|u| there.contains(u)) {
-            match what {
-                Many::Seen(on) => imap.store_seen(u, *on)?,
-                Many::Flagged(on) => imap.store_flagged(u, *on)?,
-                Many::Move(_) => {
-                    let to = imap.move_uid(u, target.as_deref().unwrap_or(""))?;
+            let r = match what {
+                Many::Seen(on) => imap.store_seen(u, *on).map(|_| None),
+                Many::Flagged(on) => imap.store_flagged(u, *on).map(|_| None),
+                Many::Move(_) => imap.move_uid(u, target.as_deref().unwrap_or("")),
+            };
+            match r {
+                Err(e) if done == 0 => return Err(e),
+                Err(e) => return Err(format!("{}; apoi: {}", done_text(done), e)),
+                Ok(to) => {
                     // As in move_message: back in INBOX it is not new mail.
                     if target.as_deref().is_some_and(|t| t.eq_ignore_ascii_case("INBOX"))
                         && let (Some((validity, at)), Some((v, next, exists))) = (to, read_seen(c))
@@ -495,21 +515,13 @@ fn act_on_many(c: &Config, uids: &[u32], what: &Many) -> Result<String, String> 
             }
             done += 1;
         }
-        let one = done == 1;
-        let what = match what {
-            Many::Seen(true) => (if one { "marcata citita" } else { "marcate citite" }).to_string(),
-            Many::Seen(false) => (if one { "marcata necitita" } else { "marcate necitite" }).to_string(),
-            Many::Flagged(true) => "cu stea".to_string(),
-            Many::Flagged(false) => "fara stea".to_string(),
-            Many::Move(_) => format!("{} in {}", if one { "mutata" } else { "mutate" }, target.unwrap_or_default()),
-        };
         let gone = uids.len() - done;
         let gone = match gone {
             0 => String::new(),
             1 => format!(" (1 nu mai era in {})", c.folder),
             g => format!(" ({} nu mai erau in {})", g, c.folder),
         };
-        Ok(format!("{} {} {}{}", done, if one { "scrisoare" } else { "scrisori" }, what, gone))
+        Ok(format!("{}{}", done_text(done), gone))
     })
 }
 
@@ -926,19 +938,19 @@ fn print_folders(c: &Config) -> Result<(), String> {
 }
 
 /// The newest `shown` messages of the folder with `text` (empty = any) that pass `filter`: (how many matched, their
-/// short looks, newest first).
-fn search(c: &Config, text: &str, filter: mail::Filter, shown: usize) -> Result<(usize, Vec<mail::Summary>), String> {
+/// short looks, newest first, the folder's UIDVALIDITY).
+fn search(c: &Config, text: &str, filter: mail::Filter, shown: usize) -> Result<(usize, Vec<mail::Summary>, u32), String> {
     imap_session(c, |imap| {
         let found = imap.search(text, filter)?;
         let last = &found[found.len().saturating_sub(shown)..];
         let mut l = imap.summaries_of(last)?;
         l.reverse();
-        Ok((found.len(), l))
+        Ok((found.len(), l, imap.uid_validity))
     })
 }
 
 fn print_search(c: &Config, text: &str) -> Result<(), String> {
-    let (n, l) = search(c, text, mail::Filter::All, 50)?;
+    let (n, l, _) = search(c, text, mail::Filter::All, 50)?;
     println!("email: {} scrisori cu \"{}\" in {}", n, text, c.folder);
     for s in &l {
         println!("{}", summary_line(s));
@@ -958,7 +970,7 @@ fn filter_text(f: mail::Filter) -> &'static str {
 /// P6-TUF-110: `email necitite [n]`, `email cu-stea [n]`: the newest n of those in the whole folder (the server
 /// searches, so an old unread message is found too).
 fn print_filtered(c: &Config, filter: mail::Filter, n: usize) -> Result<(), String> {
-    let (total, l) = search(c, "", filter, n)?;
+    let (total, l, _) = search(c, "", filter, n)?;
     let of = if total > l.len() { format!(" (aici ultimele {})", l.len()) } else { String::new() };
     println!("email: {} scrisori{} in {}{}", total, filter_text(filter), c.folder, of);
     for s in &l {
