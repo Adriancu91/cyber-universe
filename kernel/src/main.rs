@@ -534,6 +534,8 @@ fn run_tests() -> ! {
     test_email_open_traps(); // P6-541
     #[cfg(feature = "test-email-clic-capcane")]
     test_email_click_traps(); // P6-544
+    #[cfg(feature = "test-email-agrafa")]
+    test_email_clip(); // P6-547
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
@@ -4628,7 +4630,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide", feature = "test-email-deschide-capcane", feature = "test-email-clic-capcane"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide", feature = "test-email-deschide-capcane", feature = "test-email-clic-capcane", feature = "test-email-agrafa"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6342,6 +6344,50 @@ parola = /etc/email.parola\n",
     assert!(run(&["email", "sterge", "1"]) == 0, "test email-mutare: sterge din terminal");
     assert!(run(&["email", "lista"]) == 0, "test email-mutare: INBOX la sfarsit");
     serial_println!("test: email-mutare OK");
+}
+
+/// P6-547, scenario `email-agrafa`: which letters get the paperclip (P6-TUF-115). The list and the reader must say the
+/// same: a PDF sent alone (4), multipart/mixed in capitals on the next header line (5) and a named text (7) have a file;
+/// one text in two forms (6) has none. The window: the clip next to a star, and a long subject that stops before it.
+#[cfg(feature = "test-email-agrafa")]
+fn test_email_clip() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test email: fisier");
+        fs::write(path, 0, data).expect("test email: scriere");
+    };
+    put(
+        "/etc/email.conf",
+        b"# test: the test mail server (an invented account)\nimap = test.cyber.local\nimap_port = 18453\n\
+smtp = test.cyber.local\nsmtp_port = 18454\nutilizator = proba@cyber.local\nnume = Proba Cyber\nadresa = 10.0.2.2\n\
+parola = /etc/email.parola\n",
+    );
+    put("/etc/email.parola", b"parola-de-proba\n");
+    let run = |args: &[&str]| {
+        let app = proc::spawn_path("/bin/email", args).expect("test: /bin/email");
+        assert!(proc::wait(app) == 0, "test email-agrafa: {:?}", args);
+        serial_println!("test: email {} -> 0", args[1..].join(" "));
+    };
+    run(&["email", "stea", "5"]);
+    run(&["email", "lista"]);
+    for n in ["4", "5", "6", "7"] {
+        run(&["email", "citeste", n]);
+    }
+    let app = proc::spawn_path("/bin/email", &["email"]).expect("test: /bin/email");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test email-agrafa: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(3000);
+    serial_println!("EMAIL-AGRAFA: captura");
+    sched::sleep_ms(2000);
+    push_key(Key::Escape);
+    assert!(proc::wait(app) == 0, "test email-agrafa: fereastra nu iese cu 0");
+    serial_println!("test: email-agrafa OK");
 }
 
 /// P6-TUF-109, scenario `email-stea`: the star on important messages (`\Flagged`, kept by the server, so the phone shows

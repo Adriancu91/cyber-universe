@@ -438,6 +438,20 @@ pub struct Message {
     pub attachments: Vec<Attachment>,
 }
 
+/// P6-547: does a message with this Content-Type carry files? `multipart/mixed` is what the mail programs send a letter
+/// with files as (RFC 2046 5.1.3); a message that is itself a file (a scanner sends the PDF alone) or a named text is an
+/// attachment for `parse` too. `alternative` / `related` are one text in two forms or with its pictures.
+fn type_has_files(v: &str) -> bool {
+    let (t, p) = params(v);
+    if !t.contains('/') {
+        return false; // not a type: `parse` shows it as text
+    }
+    match t.split_once('/') {
+        Some(("multipart", sub)) => sub == "mixed",
+        _ => !(t == "text/plain" || t == "text/html") || param(&p, "name").is_some(),
+    }
+}
+
 /// Reads a whole message (RFC 5322 + MIME). Never fails: what cannot be understood is shown as text.
 pub fn parse(raw: &[u8]) -> Message {
     let (headers, _) = split_head(raw);
@@ -1076,6 +1090,8 @@ pub struct Summary {
     pub seen: bool,
     /// P6-TUF-109: marked important, with a star (the `\Flagged` flag; the phone shows the same).
     pub flagged: bool,
+    /// P6-TUF-115: has attachments, as far as its Content-Type tells (`type_has_files`).
+    pub attached: bool,
 }
 
 pub struct Imap<C: Conn> {
@@ -1496,7 +1512,7 @@ impl<C: Conn> Imap<C> {
     }
 
     fn summaries_set(&mut self, range: &str) -> Result<Vec<Summary>, String> {
-        let (_, lines) = self.command(&[Ok("FETCH "), Ok(range), Ok(" (UID FLAGS RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])")])?;
+        let (_, lines) = self.command(&[Ok("FETCH "), Ok(range), Ok(" (UID FLAGS RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT CONTENT-TYPE)])")])?;
         let mut out = Vec::new();
         for l in &lines {
             let Some(number) = fetch_number(&l.text) else { continue };
@@ -1515,7 +1531,8 @@ impl<C: Conn> Imap<C> {
             let has = |f: &str| flags.is_some_and(|fl| fl.split_ascii_whitespace().any(|w| w.eq_ignore_ascii_case(f)));
             let seen = flags.is_none() || has("\\Seen");
             let flagged = has("\\Flagged");
-            out.push(Summary { number, uid, size: size.unwrap_or(0), from: get("From"), subject: get("Subject"), date: get("Date"), seen, flagged });
+            let attached = header(&h, "Content-Type").is_some_and(type_has_files);
+            out.push(Summary { number, uid, size: size.unwrap_or(0), from: get("From"), subject: get("Subject"), date: get("Date"), seen, flagged, attached });
         }
         out.sort_by_key(|s| s.number);
         Ok(out)

@@ -157,6 +157,7 @@ test-email-fisiere-capcane = ["qemu-test"] # P6-540: what that list must not do 
 test-email-deschide = ["qemu-test"] # P6-TUF-113: an attachment opened in its program
 test-email-deschide-capcane = ["qemu-test"] # P6-541: what 1-9 must not do (programs, a key held down, long names)
 test-email-clic-capcane = ["qemu-test"] # P6-544: what a click in the e-mail window must not do (double clicks, lines not shown)
+test-email-agrafa = ["qemu-test"] # P6-547: which letters of the e-mail list get the paperclip
 test-foto = ["qemu-test"] # P6-TUF-59: the image editor
 test-agenda = ["qemu-test"] # P6-TUF-60: agenda and contacts
 test-inregistrare = ["qemu-test"] # P6-TUF-61: sound recording

@@ -79,6 +79,17 @@ fn star(c: &mut Canvas, cx: usize, cy: usize) {
         }
     }
 }
+/// P6-TUF-115: a paperclip, about 7 x 13 pixels around (cx, cy), for a message with attachments (the font has none).
+fn clip(c: &mut Canvas, cx: usize, cy: usize) {
+    let (x, y) = (cx - 3, cy - 6);
+    c.fill(x, y + 3, 1, 8, SOFT); // the outer loop: left side, bottom, right side, top
+    c.fill(x + 1, y + 11, 5, 1, SOFT);
+    c.fill(x + 6, y + 1, 1, 10, SOFT);
+    c.fill(x + 2, y, 4, 1, SOFT);
+    c.fill(x + 2, y + 1, 1, 8, SOFT); // the inner wire, joined to the top
+    c.fill(x + 4, y + 3, 1, 7, SOFT);
+    c.fill(x + 3, y + 9, 1, 1, SOFT);
+}
 const SEL: u32 = 0x00_D6_E6_F7;
 const LINE: u32 = 0x00_DD_E2_E8;
 const QUOTE: u32 = 0x00_3A_7D_44;
@@ -1907,8 +1918,12 @@ impl App {
                 // P6-TUF-109: a yellow star under the date (the font has none: drawn from bars).
                 star(c, W - 22, y + 30);
             }
+            if s.attached {
+                // P6-TUF-115: the paperclip, left of the star's place.
+                clip(c, W - 40, y + 30);
+            }
             let from = cut(if s.from.is_empty() { "(fara expeditor)" } else { &s.from }, (W - 36 - rw) / CHAR_W);
-            let subject = cut(if s.subject.is_empty() { "(fara subiect)" } else { &s.subject }, if s.flagged { COLS - 2 } else { COLS }); // P6-536: not under the star
+            let subject = cut(if s.subject.is_empty() { "(fara subiect)" } else { &s.subject }, if s.attached { COLS - 3 } else if s.flagged { COLS - 2 } else { COLS }); // P6-536: not under the star (nor the clip)
             if s.seen {
                 c.text(12, y + 4, &from, TEXT, 2);
                 c.text(12, y + 26, &subject, SOFT, 2);
