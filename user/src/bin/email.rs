@@ -553,11 +553,22 @@ fn save_attachments(c: &Config, n: u32, dir: &str) -> Result<bool, String> {
     Ok(all)
 }
 
+/// P6-540: whether `path` is the password of this account (`password_file`) or of any other (`email.parola`,
+/// `email-<nume>.parola`, the names the kernel hides from the other programs). Any case: the stick does not tell them apart.
+fn is_password(path: &str, password_file: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    path.eq_ignore_ascii_case(password_file) || name == "email.parola" || (name.starts_with("email-") && name.ends_with(".parola"))
+}
+
 /// The attachments named by `files`, read whole (their total under 3/4 of the largest message).
-fn read_attachments(files: &[&str]) -> Result<Vec<(String, Vec<u8>)>, String> {
+/// P6-540: a password is never sent (nor shown in the files' list).
+fn read_attachments(files: &[&str], password_file: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut atts: Vec<(String, Vec<u8>)> = Vec::new();
     let mut total = 0;
     for f in files {
+        if is_password(f, password_file) {
+            return Err(format!("{}: e fisierul cu parola, nu se trimite", f));
+        }
         let d = read_file(f, mail::MAX_MESSAGE)?;
         total += d.len();
         if total > mail::MAX_MESSAGE * 3 / 4 {
@@ -909,7 +920,7 @@ fn send(c: &Config, to: &str, subject: &str, text_file: &str, files: &[&str]) ->
     let text = read_file(text_file, 1024 * 1024)?;
     let text = core::str::from_utf8(&text).map_err(|_| format!("{}: nu e text UTF-8", text_file))?;
     let text = signed(text, &signature(c)?);
-    let atts = read_attachments(files)?;
+    let atts = read_attachments(files, &c.password_file)?;
     println!("email: {}", send_message(c, to, subject, &text, &atts, "")?);
     Ok(())
 }

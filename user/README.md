@@ -106,17 +106,19 @@
 - P6-TUF-111 (rândul 10, 5.6): mai multe scrisori deodată. În listă Spațiu alege scrisoarea (rândul verde, bara din stânga)
   și trece la următoarea, Ctrl+A le alege pe toate (încă o dată: niciuna), Esc renunță. Del, Ctrl+M, Ctrl+U (citite dacă
   vreuna e necitită, altfel necitite) și Ctrl+I lucrează pe toate, într-o singură legătură, după UID (`act_on_many`); o
-  scrisoare dispărută între timp (mutată de pe telefon) e numărată în mesaj. Test: scenariul `email-alese`.
+  scrisoare dispărută între timp (mutată de pe telefon) e numărată în mesaj. Test: scenariile `email-alese` și `email-alese-refuz` (serverul refuză: ce s-a făcut se spune, restul rămâne ales).
 - P6-TUF-112 (rândul 10, 5.6): atașamentul ales dintr-o listă, nu scris de mână. În câmpul „Atasamente” apare sub el
   lista dosarului (stickul sau discul la început, apoi dosarul ultimului fișier luat): numele dosarului sus, „..”, dosarele,
   fișierele cu mărimea; Jos / Sus alege, Enter / Tab ia fișierul (cu „, ” după el) sau deschide dosarul, literele scrise
-  strâng lista, Esc o ascunde, un clic ia rândul. Un nume scris întreg nu e luat din listă (Tab merge mai departe, ca
-  înainte). Fișierele luate deja nu mai apar. Test: scenariul `email-fisiere`.
+  strâng lista, Esc o ascunde, un clic ia rândul. O cale scrisă întreagă nu e schimbată (Tab merge mai departe).
+  Fișierele luate deja nu mai apar, parola contului niciodată; un nume cu virgulă stă între ghilimele (`path_items`).
+  Test: scenariile `email-fisiere` și `email-fisiere-capcane` (P6-540).
 - P6-TUF-113 (rândul 10, 5.6): atașamentul deschis direct din scrisoare. Tastele 1–9 deschid atașamentul cu acel număr în
   programul lui, ales după extensie ca în Fișiere (`opener::app_for`): poze, PDF, tabele, text în editor. Copia rămâne în
   `<stick sau disc>/email/deschise`; aceiași octeți deja acolo sunt folosiți din nou, alți octeți primesc „-2”, „-3”.
   Un fișier binar fără program e doar păstrat, și se spune unde. Test: scenariul `email-deschide`.
-  scrisoare dispărută între timp (mutată de pe telefon) e numărată în mesaj. Test: scenariile `email-alese` și `email-alese-refuz` (serverul refuză: ce s-a făcut se spune, restul rămâne ales).
+- P6-TUF-114 (rândul 10, 5.6): un clic pe rândul atașamentului (scris cu culoarea butoanelor) îl deschide ca tasta
+  lui, și după al nouălea; un clic pe antetul „Atasamente” nu face nimic. Test: scenariul `email-deschide` (clicurile).
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu
   atașamente; `.eml` se deschide din Fișiere. Test: scenariul `email-fereastra` (+ `tools/after-email-fereastra.sh`).
 - P6-TUF-97 (rândul 10, 5.6): `email` — citirea căsuței poștale (IMAP) și trimiterea (SMTP), cu atașamente, doar prin

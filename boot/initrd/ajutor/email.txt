@@ -13,7 +13,7 @@ Dupa trimitere, fisierul ciornei trece in email/ciorne/trimise; daca o lasi iar 
 email/ciorne/vechi. Nu se sterge nimic. In terminal: email ciorne. O ciorna pleaca din contul din care a fost scrisa.
 Atasamentele unei scrisori redirectionate nu raman in ciorna: fereastra scrie cu rosu care lipsesc.
 In scrisoarea deschisa, tastele 1-9 deschid atasamentul cu acel numar in programul lui (poze, PDF, tabele...);
-copia lui ramane in email/deschise.
+copia lui ramane in email/deschise. Un clic pe randul atasamentului face la fel (si dupa al noualea).
 Un fisier .eml se deschide din Fisiere (sau "email <fisier.eml>"), fara cont.
 Din terminal:
   email cont                       contul folosit (parola nu se arata niciodata)
@@ -60,7 +60,8 @@ Mai multe deodata: in lista, Spatiu alege scrisoarea (si trece la urmatoarea), C
 Del, Ctrl+M, Ctrl+U sau Ctrl+I lucreaza pe toate cele alese. Esc renunta la alegere.
 Atasamentele se aleg dintr-o lista: in campul Atasamente apar fisierele de pe stick (apoi din dosarul ultimului
 fisier luat). Jos / Sus alege, Enter ia fisierul sau deschide dosarul, ".." urca un dosar, literele scrise
-strang lista, Esc o ascunde. Calea se poate scrie si de mana, ca inainte.
+strang lista, Esc o ascunde. Calea se poate scrie si de mana; una cu virgula, intre ghilimele. Fisierul cu
+parola contului nu apare si nu se trimite.
 Semnatura: "semnatura = Numele Meu\nTelefonul meu" in cont (\n = rand nou), sau "semnatura = /usb/semnatura.txt"
 (un fisier text, cel mult 12 randuri). Scrisorile noi, raspunsurile si redirectionarile incep cu ea sub "-- ";
 o poti sterge inainte sa trimiti. "email trimite" o pune la sfarsit, afara de textele care au deja una.

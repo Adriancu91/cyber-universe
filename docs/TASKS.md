@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-535**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-541**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -22,6 +22,9 @@ Reguli:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
 - [~] **P6-523** (C-202, prioritar în etapa 3) puntea Claude ↔ OS, conector MCP propriu: **planul e scris**, `docs/plans/P6-523.md`; codul **așteaptă** citirea de către
   centru și răspunsurile din §7.
+- [x] **P6-TUF-112 unită, P6-540** (cererea laborator-tuf 18 dec 11:44; PLAN-OS 5.6) e-mailul: atașamentul ales dintr-o listă de fișiere. La verificare, șapte defecte
+  reparate, între care: fișierul cu parola contului apărea în listă și se putea trimite; `/usb/poza` scris întreg devenea `/usb/poza.png`; un nume cu virgulă nu pleca.
+  Scenariu nou `email-fisiere-capcane`; QEMU 19 / 19. Neprobat pe un cont adevărat. Plan: `docs/plans/P6-540.md`.
 - [x] **P6-TUF-110 + P6-TUF-111 unite, P6-538** (cererea laborator-tuf 18 dec 10:15; PLAN-OS 5.6) e-mailul: filtrul listei (necitite / cu stea) și mai multe scrisori
   deodată. La verificare, cinci defecte reparate, între care: Ctrl+A imediat după Ctrl+T nu alegea nimic; un refuz pierdea alegerea; un dosar refăcut între timp putea
   muta alte scrisori. Scenariu nou `email-alese-refuz`. Neprobat pe un cont adevărat. Plan: `docs/plans/P6-538.md`.

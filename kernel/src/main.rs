@@ -522,12 +522,14 @@ fn run_tests() -> ! {
     test_email_filter(); // P6-TUF-110
     #[cfg(feature = "test-email-alese")]
     test_email_chosen(); // P6-TUF-111
+    #[cfg(feature = "test-email-alese-refuz")]
+    test_email_chosen_refused(); // P6-538
     #[cfg(feature = "test-email-fisiere")]
     test_email_files(); // P6-TUF-112
     #[cfg(feature = "test-email-deschide")]
     test_email_open(); // P6-TUF-113
-    #[cfg(feature = "test-email-alese-refuz")]
-    test_email_chosen_refused(); // P6-538
+    #[cfg(feature = "test-email-fisiere-capcane")]
+    test_email_files_traps(); // P6-540
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
@@ -4622,7 +4624,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-deschide"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6636,6 +6638,106 @@ parola = /etc/email.parola\n",
     serial_println!("test: email-fisiere OK");
 }
 
+/// P6-540, scenario `email-fisiere-capcane`: what the files' list must not do. The password (/disk/email.parola) is not
+/// listed ("email.p" + Enter takes nothing) and is refused when typed. /disk/acte/poza typed whole stays itself at Tab (there is
+/// a poza.png too). "Contract, final.pdf" goes in quotes. /disk/acte/multe holds more names than 16 KiB: its last file is
+/// still found; a folder left in the field is refused by name. Enter held down on a file does not go on to the text (the
+/// next name still lands in the field); a name typed whole without its folder is taken. Back from the server, byte for byte.
+#[cfg(feature = "test-email-fisiere-capcane")]
+fn test_email_files_traps() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test email: fisier");
+        fs::write(path, 0, data).expect("test email: scriere");
+    };
+    put(
+        "/etc/email.conf",
+        b"# test: the test mail server (an invented account)\nimap = test.cyber.local\nimap_port = 18453\n\
+smtp = test.cyber.local\nsmtp_port = 18454\nutilizator = proba@cyber.local\nnume = Proba Cyber\nadresa = 10.0.2.2\n\
+parola = /disk/email.parola\n",
+    );
+    put("/disk/email.parola", b"parola-de-proba\n");
+    for d in ["/disk/acte", "/disk/acte/multe"] {
+        if fs::kind(d).is_err() {
+            fs::create(d, fs::Kind::Dir).expect("test email-fisiere-capcane: dosar");
+        }
+    }
+    put("/disk/acte/poza", b"poza fara extensie\n");
+    put("/disk/acte/poza.png", b"poza cu extensie\n");
+    put("/disk/acte/Contract, final.pdf", b"contractul\n");
+    for i in 0..220 {
+        put(&alloc::format!("/disk/acte/multe/fotografie din vacanta de la mare, ziua a doua, dimineata, numarul {:04}.jpg", i), b"");
+    }
+    put("/disk/acte/multe/zz-nota.txt", b"nota\n");
+    put("/disk/acte/multe/zz-ultima.txt", b"ultima\n");
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/email", args).expect("test: /bin/email");
+        let code = proc::wait(app);
+        serial_println!("test: email {} -> {}", args[1..].join(" "), code);
+        code
+    };
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let typ = |t: &str| {
+        for ch in t.chars() {
+            key(if ch == '\t' { Key::Tab } else { Key::Char(ch) }, 40);
+        }
+    };
+    let app = proc::spawn_path("/bin/email", &["email"]).expect("test: /bin/email");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test email-fisiere-capcane: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(3000); // the list from the server
+    key(Key::Ctrl('n'), 300);
+    typ("ana@exemplu.ro\tCapcane\t");
+    typ("email.p");
+    key(Key::Enter, 300); // nothing to take: on to the text
+    key(Key::Up, 300); // back
+    for _ in 0.."email.p".len() {
+        key(Key::Backspace, 40);
+    }
+    typ("/disk/email.parola");
+    key(Key::Ctrl('t'), 1000); // refused
+    for _ in 0.."/disk/email.parola".len() {
+        key(Key::Backspace, 40);
+    }
+    typ("/disk/acte/poza\t"); // whole: on to the text
+    key(Key::Up, 300);
+    typ(", Co");
+    key(Key::Enter, 500); // "Contract, final.pdf"
+    typ("mul");
+    key(Key::Enter, 500); // multe/
+    key(Key::Ctrl('t'), 1000); // a folder: refused
+    serial_println!("EMAIL-CAPCANE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    typ("zz-u");
+    for _ in 0..10 {
+        key(Key::Enter, 50); // held down
+    }
+    sched::sleep_ms(500);
+    typ("zz-nota.txt"); // without its folder, whole: taken too
+    key(Key::Enter, 500);
+    typ("/disk/acte/poza.png");
+    key(Key::Ctrl('t'), 6000);
+    key(Key::Escape, 3000);
+    assert!(proc::wait(app) == 0, "test email-fisiere-capcane: fereastra nu iese cu 0");
+    serial_println!("test: email-fisiere-capcane: fereastra OK");
+    assert!(run(&["email", "atasamente", "4", "/disk/inapoi"]) == 0, "test email-fisiere-capcane: atasamentele");
+    for (name, want) in [("poza", &b"poza fara extensie\n"[..]), ("poza.png", b"poza cu extensie\n"), ("Contract, final.pdf", b"contractul\n"), ("zz-ultima.txt", b"ultima\n"), ("zz-nota.txt", b"nota\n")] {
+        let got = fs::read_all(&alloc::format!("/disk/inapoi/{}", name)).unwrap_or_default();
+        assert!(got == want, "test email-fisiere-capcane: {} are alti octeti ({} o)", name, got.len());
+    }
+    assert!(run(&["email", "trimite", "ana@exemplu.ro", "Parola", "/disk/acte/poza", "/disk/EMAIL.PAROLA"]) != 0, "test email-fisiere-capcane: parola trimisa");
+    serial_println!("test: email-fisiere-capcane OK");
+}
+
 /// P6-TUF-113, scenario `email-deschide`: an attachment opened straight from the message, in its program. From the
 /// terminal a letter to oneself with nota.txt, tabel.csv and date.bin (message 4); /disk/email/deschise/tabel.csv is
 /// already there with other bytes. The window: message 4; 9 = no such attachment; 3 = date.bin, no program for it,
@@ -6644,6 +6746,7 @@ parola = /etc/email.parola\n",
 #[cfg(feature = "test-email-deschide")]
 fn test_email_open() {
     use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
     assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
     add_test_root();
     let put = |path: &str, data: &[u8]| {
@@ -6719,6 +6822,22 @@ parola = /etc/email.parola\n",
     opened("tabel.csv");
     assert!(fs::read_all("/disk/email/deschise/tabel.csv").is_ok_and(|d| d == b"alt continut\n"), "test email-deschide: scris peste tabel.csv");
     assert!(fs::read_all("/disk/email/deschise/tabel-2.csv").is_ok_and(|d| d == b"nume,suma\nAna,12\nIon,7\n"), "test email-deschide: tabel-2.csv");
+    // P6-TUF-114: a click on an attachment's line opens it. The message's lines: De la, Catre, Data, Subiect, the
+    // "Atasamente" header (a click there does nothing), then [1] nota.txt, [2] tabel.csv, [3] date.bin.
+    let click_line = |line: usize| {
+        let (ox, oy) = ui::window_of(app).expect("test email-deschide: fereastra");
+        let (x, y) = (ox + 100, oy + 40 + 8 + line * 22 + 11);
+        let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(300);
+    };
+    click_line(4);
+    assert!(ui::top_window().is_some_and(|(o, _)| o == app), "test email-deschide: clicul pe antet a deschis ceva");
+    click_line(7);
+    click_line(5);
+    opened("nota.txt (clic)");
     key(Key::Escape, 300);
     key(Key::Down, 100);
     key(Key::Enter, 3000); // message 3, with the picture
