@@ -535,5 +535,6 @@ function watchOwnSize() {
   const size = { seen() { const now = hViewport(); if (last !== null && (now[0] !== last[0] || now[1] !== last[1])) { last = now; resized(); } last = now; } };
   const begin = () => { if (last !== null) return; last = hViewport(); watchLayout(size); (X.sized ??= new Set()).add(size); S(win).ending.add(() => X.sized.delete(size)); };
   S(win).watchSize = begin;
+  S(visualViewport).onListen = () => { if (last === null) begin(); };
   S(win).onListen = () => { if (last === null && S(win).listeners?.some((l) => l.type === 'resize')) begin(); };
 }

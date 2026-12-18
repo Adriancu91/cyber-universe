@@ -19,7 +19,7 @@ const workerAllowed = (url) => url.startsWith('data:') || ((url.startsWith('blob
 function startWorker(job) {
   if (!workerAllowed(job.url)) { addTimer(() => job.failed(), 0, false, []); return; }
   if (X.policed && !/^https?:/.test(job.url) && policyStops(S(document), { dest: job.kind === 'shared' ? 'sharedworker' : 'worker' }, hUrlParse(job.url, null) ?? [], job.url)) { addTimer(() => job.failed(), 0, false, []); return; }
-  if (job.url.startsWith('blob:')) job.blob = blobAt(job.url) !== undefined;
+  if (job.url.startsWith('blob:')) job.blob = blobHere(job.url) !== undefined;
   job.owner = win;
   if (ALL && /^https?:/.test(job.url)) {
     const go = holdLoad(S(document));
@@ -203,7 +203,7 @@ if (frame?.worker) {
   for (const k of ['origin', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']) oDefine(WorkerLocation.prototype, k, { ...oGetDesc({ get [k]() { const u = S(this).parts; return u[k === 'origin' ? ORIGIN : URL_PARTS[k]]; } }, k), enumerable: true });
   idl(WorkerLocation);
   class WorkerNavigator { constructor() { illegal(); } }
-  for (const k of ['appCodeName', 'appName', 'appVersion', 'platform', 'product', 'userAgent', 'language', 'languages', 'onLine', 'hardwareConcurrency', 'permissions', 'locks', 'storage', 'serviceWorker']) { const x = oGetDesc(Navigator.prototype, k); if (x) oDefine(WorkerNavigator.prototype, k, x); }
+  for (const k of ['appCodeName', 'appName', 'appVersion', 'platform', 'product', 'userAgent', 'language', 'languages', 'onLine', 'hardwareConcurrency', 'permissions', 'locks', 'storage', 'serviceWorker', 'setAppBadge', 'clearAppBadge', 'globalPrivacyControl']) { const x = oGetDesc(Navigator.prototype, k); if (x) oDefine(WorkerNavigator.prototype, k, x); }
   idl(WorkerNavigator);
 
   // Only what the standards expose in workers stays on the global object.
@@ -212,12 +212,12 @@ if (frame?.worker) {
     IDBTransaction IDBVersionChangeEvent Lock LockManager MessageChannel MessageEvent MessagePort Origin Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming PerformanceServerTiming PerformanceResourceTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent
     Cache CacheStorage caches ServiceWorker ServiceWorkerRegistration ServiceWorkerContainer NavigationPreloadManager QuotaExceededError SecurityPolicyViolationEvent ReportingObserver Report ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader Request Response Scheduler SubtleCrypto TrustedHTML TrustedScript TrustedScriptURL TrustedTypePolicy TrustedTypePolicyFactory trustedTypes TextDecoder TextDecoderStream TextEncoder TextEncoderStream
     TransformStream TransformStreamDefaultController URL URLPattern URLSearchParams WebSocket WorkerGlobalScope WorkerLocation WorkerNavigator WritableStream WritableStreamDefaultController WritableStreamDefaultWriter XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Worker
-    atob btoa clearInterval clearTimeout console crossOriginIsolated StorageManager TaskController TaskSignal TaskPriorityChangeEvent crypto fetch indexedDB isSecureContext origin performance queueMicrotask reportError scheduler self setInterval setTimeout structuredClone Intl`).split(/\s+/), Scope.name]);
-  if (service) { for (const k of ['ExtendableEvent', 'InstallEvent', 'FetchEvent', 'ExtendableMessageEvent', 'Client', 'WindowClient', 'Clients', 'clients', 'registration', 'serviceWorker', 'skipWaiting', 'cookieStore', 'CookieStore', 'CookieChangeEvent']) keep.add(k); for (const k of ['XMLHttpRequest', 'XMLHttpRequestEventTarget', 'XMLHttpRequestUpload', 'Worker']) keep.delete(k); s.whole = true; }
+    atob btoa clearInterval clearTimeout console crossOriginIsolated StorageManager Notification TaskController TaskSignal TaskPriorityChangeEvent crypto fetch indexedDB isSecureContext origin performance queueMicrotask reportError scheduler self setInterval setTimeout structuredClone Intl`).split(/\s+/), Scope.name]);
+  if (service) { for (const k of ['ExtendableEvent', 'InstallEvent', 'FetchEvent', 'ExtendableMessageEvent', 'Client', 'WindowClient', 'Clients', 'clients', 'registration', 'serviceWorker', 'skipWaiting', 'cookieStore', 'CookieStore', 'CookieChangeEvent', 'NotificationEvent']) keep.add(k); for (const k of ['XMLHttpRequest', 'XMLHttpRequestEventTarget', 'XMLHttpRequestUpload', 'Worker']) keep.delete(k); s.whole = true; }
   if (dedicated) for (const k of ['requestAnimationFrame', 'cancelAnimationFrame']) keep.add(k);
   for (const k of oNames(win)) if (!keep.has(k)) delete win[k];
   oSetProto(win, Scope.prototype);
-  if (!service) delete XMLHttpRequest.prototype.responseXML;
+  if (!service) delete XMLHttpRequest.prototype.responseXML; else { delete win.URL.createObjectURL; delete win.URL.revokeObjectURL; }
 
   const url = hUrlParse(frame.url, null), location = brand(oCreate(WorkerLocation.prototype), { parts: url ?? Array(11).fill('') }), navigator = brand(oCreate(WorkerNavigator.prototype), { languages: Object.freeze(['ro-RO', 'ro', 'en']) });
   const { name } = frame;

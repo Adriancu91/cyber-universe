@@ -1,5 +1,6 @@
 //! Opens an HTML file with its scripts and prints what they log: `cargo run --release --example pagina -- file.html`.
-//! `FONT=file.ttf` gives letters to `<canvas>` (for the usual families).
+//! `FONT=file.ttf` gives letters to `<canvas>` (for the usual families). `INTRARE=1`: the boxes have places, and the page may press keys itself
+//! (`__intrare.key('down', 'a', 'KeyA')`), to try editors and menus.
 #[path = "comun/litere.rs"]
 mod litere;
 
@@ -18,6 +19,8 @@ fn main() {
         tree.world.url = format!("file://{}", std::fs::canonicalize(&file).unwrap().display());
         tree.world.now_ms = Some(now);
         tree.world.styled = true;
+        let input = std::env::var_os("INTRARE").is_some();
+        tree.world.laid = input;
         tree.world.load = Some(|u| {
             let body = std::fs::read_to_string(u.strip_prefix("file://")?).ok()?;
             Some(cyber_pagina::Resource { url: String::new(), content_type: if u.ends_with(".xml") { "application/xml" } else { "text/html" }.into(), body })
@@ -42,6 +45,9 @@ fn main() {
             Err(e) => return println!("prelude: {e:?}"),
         };
         eprintln!("prelude: {:?}", t.elapsed());
+        if input {
+            page.enable_test_input();
+        }
         page.load();
         while let Some(ms) = page.next_timer() {
             std::thread::sleep(std::time::Duration::from_secs_f64(ms / 1000.0));

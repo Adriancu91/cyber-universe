@@ -9,6 +9,7 @@ class DOMStringList {
   contains(t) { if (arguments.length < 1) few(1, arguments.length); return S(this).items.includes(str(t)); }
 }
 idl(DOMStringList);
+oDefine(DOMStringList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
 const stringListHandler = listHandler({ items: (s) => s.items });
 
 lazy('indexedDB IDBFactory IDBDatabase IDBObjectStore IDBIndex IDBTransaction IDBRequest IDBOpenDBRequest IDBCursor IDBCursorWithValue IDBKeyRange IDBRecord IDBVersionChangeEvent', () => {

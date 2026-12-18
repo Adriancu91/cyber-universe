@@ -12,11 +12,11 @@ class MessagePort extends EventTarget {
     const to = s.other, m = cloneMessage(message, options);
     // A port sent through itself or through its pair takes the message nowhere.
     if (!to || m.ports.some((c) => c.from === to.self)) return;
-    s.other.queue.push(m);
-    portWork(s.other);
+    to.queue.push(m);
+    portWork(to);
   }
   start() { startPort(S(this)); }
-  close() { const s = S(this); if (s.other) { s.other.other = null; s.other = null; } }
+  close() { const s = S(this); s.closed = true; if (s.other) { s.other.other = null; s.other = null; } }
 }
 handlerAccessors(MessagePort.prototype, ['message', 'messageerror']);
 {
@@ -47,16 +47,19 @@ class MessageChannel {
 }
 idl(MessageChannel);
 S(win).api.broadcast = (c, value, origin) => { const { data, failed } = receiveMessage({ data: value, ports: [] }); dispatch(c, c.self, messageEvent(failed ? 'messageerror' : 'message', { data, origin })); };
+/** The site of the tab: what a site keeps inside the pages of another one is apart from what it keeps at home. */
+const partHere = () => { let w = win; while (S(w).worker && S(w).parent) w = S(w).parent; return (S(win).part ??= siteText(originOf(S(S(topOf(w)).api.document)))); };
 class BroadcastChannel extends EventTarget {
-  constructor(name) { if (arguments.length < 1) few(1, arguments.length); super(); const s = S(this); Object.assign(s, { name: str(name), self: this, open: true, window: win, origin: originOf(S(document)) }); X.channels.push(s); }
+  constructor(name) { if (arguments.length < 1) few(1, arguments.length); super(); const s = S(this); Object.assign(s, { name: str(name), self: this, open: true, window: win, origin: originOf(S(document)), part: partHere() }); X.channels.push(s); }
   get name() { return S(this).name; }
   postMessage(message) {
     if (arguments.length < 1) few(1, arguments.length);
     const s = S(this);
     if (!s.open) fail('InvalidStateError', 'The channel is closed');
     const data = structuredClone(message), origin = originText(S(document));
+    if (S(win).dead) return;
     X.channels = X.channels.filter((c) => c.open && !S(c.window).dead);
-    for (const c of X.channels) if (c !== s && c.name === s.name && c.origin === s.origin) addTimer(() => {
+    for (const c of X.channels) if (c !== s && c.name === s.name && c.origin === s.origin && c.part === s.part) addTimer(() => {
       const give = () => { if (c.open && !S(c.window).dead) S(c.window).api.broadcast(c, data, origin); };
       // A page that was left does not hear it: it will be read again. Its workers hear it later.
       if (S(c.window).frozen && (S(c.window).worker ? heldFor(c.window, give) : evict(c.window))) return;

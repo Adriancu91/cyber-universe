@@ -21,10 +21,14 @@ class URL {
     const s = blobArg(blob), id = `blob:${originText(S(document))}/${uuid()}`;
     const site = originOf(S(document)), plain = originText(S(document)) !== 'null';
     X.blobs.set(id, X.policed ? { ...s, site, by: { csp: copyPolicies(S(document)) } } : plain ? s : { ...s, site });
+    (X.blobParts ??= new Map()).set(id, partHere());
     hBlobKeep(id, s.type, s.bytes.slice().buffer);
+    // (An address dies with the page or the worker that made it.)
+    if (!S(win).addresses) { S(win).addresses = new Set(); S(win).ending.add(() => { for (const x of S(win).addresses) URL.revokeObjectURL(x); }); }
+    S(win).addresses.add(id);
     return id;
   }
-  static revokeObjectURL(url) { if (arguments.length < 1) few(1, arguments.length); const u = str(url); if (X.sources?.delete(u)) return; if (X.blobs.delete(u)) { if (!X.dropped) { X.dropped = []; addTimer(() => { for (const x of X.dropped) hBlobDrop(x); X.dropped = null; }, 0, false, []); } X.dropped.push(u); } }
+  static revokeObjectURL(url) { if (arguments.length < 1) few(1, arguments.length); const u = str(url); if (X.sources?.delete(u) || (X.blobParts?.has(u) && (X.blobParts.get(u) !== partHere() || !u.startsWith(`blob:${originText(S(document))}/`)))) return; X.blobParts?.delete(u); S(win).addresses?.delete(u); if (X.blobs.delete(u)) { if (!X.dropped) { X.dropped = []; addTimer(() => { for (const x of X.dropped) hBlobDrop(x); X.dropped = null; }, 0, false, []); } X.dropped.push(u); } }
   get href() { return S(this).parts[HREF]; }
   set href(v) { const s = S(this), p = hUrlParse(usv(v), null); if (p === null) throw new TypeError(`'${str(v)}' is not a valid address`); s.parts = p; refreshParams(s); }
   get origin() { return S(this).parts[ORIGIN]; }
@@ -179,25 +183,22 @@ idl(TextDecoder);
 const concat = (list) => { let n = 0; for (const b of list) n += b.length; const out = new Uint8Array(n); n = 0; for (const b of list) { out.set(b, n); n += b.length; } return out; };
 const blobType = (t) => (/^[\x20-\x7e]*$/.test(t) ? lower(t) : '');
 function blobArg(v) { if (branded(v) && S(v).blob) return S(v); throw new TypeError('not a Blob'); }
-function blobParts(parts, endings) {
-  if (typeof parts !== 'object' && typeof parts !== 'function' || parts === null || typeof parts[Symbol.iterator] !== 'function') throw new TypeError('The parts are not a sequence');
-  return concat(Array.from(parts, (p) => {
-    const b = bytesOf(p);
-    if (b) return b;
-    if (branded(p) && S(p).blob) return S(p).bytes;
-    const t = usv(p);
-    return utf8(endings === 'native' ? t.replace(/\r\n?|\n/g, '\n') : t);
-  }));
+/** The parts as they were given, each read once and in order: bytes, or text. */
+function partsOf(parts) {
+  const walk = (typeof parts !== 'object' && typeof parts !== 'function') || parts === null ? undefined : parts[Symbol.iterator];
+  if (typeof walk !== 'function') throw new TypeError('The parts are not a sequence');
+  return Array.from({ [Symbol.iterator]: () => rApply(walk, parts, []) }, (p) => bytesOf(p) ?? (branded(p) && S(p).blob ? S(p).bytes : usv(p)));
 }
+const blobParts = (list, endings) => concat(list.map((p) => (typeof p !== 'string' ? p : utf8(endings === 'native' ? p.replace(/\r\n?|\n/g, '\n') : p))));
 /** [Clamp] long long: to the nearest whole number, halves to the even one. */
 const clampLong = (v) => { const x = +v; if (!(Math.abs(x) < 2 ** 52)) return x !== x ? 0 : x; const f = Math.floor(x), d = x - f; return d < 0.5 || (d === 0.5 && f % 2 === 0) ? f : f + 1; };
 class Blob {
   constructor(parts = undefined, options = undefined) {
-    const d = dict(options);
+    const list = parts === undefined ? [] : partsOf(parts), d = dict(options);
     let endings = 'transparent';
     if (d.endings !== undefined) { endings = str(d.endings); if (endings !== 'transparent' && endings !== 'native') throw new TypeError('Bad endings'); }
     const type = d.type === undefined ? '' : str(d.type);
-    brand(this, { blob: true, bytes: parts === undefined ? new Uint8Array(0) : blobParts(parts, endings), type: blobType(type) });
+    brand(this, { blob: true, bytes: blobParts(list, endings), type: blobType(type) });
   }
   get size() { return blobArg(this).bytes.length; }
   get type() { return blobArg(this).type; }
@@ -223,11 +224,12 @@ class File extends Blob {
   }
   get name() { return S(this).name; }
   get lastModified() { return S(this).modified; }
-  get webkitRelativePath() { S(this); return ''; }
+  get webkitRelativePath() { return S(this).path ?? ''; }
 }
 idl(File);
-class FileList { constructor() { illegal(); } get length() { return S(this).items.length; } item(i) { return S(this).items[i >>> 0] ?? null; } }
+class FileList { constructor() { illegal(); } get length() { return S(this).items.length; } item(index) { if (arguments.length < 1) few(1, 0); return S(this).items[index >>> 0] ?? null; } }
 idl(FileList);
+oDefine(FileList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
 
 const ProgressEvent = win.ProgressEvent;
 const fire = (o, type, loaded = 0, total = 0, known = false) => dispatch(S(o), o, makeEvent(ProgressEvent, type, { loaded, total, lengthComputable: known }));
@@ -513,15 +515,23 @@ function blobMime(t) {
   return m === null ? '' : mimeText(m);
 }
 function parseMime(t) {
-  const parts = t.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, '').match(/(?:[^;"]|"(?:[^"\\]|\\.)*"?)+/g) ?? [], m = /^([^/]+)\/([^/]+)$/.exec((parts[0] ?? '').trimEnd());
+  const x = t.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, ''), end = x.indexOf(';') < 0 ? x.length : x.indexOf(';'), m = /^([^/]+)\/([^/]+)$/.exec(x.slice(0, end).replace(/[\t\n\r ]+$/, ''));
   if (!m || !TOKEN.test(m[1]) || !TOKEN.test(m[2])) return null;
-  const params = new Map();
-  for (const p of parts.slice(1)) {
-    const i = p.indexOf('=');
-    if (i < 0) continue;
-    const k = lower(p.slice(0, i).trim());
-    let v = p.slice(i + 1);
-    if (v.startsWith('"')) v = v.replace(/^"((?:[^"\\]|\\.)*)"?.*$/s, '$1').replace(/\\(.)/g, '$1'); else { v = v.trimEnd(); if (v === '') continue; }
+  const params = new Map(), till = (i, set) => { while (i < x.length && !set.includes(x[i])) i++; return i; };
+  for (let i = end; i < x.length;) {
+    i++;
+    while (i < x.length && '\t\n\r '.includes(x[i])) i++;
+    let j = till(i, ';=');
+    const k = lower(x.slice(i, j));
+    i = j;
+    if (x[i] !== '=') continue;
+    i++;
+    if (i >= x.length) break;
+    let v = '';
+    if (x[i] === '"') {
+      for (i++; i < x.length && x[i] !== '"'; i++) { if (x[i] === '\\' && i + 1 < x.length) i++; v += x[i]; }
+      i = till(i, ';');
+    } else { j = till(i, ';'); v = x.slice(i, j).replace(/[\t\n\r ]+$/, ''); i = j; if (v === '') continue; }
     if (TOKEN.test(k) && /^[\t\x20-\x7e\x80-\xff]*$/.test(v) && !params.has(k)) params.set(k, v);
   }
   return { essence: `${lower(m[1])}/${lower(m[2])}`, params };
@@ -558,7 +568,7 @@ class Request {
       const u = hUrlParse(usv(input), baseUrl(S(document)));
       if (u === null) throw new TypeError(`'${str(input)}' is not a valid address`);
       if (u[USERNAME] !== '' || u[PASSWORD] !== '') throw new TypeError('The address has a user name or a password');
-      s = { method: 'GET', blob: blobAt(u[HREF]), url: u[HREF], mode: 'cors', credentials: 'same-origin', cache: 'default', redirect: 'follow', referrer: 'about:client', referrerPolicy: '', integrity: '', keepalive: false, duplex: 'half', body: null, signal: null };
+      s = { method: 'GET', blob: blobHere(u[HREF]) ?? null, url: u[HREF], mode: 'cors', credentials: 'same-origin', cache: 'default', redirect: 'follow', referrer: 'about:client', referrerPolicy: '', integrity: '', keepalive: false, duplex: 'half', body: null, signal: null };
     }
     if (d.window !== undefined && d.window !== null) throw new TypeError('window can only be null');
     const changed = Object.keys(d).length > 0;
@@ -735,6 +745,8 @@ function readData(url) {
   if (type.startsWith(';')) type = `text/plain${type}`;
   return { mime: parseMime(type), data };
 }
+/** The same, only if it was made under this site (`partHere`). */
+const blobHere = (url) => (url.startsWith('blob:') && (X.blobParts?.get(url.split('#')[0]) === partHere() || S(document).url.split('#')[0] === url.split('#')[0]) ? blobAt(url) : undefined);
 const blobAt = (url) => (url.startsWith('blob:') ? X.blobs.get(url.split('#')[0]) : undefined);
 /** The headers of another site's answer that scripts may read. */
 function exposed(h, credentials) {
@@ -864,7 +876,7 @@ function doFetch(r, end) {
       return;
     }
     if (scheme === 'blob:') {
-      const b = r.blob ?? blobAt(url);
+      const b = r.blob === null ? undefined : r.blob ?? blobAt(url);
       if (!b || method !== 'GET') { later({ error: 'unknown blob address' }); return; }
       const range = headerOf(headers, 'range');
       let data = b.bytes, status = 200;
@@ -1099,7 +1111,7 @@ class XMLHttpRequest extends XMLHttpRequestEventTarget {
     if (u[HOST] !== '') { if (user !== null && user !== undefined) href = hUrlSet(href, USERNAME, usv(user))[HREF]; if (password !== null && password !== undefined) href = hUrlSet(href, PASSWORD, usv(password))[HREF]; }
     if (!async && (s.timeout !== 0 || s.kind !== '')) fail('InvalidAccessError', 'Not for synchronous requests');
     s.stop?.();
-    Object.assign(s, { method: m, url: href, blob: blobAt(href), async: !!async, headers: [], answer: null, sending: false, cache: undefined, stop: null, failed: false, sentUpload: false });
+    Object.assign(s, { method: m, url: href, blob: blobHere(href) ?? null, async: !!async, headers: [], answer: null, sending: false, cache: undefined, stop: null, failed: false, sentUpload: false });
     s.turn++;
     if (s.ready !== 1) { s.ready = 1; fireReady(this); }
   }

@@ -31,7 +31,7 @@ function scrolled(id) {
 
 const mediaLists = [];
 /** (How it is read and answered: medii.rs.) */
-const matchesMedia = (text) => { const [w, h] = hViewport(); return hMediaMatches(text, w, h, screen.width, screen.height, 1, S(win).dead || fullElement(topDocument(S(document))) === null ? 'browser' : 'fullscreen'); };
+const matchesMedia = (text) => { const [w, h] = hViewport(); return hMediaMatches(text, w, h, screen.width, screen.height, hFull('ratio'), S(win).dead || fullElement(topDocument(S(document))) === null ? 'browser' : 'fullscreen', X.onPaper ? 'print' : 'screen'); };
 class MediaQueryList extends EventTarget {
   constructor() { illegal(); }
   get media() { return S(this).media; }
@@ -63,13 +63,16 @@ function resized() {
   if (S(win).dead) return;
   X.version++;
   fireOn(win, 'resize');
+  mediaChanged();
+  fireOn(visualViewport, 'resize');
+}
+function mediaChanged() {
   for (const ref of [...mediaLists]) {
     const m = ref.deref();
     if (!m) { mediaLists.splice(mediaLists.indexOf(ref), 1); continue; }
     const s = S(m), now = matchesMedia(s.media);
     if (now !== s.last) { s.last = now; dispatch(s, m, makeEvent(MediaQueryListEvent, 'change', { media: s.media, matches: now })); }
   }
-  fireOn(visualViewport, 'resize');
 }
 (X.resized ??= []).push(resized);
 
@@ -145,6 +148,7 @@ function permissionsChanged() {
     const now = permissionState(s.name);
     if (now !== s.state) { s.state = now; addTimer(() => dispatch(s, o, makeEvent(Event, 'change')), 0, false, []); }
   }
+  permissionAnswered();
 }
 idl(Permissions);
 const permissions = brand(oCreate(Permissions.prototype), {});

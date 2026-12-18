@@ -64,12 +64,12 @@ const finite = (v) => { const n = +v; if (!Number.isFinite(n)) throw new TypeErr
 /** A file brought for the page. */
 class PerformanceResourceTiming extends PerformanceEntry {
   constructor() { illegal(); }
-  toJSON() { const s = S(this), o = { name: s.name, entryType: s.type, startTime: s.start, duration: this.duration }; for (const k of s.nav ? [...TIMING_NAMES, ...NAVIGATION_NAMES] : TIMING_NAMES) o[k] = this[k]; o.serverTiming = s.server.map((x) => x.toJSON()); if (s.nav) { o.type = this.type; o.redirectCount = this.redirectCount; o.notRestoredReasons = null; } return o; }
+  toJSON() { const s = S(this), o = { name: s.name, entryType: s.type, startTime: s.start, duration: this.duration }; for (const k of s.nav ? [...TIMING_NAMES, ...NAVIGATION_NAMES] : TIMING_NAMES) o[k] = this[k]; o.serverTiming = this.serverTiming; if (s.nav) { o.type = this.type; o.redirectCount = this.redirectCount; o.notRestoredReasons = null; } return o; }
   get serverTiming() { return S(this).server; }
 }
-const TIMING_NAMES = ['initiatorType', 'deliveryType', 'nextHopProtocol', 'workerStart', 'redirectStart', 'redirectEnd', 'fetchStart', 'domainLookupStart', 'domainLookupEnd', 'connectStart', 'connectEnd', 'secureConnectionStart', 'requestStart', 'finalResponseHeadersStart',
+const TIMING_NAMES = ['initiatorType', 'deliveryType', 'nextHopProtocol', 'workerStart', 'workerRouterEvaluationStart', 'workerCacheLookupStart', 'workerMatchedRouterSource', 'workerFinalRouterSource', 'redirectStart', 'redirectEnd', 'fetchStart', 'domainLookupStart', 'domainLookupEnd', 'connectStart', 'connectEnd', 'secureConnectionStart', 'requestStart', 'finalResponseHeadersStart',
   'firstInterimResponseStart', 'responseStart', 'responseEnd', 'transferSize', 'encodedBodySize', 'decodedBodySize', 'responseStatus', 'renderBlockingStatus', 'contentType', 'contentEncoding'];
-for (const k of TIMING_NAMES) oDefine(PerformanceResourceTiming.prototype, k, { ...oGetDesc({ get [k]() { return S(this).parts[k] ?? 0; } }, k), enumerable: true, configurable: true });
+for (const k of TIMING_NAMES) oDefine(PerformanceResourceTiming.prototype, k, { ...oGetDesc({ get [k]() { return S(this).parts[k] ?? (k.endsWith('RouterSource') ? '' : 0); } }, k), enumerable: true, configurable: true });
 idl(PerformanceResourceTiming);
 const NAVIGATION_NAMES = ['unloadEventStart', 'unloadEventEnd', 'domInteractive', 'domContentLoadedEventStart', 'domContentLoadedEventEnd', 'domComplete', 'loadEventStart', 'loadEventEnd', 'activationStart', 'criticalCHRestart'];
 class PerformanceNavigationTiming extends PerformanceResourceTiming {
@@ -82,19 +82,34 @@ for (const k of NAVIGATION_NAMES) oDefine(PerformanceNavigationTiming.prototype,
 class PerformanceServerTiming {
   constructor() { illegal(); }
   get name() { return S(this).name; } get duration() { return S(this).time; } get description() { return S(this).text; }
-  toJSON() { const { name, duration, description } = this; return { name, duration, description }; }
+  toJSON() { S(this); const { name, duration, description } = this; return { name, duration, description }; }
 }
 idl(PerformanceServerTiming);
 /** The header `Server-Timing`. */
 function serverTimes(headers) {
-  const out = [];
-  for (const m of (headerOf(headers, 'server-timing') ?? '').matchAll(/(?:^|,)\s*([!#$%&'*+.^`|~\w-]+)((?:\s*;\s*[^;,"=]*(?:=\s*(?:"(?:[^"\\]|\\.)*"|[^;,]*))?)*)/g)) {
+  const t = headerOf(headers, 'server-timing') ?? '', out = [];
+  let i = 0;
+  const blank = () => { while (t[i] === ' ' || t[i] === '\t') i++; }, token = () => { const from = i; while (i < t.length && /[!#$%&'*+.^`|~\w-]/.test(t[i])) i++; return t.slice(from, i); };
+  /** "…" to its end; '' without one. */
+  const quoted = () => { const from = i; let v = ''; for (i++; i < t.length && t[i] !== '"'; i++) { if (t[i] === '\\') i++; v += t[i] ?? ''; } if (i >= t.length) { i = from + 1; return ''; } i++; return v; };
+  while (i < t.length) {
+    blank();
+    const name = token();
+    if (name === '') break;
     let time, text;
-    for (const p of m[2].matchAll(/;\s*([^;,"=\s]*)\s*(?:=\s*(?:"((?:[^"\\]|\\.)*)"|([^;,]*)))?/g)) {
-      const k = lower(p[1]), v = p[2] !== undefined ? p[2].replace(/\\(.)/g, '$1') : (p[3] ?? '').trim();
-      if (k === 'dur' && time === undefined) time = parseFloat(v) || 0; else if (k === 'desc' && text === undefined) text = v;
+    for (;;) {
+      // (What does not belong here is passed over.)
+      while (i < t.length && t[i] !== ';' && t[i] !== ',') i++;
+      if (t[i] !== ';') break;
+      i++; blank();
+      const k = lower(token());
+      let v = '';
+      blank();
+      if (t[i] === '=') { i++; blank(); v = t[i] === '"' ? quoted() : token(); }
+      if (k === 'dur') time ??= parseFloat(v) || 0; else if (k === 'desc') text ??= v;
     }
-    out.push(brand(oCreate(PerformanceServerTiming.prototype), { name: m[1], time: time ?? 0, text: text ?? '' }));
+    i++;
+    out.push(brand(oCreate(PerformanceServerTiming.prototype), { name, time: time ?? 0, text: text ?? '' }));
   }
   return out;
 }

@@ -53,6 +53,7 @@ function mediaTurn(m, at = mediaAt(m)) {
   if (m.runs) m.from = at;
   if (m.ready > 0) hMedia('now', m.s.id, m.runs, at, m.rate, silent(m) ? 0 : m.volume);
   mediaPlan(m);
+  if (m.calls?.list.size) frameCalls(m);
 }
 function addRange(l, a, b) {
   l.push([a, b]);
@@ -333,7 +334,7 @@ function mediaRemoved(id, parent, next) {
   }
   const l = hByTags(id, 'audio video');
   if (hName(id)[2] === 'audio' || hName(id)[2] === 'video') l.push(id);
-  for (const x of l) { const { media: m } = S(wrap(x)); if (m && !m.paused) microtask(() => { if (!connected(m.s)) mediaPause(m); }); }
+  for (const x of l) { const { media: m } = S(wrap(x)); if (m && !m.paused) microtask(() => { if (!connected(m.s) && !m.s.pip) mediaPause(m); }); }
 }
 
 // ---- what scripts see

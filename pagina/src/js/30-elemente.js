@@ -957,6 +957,7 @@ handlerAccessors(HTMLElement.prototype, GLOBAL_HANDLERS, (o, name) => {
  */
 const FORM_TYPES = ['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain'];
 const ENUMERATED = {
+  capture: ['', '', ['user', 'environment']],
   dir: ['', '', ['ltr', 'rtl', 'auto']],
   kind: ['subtitles', 'metadata', ['subtitles', 'captions', 'descriptions', 'chapters', 'metadata']],
   scope: ['', '', ['row', 'col', 'rowgroup', 'colgroup']],
@@ -1059,7 +1060,7 @@ TableRow:tr:align ch=char chOff=charoff vAlign bgColor~
 TableCell:td th:headers scope! abbr align axis height width ch=char chOff=charoff noWrap? vAlign bgColor~
 Form:form:acceptCharset=accept-charset name target rel noValidate? enctype! encoding=enctype!
 Label:label:htmlFor=for
-Input:input:formEnctype! formMethod! maxLength^ minLength^ accept alt autocomplete defaultChecked=checked? dirName formNoValidate? formTarget max min multiple? name pattern placeholder readOnly? required? src@ step defaultValue=value align useMap disabled?
+Input:input:formEnctype! formMethod! maxLength^ minLength^ accept alt autocomplete defaultChecked=checked? dirName formNoValidate? formTarget max min multiple? name pattern placeholder readOnly? required? src@ step defaultValue=value align useMap disabled? webkitdirectory? capture!
 Button:button:formEnctype! formMethod! disabled? formNoValidate? formTarget name value
 Select:select:size+0 autocomplete disabled? multiple? name required?
 DataList:datalist:
@@ -1719,7 +1720,7 @@ function activateNow(s, self, event) {
         dispatch(s, self, makeEvent(Event, 'change', { bubbles: true }));
       } else {
         const f = formOf(s);
-        if (PICKED.has(t) && userActive()) usedUp();
+        if (PICKED.has(t) && userActive() && !(READONLY.has(t) && hAttr(s.id, 'readonly') !== null)) { usedUp(); showPicker_(s, t); }
         if (f && (t === 'submit' || t === 'image')) submitForm(S(f), self, true); else if (f && t === 'reset') resetForm(S(f)); else runCommand(s, S(event).target);
       }
       return;
@@ -1735,7 +1736,7 @@ function activateNow(s, self, event) {
       return;
     }
     case 'summary': { const d = self.parentElement; if (d && d.localName === 'details' && firstSummary(d) === self) { S(d).togglesFor = null; d.open = !d.open; } return; }
-    case 'a': case 'area': followLink(self);
+    case 'a': case 'area': { const e = S(event); if (X.trustedClick && (e.ctrlKey || e.metaKey || e.shiftKey) && hAttr(s.id, 'download') === null) linkBehind(self, !!e.shiftKey); else followLink(self); }
   }
 }
 /** "Interactive content": a click there is for it, not for the label around it. */

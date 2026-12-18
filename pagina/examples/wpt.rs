@@ -75,6 +75,12 @@ const VENDOR: &str = r#"
   d.in_automation = true;
   d.click = async (el) => { await soon(); const p = spot(el, 0, 0); I.mouse('move', p.el, p.x, p.y, 0); I.mouse('down', p.el, p.x, p.y, 0); I.mouse('up', p.el, p.x, p.y, 0); await tick(); };
   d.send_keys = async (el, keys) => { await soon();
+    // (WebDriver: for a field of files, the paths of the files that the user chooses.)
+    if (el.localName === 'input' && el.type === 'file') {
+      const list = [];
+      for (const path of keys.split('\n')) { console.log('@!read ' + path); await tick(); list.push(new File([Uint8Array.fromBase64(window.__read)], path.split('/').pop())); }
+      I.files(el, list); await tick(); return;
+    }
     const fresh = el.ownerDocument.activeElement !== el; el.focus();
     // (WebDriver: what is written goes after what is there.)
     if (fresh && el.isContentEditable) el.ownerDocument.getSelection().selectAllChildren(el), el.ownerDocument.getSelection().collapseToEnd();
@@ -543,6 +549,7 @@ fn one(t: &str) {
     let mut tree = Arbore::new(!xml);
     tree.world.url = address;
     tree.world.now_ms = Some(now);
+    tree.world.touch = true;
     tree.world.jar = Some(with_jar);
     tree.world.tabs = Some(Vec::new());
     tree.world.all = server();
@@ -591,6 +598,11 @@ fn one(t: &str) {
                     let _ = page.run_script(&format!("window.__jar = [{list}];"), "");
                 }
                 None if l.starts_with("@!visible ") => page.visible(0, l.ends_with('1')),
+                None if l.starts_with("@!read ") => {
+                    let bytes = std::fs::read(&l[7..]).unwrap_or_default();
+                    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+                    let _ = page.run_script(&format!("window.__read = Uint8Array.fromHex('{hex}').toBase64();"), "");
+                }
                 None if l == "@!cookies" => with_jar(&mut |j| j.clear()),
                 None if l.starts_with("@!permission ") => {
                     let mut w = l.split(' ').skip(1);

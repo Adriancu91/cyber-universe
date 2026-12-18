@@ -105,6 +105,7 @@ function contextHeaders(sent, r, { p, urls, origin, method, cors, policy }) {
 function fetchMetadata(sent, r, urls) {
   const u = urls[urls.length - 1];
   if (!trustworthy(u)) return;
+  if (hFull('privacy') === true) sent.push(['Sec-GPC', '1']);
   sent.push(['Sec-Fetch-Dest', r.dest || 'empty'], ['Sec-Fetch-Mode', r.mode], ['Sec-Fetch-Site', r.doc ? relation(originOf(r.doc), urls) : r.side ? 'cross-site' : r.from ? relation(r.from, urls) : 'none']);
   if (r.mode === 'navigate' && r.user) sent.push(['Sec-Fetch-User', '?1']);
 }
@@ -186,7 +187,7 @@ if (!frame) hOn('bring', (id, kind, url, a, b, el, tag, by) => {
       if (x.error !== undefined) feed?.drop();
       if (x.error === undefined) f.answer = { headers: x.headers, referrer: x.referrer, status: x.status, times: x.times, service: x.service, next: x.times.r.next }; else hLog(`${url}: ${x.error}`);
       const up = s.tab ? null : docState(s), of = x.error === undefined ? typeOf(x.headers)?.essence ?? 'text/html' : '';
-      const or = !of.startsWith('text/') || XML_TYPE.test(of) ? '' : up && originOfUrl(x.url) === originOf(up) && !up.charset.startsWith('UTF-16') ? up.charset : 'windows-1252';
+      const or = !of.startsWith('text/') || XML_TYPE.test(of) ? '' : up && originOfUrl(x.url) === originOf(up) && !up.charset.startsWith('UTF-16') ? up.charset : of === 'text/html' ? '' : 'windows-1252';
       if (x.error !== undefined) { give(false); return; }
       // An HTML page is read as it comes.
       if (feed && of === 'text/html') {

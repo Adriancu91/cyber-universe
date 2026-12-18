@@ -478,7 +478,7 @@ class Navigator {
   get appName() { return 'Netscape'; } get appCodeName() { return 'Mozilla'; } get product() { return 'Gecko'; } get productSub() { return '20030107'; }
   get platform() { return 'CyberUniverse x86_64'; } get vendor() { return ''; } get vendorSub() { return ''; }
   get language() { return 'ro-RO'; } get languages() { return S(this).languages; }
-  get onLine() { return true; } get cookieEnabled() { return true; } get hardwareConcurrency() { return 4; } get maxTouchPoints() { return 0; } get webdriver() { return false; }
+  get onLine() { S(this); return !X.offline; } get cookieEnabled() { return true; } get hardwareConcurrency() { return 4; } get maxTouchPoints() { S(this); return hasTouch ? 5 : 0; } get webdriver() { return false; }
   get plugins() { return S(this).plugins; } get mimeTypes() { return S(this).mimeTypes; }
   get pdfViewerEnabled() { return false; } get doNotTrack() { return null; }
   get permissions() { return permissions; } get userActivation() { return userActivation; }
@@ -518,10 +518,11 @@ const counts = new Map(), clocks = new Map();
 const print = (...a) => hLog(a.map((x) => inspect(x)).join(' '));
 const console = {
   log: print, info: print, warn: print, error: print, debug: print, trace: print, dir: print, dirxml: print, table: print, group: print, groupCollapsed: print, groupEnd() {}, clear() {},
-  assert(ok, ...a) { if (!ok) print('Assertion failed:', ...a); },
+  assert(ok = false, ...a) { if (!ok) print('Assertion failed:', ...a); },
   count(k = 'default') { const n = (counts.get(str(k)) ?? 0) + 1; counts.set(str(k), n); print(`${str(k)}: ${n}`); }, countReset(k = 'default') { counts.delete(str(k)); },
-  time(k = 'default') { clocks.set(str(k), hNow()); }, timeLog(k = 'default') { print(`${str(k)}: ${hNow() - clocks.get(str(k))} ms`); }, timeEnd(k = 'default') { this.timeLog(k); clocks.delete(str(k)); },
+  time(k = 'default') { clocks.set(str(k), hNow()); }, timeLog(k = 'default') { print(`${str(k)}: ${hNow() - clocks.get(str(k))} ms`); }, timeEnd(k = 'default') { console.timeLog(k); clocks.delete(str(k)); },
 };
+oSetProto(console, {});
 oDefine(console, Symbol.toStringTag, { value: 'console', configurable: true });
 
 // ---- the global object
@@ -635,12 +636,13 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
     },
     getSelection() { return selection; },
     matchMedia,
-    alert(t) { if (X.input) X.input.shown ??= hNow(); hLog(`[alert] ${t === undefined ? '' : str(t)}`); }, confirm() { return false; }, prompt() { return null; },
+    alert(...a) { askUser('alert', a.length ? str(a[0]) : ''); }, confirm(message = '') { return askUser('confirm', str(message)) !== null; }, prompt(message = '', defaultValue = '') { return askUser('prompt', str(message), str(defaultValue)); },
     scroll(...a) { return scrollPage(a, false); }, scrollTo(...a) { return scrollPage(a, false); }, scrollBy(...a) { return scrollPage(a, true); },
-    focus() { focusWindow(win, caller()); }, blur() {}, close() { const t = S(win).tab; if (t && t.tab && !S(win).dead) closeTab(t); }, stop() { if (!S(win).dead) stopLoading(win); }, print() {}, moveTo() {}, moveBy() {}, resizeTo() {}, resizeBy() {},
+    focus() { focusWindow(win, caller()); }, blur() {}, close() { const t = S(win).tab; if (t && t.tab && !S(win).dead) closeTab(t); }, stop() { if (!S(win).dead) stopLoading(win); }, print() { printPage(); }, moveTo() {}, moveBy() {}, resizeTo() {}, resizeBy() {},
     open(url = '', target = '_blank', features = '') { return openWindow(usv(url), str(target), strNullEmpty(features)); },
     postMessage(message, target, transfer) {
       if (arguments.length < 1) few(1, arguments.length);
+      if (arguments.length > 2 && transfer !== undefined && (typeof transfer !== 'object' || transfer === null || typeof transfer[Symbol.iterator] !== 'function')) throw new TypeError('The list of transferred values is not a sequence');
       const from = caller(), m = cloneMessage(message, typeof target === 'object' && target !== null ? target : transfer), origin = originText(S(S(from).api.document)), sender = originOf(S(S(from).api.document));
       const to = typeof target === 'object' && target !== null ? target.targetOrigin ?? '/' : target === undefined ? '/' : str(target);
       if (to !== '*' && to !== '/' && hResolve('/', to) === null) fail('SyntaxError', `'${to}' is not an origin`);
@@ -680,7 +682,7 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
   for (const k in fixed) oDefine(win, k, { get: fixed[k], set: k === 'location' ? (v) => { location.href = v; } : undefined, enumerable: true, configurable: !!frame?.worker });
   const replaceable = {
     self: () => me, parent: () => (frame?.parent ? windowSeenBy(S(document), frame.parent) : me), frames: () => me, length: () => childFrames(S(document)).length, event: () => S(win).event, performance: () => performance, screen: () => screen, visualViewport: () => visualViewport, scheduler: () => scheduler,
-    innerWidth: () => size(0), innerHeight: () => size(1), outerWidth: () => size(0), outerHeight: () => size(1), devicePixelRatio: () => 1,
+    innerWidth: () => size(0), innerHeight: () => size(1), outerWidth: () => size(0), outerHeight: () => size(1), devicePixelRatio: () => hFull('ratio'),
     scrollX: () => hScroll(pageKey())[0], scrollY: () => hScroll(pageKey())[1], pageXOffset: () => hScroll(pageKey())[0], pageYOffset: () => hScroll(pageKey())[1], screenX: () => place(2), screenY: () => place(3),
     screenLeft: () => place(2), screenTop: () => place(3), locationbar: bar('location'), menubar: bar('menu'), personalbar: bar('personal'), scrollbars: bar('scroll'), statusbar: bar('status'), toolbar: bar('tool'), origin: () => originText(S(document)), clientInformation: () => navigator,
   };
@@ -802,6 +804,7 @@ function stopLoading(w) {
   // What has come of the page is all of it.
   if (d.feed && !d.feed.over) { d.feed.drop(); hGotEnd(d.feed.id); d.feed = undefined; }
   stopFiles(d);
+  for (const s of [...S(w).sources ?? []]) s.stopped();
   for (const f of childFrames(d)) stopLoading(f.frame);
 }
 function pageState(id, state) {
@@ -832,6 +835,7 @@ function pageState(id, state) {
     if (!S(w).dead) S(w).api.time('loadEventEnd');
     if (!S(w).dead) dispatch(S(w), w, S(w).api.event('PageTransitionEvent', 'pageshow', { bubbles: true, cancelable: true, persisted: false }), d.self);
     d.whole = true;
+    if (d.printLater && !S(w).dead) S(w).api.printNow();
     if (!S(w).dead) planRefresh(d);
   }
 }
@@ -944,8 +948,7 @@ if (!frame) {
   on('resource', resourceLoaded);
   on('socket', socketEvent);
   on('leave', (now) => {
-    if (now) { dispatch(S(win), win, makeEvent(win.PageTransitionEvent, 'pagehide'), document); if (permits(S(document), 'unload')) dispatch(S(win), win, makeEvent(Event, 'unload'), document); sendLater(win); return true; }
-    const e = makeEvent(BeforeUnloadEvent, 'beforeunload', { cancelable: true });
-    return dispatch(S(win), win, e) && !S(e).answer;
+    if (now) { unloadWindow(win); return true; }
+    return askLeave(win);
   });
 }

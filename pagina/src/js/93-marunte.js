@@ -306,37 +306,6 @@ if (!frame?.worker) {
   member(Screen, { get orientation() { S(this); return orientation; } });
 }
 
-/** A notice on the screen (Notifications API). The page engine shows it (`Pagina::notify`), if the user has allowed this site. */
-if (!frame?.worker || secureOnly) lazy('Notification', () => {
-  const mayNotify = () => (!secureOnly || originOf(S(document)).startsWith('null:') ? 'denied' : ((p) => (p === 'prompt' ? 'default' : p))(permissionState('notifications')));
-  const byTag = new Map(), goodLang = (t) => { if (t === '') return t; try { win.Intl.getCanonicalLocales(t); return t; } catch { return ''; } };
-  class Notification extends EventTarget {
-    constructor(title, options = undefined) {
-      if (arguments.length < 1) few(1, arguments.length);
-      super();
-      const t = str(title), d = dict(options), s = S(this), url = (k) => (d[k] === undefined ? '' : hResolve(usv(d[k]), baseUrl(S(document))) ?? '');
-      const dir = d.dir === undefined ? 'auto' : oneOf(d.dir, ['auto', 'ltr', 'rtl'], 'dir');
-      if (d.silent === true && d.vibrate !== undefined) throw new TypeError('silent and vibrate together');
-      if (d.renotify && (d.tag === undefined || str(d.tag) === '')) throw new TypeError('renotify needs a tag');
-      Object.assign(s, { self: this, title: t, dir, lang: goodLang(d.lang === undefined ? '' : str(d.lang)), body: d.body === undefined ? '' : str(d.body), navigate: url('navigate'), tag: d.tag === undefined ? '' : str(d.tag), image: url('image'), icon: url('icon'), badge: url('badge'),
-        vibrate: Object.freeze(d.vibrate === undefined ? [] : [d.vibrate].flat().map((x) => x >>> 0)), timestamp: d.timestamp === undefined ? Math.floor(Date.now()) : Math.trunc(+d.timestamp), renotify: !!d.renotify, silent: d.silent === undefined || d.silent === null ? null : !!d.silent, requireInteraction: !!d.requireInteraction,
-        data: d.data === undefined ? null : structuredClone(d.data, true), actions: Object.freeze([]) });
-      const old = s.tag === '' ? undefined : byTag.get(s.tag);
-      if (old) old.close();
-      if (s.tag !== '') byTag.set(s.tag, this);
-      const shown = mayNotify() === 'granted' && hFull('notify', originText(S(document)), s.title, s.body, s.icon, s.tag);
-      addTimer(() => dispatch(s, this, makeEvent(Event, shown ? 'show' : 'error')), 0, false, []);
-    }
-    static get permission() { return mayNotify(); }
-    static get maxActions() { return 0; }
-    static requestPermission(callback = undefined) { const p = mayNotify(); return new Promise((ok) => addTimer(() => { if (typeof callback === 'function') callback(p); ok(p); }, 0, false, [])); }
-    close() { const s = S(this); if (s.closed) return; s.closed = true; addTimer(() => dispatch(s, this, makeEvent(Event, 'close')), 0, false, []); }
-  }
-  for (const k of ['title', 'dir', 'lang', 'body', 'navigate', 'tag', 'image', 'icon', 'badge', 'vibrate', 'timestamp', 'renotify', 'silent', 'requireInteraction', 'data', 'actions']) oDefine(Notification.prototype, k, { ...oGetDesc({ get [k]() { return S(this)[k]; } }, k), enumerable: true, configurable: true });
-  handlerAccessors(Notification.prototype, ['click', 'show', 'error', 'close']);
-  idl(Notification);
-});
-
 if (!frame?.worker) {
   class ChapterInformation { constructor() { illegal(); } get title() { return S(this).title; } get startTime() { return S(this).startTime; } get artwork() { return S(this).artwork; } }
   idl(ChapterInformation);

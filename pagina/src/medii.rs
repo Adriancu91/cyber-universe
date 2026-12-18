@@ -17,13 +17,15 @@ pub struct View<'a> {
     pub device: (f64, f64),
     /// Points of the screen in one `px`.
     pub density: f64,
+    /// The page is being printed: `print` holds, `screen` does not.
+    pub paper: bool,
     /// The word that answers a feature (`prefers-color-scheme` → `dark`); `None` = the usual one.
     pub word: &'a dyn Fn(&str) -> Option<String>,
 }
 
 impl View<'_> {
     pub fn plain(width: f64, height: f64) -> View<'static> {
-        View { width, height, device: (width, height), density: 1.0, word: &|_| None }
+        View { width, height, device: (width, height), density: 1.0, paper: false, word: &|_| None }
     }
 }
 
@@ -527,7 +529,7 @@ fn raw(v: &Value) -> Option<f64> {
 
 impl Query {
     fn holds(&self, view: &View) -> bool {
-        let kind = self.kind.as_deref().is_none_or(|k| k == "all" || k == "screen");
+        let kind = self.kind.as_deref().is_none_or(|k| k == "all" || k == if view.paper { "print" } else { "screen" });
         let cond = self.cond.as_ref().map_or(Some(true), |c| c.holds(view));
         match self.modifier {
             "not" => if kind { cond == Some(false) } else { true },

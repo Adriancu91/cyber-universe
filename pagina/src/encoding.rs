@@ -735,7 +735,7 @@ pub fn find(b: &[u8], charset: &str, html: bool) -> (Option<&'static str>, usize
 }
 
 /// The text of a file and its encoding. Without anything that says it: the one of the page it belongs to (`or`, a name or
-/// ""); without one, windows-1252 for HTML (even if it looks like UTF-8: so says the standard) and UTF-8 for the rest.
+/// ""); without one, for HTML the one that its text looks like (`ghicit`; windows-1252 even if it looks like UTF-8: so says the standard) and UTF-8 for the rest.
 pub fn file_text(b: &[u8], charset: &str, html: bool, or: &str) -> (String, &'static str) {
     // Modules and JSON are always UTF-8 (RFC 8259, 8.1).
     if charset == "only utf-8" {
@@ -743,7 +743,7 @@ pub fn file_text(b: &[u8], charset: &str, html: bool, or: &str) -> (String, &'st
     }
     let (said, skip) = find(b, charset, html);
     let rest = &b[skip..];
-    let n = said.or_else(|| known(or)).unwrap_or(if html { "windows-1252" } else { "UTF-8" });
+    let n = said.or_else(|| known(or)).unwrap_or_else(|| if html { crate::ghicit::guess(rest, "") } else { "UTF-8" });
     (decode(n, rest, false).unwrap_or_default(), n)
 }
 

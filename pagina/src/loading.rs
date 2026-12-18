@@ -140,6 +140,15 @@ struct Stream {
     /// The whole text, for a page engine that does not read in pieces.
     whole: Option<String>,
 }
+impl Stream {
+    /// Has enough come to know the encoding? A page that does not say it is guessed from its text: it waits for some that is not ASCII.
+    fn enough(&self) -> bool {
+        if encoding::find(&self.bytes, &self.charset, true).0.is_some() || encoding::known(&self.or).is_some() || self.bytes.len() >= 1 << 16 {
+            return true;
+        }
+        self.bytes.iter().position(|c| *c >= 0x80).is_some_and(|p| self.bytes.len() >= p + 512)
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Stage {
@@ -399,7 +408,7 @@ impl<P: Pagina + 'static> Page<P> {
         let Some(i) = self.loader.streams.iter().position(|s| s.id == id) else { return };
         let s = &mut self.loader.streams[i];
         let Some(doc) = s.doc else {
-            if !s.ready && (s.done || s.bytes.len() >= 1024 || s.bytes.len() > 2 && encoding::find(&s.bytes, &s.charset, false).0.is_some()) {
+            if !s.ready && (s.done || s.bytes.len() >= 1024 && s.enough() || s.bytes.len() > 2 && encoding::find(&s.bytes, &s.charset, false).0.is_some()) {
                 s.ready = true;
                 let what = What::Stream(id, s.parent);
                 self.loader.arrived.push_back((what, None));
@@ -593,7 +602,7 @@ impl<P: Pagina + 'static> Page<P> {
                 let Some(i) = self.loader.streams.iter().position(|s| s.id == id) else { return };
                 let s = &mut self.loader.streams[i];
                 let (said, skip) = encoding::find(&s.bytes, &s.charset, true);
-                s.encoding = said.or_else(|| encoding::known(&s.or)).unwrap_or("windows-1252");
+                s.encoding = said.or_else(|| encoding::known(&s.or)).unwrap_or_else(|| crate::ghicit::guess(&s.bytes, crate::url::Url::parse(&s.url, None).map_or(String::new(), |u| u.host.unwrap_or_default()).as_str()));
                 s.bytes.drain(..skip);
                 let (token, url, name) = (s.token, s.url.clone(), s.encoding);
                 let doc = match self.hook("frameOpen", &[V::Number(token as f64), V::Bool(true), V::String("text/html".into()), V::String(url), V::String(name.into())]) {

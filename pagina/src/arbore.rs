@@ -74,6 +74,12 @@ pub struct World {
     pub caught: bool,
     /// What the user has said about the permissions asked for (the others: to be asked).
     pub permissions: alloc::collections::BTreeMap<String, u8>,
+    /// What the user answers, in order (no more answers = "Cancel"), and what he was asked.
+    pub answers: alloc::collections::VecDeque<String>,
+    pub asked: Vec<String>,
+    pub touch: bool,
+    /// `Pagina::pixel_ratio`; 0 = 1.
+    pub ratio: f64,
     /// Sites may have service workers.
     pub services: bool,
     /// Asked for by `Clear-Site-Data`: address, cookies, for which pages the answers remembered.
@@ -608,6 +614,36 @@ impl Pagina for Arbore {
     }
     fn share(&mut self, _title: &str, _text: &str, _url: &str, _files: u32) -> bool {
         true
+    }
+    fn has_touch(&self) -> bool {
+        self.world.touch
+    }
+    fn pixel_ratio(&self) -> f64 {
+        if self.world.ratio > 0.0 { self.world.ratio } else { 1.0 }
+    }
+    fn ask_permission(&mut self, origin: &str, name: &str) -> bool {
+        self.world.asked.push(format!("{origin} {name}"));
+        false
+    }
+    fn has_small_window(&self) -> bool {
+        true
+    }
+    fn small_window(&mut self, el: Option<Node>, width: f64, height: f64) -> Option<(f64, f64)> {
+        el.map(|_| (width / 2.0, height / 2.0))
+    }
+    fn open_picker(&mut self, el: Node, what: Picker<'_>) -> bool {
+        self.world.asked.push(format!("{el} {what:?}"));
+        true
+    }
+    fn ask_user(&mut self, what: Question<'_>, origin: &str, text: &str) -> Option<String> {
+        if what == Question::Alert {
+            self.log(&format!("[alert] {text}"));
+        }
+        self.world.asked.push(format!("{what:?} {origin} {text}"));
+        self.world.answers.pop_front()
+    }
+    fn print(&mut self, _doc: Node) {
+        self.log("[print]");
     }
     fn can_fullscreen(&self) -> bool {
         true

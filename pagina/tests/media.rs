@@ -115,3 +115,40 @@ fn broken_files() {
     }
     assert!(whole > 5_000 && parts > 10_000, "{whole} {parts}");
 }
+
+/// The controls that the page engine draws, and the keys for music, do what the user sees on them.
+#[test]
+fn the_buttons_of_a_film() {
+    let work = || {
+        let hex: String = webm().iter().map(|b| format!("{b:02x}")).collect();
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/film.html".into();
+        tree.world.all = true;
+        tree.world.now_ms = Some(|| CLOCK.get());
+        tree.open(&format!(
+            "<video id=v controls muted></video><script>for (const t of ['play', 'pause', 'seeked', 'volumechange', 'ratechange']) v['on' + t] = () => console.log(t, v.paused, v.currentTime, v.volume, v.muted, v.playbackRate);\
+             v.onloadeddata = () => console.log('gata', v.duration); v.src = URL.createObjectURL(new Blob([Uint8Array.fromHex('{hex}')], {{ type: 'video/webm' }}))</script>"
+        ));
+        let mut p = Page::new(tree, Limits { max_steps: 2_000_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        let v = (1..200).find(|n| cyber_pagina::tree::attr(p.page(), *n, "id") == Some("v")).unwrap();
+        let mut out = Vec::new();
+        let mut go = |p: &mut Page<Arbore>, f: &dyn Fn(&mut Page<Arbore>)| {
+            f(p);
+            for _ in 0..40 {
+                let Some(ms) = p.next_timer().filter(|ms| *ms < 60.0) else { break };
+                CLOCK.set(CLOCK.get() + ms);
+                p.run_timer();
+            }
+            out.extend(p.page_mut().world.lines.drain(..));
+        };
+        go(&mut p, &|_| {});
+        go(&mut p, &|p| p.film(v, "rate", 0.0625));
+        go(&mut p, &|p| p.film(v, "volume", 0.5));
+        go(&mut p, &|p| p.film(v, "seek", 0.4));
+        go(&mut p, &|p| assert!(p.music_key("seekbackward", 0.3)));
+        out
+    };
+    let out = std::thread::Builder::new().stack_size(16 << 20).spawn(work).unwrap().join().unwrap();
+    assert_eq!(out, ["gata 0.8", "ratechange true 0 1 true 0.0625", "volumechange true 0 0.5 false 0.0625", "volumechange true 0 0.5 false 0.0625", "seeked true 0.4 0.5 false 0.0625", "seeked true 0.10000000000000003 0.5 false 0.0625"]);
+}

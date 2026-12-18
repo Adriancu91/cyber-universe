@@ -519,7 +519,7 @@ if (X.services && (secureHere() || S(document).url.startsWith('about:')) && fram
 
   // ---- inside a service worker
   if (inService) {
-    const events = new Set();
+    const events = new Set(), noticeJustPressed = () => hNow() - (X.noticePressed ?? -Infinity) < 5000;
     const ExtendableEvent = eventClass('ExtendableEvent', Event, [], {
       waitUntil(f) {
         if (arguments.length < 1) few(1, arguments.length);
@@ -568,7 +568,7 @@ if (X.services && (secureHere() || S(document).url.startsWith('about:')) && fram
     class WindowClient extends Client {
       get visibilityState() { return S(this).visibilityState; } get focused() { return S(this).focused; }
       get ancestorOrigins() { const x = S(this); return (x.shown ??= Object.freeze([...x.around])); }
-      async focus() { S(this); fail('InvalidAccessError', 'Only after a click of the user'); }
+      async focus() { const c = S(this).client; if (!noticeJustPressed()) fail('InvalidAccessError', 'Only after a click of the user'); X.noticePressed = undefined; if (!isAlive(c)) throw new TypeError('The client is gone'); S(c.w).api.focus(); hFull('front', tabOf(c.w).tab); await turn(); return client(c); }
       async navigate(url) {
         if (arguments.length < 1) few(1, arguments.length);
         const c = S(this).client, u = hUrlParse(usv(url), baseUrl(S(document)));
@@ -602,7 +602,7 @@ if (X.services && (secureHere() || S(document).url.startsWith('about:')) && fram
         const l = V_.clients(ownOrigin()).filter((c) => S(c.w).worker !== 'service' && (all || c.sw === me) && !S(c.w).initial).map(client).filter((c) => type === 'all' || S(c).type === type);
         return Object.freeze(l.sort((a, b) => S(b).focused - S(a).focused));
       }
-      async openWindow(url) { if (arguments.length < 1) few(1, arguments.length); const u = hUrlParse(usv(url), baseUrl(S(document))); if (u === null) throw new TypeError('Not a valid address'); fail('InvalidAccessError', 'Only after a click of the user'); }
+      async openWindow(url) { if (arguments.length < 1) few(1, arguments.length); const u = hUrlParse(usv(url), baseUrl(S(document))); if (u === null) throw new TypeError('Not a valid address'); if (!noticeJustPressed()) fail('InvalidAccessError', 'Only after a click of the user'); X.noticePressed = undefined; hNavigate(u[HREF], 'GET', null, '', false, true, true, null, '', 0, false); await turn(); return null; }
       async claim() { S(this); if (me.reg.active !== me) fail('InvalidStateError', 'Only the active worker can do it'); V_.claim(me); await turn(); }
     }
     idl(Clients);
@@ -634,6 +634,7 @@ if (X.services && (secureHere() || S(document).url.startsWith('about:')) && fram
           run(e, end);
           return;
         }
+        if (init.notice) { run(s.api.noticeEvent(type, init), end); return; }
         if (type !== 'fetch') { run(makeEvent(type === 'install' ? InstallEvent : ExtendableEvent, type, {}), end); return; }
         const request = requestObject(init.request), handled = Promise.withResolvers(), e = makeEvent(FetchEvent, 'fetch', { cancelable: true, request, preloadResponse: init.preload ? new Promise((go, no) => { init.preload((a) => { if (a.error !== undefined) no(networkError(a.error)); else go(answerObjectLive(a)); }); }) : Promise.resolve(undefined), clientId: init.clientId, resultingClientId: init.resultingClientId, handled: handled.promise });
         handled.promise.catch(() => {});

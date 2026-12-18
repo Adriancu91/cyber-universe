@@ -202,6 +202,8 @@ member(G.HTMLInputElement, {
 });
 const dateTime = Date.prototype.getTime;
 member(G.HTMLSelectElement, { showPicker() { openPicker(E(this)); } });
+oDefine(G.HTMLSelectElement.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+oDefine(G.HTMLFormElement.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
 const PICKED = new Set(['color', 'date', 'datetime-local', 'month', 'time', 'week', 'file']);
 /** The page engine opens its own list, calendar or color board; a page may ask only after the user did something. */
 function openPicker(s) {
@@ -212,6 +214,7 @@ function openPicker(s) {
   if (!userActive()) fail('NotAllowedError', 'The user did not ask for it');
   if (type === 'select' && !hShown(s)) fail('NotSupportedError', 'The list is not on the page');
   usedUp();
+  showPicker_(s, type);
 }
 const hShown = (s) => connected(s) && hRects(s.id).length !== 0;
 /** `stepUp` (`dir` 1) and `stepDown` (-1), HTML 4.10.5.4. */
@@ -322,6 +325,7 @@ function fieldMoved(s) {
   addTimer(() => { s.moveTold = false; if (connected(s)) dispatch(s, s.self, makeEvent(Event, 'selectionchange', { bubbles: true, composed: true })); }, 0, false, []);
 }
 function setSelection(s, a, b, dir) {
+  s.picks = (s.picks ?? 0) + 1;
   const n = s.self.value.length, end = Math.min(b, n), start = Math.min(a, end), d = dir === 'forward' || dir === 'backward' ? dir : 'none', old = selectionOf(s);
   s.selection = [start, end, d];
   s.selection.of = s.self.value;
@@ -590,6 +594,13 @@ function arrowKey(s, key) {
   }
   if (s.local !== 'input') return false;
   const type = inputType(s);
+  if (SLIDES.has(key)) {
+    if (type !== 'range') return false;
+    const k = numericOf(s), low = lowest(s, k), high = Math.max(low, highest(s, k)), old = s.self.value, at = k.read(old), n = key === 'Home' ? low : key === 'End' ? high : at + (key === 'PageUp' ? 1 : -1) * (high - low) / 10;
+    setFieldValue(s, k.write(Math.min(high, Math.max(low, n))));
+    if (s.self.value !== old) tellChange(s);
+    return true;
+  }
   if (type === 'radio') {
     const g = radioGroup(s).filter((o) => !isDisabled(o)), i = g.indexOf(s), o = g[(i + (key === 'ArrowUp' || key === 'ArrowLeft' ? -1 : 1) + g.length) % g.length];
     if (o && o !== s) { focusElement(o); o.self.scrollIntoView({ block: 'nearest', inline: 'nearest' }); clickElement(o, null); }

@@ -39,6 +39,7 @@ class DataTransferItemList {
   clear() { const d = S(this).from; if (d.mode === 'rw') d.list.length = 0; }
 }
 idl(DataTransferItemList);
+oDefine(DataTransferItemList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
 const itemListHandler = listHandler({ items: (s) => (s.from.mode === 'off' ? [] : s.from.list.map((e) => itemOf(s.from, e))) });
 const filesOfItems = (d) => (readableItems(d) ? d.list.filter((i) => i.kind === 'file').map((i) => i.data) : []);
 const fileListHandler = listHandler({ items: (s) => (s.from ? filesOfItems(s.from) : s.items) });

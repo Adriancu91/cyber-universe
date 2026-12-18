@@ -402,11 +402,16 @@ function frameLoaded(doc) {
 }
 
 /** `beforeunload`, here and in the frames inside. (Nobody is asked: only the page itself can keep the user.) */
+/** Everybody in the page hears that it is to be left; false = somebody wants the user to be asked. */
 function askLeave(w) {
   const s = S(w);
-  if (s.dead) return;
-  dispatch(s, w, s.api.event('BeforeUnloadEvent', 'beforeunload', { cancelable: true }));
-  if (!s.dead) for (const f of childFrames(S(s.api.document))) askLeave(f.frame);
+  if (s.dead) return true;
+  const e = s.api.event('BeforeUnloadEvent', 'beforeunload', { cancelable: true });
+  let free;
+  X.leaves = (X.leaves ?? 0) + 1;
+  try { free = dispatch(s, w, e) && !S(e).answer; } finally { X.leaves--; }
+  if (!s.dead) for (const f of childFrames(S(s.api.document))) if (!askLeave(f.frame)) free = false;
+  return free;
 }
 /** HTML 7.4.2.3 "unload a document": the last events, first in the frames inside. */
 function unloadWindow(w, stays = false) {
@@ -414,7 +419,7 @@ function unloadWindow(w, stays = false) {
   if (s.dead || s.unloaded) return;
   s.unloaded = true;
   for (const f of childFrames(S(s.api.document))) unloadWindow(f.frame, stays);
-  const d = s.api.document, event = (name, type, init, target, ...over) => { if (!s.dead) dispatch(S(target), target, s.api.event(name, type, init), ...over); };
+  const d = s.api.document, event = (name, type, init, target, ...over) => { if (s.dead) return; X.leaves = (X.leaves ?? 0) + 1; try { dispatch(S(target), target, s.api.event(name, type, init), ...over); } finally { X.leaves--; } };
   event('PageTransitionEvent', 'pagehide', { bubbles: true, cancelable: true, persisted: stays }, w, d);
   s.gone = true;
   if (!tabOf(w).hidden) event('Event', 'visibilitychange', { bubbles: true }, d);
@@ -612,6 +617,7 @@ function structuredClone(value, stored = false, seen = new Map()) {
       if (s.exception) return keep(new DOMException(s.message, s.name));
       if (s.imageData || s.bitmap || s.matrix || s.quad || s.point) { const c = canvasKit().cloneDrawn(s); if (c !== null) return keep(c); }
       if (s.blob) return keep(brand(oCreate(s.name !== undefined ? File.prototype : Blob.prototype), { ...s }));
+      if (s.cryptoKey && landing && !S(win).api.secure()) bad('A key, for a page not brought safely,');
       if (s.cryptoKey) return keep(brand(oCreate(win.CryptoKey.prototype), { ...s, shown: undefined, listed: undefined }));
       if (s.items && tag === '[object FileList]') return keep(makeList(FileList.prototype, fileListHandler, { items: s.items.map((f) => copy(f, depth + 1)) }));
       if (s.w !== undefined && s.h !== undefined) return keep(new DOMRect(s.x, s.y, s.w, s.h));
@@ -648,20 +654,21 @@ function structuredClone(value, stored = false, seen = new Map()) {
 function cloneMessage(value, options) {
   const given = options === undefined || options === null ? undefined : typeof options === 'object' && Symbol.iterator in options ? options : dict(options).transfer;
   if (given !== undefined && (given === null || typeof given !== 'object' || typeof given[Symbol.iterator] !== 'function')) throw new TypeError('The list of transferred values is not a sequence');
-  const list = given === undefined ? [] : [...given], ports = [], buffers = [], streams = [];
+  const list = given === undefined ? [] : [...given], ports = [], buffers = [], streams = [], drawn = [];
   for (const x of list) {
     if (x === null || (typeof x !== 'object' && typeof x !== 'function')) throw new TypeError('A transferred value is not an object');
-    if (branded(x) && S(x).port && !S(x).away && !ports.includes(x)) ports.push(x);
+    if (branded(x) && S(x).port && !S(x).away && !S(x).closed && !ports.includes(x)) ports.push(x);
+    else if (branded(x) && (S(x).bitmap || S(x).offscreen) && !drawn.includes(x)) { canvasKit().mayGive(S(x)); drawn.push(x); }
     else if (Object.prototype.toString.call(x) === '[object ArrayBuffer]' && !x.detached && !buffers.includes(x)) buffers.push(x);
     else if (isStream(x) && !streams.includes(x)) streams.push(x);
     else fail('DataCloneError', 'A value cannot be transferred');
   }
   // The ports stay themselves in the copy; the receiver puts its own in their place.
-  const data = structuredClone(value, false, new Map([...ports, ...streams].map((p) => [p, p])));
+  const data = structuredClone(value, false, new Map([...ports, ...streams, ...drawn].map((p) => [p, p])));
   for (const p of ports) if (S(p).away) fail('DataCloneError', 'A port was already given away');
   for (const s of streams) checkStream(s);
   for (const b of buffers) b.transfer();
-  return { data, ports: ports.map(sendPort), streams: streams.map(sendStream) };
+  return { data, ports: ports.map(sendPort), streams: streams.map(sendStream), drawn: drawn.map((x) => ({ from: x, state: canvasKit().giveAway(S(x)) })) };
 }
 /** Takes a port from its owner: { from, state }. */
 function sendPort(p) {
@@ -671,9 +678,11 @@ function sendPort(p) {
   return carrier;
 }
 /** The message as the scripts of this window (or worker) get it. */
-function receiveMessage({ data, ports, streams = [] }) {
-  const mine = ports.map(landPort), flows = streams.map((s) => [s.from, landStream(s)]);
-  try { return { data: structuredClone(data, false, new Map([...ports.map((c, i) => [c.from, mine[i]]), ...flows])), ports: mine }; } catch { return { data: null, ports: [], failed: true }; }
+let landing = false;
+function receiveMessage({ data, ports, streams = [], drawn = [] }) {
+  const mine = ports.map(landPort), flows = streams.map((s) => [s.from, landStream(s)]).concat(drawn.map((d) => [d.from, canvasKit().land(d.state)]));
+  landing = true;
+  try { return { data: structuredClone(data, false, new Map([...ports.map((c, i) => [c.from, mine[i]]), ...flows])), ports: mine }; } catch { return { data: null, ports: [], failed: true }; } finally { landing = false; }
 }
 /** A port of this window in the place of one that was sent. */
 function landPort(carrier) {

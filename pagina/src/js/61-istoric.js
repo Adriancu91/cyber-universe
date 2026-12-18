@@ -110,6 +110,7 @@ function mayKeep(t) {
   return good;
 }
 function freezeWindow(top) {
+  eachInside(top, (w) => { const s = S(w); if (!s.worker && !s.dead) dispatch(S(s.api.document), s.api.document, s.api.event('Event', 'freeze', {})); });
   eachInside(top, (w) => { S(w).frozen = { held: [], top }; });
   const now = hNow();
   for (const t of timers.values()) if (S(t.win).frozen?.top === top) { t.left = Math.max(0, t.at - now); t.at = Infinity; }
@@ -175,6 +176,7 @@ function comeBack(w) {
   thawWindow(w);
   for (const x of all.reverse()) {
     const s = S(x), d = s.api.document;
+    if (!s.dead) dispatch(S(d), d, s.api.event('Event', 'resume', {}));
     if (!s.dead) dispatch(S(d), d, s.api.event('Event', 'visibilitychange', { bubbles: true }));
     if (!s.dead) dispatch(s, x, s.api.event('PageTransitionEvent', 'pageshow', { bubbles: true, cancelable: true, persisted: true }), d);
   }

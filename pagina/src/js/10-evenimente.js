@@ -131,6 +131,7 @@ function eventClass(name, Parent, members, extra = {}, options = {}) {
   } }[name];
   spec.proto = C.prototype;
   spec.required = options.required;
+  if (options.required) oDefine(C, 'length', { value: 2, configurable: true });
   // (No constructor for scripts: only `createEvent` makes them.)
   if (options.closed) { spec.closed = true; oDefine(C, 'length', { value: 0, configurable: true }); }
   // (Read from the dictionary, but with no property of their own.)
@@ -158,6 +159,13 @@ const UIEvent = eventClass('UIEvent', Event, [['view', 'window', null], ['detail
     if (initEvent(s, type, bubbles, cancelable)) { s.view = v; s.detail = detail | 0; }
   },
 });
+/** `which`: the key, or the button (1, 2, 3); for what the mouse only passes over, the button that is held. Many libraries go by it. */
+oDefine(UIEvent.prototype, 'which', { ...oGetDesc({ get which() {
+  const s = S(this);
+  if (s.which || s.button === undefined) return s.which;
+  return s.trusted && !PRESSES.has(s.type) ? (s.buttons & 1 ? 1 : s.buttons & 4 ? 2 : s.buttons & 2 ? 3 : 0) : s.button + 1;
+} }, 'which'), enumerable: true, configurable: true });
+const PRESSES = new Set(['mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'pointerdown', 'pointerup']);
 const MODIFIERS = [['ctrlKey', 'bool', false], ['shiftKey', 'bool', false], ['altKey', 'bool', false], ['metaKey', 'bool', false]];
 const EXTRA_MODIFIERS = new Map([['AltGraph', 'modifierAltGraph'], ['CapsLock', 'modifierCapsLock'], ['Fn', 'modifierFn'], ['FnLock', 'modifierFnLock'], ['Hyper', 'modifierHyper'],
   ['NumLock', 'modifierNumLock'], ['ScrollLock', 'modifierScrollLock'], ['Super', 'modifierSuper'], ['Symbol', 'modifierSymbol'], ['SymbolLock', 'modifierSymbolLock']]);

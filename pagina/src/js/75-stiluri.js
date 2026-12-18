@@ -90,6 +90,7 @@ class CSSKeyframesRule extends CSSRule {
   deleteRule(k) { if (arguments.length < 1) few(1, arguments.length); const s = S(this), t = keyTexts(str(k)), i = s.rules.findLastIndex((r) => r.head === t); if (i >= 0) { const [r] = s.rules.splice(i, 1); r.sheet = null; r.parent = null; ruleTouched(s); } }
 }
 idl(CSSKeyframesRule);
+oDefine(CSSKeyframesRule.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
 class CSSFontFaceRule extends CSSRule {}
 mixin([CSSFontFaceRule], styled);
 idl(CSSFontFaceRule);

@@ -890,6 +890,22 @@ class OffscreenCanvas extends EventTarget {
 }
 idl(OffscreenCanvas);
 handlerAccessors(OffscreenCanvas.prototype, ['contextlost', 'contextrestored']);
+/** What is drawn on goes to another window or worker whole: `mayGive` refuses what cannot go, `giveAway` empties the object here and gives its
+ *  state, `land` makes the one over there. */
+function mayGive(s) {
+  if (s.bitmap) { if (s.picture === null) fail('DataCloneError', 'The bitmap is closed'); } else if (s.detached) fail('DataCloneError', 'The canvas was given away already'); else if (s.context) fail('InvalidStateError', 'The canvas has a context already');
+}
+function giveAway(s) {
+  const to = s.bitmap ? { ...s } : { offscreen: true, w: s.w, h: s.h, placeholder: s.placeholder, drawing: undefined };
+  if (s.bitmap) { s.picture = null; s.w = s.h = 0; } else { s.detached = true; s.w = s.h = 0; s.placeholder = undefined; }
+  return to;
+}
+function land(state) {
+  if (state.bitmap) return brand(oCreate(ImageBitmap.prototype), state);
+  const o = new OffscreenCanvas(0, 0);
+  Object.assign(S(o), state);
+  return o;
+}
 /** Copies for `structuredClone`; null = it is none of ours. */
 function cloneDrawn(s) {
   if (s.imageData) { if (s.data.buffer.detached) fail('DataCloneError', 'The data is gone'); return newImageData(s.w, s.h, new win[s.data[Symbol.toStringTag]](s.data), s.space); }
@@ -899,5 +915,5 @@ function cloneDrawn(s) {
   if (s.point) return brand(oCreate((s.point === 2 ? DOMPoint : DOMPointReadOnly).prototype), { ...s });
   return null;
 }
-return { contextOf, canvasFile, resetDrawing, cloneDrawn, isSource, sourceOf, sourceNumber, bytesOf, canvasSize, keptNumber, oneOf, Context2D: CanvasRenderingContext2D };
+return { contextOf, canvasFile, resetDrawing, cloneDrawn, mayGive, giveAway, land, isSource, sourceOf, sourceNumber, bytesOf, canvasSize, keptNumber, oneOf, Context2D: CanvasRenderingContext2D };
 }
