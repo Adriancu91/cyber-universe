@@ -68,6 +68,8 @@ pub struct Parser {
     plain_templates: Vec<Node>,
     /// Scripts without an end tag: they never run.
     unfinished: Vec<Node>,
+    /// Fields that were put outside of the form they belong to (a form among the rows of a table): (field, form).
+    fields: Vec<(Node, Node)>,
 }
 
 /// An element that has only text, read in part.
@@ -416,7 +418,7 @@ impl Parser {
         Parser {
             src: src.to_vec(), pos: 0, doc: 0, ctx: None, stack: Vec::new(), active: Vec::new(), mode: Mode::Initial, templates: Vec::new(), head: None, form: None, frameset_ok: true,
             foster: false, scripting: true, done: false, open: false, cr: false, plain: false, raw: None, skip_lf: false, text: String::new(), script: None, script_at: (0, 1),
-            points: Vec::new(), blocked: false, rules: None, ghosts: BTreeMap::new(), before: None, log: None, grown: Vec::new(), half: None, lost: false, plain_templates: Vec::new(), unfinished: Vec::new(),
+            points: Vec::new(), blocked: false, rules: None, ghosts: BTreeMap::new(), before: None, log: None, grown: Vec::new(), half: None, lost: false, plain_templates: Vec::new(), unfinished: Vec::new(), fields: Vec::new(),
         }
     }
 
@@ -1164,8 +1166,34 @@ impl Parser {
             self.plain_templates.push(n);
         }
         self.put(p, n, at);
+        self.belongs(p, n, &o);
         self.stack.push(o);
         n
+    }
+    /// "Associate element with the form element pointed to by the form element pointer": remembered only when the form is not around it.
+    fn belongs<P: Pagina>(&mut self, p: &P, n: Node, o: &Open) {
+        let Some(form) = self.form.filter(|f| *f != n && o.ns == HTML_NS && self.templates.is_empty()) else { return };
+        if !matches!(&*o.name, "button" | "fieldset" | "input" | "object" | "output" | "select" | "textarea" | "img") || (&*o.name != "img" && attr(p, n, "form").is_some()) {
+            return;
+        }
+        let mut top = n;
+        while let Some(up) = p.parent(top) {
+            if up == form {
+                return;
+            }
+            top = up;
+        }
+        let mut home = form;
+        while let Some(up) = p.parent(home) {
+            home = up;
+        }
+        if home == top && self.fields.len() < 100_000 {
+            self.fields.push((n, form));
+        }
+    }
+    /// The (field, form) pairs found since the last time (`Pagina::parser_fields`).
+    pub fn fields(&mut self) -> Vec<(Node, Node)> {
+        core::mem::take(&mut self.fields)
     }
     fn open<P: Pagina>(&mut self, p: &mut P, name: &str, attrs: &[(String, String)]) -> Node {
         self.open_ns(p, HTML_NS, name, attrs)

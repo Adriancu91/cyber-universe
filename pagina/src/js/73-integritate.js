@@ -6,8 +6,8 @@
 // values: number, { dec }, string, { token }, { bytes }, boolean, { date }.
 
 const SF_KEY = /[a-z*][a-z0-9_.*-]*/y, SF_NUMBER = /-?\d{1,15}(?:\.\d{1,3})?/y, SF_STRING = /"((?:[\x20\x21\x23-\x5b\x5d-\x7e]|\\["\\])*)"/y, SF_TOKEN = /[A-Za-z*][!#$%&'*+.^_`|~0-9A-Za-z:/-]*/y, SF_BYTES = /:([A-Za-z0-9+/=]*):/y;
-/** Reads a header as a Dictionary: name → item; null = it is not one. */
-function sfDictionary(text) {
+/** Reads a header as a Dictionary: name → item (`one`: as a single Item); null = it is not one. */
+function sfDictionary(text, one = false) {
   let i = 0;
   const bad = () => { throw null; };
   const take = (re) => { re.lastIndex = i; const m = re.exec(text); if (m !== null) i = re.lastIndex; return m; };
@@ -38,6 +38,7 @@ function sfDictionary(text) {
   const out = new Map();
   try {
     spaces();
+    if (one) { const x = item(); spaces(); return i < text.length || x.list ? null : x; }
     while (i < text.length) {
       const k = key();
       let x;

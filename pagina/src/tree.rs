@@ -324,6 +324,12 @@ pub trait Pagina {
         ParserStop::End
     }
 
+    /// Fields that the parser has put outside of the form they belong to, since the last time: (field, form). Old sites write a
+    /// form among the rows of a table; without this its fields are not sent. With our parser: `html::Parser::fields`.
+    fn parser_fields(&mut self) -> Vec<(Node, Node)> {
+        Vec::new()
+    }
+
     /// `document.write` while the parser of `doc` is stopped at a script, or after `open_document(doc, "")`: reads what is
     /// written, as far as it makes whole pieces (half a tag waits for the rest), and stops at a script like
     /// `parser_resume`. `None` = not supported: the text is then read on its own, as a separate piece of HTML.

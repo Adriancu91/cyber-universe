@@ -337,7 +337,7 @@ function inputKey(type, key, code) {
   if (key === 'Escape') { closeTop(d); return true; }
   if (key !== 'Tab' && editKey(d, key)) return true;
   if (!branded(t) || S(t).k !== ELEMENT) return true;
-  if (key === ' ' && ['button', 'input', 'summary'].includes(S(t).local) && S(t).ns === HTML && !isEditable(S(t))) { X.spaceOn = S(t); if (!isDisabled(S(t))) { hFull('pressed', ...ancestors(t).filter((x) => S(x).k === ELEMENT).map((x) => S(x).id)); } }
+  if (key === ' ' && ['button', 'input', 'summary'].includes(S(t).local) && S(t).ns === HTML && !isEditable(S(t))) { X.spaceOn = S(t); if (!isDisabled(S(t))) { hFull('pressed', S(t).id); } }
   keyDefault(S(t), t, key);
   return true;
 }
@@ -345,7 +345,8 @@ const TEXT_TYPES = new Set(['text', 'search', 'tel', 'url', 'email', 'password',
 const isEditable = (s) => s.ns === HTML && (s.local === 'textarea' || (s.local === 'input' && TEXT_TYPES.has(inputType(s)))) && !isDisabled(s) && hAttr(s.id, 'readonly') === null;
 function keyDefault(s, self, key) {
   if (key === 'Escape') { closeTop(docState(s)); return; }
-  if (key === 'Tab') { moveFocus(held.shiftKey ? -1 : 1); return; }
+  // (What the mouse still holds is not `:active` any more.)
+  if (key === 'Tab') { hFull('pressed'); moveFocus(held.shiftKey ? -1 : 1); return; }
   if (key === 'Enter' && s.ns === HTML) {
     if (['button', 'a', 'summary'].includes(s.local)) { clickElement(s, null); return; }
     if (s.local === 'input') {

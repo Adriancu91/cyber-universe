@@ -333,7 +333,7 @@ function lookAtLayout() {
   for (const s of [...layoutWatchers]) s.seen?.();
   lookedAt = X.version;
   // Nothing moves by itself: after a quiet look the next one can wait longer.
-  if (layoutWatchers.size && !layoutTimer) { if (changed) lookSoon(); else layoutTimer = addTimer(lookAtLayout, 100, false, []); }
+  if (layoutWatchers.size && !layoutTimer) { if (changed) lookSoon(); else { let wait = 100; for (const s of layoutWatchers) if (s.due < wait) wait = Math.max(1, Math.ceil(s.due + 0.01)); layoutTimer = addTimer(lookAtLayout, wait, false, []); } }
 }
 const observerArg = (f) => { if (typeof f !== 'function') throw new TypeError('The callback is not a function'); return f; };
 const elementArg = (v) => { if (branded(v) && S(v).k === ELEMENT) return S(v); throw new TypeError('not an Element'); };
@@ -342,15 +342,15 @@ class IntersectionObserverEntry {
   constructor(init) {
     if (arguments.length < 1) few(1, arguments.length);
     const d = dict(init), rect = (k) => { const v = d[k]; if (v === undefined) throw new TypeError(`'${k}' is missing`); const r = dict(v); return new DOMRectReadOnly(+(r.x ?? 0), +(r.y ?? 0), +(r.width ?? 0), +(r.height ?? 0)); };
-    brand(this, { boundingClientRect: rect('boundingClientRect'), intersectionRatio: CONVERT.double(d.intersectionRatio), intersectionRect: rect('intersectionRect'), isIntersecting: !!d.isIntersecting, rootBounds: d.rootBounds === null ? null : rect('rootBounds'), target: elementArg(d.target).self, time: CONVERT.double(d.time) });
+    brand(this, { boundingClientRect: rect('boundingClientRect'), intersectionRatio: CONVERT.double(d.intersectionRatio), intersectionRect: rect('intersectionRect'), isIntersecting: !!d.isIntersecting, isVisible: !!d.isVisible, rootBounds: d.rootBounds === null ? null : rect('rootBounds'), target: elementArg(d.target).self, time: CONVERT.double(d.time) });
   }
   get time() { return S(this).time; } get rootBounds() { return S(this).rootBounds; } get boundingClientRect() { return S(this).boundingClientRect; }
-  get intersectionRect() { return S(this).intersectionRect; } get isIntersecting() { return S(this).isIntersecting; } get intersectionRatio() { return S(this).intersectionRatio; } get target() { return S(this).target; }
+  get intersectionRect() { return S(this).intersectionRect; } get isIntersecting() { return S(this).isIntersecting; } get intersectionRatio() { return S(this).intersectionRatio; } get target() { return S(this).target; } get isVisible() { return S(this).isVisible; }
 }
 idl(IntersectionObserverEntry);
 /** "Parse a margin": one to four values in px or %. */
 function marginArg(v) {
-  const l = str(v ?? '').trim().split(/\s+/).filter((t) => t !== '').map((t) => { const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(px|%|cm|mm|q|in|pt|pc)$/i.exec(t) ?? (/^[+-]?0+(?:\.0*)?$/.test(t) ? [t, 0, 'px'] : null); if (!m) fail('SyntaxError', 'A margin has to be in px or %'); const k = { cm: 96 / 2.54, mm: 9.6 / 2.54, q: 2.4 / 2.54, in: 96, pt: 4 / 3, pc: 16 }[lower(m[2])]; return k ? [m[1] * k, 'px'] : [+m[1], lower(m[2])]; });
+  const l = str(v ?? '').trim().split(/\s+/).filter((t) => t !== '').map((t) => { const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(px|%|cm|mm|q|in|pt|pc)$/i.exec(t) ?? (/^[+-]?0+(?:\.0*)?$/.test(t) ? [t, 0, 'px'] : null); if (!m) fail('SyntaxError', 'A margin has to be in px or %'); const k = { cm: 96 / 2.54, mm: 9.6 / 2.54, q: 2.4 / 2.54, in: 96, pt: 4 / 3, pc: 16 }[lower(m[2])]; return k ? [Math.trunc(m[1] * k), 'px'] : [+m[1], lower(m[2])]; });
   if (l.length > 4) fail('SyntaxError', 'A margin has at most four values');
   const [a = [0, 'px'], b = a, c = a, e = b] = l;
   return [a, b, c, e];
@@ -364,40 +364,70 @@ class IntersectionObserver {
     const list = d.threshold === undefined ? [0] : typeof d.threshold === 'object' ? Array.from(d.threshold, CONVERT.double) : [CONVERT.double(d.threshold)];
     if (list.some((t) => t < 0 || t > 1)) throw new RangeError('threshold is between 0 and 1');
     const thresholds = Object.freeze((list.length ? list : [0]).sort((x, y) => x - y));
-    const s = { callback: f, self: this, root, margin, inner, thresholds, targets: new Map(), queue: [], told: false, look: () => intersections(s) };
+    const visible = !!d.trackVisibility, said = d.delay === undefined ? 0 : d.delay | 0, delay = visible ? Math.max(100, said) : Math.max(0, said);
+    const s = { callback: f, self: this, root, margin, inner, thresholds, visible, delay, due: undefined, targets: new Map(), queue: [], told: false, look: () => intersections(s) };
     brand(this, s);
   }
   get root() { return S(this).root; }
   get rootMargin() { return S(this).margin.map(([n, u]) => `${n}${u}`).join(' '); }
   get scrollMargin() { return S(this).inner.map(([n, u]) => `${n}${u}`).join(' '); }
   get thresholds() { return S(this).thresholds; }
-  get delay() { S(this); return 0; } get trackVisibility() { S(this); return false; }
-  observe(target) { if (arguments.length < 1) few(1, arguments.length); const s = S(this), t = elementArg(target); if (!s.targets.has(t)) s.targets.set(t, { index: -1, inside: false }); watchLayout(s); }
+  get delay() { return S(this).delay; } get trackVisibility() { return S(this).visible; }
+  observe(target) { if (arguments.length < 1) few(1, arguments.length); const s = S(this), t = elementArg(target); if (!s.targets.has(t)) s.targets.set(t, { index: -1, inside: false, shown: false, at: -Infinity }); watchLayout(s); }
   unobserve(target) { if (arguments.length < 1) few(1, arguments.length); const s = S(this); s.targets.delete(elementArg(target)); if (s.targets.size === 0) layoutWatchers.delete(s); }
   disconnect() { const s = S(this); s.targets.clear(); s.queue = []; layoutWatchers.delete(s); }
   takeRecords() { return S(this).queue.splice(0); }
 }
 idl(IntersectionObserver);
 const cutRect = (a, b) => { const x = Math.max(a[0], b[0]), y = Math.max(a[1], b[1]), x1 = Math.min(a[0] + a[2], b[0] + b[2]), y1 = Math.min(a[1] + a[3], b[1] + b[3]); return x1 < x || y1 < y ? null : [x, y, x1 - x, y1 - y]; };
-const widened = (r, m) => { const px = ([n, u], of) => (u === '%' ? (n * of) / 100 : n), [t, g, b, l] = [px(m[0], r[3]), px(m[1], r[2]), px(m[2], r[3]), px(m[3], r[2])]; return [r[0] - l, r[1] - t, r[2] + l + g, r[3] + t + b]; };
+const widened = (r, m) => { const px = ([n, u], of) => (u === '%' ? (n * of) / 100 : n), [t, g, b, l] = [px(m[0], r[3]), px(m[1], r[2]), px(m[2], r[3]), px(m[3], r[2])]; const own = (x) => (x < 0 && x > -1e-6 ? 0 : x); return [r[0] - l, r[1] - t, own(r[2] + l + g), own(r[3] + t + b)]; };
 const cutsOut = (s) => /auto|scroll|hidden|clip|overlay/.test(`${hStyle(s.id, 'overflow-x') ?? ''} ${hStyle(s.id, 'overflow-y') ?? ''}`);
+/** What `overflow` leaves of the things in `s`: only the side that cuts, when the other one does not. */
+function cutBox(s) {
+  const b = innerBox(s, 'border'), [x, y] = ['overflow-x', 'overflow-y'].map((k) => (hStyle(s.id, k) ?? '') !== 'visible' && (hStyle(s.id, k) ?? '') !== '');
+  if (x === y || !/clip/.test(hStyle(s.id, x ? 'overflow-x' : 'overflow-y') ?? '')) return b;
+  return x ? [b[0], -1e7, b[2], 2e7] : [-1e7, b[1], 2e7, b[3]];
+}
+/** The box of a `clip-path` made of lengths (`inset`, `polygon`); undefined = none, or another kind. */
+function clipBox(s) {
+  const m = /^\s*(inset|polygon)\(([^()]*)\)/.exec(hStyle(s.id, 'clip-path') ?? '');
+  if (m === null) return undefined;
+  const b = boxOf(s), px = (t, of) => { const u = /^([+-]?[\d.]+)(px|%)?$/.exec(t); return u === null ? NaN : u[2] === '%' ? (u[1] * of) / 100 : +u[1]; };
+  if (m[1] === 'inset') {
+    const [a = '0', c = a, d = a, e = c] = m[2].split(/\bround\b/)[0].trim().split(/\s+/), [t, r, o, l] = [px(a, b[3]), px(c, b[2]), px(d, b[3]), px(e, b[2])];
+    return [t, r, o, l].some(Number.isNaN) ? undefined : [b[0] + l, b[1] + t, Math.max(-1, b[2] - l - r), Math.max(-1, b[3] - t - o)];
+  }
+  const dots = m[2].replace(/^\s*(?:nonzero|evenodd)\s*,/, '').split(',').map((p) => p.trim().split(/\s+/)).map(([x, y]) => [px(x, b[2]), px(y ?? '', b[3])]);
+  if (dots.some((p) => p.some(Number.isNaN))) return undefined;
+  const xs = dots.map((p) => p[0]), ys = dots.map((p) => p[1]), x = Math.min(...xs), y = Math.min(...ys);
+  return [b[0] + x, b[1] + y, Math.max(...xs) - x, Math.max(...ys) - y];
+}
+/** Turned so that only its edge could be seen. */
+const edgeOn = (s) => /\brotate[xy]\(\s*-?(?:90|270)deg\s*\)/i.test(hStyle(s.id, 'transform') ?? '');
 /** "Compute the intersection": what is seen of `t` in the root (`root` = element state, document state or null), as [x, y, w, h] from the
  *  corner of the window of the root's page, with how far the page of `t` is from it; null = nothing. */
-function seenPart(t, root, base, inner) {
-  let r = boxOf(t), from = t, d = docState(t), dx = 0, dy = 0, position = hStyle(t.id, 'position');
+function seenPart(t, root, base, inner, start = boxOf(t)) {
+  if (edgeOn(t)) return null;
+  const own_ = docState(t);
+  let r = start, from = t, d = own_, dx = 0, dy = 0, position = hStyle(t.id, 'position');
   for (let depth = 0; depth <= MAX_FRAME_DEPTH; depth++) {
     for (let n = shownParent(from); n; n = shownParent(n)) {
       if (n.k !== ELEMENT) continue;
+      if (edgeOn(n)) return null;
+      const clip = clipBox(n);
+      if (clip !== undefined) { r = cutRect(r, clip); if (!r) return null; }
       if (position === 'fixed') break;
       const own = hStyle(n.id, 'position') ?? 'static';
       if (position === 'absolute' && own === 'static' && (hStyle(n.id, 'transform') ?? 'none') === 'none') { if (n === root) return null; continue; }
       if (n === root) { r = cutRect(r, base); return r && [r, dx, dy]; }
       position = own;
-      if (cutsOut(n) && n !== rootState_(d) && !(n === bodyState(d) && rootState_(d) && !cutsOut(rootState_(d))) && !inLine(n)) { r = cutRect(r, scrollsInside(n) ? widened(innerBox(n, 'border'), inner) : innerBox(n, 'border')); if (!r) return null; }
+      if (cutsOut(n) && n !== rootState_(d) && !(n === bodyState(d) && rootState_(d) && !cutsOut(rootState_(d))) && !inLine(n)) { r = cutRect(r, scrollsInside(n) ? widened(innerBox(n, 'border'), inner) : cutBox(n)); if (!r) return null; }
     }
     const f = frameOf(d);
     if (root !== null && root.k === ELEMENT) { if (!f || docState(root) === d) return null; } else if ((root === null && !f) || root === d) { r = cutRect(r, base); return r && [r, dx, dy]; }
-    if (!f || hRects(f.id).length === 0) return null;
+    if (!f || hRects(f.id).length === 0 || edgeOn(f)) return null;
+    // (The margin does not go on into pages of other sites.)
+    if (!reaches(own_, docState(f))) inner = [[0, 'px'], [0, 'px'], [0, 'px'], [0, 'px']];
     r = cutRect(r, widened([0, 0, ...viewOf(d)], inner));
     if (!r) return null;
     const [fx, fy] = innerBox(f, 'padding');
@@ -408,26 +438,36 @@ function seenPart(t, root, base, inner) {
 }
 function intersections(s) {
   if (S(win).dead) return;
-  const root = s.root ? S(s.root) : null, top = root === null ? topDocument(S(document)) : docState(root);
-  let base = root !== null && root.k === ELEMENT ? (cutsOut(root) ? innerBox(root, 'border') : boxOf(root)) : alive_(top) ? [0, 0, ...viewOf(top)] : [0, 0, 0, 0];
-  const plain = base;
-  base = widened(base, s.margin);
-  const now = performanceNow();
+  const root = s.root ? S(s.root) : null, now = performanceNow();
+  let of = null, plain = null, base = null, through = null;
+  s.due = undefined;
   for (const [t, last] of s.targets) {
-    const d = docState(t), here = connected(t), there = here && alive_(d) && rectsOf(t).length > 0, near = sameOrigin(d, top);
+    // (Not more often than it was asked for.)
+    if (s.delay > 0 && now - last.at <= s.delay) { s.due = Math.min(s.due ?? Infinity, last.at + s.delay - now); continue; }
+    const d = docState(t);
     // (The page it is in is not shown.)
-    if (here && !alive_(d)) continue;
-    const b = boxOf(t), seen = there ? seenPart(t, root, root === null && !near ? plain : base, near ? s.inner : marginArg('0px')) : null;
+    if (root === null && !alive_(d)) continue;
+    last.at = now;
+    const top = root === null ? topDocument(d) : docState(root);
+    if (top !== of) {
+      of = top;
+      plain = root !== null && root.k === ELEMENT ? (cutsOut(root) ? innerBox(root, 'border') : boxOf(root)) : alive_(top) ? [0, 0, ...viewOf(top)] : [0, 0, 0, 0];
+      base = widened(plain, s.margin);
+      through = root !== null && root.k === ELEMENT ? (scrollsInside(root) ? widened(base, s.inner) : base) : widened(base, s.inner);
+    }
+    // (A root of its own sees only its own document.)
+    const here = connected(t) && (root === null || d === top), there = here && alive_(d) && rectsOf(t).length > 0, near = sameOrigin(d, top);
+    const b = here ? boxOf(t) : [0, 0, 0, 0], seen = there ? seenPart(t, root, root === null && !near ? plain : through, s.inner) : null;
     const part = seen === null ? null : [seen[0][0] - seen[1], seen[0][1] - seen[2], seen[0][2], seen[0][3]];
     const area = b[2] * b[3], ratio = part === null ? 0 : area > 0 ? Math.min(1, (part[2] * part[3]) / area) : 1;
     let index = part !== null ? s.thresholds.findIndex((th) => th > ratio) : 0;
     if (index < 0) index = s.thresholds.length;
     // (Seen, but not enough for the first threshold.)
-    const inside = index > 0;
-    if (index === last.index && inside === last.inside) continue;
-    last.index = index; last.inside = inside;
+    const inside = index > 0, shown = s.visible && inside && reallySeen(t, part);
+    if (index === last.index && inside === last.inside && shown === last.shown) continue;
+    last.index = index; last.inside = inside; last.shown = shown;
     s.queue.push(brand(oCreate(IntersectionObserverEntry.prototype), {
-      time: now, rootBounds: !here ? new DOMRectReadOnly() : root !== null || near ? new DOMRectReadOnly(...base) : null, boundingClientRect: new DOMRectReadOnly(...b), intersectionRect: part !== null ? new DOMRectReadOnly(...part) : new DOMRectReadOnly(), isIntersecting: inside, intersectionRatio: ratio, target: t.self,
+      time: now, isVisible: shown, rootBounds: !there ? new DOMRectReadOnly() : root !== null || near ? new DOMRectReadOnly(...base) : null, boundingClientRect: new DOMRectReadOnly(...b), intersectionRect: part !== null ? new DOMRectReadOnly(...part) : new DOMRectReadOnly(), isIntersecting: inside, intersectionRatio: ratio, target: t.self,
     }));
   }
 }

@@ -53,6 +53,7 @@ const PRELUDE: &[&str] = &[
     include_str!("js/71-fluxuri.js"),
     include_str!("js/88-ecran.js"),
     include_str!("js/88-casete.js"),
+    include_str!("js/88-acoperit.js"),
     include_str!("js/88-fonturi.js"),
     include_str!("js/89-timpi.js"),
     include_str!("js/89-masuri.js"),
@@ -60,6 +61,7 @@ const PRELUDE: &[&str] = &[
     include_str!("js/92-navigare.js"),
     include_str!("js/72-socket.js"),
     include_str!("js/73-integritate.js"),
+    include_str!("js/73-despartire.js"),
     include_str!("js/73-sursa.js"),
     include_str!("js/74-incarcare.js"),
     include_str!("js/75-stiluri.js"),
@@ -104,7 +106,7 @@ ops!(
     kind, parent, first, last, next, prev, owner, name, data, setData, ids, create, newDoc, insert, remove, adopt, attr, attrNs, attrs, setAttr,
     removeAttr, query, matches, byTag, byClass, byAttr, contains, order, text, content, shadow, parseFragment, parseDoc, children, kids, firstByAttr, named, childCount, log, now,
     url, resolve, index, on, isHtml, quirks, html, xml, validName, rects, style, viewport, scroll, setScroll, redraw, forget, loadText, rootOf, elements, hit, byTags, watch, target, urlParse, urlSet, utf8, decode, began, pageEncoding, decodePart, encodeText, encoding, percentDecode, percentBytes, hash, crypto, pack, request, cancel, requestNow, stored, store, cookies, setCookie, navigate, historyChanged, historyGo, historyOthers, random, sheet, sheetText, image, socketOpen, socketSend, socketClose, getAttr, inHtml, leaf, blobKeep, blobDrop, importRule, importHash, animated, loadsFonts, addFont, dropFont, localFont, cNew, cDrop, cReset, cEmpty, cShow, cSave, cRestore, cMatrix, cPaint, cSet, cDash, cShadow, cFilter, cPath, cFill, cStroke, cClip, cRect, cHit, cDraw, cRead, cWrite, cSnap, cPicture, cNode, cDecode, cColor, cPng, cText, gl, glNames, glNew, glWork, glExtensions, glPicture, sound, media, trace, animatedAttr, expectedHash, like, looseNodes, dropNodes, nowLoose, marks, field, focus, loadScript, database, setDatabase, dropDatabase,
-    place, pour, setText, putAttr, up, active, clone, size, custom, light, htmlShadow, write, openDoc, closeDoc, closest, tokens, script, frame, worker, stopDoc, endDoc, told, marked, topLayer, full, hitIn, textRects, scrollSize, frameShows, clip, setClip, site, openTab, tabShows, closeTab, all, got, gotHead, gotBytes, gotEnd, hold, letGo, due, showImage, referrer, headers, policed, forbidStyle, underPolicy, scriptLine, withHandlers, sheetWaits, nodesIn, hostOf, cleanRules, cleanParse, cleanPage, cleanOpen, cleanMore, cleanDrop, services, paintable, clearSite, pseudoStyle, imageDensity,
+    place, pour, setText, putAttr, up, active, clone, size, custom, light, htmlShadow, write, openDoc, closeDoc, closest, tokens, script, frame, worker, stopDoc, endDoc, told, marked, topLayer, full, hitIn, textRects, scrollSize, frameShows, clip, setClip, site, openTab, tabShows, closeTab, all, got, gotHead, gotBytes, gotEnd, hold, letGo, due, showImage, referrer, headers, policed, forbidStyle, underPolicy, scriptLine, withHandlers, sheetWaits, nodesIn, hostOf, cleanRules, cleanParse, cleanPage, cleanOpen, cleanMore, cleanDrop, services, paintable, clearSite, pseudoStyle, imageDensity, formOf,
 );
 
 /// The parent of a document that is in a tab of its own.
@@ -165,6 +167,8 @@ pub struct Bridge<P: Pagina> {
     pub(crate) news: VecDeque<News>,
     /// Elements written as text with the attribute `customelementregistry`, though they do not have it.
     marked: Vec<Node>,
+    /// Fields that belong to a form which is not around them, by the word of the parser: field → form.
+    apart: BTreeMap<Node, Node>,
     /// A document here has a Content Security Policy: the prelude looks at every style and nonce.
     policed: bool,
 }
@@ -368,7 +372,7 @@ impl<P: Pagina + 'static> Bridge<P> {
         let (shadows, policed) = (&self.shadows, self.policed);
         let starts = |p: &P, x: Node| {
             let name = p.local_name(x);
-            matches!(name, "script" | "iframe" | "frame" | "details" | "link" | "meta" | "object" | "embed" | "image" | "video" | "audio" | "source" | "track" | "animate" | "set" | "animateTransform" | "animateMotion") || (policed && under_policy(p, x)) || (custom && name.contains('-')) || shadows.contains_key(&x)
+            matches!(name, "script" | "iframe" | "frame" | "details" | "link" | "meta" | "object" | "embed" | "image" | "video" | "audio" | "source" | "track" | "animate" | "set" | "animateTransform" | "animateMotion") || (name == "input" && attr(p, x, "type").is_some_and(|t| t.eq_ignore_ascii_case("image"))) || (policed && under_policy(p, x)) || (custom && name.contains('-')) || shadows.contains_key(&x)
         };
         let mut look = false;
         if kind == Some(NodeKind::Element) && (deep || starts(p, c)) {
@@ -399,9 +403,10 @@ impl<P: Pagina + 'static> Bridge<P> {
             if !moves || p.local_name(old) == "style" {
                 return 0;
             }
-            p.remove(c);
+            self.part(c);
+            self.page.remove(c);
         }
-        p.insert(parent, c, before);
+        self.page.insert(parent, c, before);
         1 + look as u8
     }
 
@@ -684,6 +689,29 @@ impl<P: Pagina + 'static> Bridge<P> {
         new
     }
 
+    /// What the parsers have said about fields put outside of their form.
+    fn learn_fields(&mut self) {
+        self.apart.extend(self.page.parser_fields());
+    }
+    /// `n` goes out of its place: a form and a field that do not go together do not belong together any more.
+    fn part(&mut self, n: Node) {
+        self.learn_fields();
+        if self.apart.is_empty() {
+            return;
+        }
+        let p = &self.page;
+        let inside = |mut x: Node| loop {
+            if x == n {
+                break true;
+            }
+            match p.parent(x) {
+                Some(up) => x = up,
+                None => break false,
+            }
+        };
+        self.apart.retain(|field, form| inside(*field) == inside(*form));
+    }
+
     fn empty(&mut self, n: Node) {
         while let Some(c) = self.page.first_child(n) {
             self.page.remove(c);
@@ -735,16 +763,36 @@ impl<P: Pagina + 'static> Bridge<P> {
             }
             Op::insert => {
                 if let Some(c) = node(a, 1) {
-                    p.insert(n, c, node(a, 2));
+                    if p.parent(c).is_some() {
+                        self.part(c);
+                    }
+                    self.page.insert(n, c, node(a, 2));
                 }
                 V::Undefined
             }
             // Gives back the old parent.
             Op::remove => {
                 let old = p.parent(n);
-                p.remove(n);
+                self.part(n);
+                self.page.remove(n);
                 self.loose.push(n);
                 some(old)
+            }
+            // The form to which the parser has tied a field (`a[1]`: from now on it is tied no more).
+            Op::formOf => {
+                self.learn_fields();
+                let Some(form) = self.apart.get(&n).copied() else { return Ok(V::Null) };
+                let top = |mut x: Node| {
+                    while let Some(up) = self.page.parent(x) {
+                        x = up;
+                    }
+                    x
+                };
+                if flag(a, 1) || top(n) != top(form) {
+                    self.apart.remove(&n);
+                    return Ok(V::Null);
+                }
+                V::Number(form as f64)
             }
             Op::place => V::Number(node(a, 1).map_or(0, |c| self.place(n, c, node(a, 2), flag(a, 3), flag(a, 4))) as f64),
             // Takes the children of `a[1]` away and puts there those of the fragment `a[0]` (null = none).
@@ -1140,7 +1188,10 @@ impl<P: Pagina + 'static> Bridge<P> {
             }
             Op::dropNodes => {
                 let dead: Vec<usize> = (0..a.len()).filter_map(|i| node(a, i)).map(|n| n as usize).collect();
-                V::Number(self.drop_unused(&dead) as f64)
+                let left = self.drop_unused(&dead);
+                let p = &self.page;
+                self.apart.retain(|field, form| p.kind(*field).is_some() && p.kind(*form).is_some());
+                V::Number(left as f64)
             }
             Op::parseDoc => match p.parse_document(n, text(a, 1)) {
                 Ok(()) => V::Null,
@@ -1532,9 +1583,7 @@ impl<P: Pagina + 'static> Bridge<P> {
                 V::Undefined
             }
             Op::requestNow => {
-                let mut r = request(a, 0, 0);
-                r.cookies = true;
-                match p.request_now(r) {
+                match p.request_now(request(a, 0, 0)) {
                     Some(r) => V::List(alloc::vec![V::Number(r.status as f64), V::String(r.status_text), V::String(header_text(&r.headers)), V::Bytes(r.body)]),
                     None => V::Null,
                 }
@@ -2311,7 +2360,7 @@ impl<P: Pagina + 'static> Page<P> {
     /// The same, with the prelude kept in `cache` (first `None`) for the next pages: they start twice as fast.
     pub fn with_prelude(page: P, limits: Limits, cache: &mut Option<Prelude>) -> Result<Self, JsError> {
         let mut engine = Engine::new(Bridge { page, hooks: BTreeMap::new(), selectors: Vec::new(), watch: 0, targets: BTreeMap::new(), loose: Vec::new(), loose_mark: LOOSE, closed: 0, loose_groups: Vec::new(), hosts: BTreeMap::new(), shadows: BTreeMap::new(), focus: Rc::default(), maps: BTreeMap::new(), map_of: 0, drawings: Drawings::default(), shown: BTreeMap::new(),
-            sounds: Sounds::default(), feeds: Default::default(), rules: Default::default(), streams: Default::default(), packs: Default::default(), local: Local::default(), news: VecDeque::new(), marked: Vec::new(), policed: false }, limits);
+            sounds: Sounds::default(), feeds: Default::default(), rules: Default::default(), streams: Default::default(), packs: Default::default(), local: Local::default(), news: VecDeque::new(), marked: Vec::new(), apart: BTreeMap::new(), policed: false }, limits);
         let compiled = match cache {
             Some(p) => p.clone(),
             None => cache.insert(engine.compile_prelude(&prelude())?).clone(),

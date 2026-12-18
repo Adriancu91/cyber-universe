@@ -152,6 +152,7 @@ pub struct Arbore {
     /// What the page's parser has inserted (`Some` while it works).
     log: Option<Vec<Node>>,
     parsed: Vec<Node>,
+    fields: Vec<(Node, Node)>,
     /// An XML page is read at once: the nodes that come after the script it has stopped at.
     later: Vec<Node>,
     /// Line of the script that a parser has stopped at.
@@ -183,7 +184,7 @@ impl Arbore {
 
     /// A page with an empty document (node 0).
     pub fn new(html: bool) -> Self {
-        let mut a = Arbore { items: Vec::new(), free: Vec::new(), empty: "".into(), html_ns: HTML_NS.into(), parsers: Vec::new(), xml: Vec::new(), scripts: Vec::new(), log: None, parsed: Vec::new(), later: Vec::new(), line: 1, random: 0x9E37_79B9_7F4A_7C15, styles: Styles::default(), version: 0, layouts: BTreeMap::new(), frames: Vec::new(), sizes: BTreeMap::new(), densities: BTreeMap::new(), world: World::default() };
+        let mut a = Arbore { items: Vec::new(), free: Vec::new(), empty: "".into(), html_ns: HTML_NS.into(), parsers: Vec::new(), xml: Vec::new(), scripts: Vec::new(), log: None, parsed: Vec::new(), fields: Vec::new(), later: Vec::new(), line: 1, random: 0x9E37_79B9_7F4A_7C15, styles: Styles::default(), version: 0, layouts: BTreeMap::new(), frames: Vec::new(), sizes: BTreeMap::new(), densities: BTreeMap::new(), world: World::default() };
         a.new_document(html);
         a
     }
@@ -445,7 +446,17 @@ fn image_size(b: &[u8]) -> Option<(f64, f64)> {
                 return None;
             }
             let part = |n: &str| tag.split_once(n).and_then(|x| x.1.split(['"', '\'']).nth(1)).and_then(|v| v.trim_end_matches("px").parse::<f64>().ok());
-            Some((part(" width=").unwrap_or(300.0), part(" height=").unwrap_or(150.0)))
+            let shape = tag.split_once(" viewBox=").and_then(|x| x.1.split(['"', '\'']).nth(1)).and_then(|v| {
+                let n: Vec<f64> = v.split([' ', ',']).filter(|x| !x.is_empty()).filter_map(|x| x.parse().ok()).collect();
+                (n.len() == 4 && n[2] > 0.0 && n[3] > 0.0).then(|| n[2] / n[3])
+            });
+            // What is missing comes from the shape, inside 300 × 150 ("default sizing algorithm", CSS Images 3).
+            Some(match (part(" width="), part(" height="), shape) {
+                (Some(w), None, Some(r)) => (w, w / r),
+                (None, Some(h), Some(r)) => (h * r, h),
+                (None, None, Some(r)) => (f64::min(300.0, 150.0 * r), f64::min(150.0, 300.0 / r)),
+                (w, h, _) => (w.unwrap_or(300.0), h.unwrap_or(150.0)),
+            })
         }
     }
 }
@@ -844,6 +855,7 @@ impl Pagina for Arbore {
         let frag = self.new_node(doc, NewNode::Fragment);
         let mut p = html::fragment(self, html, context, frag);
         while let ParserStop::Script(_) = p.run(self) {}
+        self.fields.append(&mut p.fields());
         frag
     }
 
@@ -851,6 +863,7 @@ impl Pagina for Arbore {
         if self.is_html_document(doc) {
             let mut p = html::Parser::new(text, doc, None).without_scripts();
             while let ParserStop::Script(_) = p.run(self) {}
+            self.fields.append(&mut p.fields());
             Ok(())
         } else {
             xml::parse_into(self, doc, text)
@@ -883,6 +896,10 @@ impl Pagina for Arbore {
 
     fn parser_rest(&self, doc: Node) -> Option<String> {
         Some(self.parsers.iter().find(|x| x.0 == doc)?.1.rest().iter().collect())
+    }
+
+    fn parser_fields(&mut self) -> Vec<(Node, Node)> {
+        core::mem::take(&mut self.fields)
     }
 
     fn parser_inserted(&mut self) -> Vec<Node> {
@@ -933,6 +950,7 @@ impl Pagina for Arbore {
         self.log = Some(Vec::new());
         let stop = p.run(self);
         self.line = p.script_line();
+        self.fields.append(&mut p.fields());
         self.parsed.extend(self.log.take().unwrap_or_default());
         if stop != ParserStop::End {
             self.parsers.push((doc, p));
@@ -990,6 +1008,7 @@ impl Pagina for Arbore {
         let (_, mut p) = self.parsers.remove(i);
         self.log = Some(Vec::new());
         let stop = p.write(self, what);
+        self.fields.append(&mut p.fields());
         self.parsed.extend(self.log.take().unwrap_or_default());
         self.parsers.push((doc, p));
         Some(stop)

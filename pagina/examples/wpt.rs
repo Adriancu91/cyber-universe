@@ -38,6 +38,10 @@ use std::sync::{Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
+/// How long a file may take: always `TIMEOUT` for the measure; `LONG=1` gives it three minutes, only to see what is wrong with it.
+fn limit() -> Duration {
+    if std::env::var_os("LONG").is_some() { TIMEOUT * 9 } else { TIMEOUT }
+}
 const HOST: &str = "web-platform.test:8000";
 /// (Frames and windows of a test may load the harness too: only the page itself reports.)
 const REPORT: &str = "setup({output: false}); add_completion_callback(function (tests, status) { if (self.document && (self !== top || opener)) return; console.log('@@' + JSON.stringify([status.status, status.message || '', \
@@ -63,7 +67,7 @@ const VENDOR: &str = r#"
     try { for (let w = v; w !== window && w.frameElement; w = w.parent) { const f = w.frameElement, q = f.getBoundingClientRect(); x += q.left + f.clientLeft; y += q.top + f.clientTop; } } catch { /* a frame of another site */ }
     return { x, y, el: to };
   };
-  const codes = { '\uE007': 'Enter', '\uE006': 'Enter', '\uE004': 'Tab', '\uE003': 'Backspace', '\uE008': 'Shift', '\uE009': 'Control', '\uE00A': 'Alt', '\uE00C': 'Escape', '\uE012': 'ArrowLeft',
+  const codes = { '\uE007': 'Enter', '\uE006': 'Enter', '\uE004': 'Tab', '\uE003': 'Backspace', '\uE010': 'End', '\uE011': 'Home', '\uE00E': 'PageUp', '\uE00F': 'PageDown', '\uE008': 'Shift', '\uE009': 'Control', '\uE00A': 'Alt', '\uE00C': 'Escape', '\uE012': 'ArrowLeft',
     '\uE013': 'ArrowUp', '\uE014': 'ArrowRight', '\uE015': 'ArrowDown', '\uE017': 'Delete', '\uE00D': ' ', '\uE03D': 'Meta' };
   const key = (type, c) => { const k = codes[c] || c; I.key(type, k, k.length === 1 ? (/[a-z]/i.test(k) ? 'Key' + k.toUpperCase() : k === ' ' ? 'Space' : '') : k); };
   d.in_automation = true;
@@ -464,7 +468,7 @@ fn run(exe: &Path, root: &Path, t: &str) -> Outcome {
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break Some(s),
-            _ if start.elapsed() > TIMEOUT => {
+            _ if start.elapsed() > limit() => {
                 let _ = child.kill();
                 let _ = child.wait();
                 break None;
@@ -597,7 +601,7 @@ fn one(t: &str) {
                 None => println!("{l}"),
             }
         }
-        if start.elapsed() > TIMEOUT {
+        if start.elapsed() > limit() {
             return println!("time");
         }
         let loads = page.page_mut().world.loads.as_mut().map(|l| l.drain(..).collect::<Vec<_>>()).unwrap_or_default();
@@ -620,6 +624,17 @@ fn one(t: &str) {
             } else if let Some(Going { line: Some(s), .. }) = open.remove(&id) {
                 let _ = s.shutdown(Shutdown::Both);
             }
+        }
+        // A file to keep (`<a download>`): it is asked for, as the browser around the page would do, and thrown away.
+        let kept: Vec<Request> = if server() { page.page_mut().world.navigations.extract_if(.., |n| n.download.is_some()).filter(|n| n.url.starts_with("http")).map(|n| {
+            silent -= 1;
+            let headers = if n.referrer.is_empty() { Vec::new() } else { vec![("Referer".to_string(), n.referrer)] };
+            Request { id: silent, method: "GET".into(), url: n.url, headers, cookies: true, from: n.from, ..Request::default() }
+        }).collect() } else { Vec::new() };
+        for r in kept {
+            let asked = r.headers.clone();
+            let line = retea::start(r.id, ask(&r, &asked), tx.clone());
+            open.insert(r.id, Going { line, request: r, silent: true, asked, sent: now(), answer: Response::default(), again: false });
         }
         let wires: Vec<Wire> = page.page_mut().world.wires.as_mut().map(|w| w.drain(..).collect()).unwrap_or_default();
         for w in wires {

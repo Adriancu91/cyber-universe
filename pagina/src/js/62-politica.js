@@ -33,9 +33,17 @@ function parsePolicies(text, report, self, header = true) {
 }
 /** All the policies in the headers of an answer. */
 const policiesFrom = (headers, url) => [...parsePolicies(headerOf(headers, 'content-security-policy'), false, url), ...parsePolicies(headerOf(headers, 'content-security-policy-report-only'), true, url)];
-/** The places named by `Reporting-Endpoints`: name → address. */
+/** The places named by `Reporting-Endpoints`, and by the older `Report-To` (a list of JSON objects): name → address. */
 function endpointsIn(headers, url) {
-  const out = new Map(), t = headerOf(headers, 'reporting-endpoints');
+  const out = new Map(), t = headerOf(headers, 'reporting-endpoints'), old = headerOf(headers, 'report-to');
+  if (old !== null && old.length < 20000) {
+    let groups = [];
+    try { groups = JSON.parse(`[${old}]`); } catch { /* not a list of objects */ }
+    for (const g of groups) {
+      const u = typeof g?.endpoints?.[0]?.url === 'string' && g.max_age > 0 ? hResolve(g.endpoints[0].url, url) : null;
+      if (u !== null && trustworthy(u)) out.set(typeof g.group === 'string' ? g.group : 'default', u);
+    }
+  }
   for (const m of (t ?? '').matchAll(/(?:^|,)[\t ]*([a-z*][a-z0-9_.*-]*)="((?:[^"\\]|\\.)*)"[^,]*/g)) { const u = hResolve(m[2].replace(/\\(.)/g, '$1'), url); if (u !== null && trustworthy(u)) out.set(m[1], u); }
   return out;
 }
@@ -411,7 +419,9 @@ function newReport(type, body, to, again = false) {
     if (reporting.kept.length > 100) reporting.kept.shift();
     for (const s of reporting.observers) offerReport(s, r);
   }
-  if (to === undefined) return;
+  if (to !== undefined) queueReport(to, { body, type, url, user_agent: 'Mozilla/5.0 (CyberUniverse; x86_64) CyberWeb/1.0' }, d);
+}
+function queueReport(to, what, d) {
   const was = hNow();
   let l = reporting.leaving.get(to);
   if (!l) {
@@ -419,5 +429,5 @@ function newReport(type, body, to, again = false) {
     // (Those that come together go together.)
     addTimer(() => { reporting.leaving.delete(to); sendReport(d, to, 'application/reports+json', l.map(([x, t]) => ({ ...x, age: Math.max(0, Math.round(hNow() - t)) })), 'cors'); }, 50, false, []);
   }
-  l.push([{ body, type, url, user_agent: 'Mozilla/5.0 (CyberUniverse; x86_64) CyberWeb/1.0' }, was]);
+  l.push([what, was]);
 }

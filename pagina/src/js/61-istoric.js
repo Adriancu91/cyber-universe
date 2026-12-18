@@ -133,7 +133,7 @@ function heldFor(view, f) {
 /** The page of a tab is left, but stays. */
 function keepPage(t) {
   const w = t.frame, list = (t.kept ??= new Map());
-  list.set(S(S(w).api.document).id, { w, entry: t.entry });
+  list.set(S(S(w).api.document).id, { w, entry: t.entry, stands: t.stands, group: t.group, name: t.targetName });
   freezeWindow(w);
   while (list.size > MAX_KEPT) dropKept(t, list.keys().next().value);
 }
@@ -158,6 +158,8 @@ function showKept(t, e, k) {
   if (t.gone) return;
   // (The entry has changed already: this one belongs to the page that is left.)
   if (stays) { const was = t.hist.findLast((x) => x.doc === S(S(old).api.document).id) ?? t.entry, now = t.entry; t.entry = was; keepPage(t); t.entry = now; } else { keepNested(t); killWindow(old); }
+  // (It was in another group of windows.)
+  if (k.stands !== t.stands) { partTab(t, old, stays); t.stands = k.stands; t.group = k.group; t.targetName = k.name; }
   t.kept.delete(S(S(k.w).api.document).id);
   t.entry = e;
   for (const x of t.hist) if (x.doc === e.doc) x.nested = null;
