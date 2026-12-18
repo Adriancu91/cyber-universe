@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-546**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-548**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -22,6 +22,9 @@ Reguli:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
 - [~] **P6-523** (C-202, prioritar în etapa 3) puntea Claude ↔ OS, conector MCP propriu: **planul e scris**, `docs/plans/P6-523.md`; codul **așteaptă** citirea de către
   centru și răspunsurile din §7.
+- [x] **P6-TUF-115 unită, P6-547** (cererea laborator-tuf 18 dec 20:30; PLAN-OS 5.6) e-mailul: o agrafă în listă pe scrisorile cu fișiere. La verificare, un defect
+  reparat: scrisoarea care e chiar un fișier (PDF-ul trimis singur de un scaner) sau un text cu nume n-avea agrafă. Scenariu nou `email-agrafa`; QEMU 23 / 23.
+  Neprobat pe un cont adevărat. Plan: `docs/plans/P6-547.md`.
 - [x] **P6-546** (cererea laborator-tuf 18 dec 18:20) `wip/tuf-email-clic` (`bd9708f`) unită din nou, pentru o probă care pica uneori („cadre pierdute după ELF”).
   Cauza era în proba comună de după fiecare scenariu: număra memoria cât încă se închidea un program. Reparată acolo, plus aceeași scăpare în
   `email-clic-capcane`. Doar probe. Plan: `docs/plans/P6-546.md`.
