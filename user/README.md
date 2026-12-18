@@ -107,6 +107,12 @@
   și trece la următoarea, Ctrl+A le alege pe toate (încă o dată: niciuna), Esc renunță. Del, Ctrl+M, Ctrl+U (citite dacă
   vreuna e necitită, altfel necitite) și Ctrl+I lucrează pe toate, într-o singură legătură, după UID (`act_on_many`); o
   scrisoare dispărută între timp (mutată de pe telefon) e numărată în mesaj. Test: scenariile `email-alese` și `email-alese-refuz` (serverul refuză: ce s-a făcut se spune, restul rămâne ales).
+  scrisoare dispărută între timp (mutată de pe telefon) e numărată în mesaj. Test: scenariul `email-alese`.
+- P6-TUF-112 (rândul 10, 5.6): atașamentul ales dintr-o listă, nu scris de mână. În câmpul „Atasamente” apare sub el
+  lista dosarului (stickul sau discul la început, apoi dosarul ultimului fișier luat): numele dosarului sus, „..”, dosarele,
+  fișierele cu mărimea; Jos / Sus alege, Enter / Tab ia fișierul (cu „, ” după el) sau deschide dosarul, literele scrise
+  strâng lista, Esc o ascunde, un clic ia rândul. Un nume scris întreg nu e luat din listă (Tab merge mai departe, ca
+  înainte). Fișierele luate deja nu mai apar. Test: scenariul `email-fisiere`.
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu
   atașamente; `.eml` se deschide din Fișiere. Test: scenariul `email-fereastra` (+ `tools/after-email-fereastra.sh`).
 - P6-TUF-97 (rândul 10, 5.6): `email` — citirea căsuței poștale (IMAP) și trimiterea (SMTP), cu atașamente, doar prin

@@ -524,6 +524,8 @@ fn run_tests() -> ! {
     test_email_chosen(); // P6-TUF-111
     #[cfg(feature = "test-email-alese-refuz")]
     test_email_chosen_refused(); // P6-538
+    #[cfg(feature = "test-email-fisiere")]
+    test_email_files(); // P6-TUF-112
     #[cfg(feature = "test-foto")]
     test_photo_editor(); // P6-TUF-59
     #[cfg(feature = "test-agenda")]
@@ -4618,7 +4620,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6540,6 +6542,96 @@ parola = /etc/email.parola\n",
     let app = proc::spawn_path("/bin/email", &["email", "dosar", "Arhiv\u{103}", "lista"]).expect("test: /bin/email");
     assert!(proc::wait(app) == 0, "test email-alese-refuz: Arhiva");
     serial_println!("test: email-alese-refuz OK");
+}
+
+/// P6-TUF-112, scenario `email-fisiere`: the attachments chosen from the files' list, not typed. On the disk:
+/// /disk/acte with two files and the folder `vechi` (one file). The window: a new letter; in "Atasamente" "ac" narrows
+/// the disk's list to `acte/`, Enter opens it; Down three times + Enter takes factura.txt (screenshot: the list again,
+/// in the same folder, without it); "p" + Tab takes poza.png; `vechi/` opened, ".." back up, opened again, nota.txt
+/// taken; Tab goes on to the text (nothing chosen), the letter is sent. Back from the test server as message 4, its
+/// three attachments are saved from the terminal and compared byte for byte.
+#[cfg(feature = "test-email-fisiere")]
+fn test_email_files() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test email: fisier");
+        fs::write(path, 0, data).expect("test email: scriere");
+    };
+    put(
+        "/etc/email.conf",
+        b"# test: the test mail server (an invented account)\nimap = test.cyber.local\nimap_port = 18453\n\
+smtp = test.cyber.local\nsmtp_port = 18454\nutilizator = proba@cyber.local\nnume = Proba Cyber\nadresa = 10.0.2.2\n\
+parola = /etc/email.parola\n",
+    );
+    put("/etc/email.parola", b"parola-de-proba\n");
+    for d in ["/disk/acte", "/disk/acte/vechi"] {
+        if fs::kind(d).is_err() {
+            fs::create(d, fs::Kind::Dir).expect("test email-fisiere: dosar");
+        }
+    }
+    let factura: alloc::vec::Vec<u8> = (0..1500u32).map(|i| b'a' + (i % 26) as u8).collect();
+    let poza: alloc::vec::Vec<u8> = (0..4000u32).map(|i| ((i * 11 + 5) % 256) as u8).collect();
+    put("/disk/acte/factura.txt", &factura);
+    put("/disk/acte/poza.png", &poza);
+    put("/disk/acte/vechi/nota.txt", b"o nota veche\n");
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/email", args).expect("test: /bin/email");
+        let code = proc::wait(app);
+        serial_println!("test: email {} -> {}", args[1..].join(" "), code);
+        code
+    };
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let typ = |t: &str| {
+        for ch in t.chars() {
+            key(if ch == '\t' { Key::Tab } else { Key::Char(ch) }, 40);
+        }
+    };
+    let app = proc::spawn_path("/bin/email", &["email"]).expect("test: /bin/email");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == app) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test email-fisiere: fereastra nu apare");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(3000); // the list from the server
+    key(Key::Ctrl('n'), 300);
+    typ("ana@exemplu.ro\tActele\t");
+    typ("ac");
+    key(Key::Enter, 300); // acte/ opened: .., vechi/, factura.txt, poza.png
+    key(Key::Down, 100);
+    key(Key::Down, 100);
+    key(Key::Down, 100);
+    key(Key::Enter, 500); // factura.txt
+    serial_println!("EMAIL-FISIERE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    typ("p\t"); // poza.png
+    key(Key::Down, 100);
+    key(Key::Down, 100);
+    key(Key::Enter, 300); // vechi/
+    key(Key::Down, 100);
+    key(Key::Enter, 300); // .. = acte again
+    key(Key::Down, 100);
+    key(Key::Down, 100);
+    key(Key::Enter, 300); // vechi/
+    key(Key::Down, 100);
+    key(Key::Down, 100);
+    key(Key::Enter, 300); // nota.txt
+    typ("\tIata actele.");
+    key(Key::Ctrl('t'), 6000);
+    key(Key::Escape, 3000);
+    assert!(proc::wait(app) == 0, "test email-fisiere: fereastra nu iese cu 0");
+    serial_println!("test: email-fisiere: fereastra OK");
+    assert!(run(&["email", "atasamente", "4", "/disk/inapoi"]) == 0, "test email-fisiere: atasamentele");
+    for (name, want) in [("factura.txt", &factura[..]), ("poza.png", &poza[..]), ("nota.txt", &b"o nota veche\n"[..])] {
+        let got = fs::read_all(&alloc::format!("/disk/inapoi/{}", name)).unwrap_or_default();
+        assert!(got == want, "test email-fisiere: {} are alti octeti ({} o)", name, got.len());
+    }
+    serial_println!("test: email-fisiere OK");
 }
 
 /// P6-TUF-110, scenario `email-filtru`: the list filter. At the start (the test server) INBOX has 3 messages, 2 and 3
