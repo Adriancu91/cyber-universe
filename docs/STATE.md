@@ -5,9 +5,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-18 04:35 RO** — sesiune programată, fără Adrian. **P6-519 pasul 5 unit** (`a5f93f44`): faza „pe bucăți” e întreagă în `main`, doar SIMULARE; testul lung a
-  trecut în CI 762. Tot CI 762 a prins o greșeală a ramurii (motivul lipsă la `--faza-bucati` scris de două ori), reparată înainte de unire. **P6-535** (`3ae29c3`): a
-  douăzeci și una predare Navigator. **CI 761** (`0a74f25`) verde; **CI 765** (`a5f93f44`) pornit. Rularea de noapte nu pornise la 05:50.
+- **2026-12-18 06:35 RO** — sesiune programată, fără Adrian. Unită **P6-TUF-109** + **P6-536** (steaua pe scrisorile importante), QEMU 14 / 14. `0a74f25` = **`cand-752a`**, bun pe TUF.
+  **P6-537** (`950c6d1b`, `[candidat]`): `antrenare model-pe-stick [<pas>…]`, modelele 1.6 / 1.7 de pe disc în `/usb/kgr-din-os/` (cererea centrului). **CI 765** (`a5f93f44`) verde.
+- 2026-12-18 04:35 RO — **P6-519 pasul 5** unit (`a5f93f44`, faza „pe bucăți”, doar SIMULARE), **P6-535** (a douăzeci și una predare Navigator). CI 761 verde. Detalii: jurnal.
 - 2026-12-18 00:35 RO — **P6-534** (`0a74f25e`, `[candidat]`): rândurile procesorului și într-un fișier mic. **1.7 TRECE** (română 1,2666 ≤ 1,2818). Detalii: jurnal.
 - 2026-12-17 22:35 RO — unite **P6-TUF-107 + P6-TUF-108** + **P6-532** (`89f16d37`, ciornele și semnătura e-mailului), **P6-533** (a douăzecea predare Navigator). Detalii: jurnal.
 - 2026-12-17 18:35 RO — **P6-530**, unită **P6-TUF-106** + **P6-531**, **P6-519 pasul 4**; CI 758 verde. Detalii: jurnal. Rândul lui 1.7:
@@ -65,8 +65,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI 765 și rularea de noapte (02:41): verifică P6-519 pasul 5, P6-532 … P6-535 (roșu → întâi ele); (2) Release-ul de noapte → GATA DE
-  TEST; (3) candidatul lui `0a74f25e` verde pe TUF → cererea 7edb295 se poate scoate din starea din hub; (4) C-202 după răspunsul centrului. (5) **P6-519 (1.9) gata în cod**;
+  **Sesiunea următoare:** (1) CI-ul lui P6-536 / P6-537 și rularea de noapte 766 (pe `72e2c8d`, la rând la 08:50; roșu → întâi ele); candidatul lui `950c6d1b` verde pe TUF?; (2) Release-ul de noapte → GATA DE
+  TEST; (3) `0a74f25e` = `cand-752a`, verde pe TUF: cererea 7edb295 a fost scoasă din starea din hub; (4) C-202 după răspunsul centrului. (5) **P6-519 (1.9) gata în cod**;
   pe placă: „da”-ul lui Adrian (4 programe noi, `PATCH_PHASE_ON_BOARD`) și pachetul S174 pe disc. `…-trecere` ține 72 de minute în CI: nu o rula local.
   Scenariile ei: `kronos-gpu-antrenare-513-bucati`, `-bucati-fereastra`, `-bucati-capat`, `-trecere` (30–70 min fiecare).
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
