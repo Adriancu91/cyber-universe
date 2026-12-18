@@ -6944,6 +6944,8 @@ parola = /etc/email.parola\n",
     opened_once(app, "nota.txt din .eml");
     assert!(fs::kind("/disk/email/deschise/nota-2.txt").is_err(), "test email-deschide-capcane: a doua copie a notei");
     assert!(proc::kill(app), "test email-deschide-capcane: fereastra .eml");
+    // Gone for good before the next self-test counts the free memory (test_elf compares it before and after).
+    proc::wait(app);
     serial_println!("test: email-deschide-capcane OK");
 }
 
@@ -7064,6 +7066,8 @@ parola = /etc/email.parola\n",
     opened_once(app, "al unsprezecelea, dupa derulare");
     assert!(fs::kind("/disk/email/deschise/f-11.txt").is_ok(), "test email-clic-capcane: f-11.txt");
     assert!(proc::kill(app), "test email-clic-capcane: fereastra .eml");
+    // Gone for good before the next self-test counts the free memory (test_elf compares it before and after).
+    proc::wait(app);
     serial_println!("test: email-clic-capcane OK");
 }
 
@@ -10388,6 +10392,10 @@ fn test_elf() {
     use proc::{SpawnError, elf::ElfError};
     let file = fs::read_all("/bin/hello").expect("test: /bin/hello lipseste din initrd");
     let hello = &file[..];
+    // P6-546: a program the scenario stopped may still be closing; the memory it gives back must not be counted here.
+    while sched::alive() > 1 {
+        sched::sleep_ms(10);
+    }
     let free_before = mem::frame::free_frames();
     let id = proc::spawn_elf(hello, &["hello"]).expect("test: hello nu porneste");
     let code = proc::wait(id);
