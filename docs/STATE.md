@@ -5,10 +5,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-18 00:35 RO** — sesiune programată, fără Adrian. **P6-534** (`0a74f25e`, `[candidat]`; predarea Cyber-GPU): rândurile procesorului unei nopți întregi și într-un
-  fișier mic, ca R-S2 să nu mai iasă nedecis. **P6-519 pasul 5**, deci partea de cod a lui 1.9 e gata: `--faza-bucati`, același rând de două ori în listă; pe placă refuzat până
-  la „da”. **1.7 TRECE** (centrul, 17 dec 23:55: română 1,2666 ≤ 1,2818). **CI 760** (`39e7551`) verde.
-- 2026-12-17 22:35 RO — unite **P6-TUF-107 + P6-TUF-108** + **P6-532** (`89f16d37`, ciornele și semnătura e-mailului), **P6-533** (a douăzecea predare Navigator). Detalii: jurnal.
+- **2026-12-17 22:35 RO** — sesiune programată, fără Adrian. Unite **P6-TUF-107 + P6-TUF-108** (ciornele și semnătura e-mailului) + **P6-532** (`89f16d37`): șapte defecte, între
+  care ciorna unui răspuns putea pleca la altcineva; QEMU 13 / 13. **P6-533**: a douăzecea predare Navigator (test262 rulat, 48 954 / 48 974). Împins cu `[skip ci]`, ca să nu
+  oprească CI 760: codul nou îl verifică rularea de noapte (02:41) și bancul TUF. **1.7, antrenarea TRECE** pe `cand-739c` (centrul, 23:02): pasul 66 480 din 72 819, oprită la
+  buget, fără blocaj; nota română pornită la 23:06, pragul **1,2818**.
 - 2026-12-17 18:35 RO — **P6-530**, unită **P6-TUF-106** + **P6-531**, **P6-519 pasul 4**; CI 758 verde. Detalii: jurnal. Rândul lui 1.7:
   `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 72819 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
 - 2026-12-17 16:35 RO — unită **P6-TUF-105** + **P6-528** (parolele conturilor noi), **P6-529**, **P6-519 pasul 3**; **proba D2 = 3.2 TRECE** pe `cand-739c`. Detalii: jurnal.
@@ -64,13 +64,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) rularea de noapte (02:41) și CI-ul pe push: verifică P6-532 / 533 / 534 și P6-519 pasul 5 (roșu → întâi ele); (2) Release-ul de noapte → GATA DE
-  TEST; (3) candidatul lui `0a74f25e` verde pe TUF → cererea 7edb295 se poate scoate din starea din hub; (4) C-202 după răspunsul centrului. **P6-519**: cod gata; proba
-  cere „da”-ul lui Adrian (4 programe noi), pachetul S174 pe disc și `PATCH_PHASE_ON_BOARD = true` în `ciclu.rs` (plus refuzul din `gpu_i14.rs`), cu un candidat nou.
-  Scenariile ei: `kronos-gpu-antrenare-513-bucati`, `-bucati-fereastra`, `-bucati-capat`, `-trecere` (30–70 min fiecare).
+  **Sesiunea următoare:** (1) CI 760 (`39e7551`) și rularea de noapte, care verifică și P6-532 / P6-533 (roșu → întâi ele); (2) nota română a lui 1.7; (3) Release-ul de noapte →
+  GATA DE TEST; (4) C-202 după răspunsul centrului; (5) **P6-519 pasul 5** (opțiunea `--faza-bucati` + pachetul K = 4 de pe disc). Pe placă faza
+  rămâne refuzată: 4 programe noi cer „da”. Scenariile ei: `kronos-gpu-antrenare-513-bucati`, `-bucati-fereastra`, `-bucati-capat`, `-trecere` (30–70 min fiecare).
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
   C-198 **4.6 gata** (P6-475;
-  „gata când” = folosit de Adrian). Din „Pe sesiuni” nu e nimic liber: 1.9 așteaptă „da”, 4.5 cere 3.5, 3.5 cere ca centrul să
+  „gata când” = folosit de Adrian). Din „Pe sesiuni” e liber doar 1.9 (P6-519): 4.5 cere 3.5, 3.5 cere ca centrul să
   închidă 3.1, proba 2.3 cere Funnel și un candidat, 5.4 modelul imprimantei (D4). Fără predare / comandă nouă = „Nimic nou.”.
   C-201 (punctele OS) gata. Noaptea lungă în OS:
   după proba P6-470 (CERERE DE PROBĂ în hub), decizia centrului. C-198 următorul: **4.5** (construiește și testează din OS; depinde și de 3.5) sau
