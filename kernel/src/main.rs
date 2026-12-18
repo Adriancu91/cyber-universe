@@ -6328,13 +6328,10 @@ parola = /etc/email.parola\n",
     serial_println!("test: email-mutare OK");
 }
 
-/// P6-TUF-103, scenario `email-necitite`: the messages not read yet. At the start (the test server) INBOX has 3 messages,
-/// 2 and 3 not read. The window: the list with the marks (screenshot), Enter = read, Ctrl+U back and forth; then the
-/// terminal: the `*` of `email lista`, `citeste` marks, `necitita` / `citita` by hand, a message that does not exist.
 /// P6-TUF-109, scenario `email-stea`: the star on important messages (`\Flagged`, kept by the server, so the phone shows
 /// it too). The terminal: `email stea 2`, the list shows `[stea]`, a message that is not there is refused. The window:
 /// the list draws the star (screenshot after Ctrl+I put one on 3 as well), Ctrl+I on the open message takes it away,
-/// held down it changes once. Then `email fara-stea 2` and `email dosar Arhivă stea 1`.
+/// held down it changes once; Ctrl+U and Ctrl+I at once = both (P6-536). Then `email fara-stea 2` and `email dosar Arhivă stea 1`.
 #[cfg(feature = "test-email-stea")]
 fn test_email_star() {
     use drivers::keyboard::{Key, push_key};
@@ -6365,6 +6362,13 @@ parola = /etc/email.parola\n",
     assert!(run(&["email", "stea", "2"]) == 0, "test email-stea: stea 2");
     assert!(run(&["email", "lista"]) == 0, "test email-stea: lista");
     assert!(run(&["email", "fara-stea", "9"]) == 1, "test email-stea: scrisoare care nu exista");
+    // P6-536: a subject as long as the row, with a star (it must not run under it); a folder that keeps no star says so.
+    put("/disk/t.txt", b"Proba.\n");
+    let long = "Un subiect foarte lung, cat tot randul listei, ca sa se vada ca litera lui de la capat nu intra sub stea";
+    assert!(run(&["email", "trimite", "proba@cyber.local", long, "/disk/t.txt"]) == 0, "test email-stea: trimite");
+    assert!(run(&["email", "stea", "4"]) == 0, "test email-stea: stea 4");
+    assert!(run(&["email", "dosar", "Arhiv\u{103}", "muta", "2", "Proiect 01"]) == 0, "test email-stea: muta");
+    assert!(run(&["email", "dosar", "Proiect 01", "stea", "1"]) == 1, "test email-stea: dosar fara stele");
     serial_println!("test: email-stea: terminal OK");
 
     let app = proc::spawn_path("/bin/email", &["email"]).expect("test: /bin/email");
@@ -6374,7 +6378,8 @@ parola = /etc/email.parola\n",
         sched::sleep_ms(50);
     }
     sched::sleep_ms(3000); // the list from the server
-    key(Key::Ctrl('i'), 4000); // the first row (3, the newest) gets a star too
+    key(Key::Down, 300); // from 4, the newest, to 3
+    key(Key::Ctrl('i'), 4000); // 3 gets a star too
     serial_println!("EMAIL-STEA: captura");
     sched::sleep_ms(1500); // the harness saves the screen now
     key(Key::Enter, 4000); // 3 open
@@ -6382,6 +6387,10 @@ parola = /etc/email.parola\n",
         key(Key::Ctrl('i'), 50); // held down: the star goes once
     }
     sched::sleep_ms(4000);
+    key(Key::Ctrl('u'), 50); // P6-536: right after one another, both count
+    key(Key::Ctrl('i'), 6000);
+    serial_println!("EMAIL-STEA: scrisoarea deschisa");
+    sched::sleep_ms(1500);
     key(Key::Escape, 300);
     // In the search box Ctrl+I touches no message.
     key(Key::Ctrl('f'), 100);
@@ -6398,6 +6407,9 @@ parola = /etc/email.parola\n",
     serial_println!("test: email-stea OK");
 }
 
+/// P6-TUF-103, scenario `email-necitite`: the messages not read yet. At the start (the test server) INBOX has 3 messages,
+/// 2 and 3 not read. The window: the list with the marks (screenshot), Enter = read, Ctrl+U back and forth; then the
+/// terminal: the `*` of `email lista`, `citeste` marks, `necitita` / `citita` by hand, a message that does not exist.
 #[cfg(feature = "test-email-necitite")]
 fn test_email_unread() {
     use drivers::keyboard::{Key, push_key};
