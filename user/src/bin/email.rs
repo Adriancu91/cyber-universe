@@ -459,6 +459,60 @@ fn set_flagged(c: &Config, n: u32, uid: Option<u32>, on: bool) -> Result<String,
     })
 }
 
+/// P6-TUF-111: what the window does to the messages chosen with Space.
+pub enum Many {
+    Seen(bool),
+    Flagged(bool),
+    /// To that folder (None = the trash).
+    Move(Option<String>),
+}
+
+/// P6-TUF-111: `what` for every message of the open folder with one of `uids` (from the window's list), in one session.
+/// By UID, so the numbers moving after each MOVE do not matter; a UID gone meanwhile (moved from the phone) is counted.
+fn act_on_many(c: &Config, uids: &[u32], what: &Many) -> Result<String, String> {
+    imap_login(c, |imap| {
+        let target = match what {
+            Many::Move(d) => Some(move_target(c, imap, d.as_deref())?),
+            _ => None,
+        };
+        imap.select(&c.folder)?;
+        let there = imap.search_uid_set(uids)?;
+        let mut done = 0;
+        for &u in uids.iter().filter(|u| there.contains(u)) {
+            match what {
+                Many::Seen(on) => imap.store_seen(u, *on)?,
+                Many::Flagged(on) => imap.store_flagged(u, *on)?,
+                Many::Move(_) => {
+                    let to = imap.move_uid(u, target.as_deref().unwrap_or(""))?;
+                    // As in move_message: back in INBOX it is not new mail.
+                    if target.as_deref().is_some_and(|t| t.eq_ignore_ascii_case("INBOX"))
+                        && let (Some((validity, at)), Some((v, next, exists))) = (to, read_seen(c))
+                        && (validity, at) == (v, next)
+                    {
+                        write_state(c, v, next.saturating_add(1), exists.saturating_add(1));
+                    }
+                }
+            }
+            done += 1;
+        }
+        let one = done == 1;
+        let what = match what {
+            Many::Seen(true) => (if one { "marcata citita" } else { "marcate citite" }).to_string(),
+            Many::Seen(false) => (if one { "marcata necitita" } else { "marcate necitite" }).to_string(),
+            Many::Flagged(true) => "cu stea".to_string(),
+            Many::Flagged(false) => "fara stea".to_string(),
+            Many::Move(_) => format!("{} in {}", if one { "mutata" } else { "mutate" }, target.unwrap_or_default()),
+        };
+        let gone = uids.len() - done;
+        let gone = match gone {
+            0 => String::new(),
+            1 => format!(" (1 nu mai era in {})", c.folder),
+            g => format!(" ({} nu mai erau in {})", g, c.folder),
+        };
+        Ok(format!("{} {} {}{}", done, if one { "scrisoare" } else { "scrisori" }, what, gone))
+    })
+}
+
 fn save_attachments(c: &Config, n: u32, dir: &str) -> Result<bool, String> {
     let raw = fetch(c, n)?;
     let m = mail::parse(&raw);
@@ -1203,34 +1257,41 @@ fn watch(only: Option<&str>, minutes: Option<u32>) -> Result<(), String> {
     }
 }
 
+/// Where `move_message` / `act_on_many` put messages: `dest` as the account names it, or the trash (None). Refused when it
+/// is the open folder or when the server cannot MOVE.
+fn move_target(c: &Config, imap: &mut mail::Imap<TlsConn>, dest: Option<&str>) -> Result<String, String> {
+    let list = imap.folders()?;
+    let target = match dest {
+        Some(d) => {
+            let d = mail::utf7_decode(d);
+            list.iter().find(|f| f.name == d).or_else(|| list.iter().find(|f| f.name.eq_ignore_ascii_case(&d))).map(|f| f.name.clone()).ok_or(format!("dosarul {} nu exista (vezi: email dosare)", d))?
+        }
+        None => list
+            .iter()
+            .find(|f| folder_kind(&f.flags) == "cos")
+            .map(|f| f.name.clone())
+            .ok_or("contul nu are cos (\\Trash); o poti muta in alt dosar: email muta <nr> <dosar>")?,
+    };
+    let same = |a: &str, b: &str| a == b || a.eq_ignore_ascii_case("INBOX") && b.eq_ignore_ascii_case("INBOX");
+    if same(&target, &c.folder) {
+        return Err(if dest.is_none() {
+            "scrisoarea e deja in cos (golirea lui se face pe site-ul contului)".to_string()
+        } else {
+            format!("scrisoarea e deja in {}", target)
+        });
+    }
+    if !imap.can("MOVE")? {
+        return Err("serverul nu stie sa mute scrisori (MOVE, RFC 6851)".to_string());
+    }
+    Ok(target)
+}
+
 /// P6-TUF-102: moves message `n` of the open folder to `dest` (None = the account's trash, the folder marked \Trash).
 /// `uid` (from the window's list) makes sure it is still the same message. Nothing is ever deleted for good here: the
 /// trash is emptied on the account's site (or by the server, after its days).
 fn move_message(c: &Config, n: u32, uid: Option<u32>, dest: Option<&str>) -> Result<String, String> {
     imap_login(c, |imap| {
-        let list = imap.folders()?;
-        let target = match dest {
-            Some(d) => {
-                let d = mail::utf7_decode(d);
-                list.iter().find(|f| f.name == d).or_else(|| list.iter().find(|f| f.name.eq_ignore_ascii_case(&d))).map(|f| f.name.clone()).ok_or(format!("dosarul {} nu exista (vezi: email dosare)", d))?
-            }
-            None => list
-                .iter()
-                .find(|f| folder_kind(&f.flags) == "cos")
-                .map(|f| f.name.clone())
-                .ok_or("contul nu are cos (\\Trash); o poti muta in alt dosar: email muta <nr> <dosar>")?,
-        };
-        let same = |a: &str, b: &str| a == b || a.eq_ignore_ascii_case("INBOX") && b.eq_ignore_ascii_case("INBOX");
-        if same(&target, &c.folder) {
-            return Err(if dest.is_none() {
-                "scrisoarea e deja in cos (golirea lui se face pe site-ul contului)".to_string()
-            } else {
-                format!("scrisoarea e deja in {}", target)
-            });
-        }
-        if !imap.can("MOVE")? {
-            return Err("serverul nu stie sa mute scrisori (MOVE, RFC 6851)".to_string());
-        }
+        let target = move_target(c, imap, dest)?;
         imap.select(&c.folder)?;
         let s = imap.summaries(n, n)?.into_iter().find(|s| s.number == n).ok_or(format!("scrisoarea {} nu exista in {}", n, c.folder))?;
         if s.uid == 0 || uid.is_some_and(|u| u != s.uid) {
@@ -1239,7 +1300,7 @@ fn move_message(c: &Config, n: u32, uid: Option<u32>, dest: Option<&str>) -> Res
         let to = imap.move_uid(s.uid, &target)?;
         // Back in INBOX it has a new UID, so the next look would announce it as new mail: when it is the first one after
         // the last look, that look now covers it too. If real mail came in between, nothing is hidden.
-        if same(&target, "INBOX")
+        if target.eq_ignore_ascii_case("INBOX")
             && let (Some((validity, at)), Some((v, next, exists))) = (to, read_seen(c))
             && (validity, at) == (v, next)
         {

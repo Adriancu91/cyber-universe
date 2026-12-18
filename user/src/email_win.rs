@@ -3,6 +3,7 @@
 //!   the list    the newest messages (Up / Down, Enter or a click opens one; Ctrl+N write, Ctrl+L reload, Esc close);
 //!               P6-TUF-99: Ctrl+F search the folder (type, Enter; Esc back to the whole list), Ctrl+D the folders
 //!               P6-TUF-110: Ctrl+T all -> only unread -> only starred (the server searches; Esc back to all)
+//!               P6-TUF-111: Space chooses messages (Ctrl+A all); Del, Ctrl+M, Ctrl+U, Ctrl+I then act on all chosen
 //!   the folders the folders of the account with their kind (Enter or a click opens one; Esc back)
 //!   a message   headers, the text wrapped to the window, the attachments (Up / Down / Space scroll; Ctrl+R answer,
 //!               Ctrl+S save the attachments in <stick or disk>/primite, Ctrl+E save the message in
@@ -19,7 +20,7 @@
 //! the mark "read" (P6-TUF-103: opening a message sets it, Ctrl+U changes it).
 //! Inspiration (ideas only): the three screens of phone mail apps (list, message, compose). No code from them.
 
-use super::{Config, account_names, book_matches, book_shown, read_book, carried, config_named, cut, filter_text, forward_subject, forward_text, raw_header, reply_all, reply_one, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, read_message, search, seen_now, send_message, set_flagged, set_seen, signature, signature_block, short_date, size_text, unread_text, write_new};
+use super::{Config, Many, account_names, act_on_many, book_matches, book_shown, read_book, carried, config_named, cut, filter_text, forward_subject, forward_text, raw_header, reply_all, reply_one, folder_kind, folders, imap_session, mail, move_message, read_attachments, read_file, read_message, search, seen_now, send_message, set_flagged, set_seen, signature, signature_block, short_date, size_text, unread_text, write_new};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -81,6 +82,9 @@ const FOCUS: u32 = 0x00_2E_6F_B0;
 const CURSOR: u32 = 0x00_C0_30_30;
 const BAR: u32 = 0x00_E2_E7_EC;
 const ERROR: u32 = 0x00_B0_20_20;
+/// P6-TUF-111: a message chosen with Space (the row and the bar on its left).
+const CHOSEN: u32 = 0x00_DD_F0_DD;
+const CHOSEN_BAR: u32 = 0x00_2E_8B_3E;
 
 static mut PIXELS: [u32; W * H] = [0; W * H];
 
@@ -167,6 +171,8 @@ struct App {
     query: String,
     /// P6-TUF-110: all the messages, only the unread ones or only the starred ones (Ctrl+T; the server searches).
     filter: mail::Filter,
+    /// P6-TUF-111: the UIDs chosen with Space in the list; Del, Ctrl+M, Ctrl+U and Ctrl+I then act on all of them.
+    chosen: Vec<u32>,
     folders: Vec<mail::Folder>,
     /// P6-TUF-102: the message being moved (number, UID, the view it came from) while the folders are shown.
     moving: Option<(u32, u32, View)>,
@@ -376,6 +382,7 @@ impl App {
             self.say(e, true);
             return;
         }
+        self.chosen.clear(); // another list (or the same one again): the choice was for what was shown
         let whole = self.query.is_empty() && self.filter == mail::Filter::All;
         self.busy(if whole { "Se incarca lista..." } else { "Se cauta..." });
         let Ok(conf) = &self.conf else { return };
@@ -556,6 +563,11 @@ impl App {
 
     /// Ctrl+U: read <-> unread for the open message or the selected one (P6-TUF-103).
     fn toggle_seen(&mut self) {
+        if self.many() {
+            // Any of them unread: all read; all read already: all unread.
+            let on = self.list.iter().any(|s| self.chosen.contains(&s.uid) && !s.seen);
+            return self.act_on_chosen(Many::Seen(on));
+        }
         let Some((n, uid)) = self.target() else { return self.no_target() };
         let Some(seen) = self.list.iter().find(|s| s.number == n).map(|s| !s.seen) else { return };
         if self.conf.is_err() {
@@ -576,6 +588,10 @@ impl App {
 
     /// Ctrl+I: the star (important) on <-> off, for the open message or the selected one (P6-TUF-109).
     fn toggle_flagged(&mut self) {
+        if self.many() {
+            let on = self.list.iter().any(|s| self.chosen.contains(&s.uid) && !s.flagged);
+            return self.act_on_chosen(Many::Flagged(on));
+        }
         let Some((n, uid)) = self.target() else { return self.no_target() };
         let Some(on) = self.list.iter().find(|s| s.number == n).map(|s| !s.flagged) else { return };
         if self.conf.is_err() {
@@ -591,6 +607,73 @@ impl App {
                 self.say(t, false);
             }
             Err(e) => self.say(e, true),
+        }
+    }
+
+    /// P6-TUF-111: whether the list's keys act on the chosen messages (some chosen, the list shown).
+    fn many(&self) -> bool {
+        self.view == View::List && !self.chosen.is_empty()
+    }
+
+    /// Space: the selected message chosen or not, then the next row (so Space Space Space chooses three).
+    fn choose(&mut self) {
+        let Some(s) = self.list.get(self.sel) else { return };
+        if s.uid == 0 {
+            return;
+        }
+        match self.chosen.iter().position(|&u| u == s.uid) {
+            Some(i) => {
+                self.chosen.remove(i);
+            }
+            None => self.chosen.push(s.uid),
+        }
+        if self.sel + 1 < self.list.len() {
+            self.sel += 1;
+        }
+        self.say_chosen();
+    }
+
+    /// Ctrl+A: every message of the list chosen; again (all chosen already) = none.
+    fn choose_all(&mut self) {
+        if !self.list.is_empty() && self.list.iter().all(|s| self.chosen.contains(&s.uid)) {
+            self.chosen.clear();
+        } else {
+            self.chosen = self.list.iter().map(|s| s.uid).filter(|&u| u != 0).collect();
+        }
+        self.say_chosen();
+    }
+
+    fn say_chosen(&mut self) {
+        let t = match self.chosen.len() {
+            0 => "nicio scrisoare aleasa".to_string(),
+            1 => "1 scrisoare aleasa".to_string(),
+            n => format!("{} scrisori alese", n),
+        };
+        self.say(t, false);
+    }
+
+    /// P6-TUF-111: `what` on every chosen message, in one session; then the list again (the choice goes).
+    fn act_on_chosen(&mut self, what: Many) {
+        if self.conf.is_err() {
+            return;
+        }
+        self.busy("Se lucreaza pe scrisorile alese...");
+        let Ok(conf) = &self.conf else { return };
+        let uids = self.chosen.clone();
+        let r = act_on_many(conf, &uids, &what);
+        let sel = self.sel;
+        self.view = View::List;
+        match r {
+            Ok(t) => {
+                self.load_list();
+                self.sel = sel.min(self.list.len().saturating_sub(1));
+                self.say(t, false);
+            }
+            // Nothing done, or done in part: the list as the server has it now, and why.
+            Err(e) => {
+                self.load_list();
+                self.say(e, true);
+            }
         }
     }
 
@@ -619,6 +702,11 @@ impl App {
 
     /// P6-TUF-102: the message to `dest` (None = the trash), then the list again, where it was.
     fn move_to(&mut self, dest: Option<String>) {
+        // P6-TUF-111: number 0 = the chosen messages (Ctrl+M with a choice), Del on a choice.
+        if matches!(self.moving, Some((0, _, _))) || self.moving.is_none() && self.many() {
+            self.moving = None;
+            return self.act_on_chosen(Many::Move(dest));
+        }
         let Some((n, uid, back)) = self.moving.take().or_else(|| self.target().map(|(n, u)| (n, u, self.view))) else {
             return self.no_target();
         };
@@ -644,7 +732,8 @@ impl App {
 
     /// Ctrl+M: the folders, to choose where the message goes.
     fn start_move(&mut self) {
-        let Some(t) = self.target() else { return self.no_target() };
+        let t = if self.many() { Some((0, 0)) } else { self.target() };
+        let Some(t) = t else { return self.no_target() };
         let back = self.view;
         self.load_folders();
         if self.view == View::Folders {
@@ -1028,7 +1117,7 @@ impl App {
         }
         match (self.view, k) {
             // While the search is being typed, its text is what the keys are about.
-            (View::List, TRASH | 'm' | 'u' | 'i' | 't') if self.typing.is_some() => {}
+            (View::List, TRASH | 'm' | 'u' | 'i' | 't' | 'a') if self.typing.is_some() => {}
             (_, 'n') => self.write_new_draft(),
             (View::List, 'l') => self.load_list(),
             (View::List, 'd') => self.load_folders(),
@@ -1037,6 +1126,7 @@ impl App {
             (View::Drafts, 'b') => self.view = View::List,
             (View::List, 'f') => self.typing = Some(self.query.chars().collect()),
             (View::List, 't') => self.next_filter(),
+            (View::List, 'a') => self.choose_all(),
             (View::Folders, 'b') => self.leave_folders(),
             (View::List | View::Read, TRASH) => self.move_to(None),
             (View::List | View::Read, 'm') => self.start_move(),
@@ -1079,6 +1169,11 @@ impl App {
                     _ => {}
                 }
             }
+            // P6-TUF-111: Esc first lets the choice go.
+            View::List if k == '\u{1b}' && !self.chosen.is_empty() => {
+                self.chosen.clear();
+                self.say_chosen();
+            }
             View::List if k == '\u{1b}' && !self.query.is_empty() => {
                 self.query.clear();
                 self.load_other();
@@ -1114,6 +1209,7 @@ impl App {
                 KEY_HOME => self.sel = 0,
                 KEY_END => self.sel = self.list.len().saturating_sub(1),
                 '\n' => self.open_selected(),
+                ' ' => self.choose(),
                 _ => {}
             },
             View::Read => {
@@ -1352,6 +1448,7 @@ impl App {
         c.fill(0, BAR_Y, W, H - BAR_Y, BAR);
         let help = match self.view {
             View::List if self.typing.is_some() => "Scrie ce cauti, apoi Enter  (Esc renunta)",
+            View::List if !self.chosen.is_empty() => "Spatiu alege  Ctrl+A toate  Del cos  Ctrl+M muta  Ctrl+U citite / necitite  Ctrl+I stea  Esc renunta la alegere",
             View::List if !self.query.is_empty() => "Enter deschide  Ctrl+F alta cautare  Ctrl+T arata  Esc toata lista  Ctrl+D dosare",
             View::List if self.filter != mail::Filter::All => "Enter deschide  Ctrl+T arata altele  Esc toata lista  Ctrl+F cauta  Ctrl+U citita  Ctrl+I stea  Del cos  Ctrl+M muta",
             View::List => "Enter deschide  Ctrl+N scrie  Ctrl+F cauta  Ctrl+T arata  Ctrl+D dosare  Ctrl+K cont  Ctrl+O ciorne  Del cos  Ctrl+M muta  Ctrl+U citita  Ctrl+I stea",
@@ -1470,8 +1567,14 @@ impl App {
         }
         for (i, s) in self.list.iter().enumerate().skip(self.top).take(rows) {
             let y = top_y + (i - self.top) * ROW_H;
+            let chosen = self.chosen.contains(&s.uid);
             if i == self.sel {
                 c.fill(0, y, W, ROW_H - 1, SEL);
+            } else if chosen {
+                c.fill(0, y, W, ROW_H - 1, CHOSEN);
+            }
+            if chosen {
+                c.fill(0, y, 3, ROW_H - 1, CHOSEN_BAR);
             }
             let right = format!("{}  {}", short_date(&s.date), size_text(s.size));
             let rw = right.chars().count() * 6;
@@ -1609,6 +1712,7 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
         typing: None,
         query: String::new(),
         filter: mail::Filter::All,
+        chosen: Vec::new(),
         folders: Vec::new(),
         moving: None,
         fsel: 0,
@@ -1657,7 +1761,7 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
             Some(Event::Ctrl(k @ ('u' | 'i'))) => Some(k),
             _ => None,
         };
-        let switching = matches!(event, Some(Event::Ctrl('k' | 't')));
+        let switching = matches!(event, Some(Event::Ctrl('k' | 't' | 'a')));
         let go_on = match event {
             None => break,
             Some(Event::Key(k)) => app.key(k),
@@ -1671,12 +1775,12 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
         app.draw();
         // Delete held down repeats, and the repeats wait while the server answers: one press moves one message, so they
         // are dropped until the key has been up for 300 ms (P6-520). Ctrl+U the same: held, it would end either way (P6-524);
-        // Ctrl+K too: held, it would stop at any account (P6-528); Ctrl+T at any filter (P6-TUF-110).
+        // Ctrl+K too: held, it would stop at any account (P6-528); Ctrl+T at any filter (P6-TUF-110), Ctrl+A at any choice (P6-TUF-111).
         while (trashing || marking.is_some() || switching) && waiting.is_none() {
             match app.win.wait_event_for(300) {
                 Ok(Some(Event::Key(KEY_DELETE))) if trashing => {}
                 Ok(Some(Event::Ctrl(k))) if marking == Some(k) => {} // the same key only: Ctrl+U then Ctrl+I = both (P6-536)
-                Ok(Some(Event::Ctrl('k' | 't'))) if switching => {}
+                Ok(Some(Event::Ctrl('k' | 't' | 'a'))) if switching => {}
                 Ok(Some(e)) => waiting = Some(e),
                 Ok(None) | Err(()) => break,
             }

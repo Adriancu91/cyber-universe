@@ -1466,6 +1466,24 @@ impl<C: Conn> Imap<C> {
         Ok(out)
     }
 
+    /// P6-TUF-111: which of `uids` are still in the open folder (SEARCH UID <set>, then their UIDs).
+    pub fn search_uid_set(&mut self, uids: &[u32]) -> Result<Vec<u32>, String> {
+        if uids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let set: Vec<String> = uids.iter().map(|u| format!("{}", u)).collect();
+        let q = format!("SEARCH UID {}", set.join(","));
+        let (_, lines) = self.command(&[Ok(&q)]).map_err(|e| format!("cautarea scrisorilor alese: {}", e.trim()))?;
+        let mut numbers: Vec<u32> = Vec::new();
+        for l in &lines {
+            let mut w = l.text.split_ascii_whitespace();
+            if w.next() == Some("*") && w.next().is_some_and(|k| k.eq_ignore_ascii_case("SEARCH")) {
+                numbers.extend(w.filter_map(|n| n.parse::<u32>().ok()).filter(|&n| n > 0));
+            }
+        }
+        Ok(self.summaries_of(&numbers)?.into_iter().map(|s| s.uid).filter(|u| uids.contains(u)).collect())
+    }
+
     fn summaries_set(&mut self, range: &str) -> Result<Vec<Summary>, String> {
         let (_, lines) = self.command(&[Ok("FETCH "), Ok(range), Ok(" (UID FLAGS RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])")])?;
         let mut out = Vec::new();

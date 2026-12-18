@@ -264,10 +264,14 @@ def imap_name(rest):
 
 
 def seqset(s, n):
-    a, _, b = s.partition(":")
-    a = n if a == "*" else int(a)
-    b = a if not b else (n if b == "*" else int(b))
-    return range(min(a, b), max(a, b) + 1)
+    """A sequence set: `a`, `a:b`, `*`, and several of them joined by commas (P6-TUF-111)."""
+    out = set()
+    for part in s.split(","):
+        a, _, b = part.partition(":")
+        a = n if a == "*" else int(a)
+        b = a if not b else (n if b == "*" else int(b))
+        out.update(range(min(a, b), max(a, b) + 1))
+    return out
 
 
 def imap(c):
