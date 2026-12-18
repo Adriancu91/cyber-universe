@@ -5,6 +5,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-19 00:35 RO** — sesiune programată, fără Adrian. **P6-550** (C-203 punctul 3, actualizarea semnată ca rând al cozii): gata în cod, QEMU 5 / 5. Actualizarea veche
+  n-ar fi mers pe workstation (fișiere prea mari, nucleul greșit); reparată. Nimic nou pentru placă. Așteaptă cheia lui Adrian, BIOS-ul și bancul 3.4 al laboratorului.
+  Împins cu `[skip ci]` (CI 774 în lucru). **Nu împinge `.github/workflows` după 02:41 RO cât ține rularea de noapte.** Rândul de probă al cozii, neschimbat: `test-placa --baza --lot-513 6 --pasi-513 400`
 - **2026-12-18 22:35 RO** — sesiune programată, fără Adrian. Comandă nouă: **C-203, „grăbim mutarea în OS”** (ordinea e sus în Coadă; e-mailul și Navigatorul după mutare).
   **P6-549** (`cc2afbfd` [candidat]): coada din hub primește o listă întreagă ca un singur rând, deci nopțile pot merge fără stick schimbat de centru. QEMU 11 / 11. Proba scurtă:
   cele două liste din starea din hub, cu rândul `test-placa --baza --lot-513 6 --pasi-513 400`. Unită **P6-TUF-116** (bancul pornirii de pe SSD), rulat și aici.
@@ -62,9 +65,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI 774 (`cc2afbfd`: tot codul din 18 dec după-amiaza), apoi rularea de noapte (02:41 RO) și Release-ul ei; (2) răspunsul probei cozii (P6-549);
-  (3) **C-203 punctul 3**, actualizarea din OS (PLAN-OS 3.5): întâi citește ce are deja `actualizeaza` / `revenire.rs` și ce lipsește până la „semnată, singură, între rulări”;
-  (4) **C-203 punctul 4**, OS-ul pe SSD (3.6): instalarea + ce face OS-ul fără `/usb` (setări, seif, chei, liste). Bancul: `tools/banc-ssd.sh`, `tools/porneste-de-pe-disc.sh`.
+  **Sesiunea următoare:** (1) CI 774 și rularea de noapte (19 dec 02:41 RO, prima cu P6-550 și cu `ACTUALIZARE.toml` în Release: verifică-l, se vede în lista de fișiere a Release-ului);
+  (2) răspunsul probei cozii (P6-549); (3) **C-203 punctul 4**, OS-ul pe SSD (3.6): două copii, A și B; ce face OS-ul fără `/usb` (setări, seif, chei, liste); `actualizeaza`, `revenire.rs`
+  și `ciclu.rs` au calea `/usb` scrisă fix. Bancul: `tools/banc-ssd.sh`, `tools/porneste-de-pe-disc.sh`.
   **P6-519 (1.9) gata în cod**; pe placă: „da”-ul lui Adrian (4 programe noi, `PATCH_PHASE_ON_BOARD`) și pachetul S174 pe disc. `…-trecere` ține 72 de minute în CI: nu o rula local.
   Scenariile ei: `kronos-gpu-antrenare-513-bucati`, `-bucati-fereastra`, `-bucati-capat`, `-trecere` (30–70 min fiecare).
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.

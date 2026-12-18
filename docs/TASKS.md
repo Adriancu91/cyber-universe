@@ -23,7 +23,10 @@ Reguli:
 - [x] **P6-549** (C-203 punctul 2, PLAN-OS 3.1) coada din hub: o noapte întreagă (lista ei cu `ore-max`, `reia`, antrenarea, nota română) ca un singur rând, deci fără
   stick schimbat de centru. `ultimul-513` = modelul ultimei antrenări terminate. Raportul și oprirea paznicului la capătul oricărui rând; `ASTEAPTA` când placa nu mai
   are locuri; oprirea de urgență oprește și coada. Proba pe placă: `CERERE DE PROBĂ` în hub. Plan: `docs/plans/P6-549.md`.
-- [ ] **C-203 punctul 3** actualizarea din OS, semnată, singură între rulări (PLAN-OS 3.5): partea OS; cheia reală e a lui Adrian. Bancul: laboratorul.
+- [x] **P6-550** (C-203 punctul 3, PLAN-OS 3.5) actualizarea din OS, semnată, singură între rulări: rândul `actualizare` în coada din hub, partea OS. La citire,
+  actualizarea veche nu putea merge pe workstation (fișiere peste 12 MiB, nucleul fără acces la placă, fără copia de întoarcere): reparate. CI-ul face acum
+  manifestul cu ce s-a schimbat și semnează când există cheia. QEMU 5 / 5. **Pe placă așteaptă:** cheia (Adrian), BIOS-ul, lanțul cu două versiuni pe bancul
+  laboratorului. Plan: `docs/plans/P6-550.md`.
 - [ ] **C-203 punctul 4** OS-ul instalat pe SSD-ul Kingston + pornirea de pe el (PLAN-OS 3.6), cu ce e în `/usb` (setări, seif, liste) când nu e stick.
 - [ ] **Paznicul și examenele lungi din listă** — așteaptă Adrian (nota centrului 16 dec 02:55: deocamdată nu se schimbă). În listă, paznicul pe nucleu armat de un
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
