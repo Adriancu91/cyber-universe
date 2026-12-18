@@ -113,6 +113,12 @@
   strâng lista, Esc o ascunde, un clic ia rândul. O cale scrisă întreagă nu e schimbată (Tab merge mai departe).
   Fișierele luate deja nu mai apar, parola contului niciodată; un nume cu virgulă stă între ghilimele (`path_items`).
   Test: scenariile `email-fisiere` și `email-fisiere-capcane` (P6-540).
+- P6-TUF-113 (rândul 10, 5.6): atașamentul deschis direct din scrisoare. Tastele 1–9 deschid atașamentul cu acel număr în
+  programul lui, ales după extensie ca în Fișiere (`opener::app_for`): poze, PDF, tabele, text în editor. Copia rămâne în
+  `<stick sau disc>/email/deschise`; aceiași octeți deja acolo sunt folosiți din nou, alți octeți primesc „-2”, „-3”.
+  Un fișier binar fără program e doar păstrat, și se spune unde. Un program (ELF, orice nume ar avea) sau un pachet `.cum` nu se
+  deschide și nu se păstrează de aici; tasta ținută apăsată deschide o dată; un nume lung se taie înaintea extensiei
+  (`mail::clean_name`). Test: scenariile `email-deschide` și `email-deschide-capcane` (P6-541).
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu
   atașamente; `.eml` se deschide din Fișiere. Test: scenariul `email-fereastra` (+ `tools/after-email-fereastra.sh`).
 - P6-TUF-97 (rândul 10, 5.6): `email` — citirea căsuței poștale (IMAP) și trimiterea (SMTP), cu atașamente, doar prin

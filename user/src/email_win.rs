@@ -572,7 +572,7 @@ impl App {
             }
         }
         if !m.attachments.is_empty() {
-            lines.push((format!("Atasamente: {} (Ctrl+S le salveaza)", m.attachments.len()), SOFT));
+            lines.push((format!("Atasamente: {} (1-9 deschide unul, Ctrl+S le salveaza)", m.attachments.len()), SOFT));
             for (i, a) in m.attachments.iter().enumerate() {
                 lines.push((cut(&format!("  [{}] {} ({}, {})", i + 1, a.name, a.ctype, size_text(a.data.len() as u64)), COLS), SOFT));
             }
@@ -856,6 +856,68 @@ impl App {
             self.say(format!("{} atasamente salvate in {}", saved, dir), false);
         } else {
             self.say(format!("{} salvate in {}; {}", saved, dir, problems.join("; ")), true);
+        }
+    }
+
+    /// P6-TUF-113: attachment `i` of the open message, opened in the program for its kind (as Files does): first kept in
+    /// <stick or disk>/email/deschise (the same bytes there already are used again, other bytes get "-2", "-3" ...).
+    /// P6-541: a program or a program package is never opened from a letter, nor kept by this key, whatever its name says
+    /// (Files starts an ELF named "factura.pdf"); Ctrl+S still saves it, as a choice.
+    fn open_attachment(&mut self, i: usize) {
+        let Some(m) = &self.msg else { return };
+        let Some(a) = m.attachments.get(i) else {
+            let n = m.attachments.len();
+            let said = match n {
+                0 => "scrisoarea nu are atasamente".to_string(),
+                1 => "scrisoarea are un singur atasament (tasta 1)".to_string(),
+                _ => format!("scrisoarea are {} atasamente (1-{})", n, n),
+            };
+            return self.say(said, false);
+        };
+        let (name, data) = (mail::clean_name(&a.name), a.data.clone());
+        if data.starts_with(b"\x7fELF") || cyber_user::opener::app_for(&name) == "/bin/modules" {
+            return self.say(format!("{}: e un program, nu un document; nu il deschid din scrisoare (Ctrl+S doar il salveaza)", name), true);
+        }
+        self.busy("Se deschide atasamentul...");
+        let dir = format!("{}/email/deschise", root());
+        if let Err(e) = ensure_dir(&format!("{}/email", root())).and_then(|_| ensure_dir(&dir)) {
+            return self.say(e, true);
+        }
+        let (stem, ext) = match name.rsplit_once('.') {
+            Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{}", e)),
+            _ => (name.clone(), String::new()),
+        };
+        let mut path = String::new();
+        for n in 1..100 {
+            let p = if n == 1 { format!("{}/{}", dir, name) } else { format!("{}/{}-{}{}", dir, stem, n, ext) };
+            if cyber_user::stat(&p) == cyber_user::E_NOT_FOUND {
+                if let Err(e) = write_new(&p, &data) {
+                    return self.say(e, true);
+                }
+                let _ = cyber_user::sync(&dir);
+                path = p;
+                break;
+            }
+            // The size first: an older copy of another size need not be read (a big one, from a slow stick).
+            if cyber_user::stat(&p) == data.len() as i64 && read_file(&p, data.len()).is_ok_and(|d| d == data) {
+                path = p;
+                break;
+            }
+        }
+        if path.is_empty() {
+            return self.say(format!("{}: prea multe copii in {}", name, dir), true);
+        }
+        let app = cyber_user::opener::app_for(&path);
+        // The editor is for text only; anything else is kept and said so.
+        let head = &data[..data.len().min(1024)];
+        if app == "/bin/editor" && (head.contains(&0) || core::str::from_utf8(head).is_err_and(|e| e.error_len().is_some())) {
+            return self.say(format!("{}: niciun program pentru el inca; pastrat in {}", name, path), false);
+        }
+        let r = cyber_user::spawn_with(app, &path);
+        if r < 0 {
+            self.say(format!("{} nu porneste: {}", app.trim_start_matches("/bin/"), error_text(r)), true);
+        } else {
+            self.say(format!("deschis cu {}: {}", app.trim_start_matches("/bin/"), path), false);
         }
     }
 
@@ -1414,6 +1476,8 @@ impl App {
                     ' ' => self.scroll = (self.scroll + TEXT_ROWS - 1).min(last),
                     KEY_HOME => self.scroll = 0,
                     KEY_END => self.scroll = last,
+                    // P6-TUF-113: 1..9 open that attachment in its program.
+                    '1'..='9' => self.open_attachment(k as usize - '1' as usize),
                     _ => {}
                 }
             }
@@ -1699,7 +1763,7 @@ impl App {
             View::Folders if self.moving.is_some() => "Sus/Jos  Enter muta scrisoarea aici  Esc renunta",
             View::Folders => "Sus/Jos  Enter deschide dosarul  Esc inapoi",
             View::Drafts => "Sus/Jos  Enter scrie ciorna mai departe  Esc inapoi",
-            View::Read => "Sus/Jos  Ctrl+R raspunde  Ctrl+A tuturor  Ctrl+G redirectioneaza  Ctrl+S atasamente  Ctrl+E .eml  Del cos  Ctrl+M muta  Ctrl+U citita  Ctrl+I stea  Esc",
+            View::Read => "1-9 deschide  Ctrl+R raspunde  Ctrl+A tuturor  Ctrl+G redirectioneaza  Ctrl+S salveaza  Ctrl+E .eml  Del cos  Ctrl+M muta  Ctrl+U citita  Ctrl+I stea  Esc",
             View::Write if files_shown => "Jos/Sus alege  Enter ia fisierul sau deschide dosarul  .. dosarul de sus  Esc ascunde lista  Tab camp  Ctrl+T trimite",
             View::Write => "Tab camp  Ctrl+T trimite  Esc renunta (ciorna ramane)  La Catre: Jos / Tab din agenda",
         };
@@ -2038,6 +2102,11 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
         };
         // P6-540: Enter that takes a file or opens a folder; held, it would go on to the text and add empty lines there.
         let taking = matches!(event, Some(Event::Key('\n'))) && app.file_chosen(&app.files()).is_some();
+        // P6-541: 1..9 in a letter start a program; held, they would start it many times before its window shows.
+        let opening = match event {
+            Some(Event::Key(k @ '1'..='9')) if app.view == View::Read => Some(k),
+            _ => None,
+        };
         let spaced = (matches!(event, Some(Event::Key(' '))) && app.view == View::List && app.typing.is_none()).then_some(app.sel);
         let go_on = match event {
             None => break,
@@ -2056,12 +2125,13 @@ fn open(file: Option<&str>, account: Option<&str>) -> i64 {
         // (P6-TUF-111). Only the same key: Ctrl+U then Ctrl+I = both (P6-536), Ctrl+T then Ctrl+A too (P6-538). Space held
         // walks down the list choosing; on the last row, where it stays, it would choose and let go in turn (P6-538).
         let at_end = spaced == Some(app.sel);
-        while (trashing || once.is_some() || at_end || taking) && waiting.is_none() {
+        while (trashing || once.is_some() || at_end || taking || opening.is_some()) && waiting.is_none() {
             match app.win.wait_event_for(300) {
                 Ok(Some(Event::Key(KEY_DELETE))) if trashing => {}
                 Ok(Some(Event::Ctrl(k))) if once == Some(k) => {}
                 Ok(Some(Event::Key(' '))) if at_end => {}
                 Ok(Some(Event::Key('\n'))) if taking => {}
+                Ok(Some(Event::Key(k))) if opening == Some(k) => {}
                 Ok(Some(e)) => waiting = Some(e),
                 Ok(None) | Err(()) => break,
             }
