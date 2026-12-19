@@ -18,8 +18,11 @@
 //! Every confirmation and every return leaves a report in `raport/actualizare-<date>.txt` on the stick; with a GitHub
 //! token on the stick (`github.token`, fine-grained, only "Contents" of the hub) it is also sent to the hub
 //! (`Adriancu91/Cyber-hub`, `rezultate/os-actualizari/`) with `/bin/gh-trimite`.
-//! Limit: a new kernel that fails before it mounts the stick cannot return by itself (it never reads the marker); the
-//! old files are still in `boot/vechi/` for a manual return.
+//! Limit on the stick: a new kernel that fails before it mounts the stick cannot return by itself (it never reads the
+//! marker); the old files are still in `boot/vechi/` for a manual return.
+//! P6-553 (C-203 point 4): the own disk has no such limit. Its first program (`pornitor/`) starts the kernel of `boot/vechi/`
+//! when the new one never got here; that kernel finds the marker, puts its own files back and restarts. A third state,
+//! "se-pune" (written by `actualizeaza` before it touches the first file), covers an update cut half-way: also a return.
 //! Idea: A/B updates with a trial boot and confirmation (as in phones and embedded systems); our own code.
 
 use crate::fs::{self, Kind};
@@ -33,6 +36,10 @@ const MARKER: &str = "boot/incercare.txt";
 const STORY: &str = "boot/revenit.txt";
 /// P6-550: the version that failed its trial; `/bin/actualizeaza` takes it again only when asked for by name.
 const FAILED: &str = "boot/picata.txt";
+/// P6-553: the starter's record of its tries (pornitor/src/lib.rs). It goes away as soon as the kernel reads the disk.
+pub const STARTS: &str = "boot/pornitor.txt";
+/// P6-553: files of the loader an update cut half-way may have left only under their `.vechi` name.
+const LOADER: [&str; 4] = ["EFI/cyber/limine.efi", "EFI/BOOT/BOOTX64.EFI", "boot/limine/limine.conf", "boot/limine/limine-uefi-cd.bin"];
 const CONFIRM_AFTER_MS: u64 = 60_000;
 const TRIAL_LIMIT_MS: u64 = 5 * 60_000;
 
@@ -127,9 +134,23 @@ pub fn updated(dir: &str, tag: &str) -> Result<String, String> {
 
 /// Reads the marker on the stick mounted at `dir` and acts on it (see the module comment). Never restarts by itself.
 pub fn at_boot(dir: &str) -> Outcome {
-    let Some((state, version)) = read_marker(dir) else { return Outcome::Normal };
+    act(dir, crate::boot::from_kept_copy())
+}
+
+/// `kept` = this kernel is the one of `boot/vechi/`.
+fn act(dir: &str, kept: bool) -> Outcome {
+    let marker = read_marker(dir);
+    if kept {
+        loader_back(dir);
+    }
+    let Some((state, version)) = marker else {
+        if kept {
+            crate::warn!("actualizare: merge copia din boot/vechi/: versiunea din boot/ nu are toate fisierele; `actualizeaza` o pune din nou");
+        }
+        return Outcome::Normal;
+    };
     match state.as_str() {
-        "de-incercat" => {
+        "de-incercat" if !kept => {
             if let Err(e) = write_file(&path(dir, MARKER), format!("in-incercare\n{}\n", version).as_bytes()) {
                 crate::error!("actualizare: marcajul de incercare nu se poate scrie ({}); versiunea noua ramane fara revenire", e);
                 return Outcome::Failed(e);
@@ -139,26 +160,40 @@ pub fn at_boot(dir: &str) -> Outcome {
                 version,
                 CONFIRM_MS.load(Ordering::Relaxed) / 1000
             );
+            let _ = fs::remove(&path(dir, STARTS));
             *TRIAL_DIR.lock() = Some(String::from(dir));
             Outcome::Trial
         }
-        "in-incercare" => match put_back(dir) {
+        "in-incercare" | "se-pune" | "de-incercat" => match put_back(dir) {
             Ok(()) => {
+                let why = match state.as_str() {
+                    "se-pune" => "nu a fost pusa intreaga (actualizarea s-a taiat la jumatate)",
+                    "de-incercat" => "nu a pornit deloc (nu a ajuns sa citeasca discul)",
+                    _ => "nu a ajuns la confirmare (oprire, blocare sau eroare la prima pornire)",
+                };
                 let note = format!(
-                    "versiunea {} nu a ajuns la confirmare (oprire, blocare sau eroare la prima pornire);\ns-a revenit la versiunea veche din boot/vechi/ la pornirea din {}\n",
+                    "versiunea {} {};\ns-a revenit la versiunea veche din boot/vechi/ la pornirea din {}\n",
                     version,
+                    why,
                     now_text()
                 );
                 let _ = write_file(&path(dir, STORY), note.as_bytes());
-                let _ = write_file(&path(dir, FAILED), format!("{}\n", version).as_bytes());
+                // An update cut half-way says nothing about the version itself: it may be taken again.
+                if state != "se-pune" {
+                    let _ = write_file(&path(dir, FAILED), format!("{}\n", version).as_bytes());
+                }
                 report(dir, &format!("REVENIRE: {}", note));
                 let _ = fs::remove(&path(dir, MARKER));
-                let _ = fs::flush(&path(dir, MARKER));
+                let _ = fs::remove(&path(dir, STARTS));
+                let _ = fs::flush(&path(dir, "boot"));
                 crate::warn!("actualizare: versiunea {} nu s-a confirmat; am pus la loc versiunea veche (boot/vechi/), repornesc", version);
                 Outcome::Returned
             }
             Err(e) => {
-                crate::error!("actualizare: revenirea la versiunea veche a esuat: {}; raman pe versiunea {}", e, version);
+                crate::error!("actualizare: revenirea la versiunea veche a esuat: {}; raman pe versiunea {}", e, if kept { "din boot/vechi/" } else { version.as_str() });
+                if kept {
+                    return Outcome::Failed(e); // the marker stays: without it the next start would be the broken version
+                }
                 let _ = fs::remove(&path(dir, MARKER));
                 Outcome::Failed(e)
             }
@@ -167,6 +202,19 @@ pub fn at_boot(dir: &str) -> Outcome {
             crate::warn!("actualizare: {} are o stare necunoscuta ({}); il sterg", MARKER, other);
             let _ = fs::remove(&path(dir, MARKER));
             Outcome::Normal
+        }
+    }
+}
+
+/// P6-553: the loader's files an update cut half-way left under `<name>.vechi` get their names back.
+fn loader_back(dir: &str) {
+    for f in LOADER {
+        let (dest, old) = (path(dir, f), format!("{}.vechi", path(dir, f)));
+        if fs::kind(&dest).is_err() && fs::kind(&old).is_ok() {
+            match fs::rename(&old, &dest) {
+                Ok(()) => crate::warn!("actualizare: {} pus la loc din copia veche", f),
+                Err(e) => crate::error!("actualizare: {}: {}", dest, e.message()),
+            }
         }
     }
 }
@@ -549,6 +597,34 @@ pub fn self_test() {
         put(b, &data[1]);
     }
     crate::info!("test: revenire: fisierele vechi mutate la loc cand nu e loc de o copie, si dupa o mutare taiata");
+    // P6-553: the kernel of boot/vechi/, started because the new one never read the disk: the old files back, the loader's
+    // file whole again, the starter's record gone; an update cut half-way: the same, but the version is not marked as bad.
+    for (state, kept, bad) in [("de-incercat", true, true), ("in-incercare", true, true), ("se-pune", true, false), ("se-pune", false, false)] {
+        set();
+        let _ = fs::remove(&path(d, FAILED));
+        put(STARTS, b"vechi 1 os-999\n");
+        put(MARKER, format!("{}\nos-999\n", state).as_bytes());
+        let _ = fs::create_dirs("/usb/EFI/cyber");
+        let _ = fs::remove("/usb/EFI/cyber/limine.efi");
+        put("EFI/cyber/limine.efi.vechi", b"pornitorul de dinainte");
+        assert!(act(d, kept) == Outcome::Returned && old_back(), "test: {} (copia veche: {})", state, kept);
+        assert!(fs::kind(&path(d, MARKER)).is_err() && fs::kind(&path(d, STARTS)).is_err(), "test: {}: marcajele au ramas", state);
+        assert!((get(FAILED) == b"os-999\n") == bad, "test: {}: boot/picata.txt", state);
+        assert!((get("EFI/cyber/limine.efi") == b"pornitorul de dinainte") == kept, "test: {}: limine.efi", state);
+    }
+    put(MARKER, b"de-incercat\nos-999\n");
+    let _ = fs::remove(&path(d, KEPT[2].1));
+    assert!(matches!(act(d, true), Outcome::Failed(_)) && fs::kind(&path(d, MARKER)).is_ok(), "test: revenire picata din copia veche: marcajul ramane");
+    let _ = fs::remove(&path(d, MARKER));
+    assert!(act(d, true) == Outcome::Normal, "test: copia veche fara marcaj");
+    for f in ["EFI/cyber/limine.efi", "EFI/cyber/limine.efi.vechi", "EFI/cyber"] {
+        let _ = fs::remove(&path(d, f));
+    }
+    for ((a, b), data) in KEPT.iter().zip(saved.chunks(2)) {
+        put(a, &data[0]);
+        put(b, &data[1]);
+    }
+    crate::info!("test: revenire: pornit din boot/vechi/ si actualizare taiata: versiunea veche la loc, marcajele sterse");
     // 3. Return asked, nothing to return to -> marker removed, nothing touched.
     let _ = fs::remove("/usb/boot/vechi/initrd.tar");
     put("boot/kernel", b"nucleu NOU");

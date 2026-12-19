@@ -1,0 +1,20 @@
+[package]
+name = "cyber_pornitor"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "../LICENSE"
+
+[[bin]]
+name = "pornitor"
+path = "src/main.rs"
+test = false
+
+[lib]
+name = "cyber_pornitor"
+path = "src/lib.rs"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true

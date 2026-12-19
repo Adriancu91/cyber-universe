@@ -15,7 +15,9 @@ fn read(at: &str) -> Option<String> {
 
 /// Called once after the stick is mounted (with no stick: nothing is recorded and no restart is ever asked).
 pub fn record_at_boot(at: &str) {
-    let v = read(at);
+    // P6-553: started from boot/vechi/, the version is the one written there.
+    let kept = crate::boot::from_kept_copy().then(|| read(&alloc::format!("{}/boot/vechi", at))).flatten();
+    let v = kept.or_else(|| read(at));
     if let Some(v) = &v {
         crate::info!("versiune: pornit cu {}", v);
     }

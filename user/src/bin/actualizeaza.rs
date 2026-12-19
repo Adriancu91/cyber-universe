@@ -32,6 +32,9 @@
 //! `kernel`); `--semnat` = only with the project's key in the OS and a signed release that has its manifest (the queue's
 //! `actualizare` row); a version on the stick that never started is replaced without losing the good one in
 //! `boot/vechi/`; one that failed its trial (`boot/picata.txt`, revenire.rs) is taken again only when asked for by name.
+//! P6-553 (C-203 point 4): on the own disk the first program is ours (`pornitor/`) and Limine is `EFI/cyber/limine.efi`: an
+//! update replaces Limine there, never the starter, and `boot/vechi/` also keeps the Limine and the configuration that
+//! start the old version. Before the first file is touched the marker says "se-pune": an update cut half-way goes back.
 //! Exit code 0 = updated or already up to date, 1 = nothing changed because of an error.
 #![no_std]
 #![no_main]
@@ -77,6 +80,13 @@ const FILES: [(&str, &str); 7] = [
     ("ACTUALIZARE.toml", "ACTUALIZARE.toml"),
     ("VERSIUNE", "VERSIUNE"),
 ];
+/// P6-553: Limine's place when the starter is ours (its being there says so), and what starts `boot/vechi/`.
+const OWN_LIMINE: &str = "EFI/cyber/limine.efi";
+const KEPT_LIMINE: &str = "boot/vechi/limine.efi";
+const CONF: &str = "boot/limine/limine.conf";
+const KEPT_CONF: &str = "boot/vechi/limine.conf";
+/// The starter's record of its tries.
+const STARTS: &str = "boot/pornitor.txt";
 /// Files a release may lack.
 const OPTIONAL: [&str; 1] = ["ACTUALIZARE.toml"];
 
@@ -389,7 +399,7 @@ fn lines_of(path: &str) -> Vec<String> {
 /// If an earlier update stopped in the middle of putting files in place, the old file waits as `<name>.vechi`:
 /// it gets its name back, so the stick starts as before.
 fn repair(c: &Config) {
-    for (_, rel) in FILES {
+    for rel in FILES.iter().map(|(_, rel)| *rel).chain([OWN_LIMINE]) {
         let (dest, old) = (path_of(c, rel), format!("{}.vechi", path_of(c, rel)));
         if exists(&old) {
             if exists(&dest) {
@@ -402,12 +412,52 @@ fn repair(c: &Config) {
 }
 
 /// The files of a release to put on the stick: every one of FILES, without the optional ones it does not have.
-fn files_of(has: &dyn Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
-    FILES.iter().copied().filter(|(name, _)| !OPTIONAL.contains(name) || has(name)).collect()
+fn files_of(has: &dyn Fn(&str) -> bool, own_starter: bool) -> Vec<(&'static str, &'static str)> {
+    let place = |(name, rel)| if own_starter && name == "BOOTX64.EFI" { (name, OWN_LIMINE) } else { (name, rel) };
+    FILES.iter().copied().filter(|(name, _)| !OPTIONAL.contains(name) || has(name)).map(place).collect()
+}
+
+/// P6-553: the configuration that starts the copy in `boot/vechi/`: the first entry of `conf` (the OS), with the kernel and
+/// the initrd from there. None = it names neither, so it would start the wrong files.
+fn kept_conf(conf: &str) -> Option<String> {
+    let (mut out, mut entries, mut changed) = (String::new(), 0, 0);
+    for l in conf.lines() {
+        entries += l.starts_with('/') as u32;
+        if entries > 1 {
+            break;
+        }
+        if entries == 0 && l.trim().starts_with("default_entry:") {
+            continue;
+        }
+        let mut l = l.to_string();
+        for f in ["kernel", "initrd.tar"] {
+            let from = format!("boot():/boot/{}", f);
+            if l.trim_end().ends_with(&from) {
+                l = l.replace(&from, &format!("boot():/boot/vechi/{}", f));
+                changed += 1;
+            }
+        }
+        out.push_str(&l);
+        out.push('\n');
+    }
+    (changed >= 2).then_some(out)
+}
+
+/// P6-553: the Limine and the configuration of the version kept in `boot/vechi/`.
+fn keep_loader(c: &Config) -> Result<(), String> {
+    let conf = read_file(&path_of(c, CONF), 64 * 1024).ok_or_else(|| format!("{} nu se poate citi", CONF))?;
+    let conf = kept_conf(&String::from_utf8_lossy(&conf)).ok_or_else(|| format!("{}: nu recunosc intrarea OS-ului", CONF))?;
+    copy_checked(&path_of(c, OWN_LIMINE), &path_of(c, KEPT_LIMINE))?;
+    write_checked(&path_of(c, KEPT_CONF), conf.as_bytes())
+}
+
+/// The trial marker: its state and the version.
+fn mark(c: &Config, state: &str, tag: &str) -> Result<(), String> {
+    write_checked(&path_of(c, TRIAL), format!("{}\n{}\n", state, tag).as_bytes())
 }
 
 fn cleanup(c: &Config) {
-    for (_, rel) in FILES {
+    for rel in FILES.iter().map(|(_, rel)| *rel).chain([OWN_LIMINE, KEPT_LIMINE]) {
         let _ = cyber_user::remove(&format!("{}.nou", path_of(c, rel)));
     }
     for (_, kept) in KEPT {
@@ -642,7 +692,8 @@ fn run(c: &Config, force: bool, signed: bool, wanted: Option<&str>, auto: Option
         println!("actualizeaza: automat: {} e o reparatie de securitate semnata: o instalez singur", tag);
     }
 
-    let files = files_of(&has);
+    let own_starter = exists(&path_of(c, OWN_LIMINE)) || exists(&path_of(c, KEPT_LIMINE));
+    let files = files_of(&has, own_starter);
     // P6-550: the kernel of the same kind as the one on the stick, else the machine could no longer train on its card.
     let board = board_kernel(&path_of(c, "boot/kernel"));
     if board && !has(BOARD_KERNEL) {
@@ -668,15 +719,32 @@ fn run(c: &Config, force: bool, signed: bool, wanted: Option<&str>, auto: Option
     if board {
         println!("actualizeaza: nucleul care lucreaza cu placa video ({}), ca acela de pe stick", BOARD_KERNEL);
     }
+    let kept_whole = KEPT.iter().all(|(_, kept)| exists(&path_of(c, kept)));
+    let running_whole = [KEPT[0].0, KEPT[1].0, KEPT[2].0, CONF, if own_starter { OWN_LIMINE } else { CONF }].map(|f| exists(&path_of(c, f)));
     // P6-50: a copy of the running version, for the automatic return. P6-550: when the version on the stick never started
     // (`de-incercat`), boot/vechi/ already holds the last good one and stays as it is.
-    if trial.first().is_some_and(|s| s == "de-incercat") && KEPT.iter().all(|(_, kept)| exists(&path_of(c, kept))) {
+    if trial.first().is_some_and(|s| s == "de-incercat" || s == "se-pune") && kept_whole {
         println!("actualizeaza: {} de pe stick n-a pornit niciodata: in boot/vechi/ ramane ultima versiune buna", trial.get(1).map_or("?", |v| v.as_str()));
+    } else if kept_whole && running_whole.contains(&false) {
+        // P6-553: this OS runs from boot/vechi/ because the version in boot/ is not whole: its files must not replace the good ones.
+        println!("actualizeaza: versiunea din boot/ nu are toate fisierele: in boot/vechi/ ramane cea buna");
     } else {
         for (rel, kept) in KEPT {
             copy_checked(&path_of(c, rel), &path_of(c, kept))?;
         }
+        if own_starter {
+            keep_loader(c)?;
+            println!("actualizeaza: pornitorul discului poate porni si copia din boot/vechi/");
+        }
         println!("actualizeaza: versiunea de acum pastrata in boot/vechi/ (pentru revenire)");
+    }
+    // P6-553: from here until the marker changes, a cut (power, reset) means a return at the next boot.
+    let _ = cyber_user::remove(&path_of(c, STARTS));
+    if let Err(e) = mark(c, "se-pune", &tag) {
+        if trial.is_empty() {
+            let _ = cyber_user::remove(&path_of(c, TRIAL));
+        }
+        return Err(e);
     }
     if cyber_user::sync(&c.dir) < 0 {
         println!("actualizeaza: atentie: stick-ul nu a confirmat golirea memoriei");
@@ -702,8 +770,7 @@ fn run(c: &Config, force: bool, signed: bool, wanted: Option<&str>, auto: Option
         let _ = cyber_user::remove(&old);
     }
     // P6-50: the next boot is a trial of the new version.
-    let marker = format!("de-incercat\n{}\n", tag);
-    if let Err(e) = write_checked(&path_of(c, TRIAL), marker.as_bytes()) {
+    if let Err(e) = mark(c, "de-incercat", &tag) {
         println!("actualizeaza: atentie: marcajul de incercare nu s-a scris ({}); versiunea noua porneste fara revenire automata", e);
     }
     if cyber_user::sync(&c.dir) < 0 {

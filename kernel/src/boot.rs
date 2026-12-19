@@ -71,6 +71,13 @@ pub enum BootPart {
     Mbr(u32, u32),
 }
 
+/// P6-553: the kernel is the one kept in `boot/vechi/` (the starter of the own disk chose it: `pornitor/`).
+static KEPT_COPY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+pub fn from_kept_copy() -> bool {
+    KEPT_COPY.load(core::sync::atomic::Ordering::Relaxed)
+}
+
 static PART: crate::sched::Mutex<Option<BootPart>> = crate::sched::Mutex::new(None);
 
 /// The partition the OS was started from, when Limine could name it (known after `collect_files`).
@@ -106,6 +113,10 @@ pub fn collect_files() {
         crate::info!("boot: pornit de pe {}", name);
         if m == Medium::Disk {
             let f = r.file();
+            if f.path().to_str().is_ok_and(|p| p.to_ascii_lowercase().contains("boot/vechi/")) {
+                KEPT_COPY.store(true, core::sync::atomic::Ordering::Relaxed);
+                crate::warn!("boot: pornita copia pastrata (boot/vechi/), nu versiunea din boot/");
+            }
             *PART.lock() = match (f.gpt_partition_id(), f.mbr_disk_id(), f.partition_idx()) {
                 (Some(u), _, _) => {
                     let mut g = [0u8; 16];

@@ -34,8 +34,15 @@ de acum, repornește în cea nouă și, după ce se confirmă, scrie `GATA` cu c
 - Când nu e loc pentru o a treia copie (~45 MB), revenirea **mută** fișierele vechi la loc în loc să le copieze; `boot/vechi/` rămâne goală până la
   actualizarea următoare. O actualizare nouă cere loc pentru trei copii: partiția de pornire să aibă cel puțin 256 MiB.
 
-## Limita (spusă cinstit)
-Un nucleu nou care pică **înainte să citească stick-ul** (de ex. la pornirea USB) nu poate reveni singur, pentru că nu
+## Două copii pe disc: cealaltă pornește singură (P6-553, C-203)
+- Pe discul propriu, primul program e al nostru (`pornitor/`). Versiunea nouă are o încercare; dacă nu ajunge să citească discul, la pornirea următoare
+  pornește versiunea din `boot/vechi/`, care își pune fișierele la loc și repornește. Dacă Limine se oprește cu o eroare (nucleu stricat, fișier lipsă),
+  calculatorul repornește singur după 2 minute.
+- O actualizare tăiată la jumătate (pană de curent) are marcajul `se-pune`: la pornirea următoare se revine la versiunea veche, și pe stick.
+- Rămâne cu mâna: un nucleu care îngheață după ce a pornit, înainte să citească discul, cere o apăsare pe butonul calculatorului. Apoi pornește cel vechi.
+
+## Limita pe stick (spusă cinstit)
+Pe stick pornește Limine direct. Un nucleu nou care pică **înainte să citească stick-ul** (de ex. la pornirea USB) nu poate reveni singur, pentru că nu
 ajunge la marcaj. Fișierele vechi rămân însă în `boot/vechi/`: se pun la loc de mână (din Windows, copiind
 `boot/vechi/kernel` peste `boot/kernel` și `boot/vechi/initrd.tar` peste `boot/initrd.tar`).
 

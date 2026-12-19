@@ -82,6 +82,9 @@ for p in kgb-std calc-std pdf-std office-std; do
     if [[ ",$EXTRA_FEATURES," == *",test-$p,"* ]]; then STD_PROGRAMS+=("$p"); fi
 done
 "$ROOT/tools/std-cyber.sh" "${STD_PROGRAMS[@]}"
+# P6-553: the starter of the OS's own disk, put there by `instaleaza-os` (/etc/pornitor.efi in the initrd).
+echo "[build] Construiesc pornitorul..."
+"$ROOT/tools/pornitor.sh"
 PROGRAMS=()
 # Programs named mod_* belong to modules (modules/*/module.toml), not to /bin.
 for src in "$ROOT"/user/src/bin/*.rs; do
@@ -102,6 +105,7 @@ cp -r "$ROOT/boot/initrd/." "$INITRD_ROOT/"
 for p in "${PROGRAMS[@]}"; do cp "$USER_BIN/$p" "$INITRD_ROOT/bin/$p"; done
 for p in "${OFFICE_PROGRAMS[@]}"; do cp "$OFFICE_BIN/$p" "$INITRD_ROOT/bin/$p"; done
 for p in "${STD_PROGRAMS[@]}"; do cp "$BUILD/std-cyber/bin/$p" "$INITRD_ROOT/bin/$p"; done
+cp "$BUILD/pornitor.efi" "$INITRD_ROOT/etc/pornitor.efi"
 # Trusted web roots (tools/roots.py, Mozilla list) -> /etc/certs, looked up by name by /bin/fetch.
 mkdir -p "$INITRD_ROOT/etc/certs"
 # P6-TUF-25: the `update` (and P6-TUF-26 `magazin`) scenario's OS trusts the TEST signing key of tools/update-test-server.py (never a real build).

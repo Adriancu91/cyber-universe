@@ -5,7 +5,7 @@
 //!   instaleaza-os scrie   does it; only with the stick file `hub/permite-disc` (used up after a good installation)
 //!
 //! No partition is made, formatted or changed, and none of the files already on the disk is removed or written over,
-//! except the files of an OS installed there before. Written: `EFI/BOOT/BOOTX64.EFI`, `boot/limine/limine.conf`,
+//! except the files of an OS installed there before. Written: `EFI/BOOT/BOOTX64.EFI` (our starter, P6-553), `EFI/cyber/limine.efi`, `boot/limine/limine.conf`,
 //! `boot/kernel`, `boot/initrd.tar`, `VERSIUNE`, `ACTUALIZARE.toml` (if the stick has it), and the files of `config/` the
 //! disk does not have (the settings). Keys, tokens, the vault, the hub switches and the lists stay on the stick: whether
 //! they may live on the disk is Adrian's decision; the rows at the end name what was left behind.
@@ -24,9 +24,13 @@ use cyber_crypto::{sha2::Sha256, Digest};
 const FROM: &str = "/usb";
 const TO: &str = "/disk";
 const STARTER: &str = "EFI/BOOT/BOOTX64.EFI";
+/// P6-553: on the disk the first program is ours (`pornitor/`, carried in the initrd): it starts Limine, the one of the
+/// version in `boot/` or the one of `boot/vechi/` when the new version does not start.
+const OUR_STARTER: &str = "/etc/pornitor.efi";
+const LIMINE: &str = "EFI/cyber/limine.efi";
 /// Every file of the OS that must be there, in the order they are put in place: `VERSIUNE` first (it says the other
 /// files are ours, so a cut installation can be run again), the starter last.
-const FILES: [&str; 5] = ["VERSIUNE", "boot/kernel", "boot/initrd.tar", crate::pornire::CONF, STARTER];
+const FILES: [&str; 6] = ["VERSIUNE", "boot/kernel", "boot/initrd.tar", crate::pornire::CONF, LIMINE, STARTER];
 const OPTIONAL: &str = "ACTUALIZARE.toml";
 const BLOCK: usize = 1 << 20;
 /// Free space kept on the disk beyond the OS: room for the two more copies an update needs, and for the reports.
@@ -36,6 +40,15 @@ const P: &str = "instaleaza-os";
 
 fn at(dir: &str, rel: &str) -> String {
     format!("{}/{}", dir, rel)
+}
+
+/// Where a file of the disk comes from.
+fn source(rel: &str) -> String {
+    match rel {
+        STARTER => String::from(OUR_STARTER),
+        LIMINE => at(FROM, STARTER),
+        _ => at(FROM, rel),
+    }
 }
 
 fn err(what: &str, e: fs::FsError) -> String {
@@ -136,8 +149,8 @@ fn run(write: bool, rows: &mut Vec<String>) -> Result<(), String> {
         return Err(String::from("/disk nu e o partitie a discului propriu cu cyber.rw"));
     }
     for f in FILES {
-        if fs::kind(&at(FROM, f)) != Ok(Kind::File) {
-            return Err(format!("{} lipseste de pe stick", at(FROM, f)));
+        if fs::kind(&source(f)) != Ok(Kind::File) {
+            return Err(format!("{} lipseste", source(f)));
         }
     }
     if fs::kind(&at(FROM, "boot/incercare.txt")).is_ok() {
@@ -159,7 +172,7 @@ fn run(write: bool, rows: &mut Vec<String>) -> Result<(), String> {
     }
     let mut total = 0;
     for f in &files {
-        total += fs::size(&at(FROM, f)).map_err(|e| err(f, e))?;
+        total += fs::size(&source(f)).map_err(|e| err(f, e))?;
     }
     let need = total * COPIES + SPARE;
     let free = fs::space(TO).ok().flatten().map(|(_, f)| f).unwrap_or(0);
@@ -189,7 +202,7 @@ fn run(write: bool, rows: &mut Vec<String>) -> Result<(), String> {
     // 1. Every file whole next to its place; nothing that starts has changed yet.
     let all: Vec<String> = files.iter().map(|f| String::from(*f)).chain(settings.iter().cloned()).collect();
     for f in &all {
-        if let Err(e) = copy_new(&at(FROM, f), &at(TO, f)) {
+        if let Err(e) = copy_new(&source(f), &at(TO, f)) {
             for f in &all {
                 let _ = fs::remove(&format!("{}.nou", at(TO, f)));
             }
@@ -204,7 +217,7 @@ fn run(write: bool, rows: &mut Vec<String>) -> Result<(), String> {
             fs::remove(&at(TO, STARTER)).map_err(|e| err(STARTER, e))?;
             fs::flush(TO).map_err(|e| err(TO, e))?;
         }
-        for f in ["boot/incercare.txt", "boot/vechi/kernel", "boot/vechi/initrd.tar", "boot/vechi/VERSIUNE"] {
+        for f in ["boot/incercare.txt", "boot/vechi/kernel", "boot/vechi/initrd.tar", "boot/vechi/VERSIUNE", "boot/vechi/limine.efi", "boot/vechi/limine.conf", crate::revenire::STARTS] {
             let _ = fs::remove(&at(TO, f));
         }
         for f in all.iter().filter(|f| *f != STARTER) {
@@ -278,6 +291,8 @@ pub fn self_test() {
         assert!(fs::kind(key).is_err(), "test: instalare: cheia nu s-a consumat");
         assert!(data() == b"datele lui Kronos\n" && fs::read_all("/disk/boot-rest.txt").unwrap() == b"x", "test: instalare: datele");
         assert!(fs::read_all("/disk/boot/kernel").unwrap() == fs::read_all("/usb/boot/kernel").unwrap(), "test: instalare: nucleul");
+        assert!(fs::read_all("/disk/EFI/cyber/limine.efi").unwrap() == fs::read_all("/usb/EFI/BOOT/BOOTX64.EFI").unwrap(), "test: instalare: Limine");
+        assert!(fs::read_all("/disk/EFI/BOOT/BOOTX64.EFI").unwrap() == fs::read_all(OUR_STARTER).unwrap(), "test: instalare: pornitorul");
         assert!(fs::kind("/disk/github.token").is_err() && fs::kind("/disk/hub").is_err(), "test: instalare: o cheie copiata");
     }
     crate::info!("test: instalare: de doua ori la rand (si dupa una taiata), cheia de unica folosinta, datele neatinse OK");

@@ -18,7 +18,9 @@
 #                                                 too small for a return: it needs a third copy of kernel + initrd)
 #   tools/banc-actualizare.sh ... --kingston      the disk as `instaleaza-os` leaves the workstation's Kingston SSD (P6-552):
 #                                                 a Microsoft-reserved partition, then the data partition (CYBERDATE) with
-#                                                 the OS next to Kronos's data; the data must stay untouched by the chain
+#                                                 the OS next to Kronos's data; the data must stay untouched by the chain;
+#                                                 then (P6-553) the cases our starter (pornitor/) is for: a version that does
+#                                                 not start at all, an update cut half-way, a lost file -> the old copy starts
 #   tools/banc-actualizare.sh ... --jurnale DIR   keep every boot's serial log (and the disk images) in DIR
 #
 # Exit code 0 = the chain passes on every medium asked. The result of each medium is printed on its own line.
@@ -42,6 +44,7 @@ if (( BUILD )); then
     "$ROOT/tools/build.sh" --usb > "$ROOT/build/banc-actualizare-build.log" 2>&1 \
         || { tail -20 "$ROOT/build/banc-actualizare-build.log"; echo "[banc-actualizare] EȘUAT: build"; exit 1; }
 fi
+if (( KING )); then "$ROOT/tools/pornitor.sh" --test > /dev/null 2>&1 || { echo "[banc-actualizare] EȘUAT: testele pornitorului (tools/pornitor.sh --test)"; exit 1; }; fi
 [[ -f "$IMG" ]] || { echo "[banc-actualizare] EȘUAT: lipsește $IMG"; exit 1; }
 for t in mcopy mtype mdir mmd; do command -v "$t" > /dev/null || { echo "[banc-actualizare] EȘUAT: lipsește $t (mtools)"; exit 1; }; done
 if [[ -n "$KEEP" ]]; then mkdir -p "$KEEP" && W="$(cd "$KEEP" && pwd)"; else W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT; fi
@@ -66,6 +69,9 @@ fresh() {
             | PATH="$PATH:/usr/sbin:/sbin" sfdisk -q "$D" || return 1
         PATH="$PATH:/usr/sbin:/sbin" mkfs.fat -F 32 -s 1 -n CYBERDATE --offset 34816 "$D" $(( SIZE * 1024 )) > /dev/null 2>&1 || return 1
         mmd -i "$D@@$OFF" ::/antrenare && printf 'datele lui Kronos\n' > "$W/date.txt" && mcopy -i "$D@@$OFF" "$W/date.txt" ::/antrenare/date.txt || return 1
+        # P6-553: the first program is ours, Limine is EFI/cyber/limine.efi (as `instaleaza-os` puts them).
+        mkdir -p "$W/esp/EFI/cyber" && mv "$W/esp/EFI/BOOT/BOOTX64.EFI" "$W/esp/EFI/cyber/limine.efi" || return 1
+        tar -xOf "$W/esp/boot/initrd.tar" etc/pornitor.efi > "$W/esp/EFI/BOOT/BOOTX64.EFI" || return 1
         mcopy -s -i "$D@@$OFF" "$W/esp/EFI" "$W/esp/boot" "$W/esp/cyber.rw" ::/
         return
     fi
@@ -110,10 +116,54 @@ chain() {
     boot 4-B 120 --astept "versiune: pornit cu os-B" --astept "desktop: pornit" || { echo "pasul 4: versiunea veche nu mai pornește"; return 1; }
     grep -aq "actualizare:" "$W/$BUS-4-B.log" && { echo "pasul 4: s-a mai atins actualizarea: $(grep -a 'actualizare:' "$W/$BUS-4-B.log" | head -1)"; return 1; }
     if (( KING )); then
+        slots || return 1
         [[ "$(get antrenare/date.txt)" == "datele lui Kronos" ]] || { echo "datele lui Kronos de pe partiție s-au schimbat"; return 1; }
         PATH="$PATH:/usr/sbin:/sbin" sfdisk -d "$D" 2> /dev/null | grep -c '^/' | grep -qx 2 || { echo "tabela de partiții s-a schimbat"; return 1; }
     fi
     echo "ok"
+}
+
+# P6-553 (C-203 point 4, "the other copy starts by itself"): what only the own disk with our starter can do.
+slots() {
+    # What `actualizeaza` keeps next to the old kernel on such a disk: its Limine and the configuration that starts it.
+    mcopy -o -i "$D@@$OFF" ::/EFI/cyber/limine.efi "$W/l" && mcopy -o -i "$D@@$OFF" "$W/l" ::/boot/vechi/limine.efi || return 1
+    put boot/vechi/limine.conf "$(get boot/limine/limine.conf | sed '/^\/Windows/,$d; s#boot():/boot/#boot():/boot/vechi/#')"$'\n' || return 1
+    # 5. D does not start at all (its kernel is garbage): one try; Limine stops with an error, the starter's clock restarts
+    #    the computer (2 minutes; QEMU ends at a restart)
+    head -c 300000 /dev/urandom > "$W/bad" && mcopy -o -i "$D@@$OFF" "$W/bad" ::/boot/kernel || return 1
+    put VERSIUNE $'os-D\n' && put boot/incercare.txt $'de-incercat\nos-D\n' || return 1
+    boot 5-D 200 --astept "pornitor: versiune noua, in incercare" --astept "pornitor: versiunea pornita nu a preluat calculatorul; repornesc" \
+        || { echo "pasul 5: versiunea stricată nu duce la repornire"; return 1; }
+    get boot/pornitor.txt | grep -q "^noua os-D" || { echo "pasul 5: boot/pornitor.txt: '$(get boot/pornitor.txt)'"; return 1; }
+    # 6. the next start is the old copy, which puts its files back and restarts
+    boot 6-D 120 --astept "pornitor: versiunea noua nu a pornit; pornesc versiunea veche" --astept "boot: pornita copia pastrata (boot/vechi/)" \
+        --astept "versiune: pornit cu os-B" --astept "am pus la loc versiunea veche" || { echo "pasul 6: copia veche nu pornește singură"; return 1; }
+    back 6 os-B || return 1
+    [[ "$(get boot/picata.txt | head -1)" == os-D ]] && get boot/revenit.txt | grep -q "os-D nu a pornit deloc" \
+        || { echo "pasul 6: boot/picata.txt / boot/revenit.txt"; return 1; }
+    boot 7-B 120 --astept "versiune: pornit cu os-B" --astept "desktop: pornit" || { echo "pasul 7: versiunea veche nu mai pornește"; return 1; }
+    grep -aq "copia pastrata" "$W/$BUS-7-B.log" && { echo "pasul 7: pornește încă din boot/vechi/"; return 1; }
+    # 8. an update cut half-way: the new kernel in place, the initrd and Limine still under their `.vechi` names
+    mcopy -o -i "$D@@$OFF" "$W/bad" ::/boot/kernel && put VERSIUNE $'os-B\n' && put boot/incercare.txt $'se-pune\nos-E\n' || return 1
+    mren -i "$D@@$OFF" ::/boot/initrd.tar ::/boot/initrd.tar.vechi && mren -i "$D@@$OFF" ::/EFI/cyber/limine.efi ::/EFI/cyber/limine.efi.vechi || return 1
+    boot 8-E 120 --astept "boot: pornita copia pastrata (boot/vechi/)" --astept "EFI/cyber/limine.efi pus la loc din copia veche" \
+        --astept "am pus la loc versiunea veche" || { echo "pasul 8: actualizarea tăiată la jumătate nu se întoarce"; return 1; }
+    back 8 os-B || return 1
+    [[ "$(get boot/picata.txt | head -1)" == os-D ]] || { echo "pasul 8: os-E e socotită picată"; return 1; }
+    boot 9-B 120 --astept "versiune: pornit cu os-B" --astept "desktop: pornit" || { echo "pasul 9: după actualizarea tăiată nu mai pornește"; return 1; }
+    # 10. without a marker, a disk whose version lost a file still starts
+    mdel -i "$D@@$OFF" ::/boot/initrd.tar && boot 10-B 120 --astept "boot: pornita copia pastrata (boot/vechi/)" --astept "desktop: pornit" \
+        || { echo "pasul 10: fără boot/initrd.tar nu pornește copia veche"; return 1; }
+}
+
+# back <step> <version>: the old files are in boot/ again, the marks are gone.
+back() {
+    [[ "$(get VERSIUNE | head -1)" == "$2" ]] || { echo "pasul $1: VERSIUNE e '$(get VERSIUNE | head -1)', nu $2"; return 1; }
+    cmp -s "$W/k" <(mtype -i "$D@@$OFF" ::/boot/kernel) || { echo "pasul $1: boot/kernel nu e cel vechi"; return 1; }
+    cmp -s "$W/i" <(mtype -i "$D@@$OFF" ::/boot/initrd.tar) || { echo "pasul $1: boot/initrd.tar nu e cel vechi"; return 1; }
+    has boot/incercare.txt && { echo "pasul $1: marcajul a rămas"; return 1; }
+    has boot/pornitor.txt && { echo "pasul $1: boot/pornitor.txt a rămas"; return 1; }
+    has EFI/cyber/limine.efi || { echo "pasul $1: lipsește Limine"; return 1; }
 }
 
 rc=0
@@ -121,7 +171,7 @@ for BUS in "${BUSES[@]}"; do
     t0=$(date +%s)
     out="$(chain)"; r=$?
     if (( r == 0 )); then
-        echo "[banc-actualizare] $BUS$( (( KING )) && echo ' (Kingston: OS-ul pe partiția de date)'): TRECE (4 porniri: A, încercarea B confirmată, C neconfirmată -> înapoi la B, B; $(( $(date +%s) - t0 )) s)"
+        echo "[banc-actualizare] $BUS$( (( KING )) && echo ' (Kingston: OS-ul pe partiția de date)'): TRECE (A, încercarea B confirmată, C neconfirmată -> înapoi la B, B$( (( KING )) && echo "; D stricată, E tăiată, fișier lipsă -> copia veche singură"); $(( $(date +%s) - t0 )) s)"
     else
         echo "[banc-actualizare] $BUS: PICĂ — ${out##*$'\n'}"
         printf '%s\n' "$out" | tail -4 | head -3 | sed 's/^ */    /'

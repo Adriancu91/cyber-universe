@@ -9744,6 +9744,40 @@ fn test_update() {
     assert!(fs::read_all("/disk/boot/kernel").is_ok_and(|k| k.len() > 12 * 1024 * 1024 && k[65_530..].starts_with(b"gardul Bus Master")), "test: nu e nucleul placii");
     assert!(fs::read_all("/disk/boot/vechi/kernel").is_ok_and(|k| k.starts_with(b"nucleu vechi cu gardul")), "test: nucleul placii vechi nu e pastrat");
     fs::remove("/disk/boot/incercare.txt").expect("test: marcajul");
+    // P6-553: on the own disk the starter is ours: an update replaces Limine (EFI/cyber/limine.efi), never the starter, and
+    // boot/vechi/ gets the Limine and the configuration that start the old version.
+    let small = fs::read_all("/disk/boot/vechi/kernel").expect("test: nucleul pastrat");
+    put("/disk/boot/kernel", b"nucleu mic");
+    let _ = fs::create("/disk/EFI/cyber", fs::Kind::Dir);
+    put("/disk/EFI/cyber/limine.efi", b"Limine de dinainte");
+    put("/disk/EFI/BOOT/BOOTX64.EFI", b"pornitorul nostru");
+    put("/disk/boot/pornitor.txt", b"noua os-42\n");
+    let (conf_path, kept_conf) = ("/disk/boot/limine/limine.conf", "/disk/boot/vechi/limine.conf");
+    let release_conf = fs::read_all(conf_path).expect("test: limine.conf");
+    put(conf_path, b"timeout: 0\ndefault_entry: 2\n\n/Cyber Universe OS\n    path: boot():/boot/kernel\n    module_path: boot():/boot/initrd.tar\n\n/Windows\n    protocol: efi_boot_entry\n");
+    assert!(run_with(Some(b"tok-bun"), &["--versiune", "os-42", "--forteaza"], "discul cu pornitor") == 0, "test: actualizarea discului cu pornitor");
+    let is = |p: &str, want: &[u8]| fs::read_all(p).is_ok_and(|d| d == want);
+    assert!(is("/disk/EFI/BOOT/BOOTX64.EFI", b"pornitorul nostru"), "test: pornitorul a fost inlocuit");
+    assert!(is("/disk/boot/vechi/limine.efi", b"Limine de dinainte") && is("/disk/boot/vechi/kernel", b"nucleu mic"), "test: boot/vechi/ nu e intreg");
+    assert!(is(kept_conf, b"timeout: 0\n\n/Cyber Universe OS\n    path: boot():/boot/vechi/kernel\n    module_path: boot():/boot/vechi/initrd.tar\n\n"), "test: boot/vechi/limine.conf: {:?}", fs::read_all(kept_conf).map(|d| alloc::string::String::from_utf8_lossy(&d).into_owned()));
+    assert!(is(conf_path, &release_conf) && fs::kind("/disk/boot/pornitor.txt").is_err(), "test: limine.conf / pornitor.txt");
+    let new_limine = fs::read_all("/disk/EFI/cyber/limine.efi").expect("test: limine.efi");
+    assert!(new_limine.len() == 210_000 && fs::read_all("/disk/boot/incercare.txt").is_ok_and(|m| m.starts_with(b"de-incercat\nos-42")), "test: limine.efi nu e cel nou");
+    // Run from boot/vechi/ because boot/ is not whole: the good copy is not replaced by what is left there.
+    fs::remove("/disk/boot/incercare.txt").expect("test: marcajul");
+    fs::remove("/disk/boot/initrd.tar").expect("test: initrd.tar");
+    put("/disk/boot/kernel", b"ramasita");
+    assert!(run_with(Some(b"tok-bun"), &["--versiune", "os-42", "--forteaza"], "boot/ neintreg") == 0 && is("/disk/boot/vechi/kernel", b"nucleu mic"), "test: boot/vechi/ pierduta");
+    info!("test: actualizare: discul cu pornitor: Limine inlocuit, pornitorul neatins, boot/vechi/ poate porni singura OK");
+    // As it was for the checks after this one.
+    for f in ["/disk/EFI/cyber/limine.efi", "/disk/EFI/cyber", "/disk/boot/vechi/limine.efi", kept_conf, "/disk/boot/incercare.txt"] {
+        fs::remove(f).expect("test: curatenie");
+    }
+    put("/disk/EFI/BOOT/BOOTX64.EFI", &new_limine);
+    put("/disk/boot/kernel", b"nucleu vechi cu gardul Bus Master in el");
+    put("/disk/boot/vechi/kernel", &small);
+    assert!(run_with(Some(b"tok-bun"), &["--semnat", "--versiune", "os-42", "--forteaza"], "nucleul placii, din nou") == 0, "test: nucleul placii, din nou");
+    fs::remove("/disk/boot/incercare.txt").expect("test: marcajul");
     // The small test disk has no room for a second large kernel next to its copy: refused, nothing lost, nothing left behind.
     assert!(run_with(Some(b"tok-bun"), &["--versiune", "os-42", "--forteaza"], "disc plin") == 1, "test: discul plin trebuia sa opreasca actualizarea");
     assert!(fs::read_all("/disk/boot/vechi/kernel").is_ok_and(|k| k.starts_with(b"nucleu vechi cu gardul")), "test: discul plin a stricat boot/vechi/");
