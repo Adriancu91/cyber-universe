@@ -15,14 +15,16 @@
 //! Why not the loss on the processor inside the kernel (the first plan of P6-432): the kernel is built soft-float
 //! (`x86_64-unknown-none`), so #513's forward pass (~0.6 TFLOP per batch of 6 x 512) would take hours per batch; the
 //! user programs have the vector registers and the threads. The same file is also what Kronos's way back needs
-//! (`integrare/kronos/PACHET_OS.md`: "KGR1 F32 ... the model from the OS graded in Windows"), except the three
-//! `kronos.*` keys a golden-step start does not have (written down in the plan).
+//! (`integrare/kronos/PACHET_OS.md`: "KGR1 F32 ... the model from the OS graded in Windows"). P6-554: the model of a run
+//! from a Kronos package also carries every key of its `start_f32.kgr` (`kronos.setari`, `kronos.vocabular`,
+//! `kronos.ordine`, `kronos.metadata`), so Windows grades it as it is; a golden-step start has none to carry.
 //!
 //! Reads only the checkpoint and the start of one `.kgr` (its keys). Writes only `<dir>/model_513_pas_<N>.kgr` (and
 //! `.ref`) next to the checkpoint, through `<name>.part` renamed at the end (a cut leaves no half model under the real
 //! name); an older file of the same name — this command's own output for the same step — is replaced. Nothing else
 //! is deleted or changed. Nothing is sent to the board.
 
+use super::antrenare_mini::{StartKeys, PACHET_513_DIR};
 use super::punct_control as pc;
 use crate::drivers::gpu_i14::{CKPT_513_KIND, CKPT_513_PATH, CKPT_513_PATH_SIM};
 use crate::fs::{self, Kind};
@@ -271,6 +273,22 @@ fn run(path: &str, reference: bool, rows: &mut Vec<String>) -> Result<(), String
             REF_MAX_PARAMS, n_params
         ));
     }
+    // P6-554: the keys of the run's start, from the package on the disk when it is still that one.
+    let start_sha = h.get("start").map(String::from);
+    let start = match start_sha.as_deref().map(|want| start_of_package(PACHET_513_DIR, want)) {
+        None => None,
+        Some(Ok(k)) => Some(k),
+        Some(Err(why)) => {
+            let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
+            if let Some(model) = exported_model(dir, done, &sig, start_sha.as_deref()) {
+                // Written by the run itself, with its start's keys: never replaced by a poorer one.
+                rows.push(format!("{}: GATA: modelul pasului {} e deja scris: {}; ramane asa (startul rularii nu mai e pe disc: {})", P, done, model, why));
+                return Ok(());
+            }
+            rows.push(format!("{}: cheile kronos.* ale startului NU se pot pune: {}; modelul se scrie fara ele", P, why));
+            None
+        }
+    };
     // The tokenizer before the GiB of the checkpoint: a missing one stops early.
     let (tok_file, tok) = find_tokenizer(&TOKENIZER_DIRS, a.vocab)?;
     let mut c = pc::load(path)?;
@@ -302,7 +320,7 @@ fn run(path: &str, reference: bool, rows: &mut Vec<String>) -> Result<(), String
         tok.len()
     ));
     let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
-    let out = write_model_with(P, dir, done, &sig, &a, &w, &tok, rows)?;
+    let out = write_model_with(P, dir, done, &sig, start_sha.as_deref(), start.as_ref(), &a, &w, &tok, rows)?;
     if reference {
         let mut params = Vec::with_capacity(specs.len());
         let mut o = 0usize;
@@ -339,8 +357,35 @@ fn run(path: &str, reference: bool, rows: &mut Vec<String>) -> Result<(), String
 
 /// P6-471 (C-201 p.1): the `sursa` key of the model of a #513 checkpoint after `done` steps of the run `sig` (the same
 /// text for `antrenare model-513` and for the model a long run writes at its end, so either proves the export).
-pub fn model_sursa(done: usize, sig: &str) -> String {
-    format!("antrenat in OS: #513 pe placa, {} pasi ({}); P6-432", done, sig)
+/// P6-554: `start` = the SHA-256 of the package start the run began from (the checkpoint's `start`), so two seeds of the
+/// same row never pass for one another; without it (a golden-step start, an older checkpoint) the text is the old one.
+pub fn model_sursa(done: usize, sig: &str, start: Option<&str>) -> String {
+    let from = start.map_or(String::new(), |s| format!("; startul {}", s.get(..16).unwrap_or(s)));
+    format!("antrenat in OS: #513 pe placa, {} pasi ({}{}); P6-432", done, sig, from)
+}
+
+/// P6-554: the keys of the `start_f32.kgr` in the package folder `dir`, only when the file's SHA-256, computed again, is
+/// `want` (the start the run began from).
+fn start_of_package(dir: &str, want: &str) -> Result<StartKeys, String> {
+    let p = format!("{}/start_f32.kgr", dir);
+    fs::size(&p).map_err(|e| format!("{}: {}", p, e.message()))?;
+    let (_, sha) = sha_of_file(&p)?;
+    if sha != want {
+        return Err(format!("pachetul din {} are alt start ({}..., rularea {}...)", dir, &sha[..16], want.get(..16).unwrap_or(want)));
+    }
+    Ok(StartKeys { sha, keys: keys_of(&p)? })
+}
+
+/// P6-554: the keys of the model `sursa` trained from `start`: all the start's, in its order, only `sursa` replaced
+/// (`kgr1::carry_keys` checks the shape and the `kronos.*` keys); `tokenizer.bpe` = `tok` when the start has none.
+fn carried_keys(start: &StartKeys, a: &Arch, sursa: &str, tok: &str) -> Result<Vec<(String, OwnedValue)>, String> {
+    let mut keys = kgr1::carry_keys(&start.keys, a, sursa).map_err(|e| format!("{}", e))?;
+    match keys.iter_mut().find(|(k, _)| k == "tokenizer.bpe") {
+        Some((_, OwnedValue::Text(t))) if !t.is_empty() => {}
+        Some((_, v)) => *v = OwnedValue::Text(String::from(tok)),
+        None => keys.push((String::from("tokenizer.bpe"), OwnedValue::Text(String::from(tok)))),
+    }
+    Ok(keys)
 }
 
 /// P6-471: the keys of a `.kgr` (its start read in growing pieces, at most `KEYS_MAX`).
@@ -366,8 +411,8 @@ fn is_model_of(path: &str, sursa: &str) -> bool {
 
 /// P6-471 (C-201 p.1 a): the model file in `dir` already written from the checkpoint of `sig` after `done` steps
 /// (`model_513_pas_<done>.kgr` or one of its `-<k>` siblings, whose `sursa` key is that checkpoint's), if any.
-pub fn exported_model(dir: &str, done: usize, sig: &str) -> Option<String> {
-    let sursa = model_sursa(done, sig);
+pub fn exported_model(dir: &str, done: usize, sig: &str, start: Option<&str>) -> Option<String> {
+    let sursa = model_sursa(done, sig, start);
     let base = format!("model_513_pas_{}", done);
     let mut names: Vec<String> = fs::list(dir)
         .ok()?
@@ -392,7 +437,7 @@ pub fn last_model() -> Result<String, String> {
     if h.get("oprit").is_none() && total.is_none_or(|t| done < t) {
         return Err(format!("antrenarea din {} nu e terminata (pasul {})", CKPT_513_PATH, done));
     }
-    exported_model(crate::drivers::gpu_i14::CKPT_513_DIR, done, sig)
+    exported_model(crate::drivers::gpu_i14::CKPT_513_DIR, done, sig, h.get("start"))
         .ok_or_else(|| format!("langa {} nu e modelul pasului {} (`antrenare model-513` il scrie)", CKPT_513_PATH, done))
 }
 
@@ -410,8 +455,9 @@ fn model_path(dir: &str, done: usize, sursa: &str) -> Result<String, String> {
 }
 
 /// P6-471 (C-201 p.1 c): the KGR1 F32 model of the weights `w` of the run `sig` after `done` steps, in `dir` (the
-/// tokenizer found as `antrenare model-513` finds it). Returns the file written; the rows say what was done.
-pub fn write_model(p: &str, dir: &str, done: usize, sig: &str, w: &[f32], rows: &mut Vec<String>) -> Result<String, String> {
+/// tokenizer found as `antrenare model-513` finds it). P6-554: with the keys of `start`, the package start the run began
+/// from. Returns the file written; the rows say what was done.
+pub fn write_model(p: &str, dir: &str, done: usize, sig: &str, start: Option<&StartKeys>, w: &[f32], rows: &mut Vec<String>) -> Result<String, String> {
     let a = arch_of_signature(sig).ok_or_else(|| format!("semnatura punctului nu spune modelul: {:?}", sig))?;
     let n_params: usize = a.tensors().iter().map(|s| s.elements()).sum();
     if w.len() != n_params {
@@ -422,16 +468,25 @@ pub fn write_model(p: &str, dir: &str, done: usize, sig: &str, w: &[f32], rows: 
         return Err(format!("{} greutati nu sunt numere: modelul nu se scrie", bad));
     }
     let (_, tok) = find_tokenizer(&TOKENIZER_DIRS, a.vocab)?;
-    write_model_with(p, dir, done, sig, &a, w, &tok, rows)
+    write_model_with(p, dir, done, sig, start.map(|s| s.sha.as_str()), start, &a, w, &tok, rows)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn write_model_with(p: &str, dir: &str, done: usize, sig: &str, a: &Arch, w: &[f32], tok: &str, rows: &mut Vec<String>) -> Result<String, String> {
+fn write_model_with(p: &str, dir: &str, done: usize, sig: &str, start_sha: Option<&str>, start: Option<&StartKeys>, a: &Arch, w: &[f32], tok: &str, rows: &mut Vec<String>) -> Result<String, String> {
     let specs = a.tensors();
     let n_params: usize = specs.iter().map(|s| s.elements()).sum();
-    let sursa = model_sursa(done, sig);
+    let sursa = model_sursa(done, sig, start_sha);
     let out = model_path(dir, done, &sursa)?;
-    let keys = kgr1::kronos_f32_keys(a, &sursa, Some(tok));
+    // P6-554: a start whose keys cannot be carried never costs the model: it is written with the plain keys, and said.
+    let carried = match start.map(|s| carried_keys(s, a, &sursa, tok)) {
+        Some(Ok(k)) => Some(k),
+        Some(Err(e)) => {
+            rows.push(format!("{}: cheile kronos.* ale startului NU s-au putut pune: {}; modelul se scrie fara ele", p, e));
+            None
+        }
+        None => None,
+    };
+    let keys = carried.as_ref().map_or_else(|| kgr1::kronos_f32_keys(a, &sursa, Some(tok)), |k| kgr1::key_values(k));
     let header = kgr1::header_f32(&keys, &specs);
     let want_bytes = header.len() as u64 + kgr1::data_bytes(&specs);
     let (bytes, sha) = write_atomic(&out, &mut |put| {
@@ -457,6 +512,19 @@ fn write_model_with(p: &str, dir: &str, done: usize, sig: &str, a: &Arch, w: &[f
     ));
     if !same {
         return Err(format!("fisierul recitit are {} octeti / SHA-256 {} (astept {} / {})", back_bytes, &back_sha[..16], want_bytes, &sha[..16]));
+    }
+    if let (Some(want), Some(s)) = (&carried, start) {
+        if keys_of(&out)? != *want {
+            return Err(String::from("cheile recitite de pe disc nu sunt cele scrise"));
+        }
+        let back: Vec<&str> = want.iter().map(|(k, _)| k.as_str()).filter(|k| k.starts_with("kronos.")).collect();
+        rows.push(format!(
+            "{}: cheile startului (SHA-256 {}...) puse in model, recitite de pe disc: {} chei, intre ele {}; se noteaza in Windows asa cum e (P6-554)",
+            p,
+            &s.sha[..16],
+            want.len(),
+            back.join(", ")
+        ));
     }
     // The file read back as the engines read it: every tensor bit for bit, the keys as written.
     if n_params <= REF_MAX_PARAMS {
@@ -511,7 +579,7 @@ pub fn punct_nou() -> Vec<String> {
     })();
     match wrote {
         Ok(()) => {
-            let model = exported_model(dir, done, sig);
+            let model = exported_model(dir, done, sig, h.get("start"));
             vec![format!(
                 "{}: ACORD scris in {}: urmatoarea rulare a altui rand poate scrie peste punctul de la pasul {} ({}); modelul lui: {}",
                 Q,
@@ -551,8 +619,30 @@ pub fn self_test() -> bool {
         Ok(k) => k,
         Err(_) => return false,
     };
+    // P6-554: the start's keys in the model; the start found again in a package folder, another one refused.
+    let mut sk = kgr1::kronos_f32_keys(&a, "start", None);
+    for k in ["kronos.setari", "kronos.vocabular", "kronos.ordine", "kronos.metadata"] {
+        sk.push((k, gpu_compute::card::KeyValue::Text("{\"x\": 1}")));
+    }
+    let file = kgr1::header_f32(&sk, &[]);
+    let sha = super::antrenare::sha256_hex(&file);
+    let s = StartKeys { sha: sha.clone(), keys: kgr1::read_keys(&file).unwrap_or_default() };
+    let carried = carried_keys(&s, &a, "model", "tok").is_ok_and(|k| {
+        let get = |n: &str| k.iter().find(|(x, _)| x == n).map(|(_, v)| v.clone());
+        let text = |t: &str| Some(OwnedValue::Text(String::from(t)));
+        k.len() == s.keys.len() + 1 && get("sursa") == text("model") && get("tokenizer.bpe") == text("tok") && get("kronos.metadata") == text("{\"x\": 1}")
+    }) && carried_keys(&s, &Arch { layers: 2, ..a }, "model", "tok").is_err();
+    let dir = "/tmp/start-proba";
+    let found = fs::create_dirs(dir).is_ok()
+        && fs::bucati::write_safe(&format!("{}/start_f32.kgr", dir), &file).is_ok()
+        && start_of_package(dir, &sha).is_ok_and(|f| f.keys == s.keys)
+        && start_of_package(dir, &"0".repeat(64)).is_err_and(|e| e.contains("alt start"))
+        && start_of_package("/tmp/nu-exista", &sha).is_err();
+    let _ = fs::remove(&format!("{}/start_f32.kgr", dir));
+    let _ = fs::remove(dir);
+    let named = model_sursa(4, "s", None) == "antrenat in OS: #513 pe placa, 4 pasi (s); P6-432" && model_sursa(4, "s", Some(&sha)) != model_sursa(4, "s", Some(&"0".repeat(64)));
     let want = 16 + seqs.iter().map(|s| 8 + 4 * s.len() + 4 * s.len() * a.vocab + 4 * 3).sum::<usize>();
-    parsed && kr.len() == want && &kr[..4] == b"KREF" && seqs[0].len() == 12 && seqs[1].len() == 5 && seqs.iter().flatten().all(|&x| (x as usize) < a.vocab)
+    parsed && carried && found && named && kr.len() == want && &kr[..4] == b"KREF" && seqs[0].len() == 12 && seqs[1].len() == 5 && seqs.iter().flatten().all(|&x| (x as usize) < a.vocab)
 }
 
 /// P6-444 (C-197, the centre's note of 13 Dec 04:15, point 1): `antrenare punct-513` — what the last #513 checkpoint

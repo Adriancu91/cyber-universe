@@ -156,7 +156,9 @@
   (`/usb/kronos`, apoi `/disk/kronos`). Examenul pe procesor: `run kronos --model <fișier> --examen <text>` (nucleul e
   fără registre vectoriale, deci calculul stă în program). `--referinta` (doar modele mici): KREF din oracolul F32 al
   Cyber-GPU, pentru `run kronos --verifica`. Depinde de `gpu-compute` (`kgr1`, `train`) și `punct_control`. Testat în
-  scenariul `antrenare-model-513`.
+  scenariul `antrenare-model-513`. La o rulare din pachetul Kronos modelul primește toate cheile lui `start_f32.kgr`
+  (`kronos.*`, P6-554), iar `antrenare copiaza-pachet <nume>` alege pachetul din `/usb/antrenare/pachete/` (scenariile
+  `kronos-gpu-antrenare-513-start`, `antrenare-copiaza-pachet`).
 - **Oprirea de urgență prin hub (P6-463, C-200):** `urgenta.rs` — un fir al nucleului, pornit la fiecare pornire (înaintea
   listei automate), citește `live/urgenta.md` din hub la ~2 min (`- <nr> · nou · opreste|opreste-acum|reporneste ·
   <motiv>`, scris doar de centru) și răspunde pe același rând (`preluat` / `gata` / `refuzat`, prin

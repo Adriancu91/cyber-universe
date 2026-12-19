@@ -1097,10 +1097,17 @@ pub fn real_batches_513(numar: usize, context: usize, steps: usize) -> Result<Lo
 /// P6-435 b: the Kronos start package on the OS's own disk (`CYBERDATE`), the same folder `--rata-kronos` reads.
 pub const PACHET_513_DIR: &str = "/disk/antrenare/pachet";
 
+/// P6-554: the start a run began from: the SHA-256 (lower-case hex) of its `start_f32.kgr` and that file's keys.
+pub struct StartKeys {
+    pub sha: String,
+    pub keys: Vec<(String, gpu_compute::kgr1::OwnedValue)>,
+}
+
 /// P6-435 b: the start weights of a KGR1 F32 start file for `a`: the file's SHA-256 = `want_sha` (its `SHA256SUMS`
 /// line), `arhitectura` `kronos_gpt`, `fel` `f32`, the keys of Kronos's way back, the shape keys = `a`, then every tensor
-/// by name and shape in `a`'s order (`kgr1::params_for`), all numbers finite. Returns the weights and the file's `sursa`.
-pub fn start_params_513(a: &Arch, file: &[u8], want_sha: &str) -> Result<(Vec<Vec<f32>>, String), String> {
+/// by name and shape in `a`'s order (`kgr1::params_for`), all numbers finite. Returns the weights, the file's `sursa` and
+/// (P6-554) its keys with its SHA-256, for the model the run writes.
+pub fn start_params_513(a: &Arch, file: &[u8], want_sha: &str) -> Result<(Vec<Vec<f32>>, String, StartKeys), String> {
     use gpu_compute::kgr1::{self, OwnedValue};
     let sha = super::antrenare::sha256_hex(file);
     if !sha.eq_ignore_ascii_case(want_sha) {
@@ -1130,13 +1137,13 @@ pub fn start_params_513(a: &Arch, file: &[u8], want_sha: &str) -> Result<(Vec<Ve
         Some(OwnedValue::Text(t)) => t.chars().take(80).collect(),
         _ => String::from("?"),
     };
-    Ok((params, sursa))
+    Ok((params, sursa, StartKeys { sha, keys }))
 }
 
 /// P6-435 b: the start of the package in [`PACHET_513_DIR`] for `a` (on the board: #513): `SHA256SUMS` lists
 /// `reteta.json` and `start_f32.kgr`, both match it, the recipe's model = `a`, then [`start_params_513`]. The window list
-/// is not read here (P6-435 c). Returns the weights and a line saying what was read.
-pub fn package_start_513(a: &Arch) -> Result<(Vec<Vec<f32>>, String), String> {
+/// is not read here (P6-435 c). Returns the weights, a line saying what was read and the start's keys (P6-554).
+pub fn package_start_513(a: &Arch) -> Result<(Vec<Vec<f32>>, String, StartKeys), String> {
     use super::antrenare_pachet as pk;
     let d = PACHET_513_DIR;
     let read = |n: &str| -> Result<Vec<u8>, String> {
@@ -1161,19 +1168,19 @@ pub fn package_start_513(a: &Arch) -> Result<(Vec<Vec<f32>>, String), String> {
     }
     let file = read("start_f32.kgr")?;
     let bytes = file.len();
-    let (params, sursa) = start_params_513(a, &file, &want_s).map_err(|e| format!("--start-pachet: {}", e))?;
+    let (params, sursa, keys) = start_params_513(a, &file, &want_s).map_err(|e| format!("--start-pachet: {}", e))?;
     drop(file);
     let line = format!(
         "startul din pachetul Kronos {} (--start-pachet, P6-435 b): reteta {} (SHA-256 = SHA256SUMS), start_f32.kgr {} octeti, SHA-256 {}... = SHA256SUMS, kronos_gpt F32, {} tensori = forma #513 si a retetei, sursa „{}”; in locul greutatilor #513 de pe stick",
         d, k.reteta, bytes, &want_s[..16], params.len(), sursa
     );
-    Ok((params, line))
+    Ok((params, line, keys))
 }
 
 /// P6-435 b (SIMULARE): the start file of the small model made in memory as Kronos's (`start_f32.kgr`: the weights of
 /// seed 1163, the keys of the way back), read through [`start_params_513`] with its own SHA-256; checked first that a
 /// wrong sum, another shape and a missing key are refused, and that the weights read are the file's, bit for bit.
-pub fn sim_package_start_513(a: &Arch) -> Result<(Vec<Vec<f32>>, String), String> {
+pub fn sim_package_start_513(a: &Arch) -> Result<(Vec<Vec<f32>>, String, StartKeys), String> {
     use gpu_compute::card::KeyValue;
     use gpu_compute::kgr1;
     let make = |arch: &Arch, back: bool| -> Result<Vec<u8>, String> {
@@ -1197,7 +1204,7 @@ pub fn sim_package_start_513(a: &Arch) -> Result<(Vec<Vec<f32>>, String), String
     if !refused.iter().all(|x| *x) {
         return Err(format!("--start-pachet (SIMULARE): un start gresit a fost primit (suma gresita / alta forma / fara cheile drumului inapoi refuzate: {:?})", refused));
     }
-    let (params, sursa) = start_params_513(a, &file, &sha)?;
+    let (params, sursa, start) = start_params_513(a, &file, &sha)?;
     let want = initial(a, 1163);
     let same = params.iter().flatten().zip(want.iter().flatten()).all(|(x, y)| x.to_bits() == y.to_bits());
     let other_start = params.iter().flatten().zip(initial(a, 0).iter().flatten()).any(|(x, y)| x.to_bits() != y.to_bits());
@@ -1208,7 +1215,7 @@ pub fn sim_package_start_513(a: &Arch) -> Result<(Vec<Vec<f32>>, String), String
         "startul din pachetul Kronos (--start-pachet, P6-435 b; SIMULARE: start_f32.kgr facut in memorie, samanta 1163): {} octeti, SHA-256 {}..., {} tensori kronos_gpt F32, sursa „{}”, citit: ACEIASI BITI (altul decat startul obisnuit); refuzate: suma gresita, alta forma, fara cheile drumului inapoi",
         file.len(), &sha[..16], params.len(), sursa
     );
-    Ok((params, line))
+    Ok((params, line, start))
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

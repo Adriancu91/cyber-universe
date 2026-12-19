@@ -14394,6 +14394,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let micro_of =|d: Result<am::Loturi513, String>| d.and_then(|d| if micro2 { d.with_micro(acc_n) } else { Ok(d) });
     let load_start = |a: &train::Arch| if board { am::package_start_513(a) } else { am::sim_package_start_513(a) };
     let mut real_w: Option<Vec<Vec<f32>>> = None;
+    // P6-554 (C-203 point 5): the package start's keys and SHA-256, for the run's checkpoints and its model.
+    let mut start_keys: Option<am::StartKeys> = None;
     let data = if real {
         let self_ok = am::real_positions_self_test();
         lines.push(format!(
@@ -14401,7 +14403,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             p, tag, if self_ok { "MERGE" } else { "GRESIT" }
         ));
         let got = if self_ok {
-            let w = if pkg_start { load_start(&a) } else { am::real_weights_513(&a) };
+            let w = if pkg_start { load_start(&a).map(|(w, line, k)| { start_keys = Some(k); (w, line) }) } else { am::real_weights_513(&a) };
             w.and_then(|(w, line)| micro_of(am::real_batches_513(bsz, tl, steps * per_step)).map(|d| (w, line, d)))
         } else {
             Err(String::from("--date-reale: generatorul nu trage pozitiile S141"))
@@ -14446,9 +14448,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // replaces the generator's start weights.
     if pkg_start && !real {
         match load_start(&a) {
-            Ok((w, line)) => {
+            Ok((w, line, k)) => {
                 lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, line));
                 real_w = Some(w);
+                start_keys = Some(k);
             }
             Err(e) => {
                 lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: {}; nimic trimis", p, tag, e));
@@ -16797,7 +16800,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let _ = crate::fs::create_dirs(ckpt_dir);
         // P6-525: in the report before any checkpoint is looked at, for the resume after a cut (`reluare::decide`).
         crate::shell::auto::progress(&crate::shell::reluare::signed(&ckpt_sig));
-        match ckpt_513_find(ckpt_path, &ckpt_sig, steps, plan0.n_params) {
+        match ckpt_513_find(ckpt_path, &ckpt_sig, start_keys.as_ref().map(|s| s.sha.as_str()), steps, plan0.n_params) {
             Ok(r) => {
                 params0 = plan0.unflat(&r.w)?;
                 if r.from_patches {
@@ -18676,7 +18679,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 if !probe && step as usize == last_step() && bad_n == 0 && !(patch_k > 0 && at_budget) {
                     let mut mrows = Vec::new();
                     let m0 = crate::time::since_boot_us().unwrap_or(0);
-                    let got = crate::shell::antrenare_model513::write_model("model", ckpt_dir, step as usize, &ckpt_sig, &w, &mut mrows);
+                    let got = crate::shell::antrenare_model513::write_model("model", ckpt_dir, step as usize, &ckpt_sig, start_keys.as_ref(), &w, &mut mrows);
                     let ms = crate::time::since_boot_us().unwrap_or(0).saturating_sub(m0) / 1000;
                     let row = match got {
                         Ok(path) => format!("{}: kronos --gpu: {}: modelul de la capatul rularii (C-201 p.1 c), dupa pasul {}: {} scris in {} ms ({})", p, tag, step, path, ms, mrows.join("; ")),
@@ -18687,7 +18690,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     }
                     ckpt_rows.push(row);
                 }
-                let ck = ckpt_513_checkpoint(&ckpt_sig, step as usize, bsz, tl, w, m, v, &losses, &norms, run_secs(), at_budget.then_some(if patch_k > 0 { CKPT_513_AT_PHASE_END } else { CKPT_513_AT_BUDGET }));
+                let ck = ckpt_513_checkpoint(&ckpt_sig, start_keys.as_ref().map(|s| s.sha.as_str()), step as usize, bsz, tl, w, m, v, &losses, &norms, run_secs(), at_budget.then_some(if patch_k > 0 { CKPT_513_AT_PHASE_END } else { CKPT_513_AT_BUDGET }));
                 let saved = crate::shell::punct_control::save_with(ckpt_path, &ck, crate::fs::bucati::CHUNK_MAX);
                 drop(ck);
                 let c_k2 = crate::time::since_boot_us().unwrap_or(0);
@@ -20460,7 +20463,7 @@ fn ckpt_513_guard(dir: &str, path: &str) -> Result<String, String> {
     if done == 0 {
         return Ok(String::new());
     }
-    if let Some(model) = m513::exported_model(dir, done, &sig) {
+    if let Some(model) = m513::exported_model(dir, done, &sig, h.get("start")) {
         return Ok(format!("; punctul vechi (pasul {}) e scos ca model: {} (C-201 p.1)", done, model));
     }
     let agree = format!("{}/{}", dir, m513::AGREE_FILE);
@@ -20611,7 +20614,7 @@ pub const CKPT_513_AT_PHASE_END: &str = "faza pe bucati incheiata";
 
 /// P6-426: the checkpoint after `done` steps (meta first, so `punct_control::head` reads it without the GiB behind).
 #[allow(clippy::too_many_arguments)]
-fn ckpt_513_checkpoint(sig: &str, done: usize, bsz: usize, tl: usize, w: Vec<f32>, m: Vec<f32>, v: Vec<f32>, losses: &[f32], norms: &[f32], secs: f64, ended: Option<&str>) -> crate::shell::punct_control::Checkpoint {
+fn ckpt_513_checkpoint(sig: &str, start: Option<&str>, done: usize, bsz: usize, tl: usize, w: Vec<f32>, m: Vec<f32>, v: Vec<f32>, losses: &[f32], norms: &[f32], secs: f64, ended: Option<&str>) -> crate::shell::punct_control::Checkpoint {
     let kv = |k: &str, v: String| (String::from(k), v);
     let mut meta = alloc::vec![
         // P6-435: the run's clock at the checkpoint (seconds since step 1; f64 bits, so a resumed run continues on
@@ -20625,6 +20628,10 @@ fn ckpt_513_checkpoint(sig: &str, done: usize, bsz: usize, tl: usize, w: Vec<f32
         kv("context", format!("{}", tl)),
         kv("pierdere_ultima", losses.last().map_or(String::from("-"), |l| format!("{:.6}", l))),
     ];
+    // P6-554: the package start the run began from (the signature only says that it was one).
+    if let Some(sha) = start {
+        meta.push(kv("start", String::from(sha)));
+    }
     // P6-435 f: the last checkpoint of a run the recipe's clock stopped: a finished run, not one to continue.
     // P6-519 step 3: or of its patch phase (the run itself goes on in tokens, step 4 of the plan).
     if let Some(why) = ended {
@@ -20644,7 +20651,7 @@ fn ckpt_513_checkpoint(sig: &str, done: usize, bsz: usize, tl: usize, w: Vec<f32
 
 /// P6-426: the checkpoint a run of `sig` (`steps` steps, `n_params` weights) continues from; `Err` = why it starts from
 /// step 1 (none on the disk, another row's, a finished run's, a damaged one).
-fn ckpt_513_find(path: &str, sig: &str, steps: usize, n_params: usize) -> Result<Resume513, String> {
+fn ckpt_513_find(path: &str, sig: &str, start: Option<&str>, steps: usize, n_params: usize) -> Result<Resume513, String> {
     use crate::shell::punct_control as pc;
     let h = match pc::head(path) {
         Ok(h) => h,
@@ -20656,6 +20663,12 @@ fn ckpt_513_find(path: &str, sig: &str, steps: usize, n_params: usize) -> Result
     let from_patches = h.get("oprit") == Some(CKPT_513_AT_PHASE_END) && ckpt_513_after_patches(theirs).as_deref() == Some(sig);
     if h.get("fel") != Some(CKPT_513_KIND) || !(theirs == sig || from_patches) {
         return Err(format!("punctul de pe disc e al altui rand ({})", h.get("semnatura").unwrap_or("?")));
+    }
+    // P6-554: the same row from another package (another seed): another run. An older checkpoint does not say its start.
+    if let (Some(theirs), Some(ours)) = (h.get("start"), start) {
+        if theirs != ours {
+            return Err(format!("punctul de pe disc e al altui start ({}..., pachetul de acum {}...)", theirs.get(..16).unwrap_or(theirs), ours.get(..16).unwrap_or(ours)));
+        }
     }
     let done = h.get("pas").and_then(|x| x.parse::<usize>().ok()).unwrap_or(0);
     if done == 0 || done >= steps {
@@ -20683,6 +20696,30 @@ fn ckpt_513_find(path: &str, sig: &str, steps: usize, n_params: usize) -> Result
     }
     let secs = h.get("secunde").and_then(|x| u64::from_str_radix(x, 16).ok()).map(f64::from_bits).filter(|x| x.is_finite() && *x >= 0.0).unwrap_or(0.0);
     Ok(Resume513 { done, w, m, v, losses, norms, secs, from_patches })
+}
+
+/// P6-554, boot test: a checkpoint says the package start it began from; another start is another run, no start written
+/// (an older checkpoint) is taken as before.
+#[cfg(feature = "qemu-test")]
+pub fn ckpt_513_start_self_test() {
+    const DIR: &str = "/punct-start-proba"; // not under /tmp: the boot test makes /tmp itself later
+    let path = format!("{}/punct.ck", DIR);
+    crate::fs::create_dirs(DIR).expect("punct start: dosarul");
+    for (theirs, ours, taken) in [(Some("aa"), Some("aa"), true), (Some("aa"), Some("bb"), false), (None, Some("bb"), true), (None, None, true)] {
+        let one = || alloc::vec![1.0f32];
+        let ck = ckpt_513_checkpoint("s; start pachet", theirs, 1, 6, 8, one(), one(), one(), &[2.0], &[3.0], 0.0, None);
+        crate::shell::punct_control::save_with(&path, &ck, crate::fs::bucati::CHUNK_MAX).expect("punct start: scrierea");
+        assert_eq!(crate::shell::punct_control::head(&path).ok().and_then(|h| h.get("start").map(String::from)).as_deref(), theirs);
+        match ckpt_513_find(&path, "s; start pachet", ours, 4, 1) {
+            Ok(r) => assert!(taken && r.done == 1, "punct start: {:?} reluat de {:?}", theirs, ours),
+            Err(why) => assert!(!taken && why.contains("al altui start"), "punct start: {:?} / {:?}: {}", theirs, ours, why),
+        }
+    }
+    for (n, _) in crate::fs::list(DIR).unwrap_or_default() {
+        let _ = crate::fs::remove(&format!("{}/{}", DIR, n));
+    }
+    let _ = crate::fs::remove(DIR);
+    crate::info!("test: punctul #513 isi spune startul (P6-554): alt start = alta rulare, punctele vechi merg OK");
 }
 
 /// P6-409: the LL rule of Cyber-GPU (§29.3 of their plan, written before the board; note C-192_F7_pachet, `ab1478c`;

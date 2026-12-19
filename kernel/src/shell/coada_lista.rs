@@ -146,7 +146,7 @@ pub fn ended(sha: &str, what: &str, note: &str, report: &str) {
 /// How a list that ran to its end did: GATA only with nothing refused and no board test or exam that failed. The note
 /// starts with what matters most: the first failure, else the exam's grade, else the board's last verdict.
 pub fn verdict(summary: &str, refused: usize, results: &[String]) -> (&'static str, String) {
-    const BAD: [&str; 6] = ["NU TRECE", "NU A TERMINAT", "NU A RULAT", "NU a rulat", "oprit la ", "pornire rece"];
+    const BAD: [&str; 8] = ["NU TRECE", "NU A TERMINAT", "NU A RULAT", "NU a rulat", "oprit la ", "pornire rece", "REFUZAT la ", super::antrenare_copiaza_pachet::NOT_THERE];
     let bad = results.iter().find(|r| BAD.iter().any(|b| r.contains(b)));
     // A training's own verdict is at the end of a long line; the state file has room for a sentence.
     let short = |r: &str| -> String {
@@ -161,12 +161,15 @@ pub fn verdict(summary: &str, refused: usize, results: &[String]) -> (&'static s
     }
 }
 
-/// The results a row of the list printed: the board test's result line, the exam's grade.
+/// The results a row of the list printed: the board test's result line, the exam's grade; P6-554: Kronos's five notes on
+/// one line (printed last, so it is what the queue's state shows) and a package that could not be put on the disk.
 pub fn results_of(text: &str) -> Vec<String> {
     text.lines()
         .filter_map(|l| {
             let l = l.trim();
-            l.strip_prefix("REZULTAT TEST PLACA: ").or_else(|| l.strip_prefix("kronos: ").filter(|r| r.starts_with("EXAMEN: ")))
+            l.strip_prefix("REZULTAT TEST PLACA: ")
+                .or_else(|| l.strip_prefix("kronos: ").filter(|r| r.starts_with("EXAMEN: ") || r.starts_with("NOTE KRONOS: ")))
+                .or_else(|| l.strip_prefix("antrenare copiaza-pachet: ").filter(|r| r.starts_with(super::antrenare_copiaza_pachet::NOT_THERE)))
         })
         .map(String::from)
         .collect()
@@ -272,7 +275,12 @@ pub fn self_test() {
     assert_eq!(verdict("r", 0, &stop).0, "ESUAT");
     let exam = results_of("kronos: examen /usb/1: bpb 1.0789\nkronos: EXAMEN: bpb 1.2678 pe grupul de 3 texte (suma)\n");
     assert!(matches!(verdict("r", 0, &exam), ("GATA", ref n) if n.starts_with("EXAMEN: bpb 1.2678 pe grupul de 3 texte")));
-    assert_eq!(verdict("r", 0, &[]), ("GATA", String::from("r")));
+    // P6-554: the five notes; a refused exam; a package that is not on the stick, before a training that then refused.
+    let five = results_of("kronos: EXAMEN: bpb 1.2666 pe grupul de 3 texte\nkronos: EXAMEN martor fabule: bpb 0.1031 (x)\nkronos: NOTE KRONOS: romana 1.266554; examen_bpb 0.430700; cod 0.898700; numere 0.504900; fabule 0.103100 (biti pe octet, mai mic = mai bine)\n");
+    assert!(matches!(verdict("r", 0, &five), ("GATA", ref n) if n.starts_with("NOTE KRONOS: romana 1.266554;") && n.contains("fabule 0.103100")), "coada lista: {:?}", verdict("r", 0, &five));
+    assert_eq!(verdict("r", 0, &results_of("kronos: NOTE KRONOS: REFUZAT la cod (/usb/x): fara randul de note")).0, "ESUAT");
+    let gone = results_of("antrenare copiaza-pachet: PACHETUL CERUT NU E PE DISC: S9; pe disc nu e niciun pachet intreg; pe stick\nREZULTAT TEST PLACA: antrenare #513 pe placa: NU A RULAT\n");
+    assert!(matches!(verdict("r", 0, &gone), ("ESUAT", ref n) if n.starts_with("PACHETUL CERUT NU E PE DISC: S9")), "coada lista: {:?}", verdict("r", 0, &gone));
     // The state on the stick.
     let st = "comanda=Q-31\nversiune=os-1\nlista=aa\n";
     assert!(outcome_in(st, "Q-31").is_none());

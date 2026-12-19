@@ -138,6 +138,28 @@ Comenzile manuale `gpu lant` / `run kronos --gpu` cer în continuare DA la tasta
 - Oprirea de urgență în timpul listei: `ESUAT` + `coada: OPRITA`. O repornire cu `reporneste` (nivelul 3) lasă lista cu `reia` să continue, ca până acum.
 - Pornirea: `/usb/hub/asculta` + `/usb/hub/coada-pornita` pe stick. Până la BIOS, rândurile cer versiunea deja pornită.
 
+### O antrenare cerută de Kronos (P6-554, C-203 punctul 5, PLAN-OS 3.7)
+Mai multe pachete Kronos stau deodată pe stick, fiecare în dosarul lui: `/usb/antrenare/pachete/<nume>/` (cele 4 fișiere + `SHA256SUMS`). Cererea spune numele:
+```
+- Q-1 · cand-<NNN><literă> · lista
+  ceas 60
+  ore-max 4
+  reia 2
+  paznic
+  antrenare copiaza-pachet S181_R0_t152_s1163_start
+  antrenare punct-nou
+  test-placa --baza … --start-pachet --adunare-loturi-4 --ferestre-pachet
+- Q-2 · cand-<NNN><literă> · lista
+  ceas 120
+  run kronos --model ultimul-513 --note-kronos /usb/antrenare
+```
+- `antrenare copiaza-pachet <nume>` pune pachetul la locul lui de pe disc. Dacă nu se poate (lipsește, stricat), pachetul vechi de pe disc nu mai e primit, deci
+  antrenarea refuză în loc să pornească altă rețetă: `ESUAT · PACHETUL CERUT NU E PE DISC: …`, cu pachetele găsite pe stick. Fără nume: ca înainte.
+- Modelul scris la capăt are cheile `kronos.*` ale startului: se notează în Windows fără nicio completare. Punctul de control ține minte startul:
+  altă sămânță, cu același rând, e altă rulare (cere `antrenare punct-nou`).
+- Cu `--note-kronos`, starea cozii arată toate cele cinci note (`NOTE KRONOS: romana …; examen_bpb …; cod …; numere …; fabule …`). Ține ~98 de minute pe
+  procesor: rând separat de antrenare (paznicul ar putea tăia un rând lung și tăcut pus după un test pe placă).
+
 ### Actualizarea ca rând al cozii (P6-550, C-203)
 `- Q-<nr> · os-<N> · actualizare`: doar o versiune oficială, semnată; nu rulează nimic, nu atinge placa video. Cere `/usb/hub/coada-reporneste` și cheia de
 semnare în OS; altfel `ASTEAPTA`. `GATA` = versiunea nouă merge (cu ce s-a schimbat), `ESUAT` = merge cea veche. Nu poate sta într-o `lista`. Detalii: `docs/ACTUALIZARE.md`.

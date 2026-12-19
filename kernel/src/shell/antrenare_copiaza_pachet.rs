@@ -3,6 +3,7 @@
 //! `--start-pachet` / `--rata-kronos` read it:
 //!
 //!   antrenare copiaza-pachet            /usb/antrenare/pachet -> /disk/antrenare/pachet
+//!   antrenare copiaza-pachet <nume>     /usb/antrenare/pachete/<nume> -> /disk/antrenare/pachet (P6-554)
 //!   antrenare copiaza-pachet <sursa>    <sursa> -> /disk/antrenare/pachet
 //!
 //! Writes only under `/disk/antrenare/pachet`, and only when `/disk` is marked `cyber.rw`. The package's own
@@ -16,6 +17,10 @@
 //! - at the end the destination is checked exactly as `antrenare pachet` checks it (sums re-read from the disk, recipe,
 //!   windows, start keys); a failed check removes the new `SHA256SUMS`.
 //! Nothing at the source is changed.
+//!
+//! P6-554 (C-203 point 5): several packages wait on the stick, and a row of the hub's queue names the one its training
+//! needs. When that one cannot be put on the disk, another package left there loses its `SHA256SUMS` (its files stay), so
+//! the training after it refuses (`LIPSESTE PACHETUL`) instead of running on the wrong recipe or seed.
 
 use crate::fs::{self, Kind};
 use alloc::format;
@@ -26,6 +31,10 @@ use cyber_crypto::{sha2::Sha256, Digest};
 
 /// Where the package is copied from by default (the centre puts the 5 files in `E:\antrenare\pachet\`).
 pub const SOURCE: &str = "/usb/antrenare/pachet";
+/// P6-554: where the packages asked for by name are (one folder each).
+pub const NAMED: &str = "/usb/antrenare/pachete";
+/// P6-554: what the row of a refused package starts with (read by `coada_lista::results_of`).
+pub const NOT_THERE: &str = "PACHETUL CERUT NU E PE DISC";
 /// The only place this command writes (= `antrenare_mini::PACHET_513_DIR`).
 pub const DEST: &str = super::antrenare_mini::PACHET_513_DIR;
 const BLOCK: usize = 1 << 20;
@@ -41,18 +50,40 @@ fn hex(d: &[u8; 32]) -> String {
     d.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
-/// `antrenare copiaza-pachet [sursa]`.
+/// P6-554: a package's name: one plain folder name, as Kronos's (`S181_R0_t152_s1163_start`).
+pub fn is_name(s: &str) -> bool {
+    s.len() <= 64 && s.starts_with(|c: char| c.is_ascii_alphanumeric()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+}
+
+/// `antrenare copiaza-pachet [nume | sursa]`.
 pub fn command(args: &[&str]) -> Vec<String> {
-    let src = match args {
-        [] => String::from(SOURCE),
-        [s] if s.starts_with('/') => String::from(s.trim_end_matches('/')),
-        _ => return vec![format!("folosire: {} [sursa] (implicit {} -> {})", P, SOURCE, DEST)],
+    let (src, name) = match args {
+        [] => (String::from(SOURCE), None),
+        [s] if s.starts_with('/') => (String::from(s.trim_end_matches('/')), None),
+        [s] if is_name(s) => (format!("{}/{}", NAMED, s), Some(*s)),
+        _ => return vec![format!("folosire: {} [sursa] (implicit {} -> {}; un nume = {}/<nume>)", P, SOURCE, DEST, NAMED)],
     };
     let mut rows = Vec::new();
     if let Err(e) = copy(&src, &mut rows) {
         rows.push(format!("{}: REFUZAT: {}", P, e));
+        if let Some(name) = name {
+            let here: Vec<String> = fs::list(NAMED).unwrap_or_default().into_iter().filter(|(n, k)| *k == Kind::Dir && is_name(n)).map(|(n, _)| n).collect();
+            rows.push(format!("{}: {}: {}; {}; pe stick, in {}: {}", P, NOT_THERE, name, retire(), NAMED, if here.is_empty() { String::from("niciun pachet") } else { here.join(", ") }));
+        }
     }
     rows
+}
+
+/// P6-554: the package asked for is not on the disk: the one that is there no longer counts as one.
+fn retire() -> String {
+    let sums = format!("{}/SHA256SUMS", DEST);
+    if fs::kind(&sums).is_err() {
+        return String::from("pe disc nu e niciun pachet intreg");
+    }
+    match fs::remove(&sums).and_then(|_| fs::flush("/disk")) {
+        Ok(()) => String::from("SHA256SUMS al pachetului vechi de pe disc scos (--start-pachet refuza)"),
+        Err(e) => format!("ATENTIE: pachetul vechi a ramas pe disc ({}: {})", sums, e.message()),
+    }
 }
 
 /// Copies one file `from` -> `to` through `to.tmp`, checking its SHA-256 against `want`.
