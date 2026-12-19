@@ -5,9 +5,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-19 02:35 RO** — sesiune programată, fără Adrian. C-203 punctul 4 (OS-ul pe SSD), pașii 1 și 2. **P6-551** (`4e4f07b1`): pornit de pe SSD, `/usb` = partiția de pe care a
-  pornit, `/disk` = datele, stick-ul doar citire la `/usb2`; revenirea merge și pe 126 MiB. **P6-552** (`37cf897c` [candidat]): `instaleaza-os [scrie]` pune OS-ul pe partiția de date,
-  lângă date, doar cu `hub/permite-disc`; cheile rămân pe stick. Unită **P6-TUF-117**; bancul trece pe stick, SATA, NVMe. **CI 774 verde** (P6-549). Nimic nou pentru placă.
+- **2026-12-19 04:35 RO** — sesiune programată, fără Adrian. C-203 punctul 4, pasul 3. **P6-553** (`719f66ff` [candidat]): pe discul propriu primul program e al nostru (`pornitor/`);
+  versiunea nouă are o încercare, apoi pornește singură cea din `boot/vechi/`; repornire singură după 2 minute când Limine se oprește cu o eroare; actualizarea tăiată se întoarce
+  (marcajul `se-pune`). Unită **P6-TUF-118**. QEMU 6 / 6, bancul `--kingston` pe SATA și NVMe, bancul pe USB. Nimic nou pentru placă.
+- 2026-12-19 02:35 RO — C-203 punctul 4, pașii 1 și 2: **P6-551** (`4e4f07b1`, pornit de pe SSD), **P6-552** (`37cf897c`, `instaleaza-os [scrie]`); unită **P6-TUF-117**. Detalii: jurnal.
 - 2026-12-19 00:35 RO — **P6-550** (`e5cf37ac`, actualizarea semnată ca rând al cozii). Așteaptă cheia lui Adrian și BIOS-ul. **Nu împinge `.github/workflows` cât ține rularea de noapte.**
 - **2026-12-18 22:35 RO** — sesiune programată, fără Adrian. Comandă nouă: **C-203, „grăbim mutarea în OS”** (ordinea e sus în Coadă; e-mailul și Navigatorul după mutare).
   **P6-549** (`cc2afbfd` [candidat]): coada din hub primește o listă întreagă ca un singur rând, deci nopțile pot merge fără stick schimbat de centru. QEMU 11 / 11. Proba scurtă:
@@ -64,10 +65,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI-ul pe `37cf897c` (P6-551 + P6-552) și rularea de noapte, care la 03:25 RO nu pornise (GitHub întârzie): `ACTUALIZARE.toml` trebuie să fie în fișierele
-  Release-ului; (2) răspunsul probei cozii (P6-549); (3) **C-203 punctul 4, pasul 3**: copiile A și B. Azi, pe disc, un nucleu stricat nu pornește singur versiunea din `boot/vechi/`:
-  Limine nu trece singur la altă intrare; de gândit cu `default_entry` (ca `porneste garda`, `pornire.rs`) schimbat înainte de prima pornire a versiunii noi. Apoi 3.7 (Kronos din OS).
-  Pe workstation, instalarea așteaptă: proba centrului, răspunsul lui Adrian (cheile pe disc?), BIOS-ul. Bancuri: `tools/banc-actualizare.sh`, `tools/banc-ssd.sh`.
+  **Sesiunea următoare:** (1) CI 777 (`719f66ff`: P6-551 + P6-552 + P6-553; a înlocuit CI 776, care avea 24 de părți verzi și niciuna roșie) și rularea de noapte, care la 05:10 RO
+  nu pornise (GitHub întârzie): `ACTUALIZARE.toml` trebuie să fie în fișierele Release-ului; (2) răspunsul probei cozii (P6-549); (3) **C-203 punctul 5 (3.7, Kronos pornit din OS)**:
+  de citit întâi ce acoperă deja rândul `lista` al cozii (P6-549) și de scris planul. C-203 punctul 4 e gata în cod; pe workstation așteaptă proba centrului (pe candidatul lui
+  `719f66ff`, nu pe cel vechi: discul instalat cu `37cf897c` n-are pornitorul), răspunsul lui Adrian (cheile pe disc?) și BIOS-ul.
+  Bancuri: `tools/banc-actualizare.sh [--kingston]`, `tools/banc-ssd.sh`, `tools/pornitor.sh --test`.
   **P6-519 (1.9) gata în cod**; pe placă: „da”-ul lui Adrian (4 programe noi, `PATCH_PHASE_ON_BOARD`) și pachetul S174 pe disc. `…-trecere` ține 72 de minute în CI: nu o rula local.
   Scenariile ei: `kronos-gpu-antrenare-513-bucati`, `-bucati-fereastra`, `-bucati-capat`, `-trecere` (30–70 min fiecare).
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
