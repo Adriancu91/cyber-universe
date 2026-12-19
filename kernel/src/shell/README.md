@@ -145,7 +145,7 @@
 
 - **`instaleaza-os [scrie]` (P6-552, C-203, `instaleaza.rs`):** pune OS-ul de pe stick pe partiția de date a discului propriu, lângă ce e acolo:
   fișierele întâi ca `.nou`, recitite (SHA-256), apoi la locul lor, pornitorul (`EFI/BOOT/BOOTX64.EFI`) ultimul. Fără `scrie` doar arată.
-  Cu `scrie` cere `hub/permite-disc` pe stick (o singură folosire). Cheile, seiful și listele nu se copiază. Merge și în listă și în coada din hub.
+  Cu `scrie` cere `hub/permite-disc` pe stick (o singură folosire). Merg și pe disc `github.token` și, din `hub/`, cheile, permisiunile, comutatoarele și jurnalele de numere (unite; P6-555); seiful, celelalte chei, listele și `permite-disc` rămân pe stick. Merge și în listă și în coada din hub.
   Depinde de `fs`, `pornire`, `versiune`. Test: scenariul `instaleaza-os` + `tools/after-instaleaza-os.sh` (pornește discul instalat).
 - **`antrenare model-pe-stick [<pas>...]` (P6-537, C-201, `antrenare_pe_stick.rs`):** modelele `model_513_pas_<N>.kgr` de pe discul
   propriu pe stick, în `/usb/kgr-din-os/`, recitite și comparate (SHA-256); nu scrie peste alt fișier. Merge și în listă. Depinde de `fs`

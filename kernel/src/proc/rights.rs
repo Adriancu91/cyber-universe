@@ -168,7 +168,13 @@ fn under(path: &str, dir: &str) -> bool {
     dir == "/" || path == dir || (path.starts_with(dir) && path.as_bytes().get(dir.len()) == Some(&b'/'))
 }
 
+/// P6-555: `github.token.nou` (a key being copied on the disk, or left by a power cut) is the secret it will be.
+fn unfinished(canon: &str) -> &str {
+    canon.strip_suffix(".nou").unwrap_or(canon)
+}
+
 pub fn is_secret(canon: &str) -> bool {
+    let canon = unfinished(canon);
     canon.rsplit_once('/').is_some_and(|(dir, name)| {
         (SECRET_DIRS.contains(&dir) && is_secret_name(name))
             || ((SECRET_DIRS.contains(&dir) || HUB_DIRS.iter().any(|h| under(dir, h))) && (KERNEL_ONLY_NAMES.contains(&name) || is_secret_name(name)))
@@ -177,7 +183,7 @@ pub fn is_secret(canon: &str) -> bool {
 
 /// A secret only the kernel reads (`secret(1, …)` refuses it).
 pub fn is_kernel_only(canon: &str) -> bool {
-    is_secret(canon) && canon.rsplit_once('/').is_some_and(|(_, name)| KERNEL_ONLY_NAMES.contains(&name))
+    is_secret(canon) && unfinished(canon).rsplit_once('/').is_some_and(|(_, name)| KERNEL_ONLY_NAMES.contains(&name))
 }
 
 /// P6-TUF-27 (coada #25): what an installed module may do, from its `drepturi` list (module.toml, approved by Adrian):

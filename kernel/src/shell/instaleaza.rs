@@ -7,8 +7,10 @@
 //! No partition is made, formatted or changed, and none of the files already on the disk is removed or written over,
 //! except the files of an OS installed there before. Written: `EFI/BOOT/BOOTX64.EFI` (our starter, P6-553), `EFI/cyber/limine.efi`, `boot/limine/limine.conf`,
 //! `boot/kernel`, `boot/initrd.tar`, `VERSIUNE`, `ACTUALIZARE.toml` (if the stick has it), and the files of `config/` the
-//! disk does not have (the settings). Keys, tokens, the vault, the hub switches and the lists stay on the stick: whether
-//! they may live on the disk is Adrian's decision; the rows at the end name what was left behind.
+//! disk does not have (the settings). P6-555 (Adrian, 19 Dec 11:07: "da", the keys on the disk too, so the OS works without
+//! the stick): also `github.token` and, of `hub/`, the keys, the switches and the journals of numbers ([`hub_file`]). The
+//! stick keeps its own. Every other secret (the vault, `claude.key`, the passwords, the remote screen's key), the lists and
+//! the one-use `permite-disc` stay on the stick only; the rows at the end name what was left behind.
 //!
 //! A cut at any moment leaves a disk that either does not start (the firmware goes on to the stick / Windows) or starts a
 //! whole OS: every file is first written as `<name>.nou` and read back (SHA-256); then the old starter, if any, goes away,
@@ -37,6 +39,11 @@ const BLOCK: usize = 1 << 20;
 const COPIES: u64 = 3;
 const SPARE: u64 = 4 << 20;
 const P: &str = "instaleaza-os";
+const TOKEN: &str = "github.token";
+/// P6-555: the switches of `hub/` that are neither `permite-…` nor a key nor a `.conf`.
+const SWITCHES: [&str; 5] = ["asculta", "la-pornire", "coada-pornita", "coada-reporneste", "panou-la-pornire"];
+/// The journals of the numbers / IDs already used: the two copies are joined, so a command that ran never runs again.
+const JOURNALS: [&str; 4] = [super::agentplaca::JOURNAL, super::urgenta::JOURNAL, super::panou::COMMAND_JOURNAL, "facute.txt"];
 
 fn at(dir: &str, rel: &str) -> String {
     format!("{}/{}", dir, rel)
@@ -130,6 +137,64 @@ fn settings() -> Vec<String> {
         .collect()
 }
 
+/// P6-555: whether this file of `hub/` goes on the disk: a permission, a key, a setting, a switch or a journal of numbers.
+/// Never `permite-disc` (one use, for this stick) nor the state of a cycle or list in progress.
+fn hub_file(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    let n = n.as_str();
+    !n.starts_with(super::agentplaca::DISK_KEY)
+        && (n.starts_with("permite-") || n.ends_with(".cheie") || n.ends_with(".conf") || SWITCHES.contains(&n) || JOURNALS.contains(&n))
+}
+
+fn is_journal(rel: &str) -> bool {
+    rel.strip_prefix("hub/").is_some_and(|n| JOURNALS.iter().any(|j| j.eq_ignore_ascii_case(n)))
+}
+
+/// The files of `dir/hub` that [`hub_file`] takes, as `hub/<name>`.
+fn hub_files(dir: &str) -> Vec<String> {
+    let list = fs::list(&at(dir, "hub")).unwrap_or_default();
+    list.into_iter().filter(|(n, k)| *k == Kind::File && hub_file(n)).map(|(n, _)| format!("hub/{}", n)).collect()
+}
+
+/// P6-555: the token and the files of `hub/` the stick has for the disk.
+fn keys() -> Vec<String> {
+    let token = (fs::kind(&at(FROM, TOKEN)) == Ok(Kind::File)).then(|| String::from(TOKEN));
+    token.into_iter().chain(hub_files(FROM)).collect()
+}
+
+/// The lines of the disk's journal, then those only the stick's has.
+fn joined(disk: &str, stick: &str) -> String {
+    let mut out = String::new();
+    let more = stick.lines().filter(|l| !disk.lines().any(|d| d.trim_end() == l.trim_end()));
+    for l in disk.lines().chain(more).filter(|l| !l.trim().is_empty()) {
+        out.push_str(l.trim_end());
+        out.push('\n');
+    }
+    out
+}
+
+/// The journal `rel` of both places -> `<disk>.nou`, read back and compared.
+fn join_new(rel: &str) -> Result<(), String> {
+    let to = at(TO, rel);
+    let read = |p: &str| fs::read_all(p).map(|b| String::from(String::from_utf8_lossy(&b))).map_err(|e| err(p, e));
+    let stick = read(&at(FROM, rel))?;
+    // A journal of the disk that cannot be read is not taken as empty: a used number would count as new.
+    let disk = if fs::kind(&to).is_ok() { read(&to)? } else { String::new() };
+    let text = joined(&disk, &stick);
+    let new = format!("{}.nou", to);
+    fs::create_dirs(&at(TO, "hub")).map_err(|e| err("hub", e))?;
+    crate::revenire::write_file(&new, text.as_bytes())?;
+    if fs::read_all(&new).map_err(|e| err(&new, e))? != text.as_bytes() {
+        return Err(format!("{}: ce am citit inapoi nu e ce am scris", new));
+    }
+    Ok(())
+}
+
+/// The names of the keys, for the rows (never what is in them).
+fn names(files: &[String]) -> String {
+    files.iter().map(|f| f.as_str()).collect::<Vec<_>>().join(", ")
+}
+
 /// What of the stick's root is not copied (names only).
 fn left_behind() -> Vec<String> {
     let ours = ["EFI", "boot", "VERSIUNE", "ACTUALIZARE.toml", "config", "cyber.rw", "raport"];
@@ -177,6 +242,7 @@ fn run(write: bool, rows: &mut Vec<String>) -> Result<(), String> {
     let need = total * COPIES + SPARE;
     let free = fs::space(TO).ok().flatten().map(|(_, f)| f).unwrap_or(0);
     let settings = settings();
+    let keys = keys();
     rows.push(format!(
         "{}: {} de pe stick pe discul propriu ({}): {} fisiere, {} MiB; liberi {} MiB; pe disc acum: {}",
         P,
@@ -192,6 +258,16 @@ fn run(write: bool, rows: &mut Vec<String>) -> Result<(), String> {
         return Err(format!("e nevoie de {} MiB liberi (versiunea, copia de intoarcere, una noua)", need >> 20));
     }
     let key = format!("{}/hub/{}", FROM, super::agentplaca::DISK_KEY);
+    if keys.iter().any(|k| k == TOKEN) {
+        rows.push(format!("{}: cheile care merg si pe disc: {}", P, names(&keys)));
+    } else {
+        rows.push(format!("{}: ATENTIE: {} nu e pe stick: pornit de pe disc fara stick, OS-ul nu aude hub-ul; merg si pe disc: {}", P, TOKEN, names(&keys)));
+    }
+    // Nothing is taken away from the disk here: a permission withdrawn from the stick is only said.
+    let only_disk: Vec<String> = hub_files(TO).into_iter().filter(|f| fs::kind(&at(FROM, f)).is_err()).collect();
+    if !only_disk.is_empty() {
+        rows.push(format!("{}: ATENTIE: raman pe disc, desi pe stick nu mai sunt: {}", P, names(&only_disk)));
+    }
     if !write {
         rows.push(format!("{}: nimic scris; pentru instalare: `{} scrie`, cu fisierul {} pe stick", P, P, key));
         return Ok(());
@@ -200,9 +276,10 @@ fn run(write: bool, rows: &mut Vec<String>) -> Result<(), String> {
         return Err(format!("scrie pe disc: fara fisierul {} nu ruleaza; nimic scris", key));
     }
     // 1. Every file whole next to its place; nothing that starts has changed yet.
-    let all: Vec<String> = files.iter().map(|f| String::from(*f)).chain(settings.iter().cloned()).collect();
+    let all: Vec<String> = files.iter().map(|f| String::from(*f)).chain(settings.iter().cloned()).chain(keys.iter().cloned()).collect();
     for f in &all {
-        if let Err(e) = copy_new(&source(f), &at(TO, f)) {
+        let copied = if is_journal(f) { join_new(f) } else { copy_new(&source(f), &at(TO, f)) };
+        if let Err(e) = copied {
             for f in &all {
                 let _ = fs::remove(&format!("{}.nou", at(TO, f)));
             }
@@ -232,11 +309,14 @@ fn run(write: bool, rows: &mut Vec<String>) -> Result<(), String> {
     rows.push(format!("{}: pe disc: {}", P, crate::pornire::status(TO).trim_start_matches("porneste: ")));
     let left = left_behind();
     if !left.is_empty() {
-        rows.push(format!("{}: raman doar pe stick (cheile si listele nu se copiaza singure): {}", P, left.join(", ")));
+        rows.push(format!("{}: raman doar pe stick: {}", P, left.join(", ")));
     }
     let stamp = crate::drivers::rtc::now()
         .map(|t| format!("{:04}{:02}{:02}-{:02}{:02}", t.year, t.month, t.day, t.hour, t.minute))
         .unwrap_or_else(|| String::from("fara-ceas"));
+    if !keys.is_empty() {
+        rows.push(format!("{}: cheile sunt acum si pe disc: scoaterea stick-ului nu mai opreste ce permit ele", P));
+    }
     rows.push(format!("{}: {}", P, super::agentplaca::use_up_disk_key(&at(FROM, "hub"), &stamp).trim()));
     rows.push(format!("{}: GATA: {} e pe discul propriu; calculatorul porneste de pe el cand BIOS-ul il alege (stick-ul ramane de salvare)", P, version));
     Ok(())
@@ -251,20 +331,33 @@ pub fn self_test() {
     if fs::started_from_own_disk() {
         assert!(crate::versiune::running().as_deref() == Some("os-551 proba"), "test: instalare: versiunea {:?}", crate::versiune::running());
         assert!(data() == b"datele lui Kronos\n", "test: instalare: datele");
-        assert!(fs::read_all("/usb/config/settings.toml").is_ok() && fs::kind("/usb/github.token").is_err(), "test: instalare: setarile / tokenul");
+        assert!(fs::read_all("/usb/config/settings.toml").is_ok(), "test: instalare: setarile");
+        // P6-555: without the stick the keys are there, and as hidden from programs as on the stick.
+        assert!(fs::read_all("/usb/github.token").is_ok_and(|t| t.starts_with(b"token de proba")), "test: instalare: tokenul");
+        assert!(fs::kind("/usb/hub/permite-test-placa").is_ok() && fs::kind("/usb/hub/permite-disc").is_err(), "test: instalare: permisiunile");
+        for p in ["/usb/github.token", "/disk/github.token", "/usb/hub/live.cheie", "/disk/hub/live.cheie", "/disk/github.token.nou", "/disk/hub/live.cheie.nou"] {
+            assert!(crate::proc::rights::is_secret(p), "test: instalare: {} se vede", p);
+        }
         let r = command(&["scrie"]);
         assert!(has(&r, "REFUZAT: OS-ul e deja pornit de pe discul propriu"), "test: instalare: {:?}", r);
-        crate::info!("test: instalare: pornit de pe discul instalat, cu versiunea, setarile si datele la loc OK");
+        crate::info!("test: instalare: pornit de pe discul instalat, cu versiunea, setarile, cheile si datele la loc OK");
         return;
     }
     let key = "/usb/hub/permite-disc";
     let show = command(&[]);
     assert!(has(&show, "niciun OS") && has(&show, "nimic scris"), "test: instalare: {:?}", show);
     let no_key = command(&["scrie"]);
-    assert!(has(&no_key, "REFUZAT: scrie pe disc: fara fisierul") && fs::kind("/disk/boot").is_err(), "test: instalare fara cheie: {:?}", no_key);
+    assert!(has(&no_key, "REFUZAT: scrie pe disc: fara fisierul") && ["boot", "hub", TOKEN].iter().all(|f| fs::kind(&at(TO, f)).is_err()), "test: instalare fara cheie: {:?}", no_key);
     let _ = fs::create("/usb/hub", Kind::Dir);
     let put = |p: &str, t: &[u8]| crate::revenire::write_file(p, t).expect("test: instalare: scriere");
     put(key, b"da\n");
+    // P6-555: what the stick's `hub/` holds: permissions, keys, journals; and what must not go on the disk.
+    let key_bytes = b"cheie-de-proba-canalul-viu-0123456789-abcdef";
+    put("/usb/hub/live.cheie", key_bytes);
+    put("/usb/hub/agent-placa.txt", b"40 gata\n41 gata\n");
+    for f in ["permite-test-placa", "coada-pornita", "ciclu.txt", "coada-lista-stare.txt", "permite-disc-folosit-20261208"] {
+        put(&format!("/usb/hub/{}", f), b"da\n");
+    }
     // Somebody else's starter is never written over.
     fs::create_dirs("/disk/EFI/BOOT").expect("test: dosar");
     put("/disk/EFI/BOOT/BOOTX64.EFI", b"al altcuiva");
@@ -281,19 +374,35 @@ pub fn self_test() {
             for f in [STARTER, "boot/kernel"] {
                 fs::remove(&at(TO, f)).expect("test: instalare taiata");
             }
+            // The OS of the disk took a number meanwhile; the stick got another one and a new token.
+            put("/disk/hub/agent-placa.txt", b"40 gata\n41 gata\n43 gata\n");
+            put("/usb/hub/agent-placa.txt", b"40 gata\n41 gata\n42 gata\n");
+            put("/disk/github.token", b"token vechi");
+            put("/disk/hub/permite-rotire", b"da\n");
         }
         put(key, b"da\n");
         let r = command(&["scrie"]);
         for l in &r {
             crate::info!("{}", l);
         }
-        assert!(has(&r, "GATA: os-551 proba") && has(&r, "implicit \"Cyber Universe OS\"") && has(&r, "github.token"), "test: instalare {}: {:?}", round, r);
+        assert!(has(&r, "GATA: os-551 proba") && has(&r, "implicit \"Cyber Universe OS\"") && has(&r, "cheile care merg si pe disc: github.token, hub/"), "test: instalare {}: {:?}", round, r);
         assert!(fs::kind(key).is_err(), "test: instalare: cheia nu s-a consumat");
         assert!(data() == b"datele lui Kronos\n" && fs::read_all("/disk/boot-rest.txt").unwrap() == b"x", "test: instalare: datele");
         assert!(fs::read_all("/disk/boot/kernel").unwrap() == fs::read_all("/usb/boot/kernel").unwrap(), "test: instalare: nucleul");
         assert!(fs::read_all("/disk/EFI/cyber/limine.efi").unwrap() == fs::read_all("/usb/EFI/BOOT/BOOTX64.EFI").unwrap(), "test: instalare: Limine");
         assert!(fs::read_all("/disk/EFI/BOOT/BOOTX64.EFI").unwrap() == fs::read_all(OUR_STARTER).unwrap(), "test: instalare: pornitorul");
-        assert!(fs::kind("/disk/github.token").is_err() && fs::kind("/disk/hub").is_err(), "test: instalare: o cheie copiata");
+        assert!(fs::read_all("/disk/github.token").unwrap() == fs::read_all("/usb/github.token").unwrap(), "test: instalare: tokenul");
+        assert!(fs::read_all("/disk/hub/live.cheie").unwrap() == key_bytes && !has(&r, "cheie-de-proba"), "test: instalare: live.cheie");
+        let journal = fs::read_all("/disk/hub/agent-placa.txt").unwrap();
+        let want: &[u8] = if round == 1 { b"40 gata\n41 gata\n" } else { b"40 gata\n41 gata\n43 gata\n42 gata\n" };
+        assert!(journal == want, "test: instalare: jurnalul {:?}", String::from_utf8_lossy(&journal));
+        assert!(has(&r, "desi pe stick nu mai sunt: hub/permite-rotire") == (round == 2) && fs::kind("/disk/hub/permite-rotire").is_ok() == (round == 2), "test: instalare: {:?}", r);
+        for f in ["permite-test-placa", "coada-pornita"] {
+            assert!(fs::kind(&format!("/disk/hub/{}", f)).is_ok(), "test: instalare: {} lipseste", f);
+        }
+        for (n, _) in fs::list("/disk/hub").unwrap() {
+            assert!(hub_file(&n), "test: instalare: {} nu avea ce cauta pe disc", n);
+        }
     }
-    crate::info!("test: instalare: de doua ori la rand (si dupa una taiata), cheia de unica folosinta, datele neatinse OK");
+    crate::info!("test: instalare: de doua ori la rand (si dupa una taiata), cheile si pe disc, cheia de unica folosinta, datele neatinse OK");
 }
