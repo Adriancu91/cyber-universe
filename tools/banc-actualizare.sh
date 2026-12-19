@@ -16,6 +16,9 @@
 #   tools/banc-actualizare.sh ... --doar usb  only one medium (usb | sata | nvme)
 #   tools/banc-actualizare.sh ... --marime MiB    the boot partition's size (default 512; 0 = the 128 MiB image as built,
 #                                                 too small for a return: it needs a third copy of kernel + initrd)
+#   tools/banc-actualizare.sh ... --kingston      the disk as `instaleaza-os` leaves the workstation's Kingston SSD (P6-552):
+#                                                 a Microsoft-reserved partition, then the data partition (CYBERDATE) with
+#                                                 the OS next to Kronos's data; the data must stay untouched by the chain
 #   tools/banc-actualizare.sh ... --jurnale DIR   keep every boot's serial log (and the disk images) in DIR
 #
 # Exit code 0 = the chain passes on every medium asked. The result of each medium is printed on its own line.
@@ -23,13 +26,14 @@ set -uo pipefail
 export MTOOLS_SKIP_CHECK=1
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 IMG="$ROOT/build/cyber-universe-usb.img"
-BUILD=1 BUSES=(usb sata) KEEP="" SIZE=512
+BUILD=1 BUSES=(usb sata) KEEP="" SIZE=512 KING=0 OFF=1M
 while (( $# )); do
     case "$1" in
         --fara-build) BUILD=0 ;;
         --doar) BUSES=("$2"); shift ;;
         --jurnale) KEEP="$2"; shift ;;
         --marime) SIZE="$2"; shift ;;
+        --kingston) KING=1 OFF=17M ;;
         *) echo "[banc-actualizare] opțiune necunoscută: $1"; exit 2 ;;
     esac
     shift
@@ -43,9 +47,9 @@ for t in mcopy mtype mdir mmd; do command -v "$t" > /dev/null || { echo "[banc-a
 if [[ -n "$KEEP" ]]; then mkdir -p "$KEEP" && W="$(cd "$KEEP" && pwd)"; else W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT; fi
 
 # The disk image's ESP (the first partition, at 1 MiB, as tools/build.sh --usb makes it).
-put() { printf '%s' "$2" > "$W/put"; mcopy -o -i "$D@@1M" "$W/put" "::/$1"; }
-get() { mtype -i "$D@@1M" "::/$1" 2> /dev/null; }
-has() { mdir -b -i "$D@@1M" "::/$1" > /dev/null 2>&1; }
+put() { printf '%s' "$2" > "$W/put"; mcopy -o -i "$D@@$OFF" "$W/put" "::/$1"; }
+get() { mtype -i "$D@@$OFF" "::/$1" 2> /dev/null; }
+has() { mdir -b -i "$D@@$OFF" "::/$1" > /dev/null 2>&1; }
 boot() { # boot <step> <seconds> --astept ... : one real boot of $D on $BUS, written
     local step="$1" secs="$2"; shift 2
     "$ROOT/tools/porneste-de-pe-disc.sh" "$D" --"$BUS" --scrie --secunde "$secs" --jurnal "$W/$BUS-$step.log" --nu "PANIC" "$@" \
@@ -54,6 +58,17 @@ boot() { # boot <step> <seconds> --astept ... : one real boot of $D on $BUS, wri
 
 # The image with a boot partition of $SIZE MiB: the same files, the same label (as tools/build.sh --usb, bigger).
 fresh() {
+    if (( KING )); then
+        (( SIZE > 0 )) || SIZE=512
+        rm -rf "$W/esp" && mkdir -p "$W/esp" && mcopy -s -i "$IMG@@1M" ::/EFI ::/boot ::/cyber.rw "$W/esp/" || return 1
+        rm -f "$D" && truncate -s $(( SIZE + 18 ))M "$D"
+        printf 'label: gpt\nstart=2048, size=16M, type=E3C9E316-0B5C-4DB8-817D-F92DF00215AE\nstart=34816, size=%sM, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n' "$SIZE" \
+            | PATH="$PATH:/usr/sbin:/sbin" sfdisk -q "$D" || return 1
+        PATH="$PATH:/usr/sbin:/sbin" mkfs.fat -F 32 -s 1 -n CYBERDATE --offset 34816 "$D" $(( SIZE * 1024 )) > /dev/null 2>&1 || return 1
+        mmd -i "$D@@$OFF" ::/antrenare && printf 'datele lui Kronos\n' > "$W/date.txt" && mcopy -i "$D@@$OFF" "$W/date.txt" ::/antrenare/date.txt || return 1
+        mcopy -s -i "$D@@$OFF" "$W/esp/EFI" "$W/esp/boot" "$W/esp/cyber.rw" ::/
+        return
+    fi
     if (( SIZE == 0 )); then cp "$IMG" "$D"; return; fi
     rm -rf "$W/esp" && mkdir -p "$W/esp" && mcopy -s -i "$IMG@@1M" ::/EFI ::/boot ::/cyber.rw "$W/esp/" || return 1
     rm -f "$D" && truncate -s $(( SIZE + 2 ))M "$D"
@@ -74,9 +89,9 @@ chain() {
         else echo "pasul 1: versiunea A nu pornește"; fi
         return 1; }
     # 2. B put in place as `actualizeaza` does: A kept, B on trial
-    mmd -D s -i "$D@@1M" ::/boot/vechi 2> /dev/null
-    mcopy -o -i "$D@@1M" "::/boot/kernel" "$W/k" && mcopy -o -i "$D@@1M" "$W/k" ::/boot/vechi/kernel || return 1
-    mcopy -o -i "$D@@1M" "::/boot/initrd.tar" "$W/i" && mcopy -o -i "$D@@1M" "$W/i" ::/boot/vechi/initrd.tar || return 1
+    mmd -D s -i "$D@@$OFF" ::/boot/vechi 2> /dev/null
+    mcopy -o -i "$D@@$OFF" "::/boot/kernel" "$W/k" && mcopy -o -i "$D@@$OFF" "$W/k" ::/boot/vechi/kernel || return 1
+    mcopy -o -i "$D@@$OFF" "::/boot/initrd.tar" "$W/i" && mcopy -o -i "$D@@$OFF" "$W/i" ::/boot/vechi/initrd.tar || return 1
     put boot/vechi/VERSIUNE $'os-A\n' && put VERSIUNE $'os-B\n' && put boot/incercare.txt $'de-incercat\nos-B\n' || return 1
     boot 2-B 180 --astept "versiune: pornit cu os-B" --astept "actualizare: prima pornire a versiunii os-B" \
         --astept "actualizare: versiunea os-B confirmata" \
@@ -90,10 +105,14 @@ chain() {
     [[ "$(get boot/picata.txt | head -1)" == os-C ]] || { echo "pasul 3: boot/picata.txt nu spune os-C"; return 1; }
     get boot/revenit.txt | grep -q "os-C nu a ajuns la confirmare" || { echo "pasul 3: lipsește boot/revenit.txt"; return 1; }
     has boot/incercare.txt && { echo "pasul 3: marcajul a rămas după revenire"; return 1; }
-    cmp -s "$W/k" <(mtype -i "$D@@1M" ::/boot/kernel) || { echo "pasul 3: boot/kernel nu e cel vechi"; return 1; }
+    cmp -s "$W/k" <(mtype -i "$D@@$OFF" ::/boot/kernel) || { echo "pasul 3: boot/kernel nu e cel vechi"; return 1; }
     # 4. the old version again, a normal boot
     boot 4-B 120 --astept "versiune: pornit cu os-B" --astept "desktop: pornit" || { echo "pasul 4: versiunea veche nu mai pornește"; return 1; }
     grep -aq "actualizare:" "$W/$BUS-4-B.log" && { echo "pasul 4: s-a mai atins actualizarea: $(grep -a 'actualizare:' "$W/$BUS-4-B.log" | head -1)"; return 1; }
+    if (( KING )); then
+        [[ "$(get antrenare/date.txt)" == "datele lui Kronos" ]] || { echo "datele lui Kronos de pe partiție s-au schimbat"; return 1; }
+        PATH="$PATH:/usr/sbin:/sbin" sfdisk -d "$D" 2> /dev/null | grep -c '^/' | grep -qx 2 || { echo "tabela de partiții s-a schimbat"; return 1; }
+    fi
     echo "ok"
 }
 
@@ -102,7 +121,7 @@ for BUS in "${BUSES[@]}"; do
     t0=$(date +%s)
     out="$(chain)"; r=$?
     if (( r == 0 )); then
-        echo "[banc-actualizare] $BUS: TRECE (4 porniri: A, încercarea B confirmată, C neconfirmată -> înapoi la B, B; $(( $(date +%s) - t0 )) s)"
+        echo "[banc-actualizare] $BUS$( (( KING )) && echo ' (Kingston: OS-ul pe partiția de date)'): TRECE (4 porniri: A, încercarea B confirmată, C neconfirmată -> înapoi la B, B; $(( $(date +%s) - t0 )) s)"
     else
         echo "[banc-actualizare] $BUS: PICĂ — ${out##*$'\n'}"
         printf '%s\n' "$out" | tail -4 | head -3 | sed 's/^ */    /'
