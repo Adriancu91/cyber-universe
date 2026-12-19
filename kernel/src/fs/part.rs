@@ -166,6 +166,30 @@ pub fn list(dev: &dyn BlockDevice) -> Vec<Entry> {
     out
 }
 
+/// P6-551: the first sector of partition `want` (the one the OS was started from) when it is on `dev`.
+pub fn find_boot(dev: &dyn BlockDevice, want: &crate::boot::BootPart) -> Option<u64> {
+    use crate::boot::BootPart;
+    match want {
+        BootPart::Gpt(guid) => {
+            let mut at = None;
+            gpt_each(dev, |_, e| {
+                if at.is_none() && &e[16..32] == guid {
+                    at = Some(u64_at(e, 32));
+                }
+            });
+            at
+        }
+        BootPart::Mbr(disk, number) => {
+            let mut mbr = [0u8; SECTOR];
+            dev.read(0, &mut mbr).ok()?;
+            if u32_at(&mbr, 440) != *disk {
+                return None;
+            }
+            list(dev).into_iter().find(|e| e.table == "MBR" && e.number as u32 == *number).map(|e| e.start)
+        }
+    }
+}
+
 /// P6-100: every partition of `dev` that may hold a FAT file system, the one `find_fat` picks first (so a disk with one
 /// FAT partition behaves as before); the FAT driver checks the real format.
 pub fn fat_candidates(dev: &dyn BlockDevice) -> Vec<Found> {

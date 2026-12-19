@@ -140,6 +140,9 @@ while IFS='|' read -r name features ending expects screenshot qextra; do
         qextra="${qextra/sata=${BASH_REMATCH[2]}/}"
     fi
     export DISK_IMG
+    # porneste-sata (P6-551): the firmware starts from the SATA disk, not from the CD.
+    SATA_BOOT=0
+    if [[ "$qextra" =~ (^|[[:space:]])porneste-sata([[:space:]]|$) ]]; then SATA_BOOT=1; qextra="${qextra/porneste-sata/}"; fi
     # stick=NAME (P6-TUF-81): also a USB stick, a fresh copy of the test disk with cyber.rw (build/NAME), attached
     # without snapshot so tools/after-<scenario>.sh can look at it.
     STICK_IMG=""
@@ -169,6 +172,7 @@ while IFS='|' read -r name features ending expects screenshot qextra; do
     for a in "${ARGS[@]}"; do
         if (( skip )); then skip=0; continue; fi
         if [[ "$a" == "-cdrom" ]]; then skip=1; continue; fi
+        (( SATA_BOOT )) && [[ "$a" == ide-hd,drive=sata0,* ]] && a="$a,bootindex=0"
         QARGS+=("$a")
     done
     keys=""

@@ -111,6 +111,10 @@ fn copy(src: &str, rows: &mut Vec<String>) -> Result<(), String> {
     if src == DEST || src.starts_with("/disk") {
         return Err(format!("sursa {} e pe discul propriu; copiez doar de pe stick (sau alt dosar) pe {}", src, DEST));
     }
+    if fs::vfs::same_place(src, DEST) {
+        // P6-551: started from the own disk, /usb is that disk: the copy would remove its own source.
+        return Err(format!("{} si {} sunt acelasi dosar (OS-ul e pornit de pe discul propriu); nimic de copiat", src, DEST));
+    }
     if fs::kind("/disk/cyber.rw").is_err() {
         return Err(String::from("/disk nu are cyber.rw (discul propriu CYBERDATE nu e montat cu scriere); nimic scris"));
     }

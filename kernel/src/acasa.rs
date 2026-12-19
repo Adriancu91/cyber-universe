@@ -71,10 +71,11 @@ pub fn root() -> (String, String) {
     }
     let usb = crate::fs::vfs::writable("/usb");
     let disk = crate::fs::vfs::writable("/disk");
+    let stick = if crate::fs::started_from_own_disk() { "discul de pe care a pornit OS-ul" } else { "stick" };
     let order: [(&str, bool, &str); 2] = if disk_first() {
-        [("/disk", disk, "discul calculatorului (acasa = \"disc\")"), ("/usb", usb, "stick")]
+        [("/disk", disk, "discul calculatorului (acasa = \"disc\")"), ("/usb", usb, stick)]
     } else {
-        [("/usb", usb, "stick"), ("/disk", disk, "discul calculatorului (are cyber.rw)")]
+        [("/usb", usb, stick), ("/disk", disk, "discul calculatorului (are cyber.rw)")]
     };
     match order.iter().find(|(_, ok, _)| *ok) {
         Some((at, _, what)) => (String::from(*at), String::from(*what)),

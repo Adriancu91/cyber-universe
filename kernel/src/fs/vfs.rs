@@ -169,6 +169,28 @@ pub fn mount(at: &str, fs: Box<dyn FileSystem>) -> Result<(), FsError> {
     Ok(())
 }
 
+/// P6-551: makes the file system mounted exactly at `from` visible at `at` too (one volume, one lock).
+pub fn mount_again(from: &str, at: &str) -> Result<(), FsError> {
+    let from = components(from)?;
+    let at: Vec<String> = components(at)?.into_iter().map(String::from).collect();
+    let mut mounts = MOUNTS.lock();
+    let vol = mounts
+        .iter()
+        .find(|m| m.at.iter().map(String::as_str).eq(from.iter().copied()))
+        .map(|m| m.vol.clone())
+        .ok_or(FsError::NotFound)?;
+    mounts.push(Mount { at, vol });
+    Ok(())
+}
+
+/// P6-551: whether `a` and `b` are the same place of the same volume (the OS started from its own disk: `/usb/x` is
+/// `/disk/x`). Compared without regard to case, as FAT does.
+pub fn same_place(a: &str, b: &str) -> bool {
+    let (Ok(pa), Ok(pb)) = (components(a), components(b)) else { return false };
+    let (Ok((va, na)), Ok((vb, nb))) = (find(&pa), find(&pb)) else { return false };
+    Arc::ptr_eq(&va, &vb) && pa.len() - na == pb.len() - nb && pa[na..].iter().zip(&pb[nb..]).all(|(x, y)| x.eq_ignore_ascii_case(y))
+}
+
 /// Runs `f` with the file system that holds both `a` and `b` and the two paths inside it; `InvalidPath` if they are
 /// on different file systems.
 pub fn with_fs2<R>(a: &str, b: &str, f: impl FnOnce(&dyn FileSystem, &[&str], &[&str]) -> Result<R, FsError>) -> Result<R, FsError> {

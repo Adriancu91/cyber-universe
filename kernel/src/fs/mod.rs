@@ -158,30 +158,31 @@ pub fn own_disk_writable() -> bool {
 /// (`block::inventory`, reads only). Unless something is already mounted at `at` (the test image), mounts there the first
 /// FAT partition marked `cyber.rw` on any of them; without one, as before P6-100: the first FAT partition of the first
 /// disk that has one (read only). Nothing is written to a disk here.
+/// P6-551 (C-203, the OS on the SSD): of several marked partitions, one that holds an OS (`VERSIUNE` in its root, or the
+/// one this boot came from) is `/disk` only when no marked partition without one exists: the data partition wins. The
+/// partition this boot came from, if it is on one of these disks, is kept for `mount_boot`.
 pub fn mount_own(disks: Vec<(&'static str, Box<dyn crate::block::BlockDevice>)>, at: &str) {
     use alloc::sync::Arc;
     use crate::block::{BlockDevice, Partition, Shared};
     let busy = kind(at).is_ok();
-    // (file system, partition, disk name, partition number)
-    // (file system, partition, disk name, partition number, disk index in block's list)
-    let mut marked: Option<(fat32::Fat32, part::Found, &'static str, usize, usize)> = None;
-    let mut first: Option<(fat32::Fat32, part::Found, &'static str, usize, usize)> = None;
+    use vfs::FileSystem as _;
+    let boot = crate::boot::partition();
+    let mut found: Vec<OwnPart> = Vec::new();
     for (name, dev) in disks {
         let dev: Arc<dyn BlockDevice> = Arc::from(dev);
         let index = crate::block::register(name, dev.clone(), Vec::new());
         let entries = part::list(dev.as_ref());
         let mut rw_at: Vec<(u64, bool)> = Vec::new();
+        let boot_start = boot.and_then(|b| part::find_boot(dev.as_ref(), &b));
         for c in part::fat_candidates(dev.as_ref()) {
             let Ok(fat) = fat32::Fat32::new(Box::new(Partition::new(Box::new(Shared(dev.clone())), c.start, c.sectors))) else {
                 continue;
             };
             rw_at.push((c.start, fat.writable()));
             let number = entries.iter().find(|e| e.start == c.start).map(|e| e.number).unwrap_or(0);
-            if fat.writable() && marked.is_none() {
-                marked = Some((fat, c, name, number, index));
-            } else if first.is_none() {
-                first = Some((fat, c, name, number, index));
-            }
+            let booted = boot_start == Some(c.start);
+            let system = booted || fat.kind(&["VERSIUNE"]).is_ok();
+            found.push(OwnPart { fat, at: c, name, number, index, booted, system });
         }
         crate::block::set_parts(index, part_rows(dev.as_ref(), &entries, &rw_at));
         if entries.is_empty() {
@@ -212,29 +213,141 @@ pub fn mount_own(disks: Vec<(&'static str, Box<dyn crate::block::BlockDevice>)>,
             ));
         }
     }
+    let boot_at = found.iter().position(|p| p.booted);
     if busy {
+        *BOOT.lock() = boot_at.map(|i| BootFrom::Apart(found.swap_remove(i)));
         return;
     }
-    let own = marked.is_some();
-    match marked.or(first) {
-        Some((fat, p, name, number, index)) => {
-            if own {
-                crate::info!("fs: {}: partitia {} ({}) de pe {} are cyber.rw: discul propriu, scriere permisa", at, number, p.table, name);
+    let pick = found
+        .iter()
+        .position(|p| p.fat.writable() && !p.system)
+        .or_else(|| found.iter().position(|p| p.fat.writable() && p.booted))
+        .or_else(|| found.iter().position(|p| p.fat.writable()))
+        .or(if found.is_empty() { None } else { Some(0) });
+    let Some(pick) = pick else {
+        note_failure(at, "niciun disc propriu cu o partitie FAT");
+        return;
+    };
+    if let Some(i) = boot_at.filter(|&i| i != pick) {
+        let moved = found.len() - 1; // `swap_remove` puts the last one in the hole
+        *BOOT.lock() = Some(BootFrom::Apart(found.swap_remove(i)));
+        mount_data(found.swap_remove(if pick == moved { i } else { pick }), at);
+        return;
+    }
+    let same = boot_at.is_some();
+    if mount_data(found.swap_remove(pick), at) && same {
+        *BOOT.lock() = Some(BootFrom::Same(String::from(at)));
+    }
+}
+
+/// One FAT partition of an own disk, opened by `mount_own`.
+struct OwnPart {
+    fat: fat32::Fat32,
+    at: part::Found,
+    /// The controller ("nvme", "sata"), the partition's number, the disk's index in block's list.
+    name: &'static str,
+    number: usize,
+    index: usize,
+    /// The partition this boot came from.
+    booted: bool,
+    /// It holds an OS: `booted`, or `VERSIUNE` in its root.
+    system: bool,
+}
+
+/// Mounts `p` as the computer's own disk.
+fn mount_data(p: OwnPart, at: &str) -> bool {
+    use vfs::FileSystem as _;
+    let own = p.fat.writable();
+    if own {
+        crate::info!("fs: {}: partitia {} ({}) de pe {} are cyber.rw: discul propriu, scriere permisa", at, p.number, p.at.table, p.name);
+    }
+    let start = p.at.start;
+    if !mount_fat(p.fat, p.at, at) {
+        return false;
+    }
+    crate::block::set_mounted(p.index, start, at);
+    OWN_RW.store(own, core::sync::atomic::Ordering::Relaxed);
+    crate::block::note(format!(
+        "montat la {}: {} partitia {}{}",
+        at,
+        p.name,
+        p.number,
+        if own { " (cyber.rw: jurnalul gpu si modelul Kronos de aici)" } else { " (doar citire)" }
+    ));
+    true
+}
+
+/// P6-551: the partition of an own disk this boot came from, between `mount_own` and `mount_boot`.
+enum BootFrom {
+    /// It is already mounted there (one partition for the OS and the data).
+    Same(String),
+    /// Opened, not mounted yet.
+    Apart(OwnPart),
+}
+
+static BOOT: crate::sched::Mutex<Option<BootFrom>> = crate::sched::Mutex::new(None);
+static FROM_OWN: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-551: whether the OS started from the computer's own disk (`/usb` is then that partition, not a stick).
+pub fn started_from_own_disk() -> bool {
+    FROM_OWN.load(core::sync::atomic::Ordering::Relaxed)
+}
+
+/// P6-551 (C-203, PLAN-OS 3.6): the OS started from the computer's own disk: the partition it started from is `at`
+/// (`/usb`), the place where the version, the update's marker, the settings, the keys and the lists are. False = it did
+/// not (the stick is `/usb`, as before). `sticks`: a stick that carries the same partition identifier (one is a raw copy
+/// of the other, so nobody can tell which one Limine read) keeps `/usb` for the stick.
+pub fn mount_boot(sticks: &[Box<dyn crate::block::BlockDevice>], at: &str) -> bool {
+    use vfs::FileSystem as _;
+    let Some(from) = BOOT.lock().take() else { return false };
+    if crate::boot::partition().is_some_and(|b| sticks.iter().any(|s| part::find_boot(s.as_ref(), &b).is_some())) {
+        crate::warn!("fs: stick-ul si discul propriu au aceeasi partitie de pornire (unul e copia celuilalt): {} ramane stick-ul", at);
+        return false;
+    }
+    let ok = match from {
+        BootFrom::Same(disk) => create_dirs(at).is_ok() && vfs::mount_again(&disk, at).is_ok(),
+        BootFrom::Apart(p) => {
+            let (start, index, rw) = (p.at.start, p.index, p.fat.writable());
+            if !rw {
+                crate::warn!("fs: partitia de pornire de pe {} nu are cyber.rw: actualizarea si revenirea nu pot scrie", p.name);
             }
-            let start = p.start;
-            if mount_fat(fat, p, at) {
+            let ok = mount_fat(p.fat, p.at, at);
+            if ok {
                 crate::block::set_mounted(index, start, at);
-                OWN_RW.store(own, core::sync::atomic::Ordering::Relaxed);
-                crate::block::note(format!(
-                    "montat la {}: {} partitia {}{}",
-                    at,
-                    name,
-                    number,
-                    if own { " (cyber.rw: jurnalul gpu si modelul Kronos de aici)" } else { " (doar citire)" }
-                ));
             }
+            ok
         }
-        None => note_failure(at, "niciun disc propriu cu o partitie FAT"),
+    };
+    if ok {
+        FROM_OWN.store(true, core::sync::atomic::Ordering::Relaxed);
+        crate::info!("fs: {}: OS-ul e pornit de pe discul propriu; versiunea, setarile si listele sunt de pe el, nu de pe stick", at);
+    }
+    ok
+}
+
+/// P6-551: the sticks found when the OS started from its own disk: one of them (the one with the firmware folder, else
+/// the Release stick, else the first) at `at` (`/usb2`), only for reading: the rescue stick stays as it is.
+pub fn mount_rescue(sticks: Vec<Box<dyn crate::block::BlockDevice>>, at: &str) {
+    use vfs::FileSystem as _;
+    let mut opened: Vec<(fat32::Fat32, part::Found, usize)> = Vec::new();
+    for d in sticks {
+        let dev: alloc::sync::Arc<dyn crate::block::BlockDevice> = alloc::sync::Arc::from(d);
+        let index = crate::block::register("usb", dev.clone(), Vec::new());
+        let entries = part::list(dev.as_ref());
+        let fat = open_fat(Box::new(crate::block::Shared(dev.clone())), at);
+        let rw: Vec<(u64, bool)> = fat.iter().map(|(f, p)| (p.start, f.writable())).collect();
+        crate::block::set_parts(index, part_rows(dev.as_ref(), &entries, &rw));
+        opened.extend(fat.map(|(f, p)| (f, p, index)));
+    }
+    let firmware = opened.iter().position(|(f, ..)| f.kind(&FIRMWARE_DIR).is_ok_and(|k| k == Kind::Dir));
+    let release = || opened.iter().position(|(f, ..)| f.kind(&["VERSIUNE"]).is_ok());
+    let Some(i) = firmware.or_else(release).or(if opened.is_empty() { None } else { Some(0) }) else { return };
+    let (mut fat, p, index) = opened.swap_remove(i);
+    let start = p.start;
+    fat.set_read_only();
+    if mount_fat(fat, p, at) {
+        crate::block::set_mounted(index, start, at);
+        crate::info!("fs: {}: stick-ul, doar citire (OS-ul merge de pe discul propriu)", at);
     }
 }
 

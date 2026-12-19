@@ -57,6 +57,8 @@ test-ahci = ["qemu-test"]
 test-nvme = ["qemu-test"]
 # P3-04: the build also makes a USB stick image; the kernel must have been started from it (a disk).
 test-usb = ["qemu-test"]
+# P6-551 (C-203, PLAN-OS 3.6): the OS started from the computer's own disk (with test-usb, which makes the disk image).
+test-pornire-ssd = ["qemu-test"]
 # P3-07: the test disk is attached as a USB stick and must be readable at /usb.
 test-usbdisk = ["qemu-test"]
 # P3-08: ARP request through the network card, answer from QEMU's virtual gateway.

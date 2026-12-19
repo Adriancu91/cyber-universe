@@ -27,6 +27,13 @@ de acum, repornește în cea nouă și, după ce se confirmă, scrie `GATA` cu c
 - O versiune care n-a pornit e ținută minte în `boot/picata.txt` și nu mai e luată singură; o ia doar o cerere pe nume.
 - O versiune pusă peste una care n-a apucat să pornească nu strică `boot/vechi/`: acolo rămâne ultima versiune bună.
 
+## Pornit de pe SSD, nu de pe stick (P6-551, C-203)
+- OS-ul află de la Limine partiția de pe care a pornit. Dacă e pe discul propriu, ea e `/usb`: versiunea, marcajul, setările, cheile și listele se citesc
+  și se scriu acolo. Un stick lăsat în calculator e la `/usb2`, doar citire. Pornit de pe stick: totul ca înainte.
+- Partiția de date (`/disk`) e cea cu `cyber.rw` și fără OS pe ea; dacă e una singură, e și `/usb`, și `/disk`.
+- Când nu e loc pentru o a treia copie (~45 MB), revenirea **mută** fișierele vechi la loc în loc să le copieze; `boot/vechi/` rămâne goală până la
+  actualizarea următoare. O actualizare nouă cere loc pentru trei copii: partiția de pornire să aibă cel puțin 256 MiB.
+
 ## Limita (spusă cinstit)
 Un nucleu nou care pică **înainte să citească stick-ul** (de ex. la pornirea USB) nu poate reveni singur, pentru că nu
 ajunge la marcaj. Fișierele vechi rămân însă în `boot/vechi/`: se pun la loc de mână (din Windows, copiind

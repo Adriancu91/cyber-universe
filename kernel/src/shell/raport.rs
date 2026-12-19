@@ -256,6 +256,8 @@ fn section(t: &mut String, name: &str, f: fn()) {
 pub(crate) fn secrets() -> Vec<String> {
     let mut v = Vec::new();
     let mut files: Vec<String> = SECRET_FILES.iter().map(|f| String::from(*f)).collect();
+    // P6-551: the stick's own keys, when the OS started from the own disk and the stick is at /usb2.
+    files.extend(SECRET_FILES.iter().filter_map(|f| f.strip_prefix("/usb/")).map(|f| format!("/usb2/{}", f)));
     // P6-528: the password of every other mail account (`email-<nume>.parola`).
     for dir in crate::proc::rights::SECRET_DIRS {
         for (name, _) in fs::list(dir).unwrap_or_default() {

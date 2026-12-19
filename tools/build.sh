@@ -360,5 +360,21 @@ if (( USB )) || [[ ",$EXTRA_FEATURES," == *",test-usb,"* ]]; then
         MTOOLS_SKIP_CHECK=1 mcopy -s -i "$BUILD/fat-mare.img" "$ONE/EFI" "$ONE/boot" ::/
         rm -rf "$ONE"
     fi
+    # P6-551 (C-203): the own disk with the OS on it, two copies and the data (scenario pornire-ssd, attached as the SATA
+    # disk): A (bootable, VERSIUNE os-A), B (only its marks: the firmware must not start it), the data partition.
+    if [[ ",$EXTRA_FEATURES," == *",test-pornire-ssd,"* ]]; then
+        SSD="$BUILD/pornire-ssd.img"
+        rm -f "$SSD" && truncate -s 208M "$SSD"
+        printf 'label: gpt\nstart=2048, size=126M, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B\nstart=260096, size=38M, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B\nstart=337920, size=38M, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n' \
+            | PATH="$PATH:/usr/sbin:/sbin" sfdisk -q "$SSD"
+        dd if="$USB_IMG" of="$SSD" bs=1M skip=1 seek=1 count=126 conv=notrunc status=none
+        for p in "260096 CYBER-B" "337920 CYBERDATE"; do
+            PATH="$PATH:/usr/sbin:/sbin" mkfs.fat -F 32 -s 1 -n "${p#* }" --offset "${p% *}" "$SSD" $((38 * 1024)) >/dev/null 2>&1
+            MTOOLS_SKIP_CHECK=1 mcopy -o -i "$SSD@@$((${p% *} * 512))" "$BUILD/cyber.rw.stick" ::/cyber.rw
+        done
+        echo "os-A" > "$BUILD/v.ssd" && MTOOLS_SKIP_CHECK=1 mcopy -o -i "$SSD@@1M" "$BUILD/v.ssd" ::/VERSIUNE
+        echo "os-B" > "$BUILD/v.ssd" && MTOOLS_SKIP_CHECK=1 mcopy -o -i "$SSD@@$((260096 * 512))" "$BUILD/v.ssd" ::/VERSIUNE
+        echo "date" > "$BUILD/v.ssd" && MTOOLS_SKIP_CHECK=1 mcopy -o -i "$SSD@@$((337920 * 512))" "$BUILD/v.ssd" ::/date-a-si-b.txt
+    fi
     echo "[build] Gata: build/$(basename "$USB_IMG") (de scris pe stick, vezi docs/USB.md)"
 fi

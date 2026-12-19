@@ -62,6 +62,22 @@ pub fn medium() -> Medium {
     *MEDIUM.lock()
 }
 
+/// P6-551: the partition the kernel was loaded from, as Limine names it (identifiers of the partition table only).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BootPart {
+    /// The unique GUID of a GPT partition, as stored in the table.
+    Gpt([u8; 16]),
+    /// The disk signature of an MBR and the partition's number (1, 2, ...).
+    Mbr(u32, u32),
+}
+
+static PART: crate::sched::Mutex<Option<BootPart>> = crate::sched::Mutex::new(None);
+
+/// The partition the OS was started from, when Limine could name it (known after `collect_files`).
+pub fn partition() -> Option<BootPart> {
+    *PART.lock()
+}
+
 /// One file loaded by Limine. The data stays valid forever (Limine's "executable and modules" memory is
 /// never reclaimed); the name is copied, because the response itself is in reclaimable memory.
 pub struct BootFile {
@@ -88,6 +104,21 @@ pub fn collect_files() {
             _ => "disc (hard disk, SSD sau stick USB)",
         };
         crate::info!("boot: pornit de pe {}", name);
+        if m == Medium::Disk {
+            let f = r.file();
+            *PART.lock() = match (f.gpt_partition_id(), f.mbr_disk_id(), f.partition_idx()) {
+                (Some(u), _, _) => {
+                    let mut g = [0u8; 16];
+                    g[0..4].copy_from_slice(&u.a.to_le_bytes());
+                    g[4..6].copy_from_slice(&u.b.to_le_bytes());
+                    g[6..8].copy_from_slice(&u.c.to_le_bytes());
+                    g[8..16].copy_from_slice(&u.d);
+                    Some(BootPart::Gpt(g))
+                }
+                (None, Some(disk), Some(n)) => Some(BootPart::Mbr(disk.get(), n.get())),
+                _ => None,
+            };
+        }
         // P6-TUF-81: `cyber.musafir` on the kernel command line = the guest mode, before any disk is mounted.
         if crate::acasa::asked_at_boot(r.file().string().to_str().unwrap_or("")) {
             crate::acasa::enter_guest("cyber.musafir la pornire");

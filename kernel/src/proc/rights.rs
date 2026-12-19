@@ -33,7 +33,8 @@ pub const R_WRITE: u8 = 2;
 pub const R_CREATE: u8 = 4;
 
 /// Files only programs that ask for them may see: these names in these folders (compared without regard to case:
-/// FAT). The real ones live on the stick; /disk and /etc are covered too (a copy there, and the QEMU tests).
+/// FAT). The real ones live on the stick; /disk and /etc are covered too (a copy there, and the QEMU tests), and /usb2
+/// (P6-551: the stick, with its keys, when the OS started from the own disk).
 /// P6-TUF-60: `agenda.cheie`, the agenda's key, lives only in the vault (never as a plain file).
 /// P6-491: `telecomanda.releu` is no key, but it is the relay's public address, which must not leave the stick.
 /// P6-513 (OS check of P6-TUF-97): `email.parola`, the mail account's password (only `email` asks for it).
@@ -42,7 +43,7 @@ pub const SECRET_NAMES: &[&str] = &["claude.key", "github.token", "remote.cheie"
 pub fn is_secret_name(name: &str) -> bool {
     SECRET_NAMES.contains(&name) || (name.starts_with("email-") && name.ends_with(".parola"))
 }
-pub const SECRET_DIRS: &[&str] = &["/usb", "/disk", "/etc"];
+pub const SECRET_DIRS: &[&str] = &["/usb", "/usb2", "/disk", "/etc"];
 /// P6-113 (C-159 note of 21 Nov 13:00): the live channel's keys. Secret anywhere below the hub folders (at any depth),
 /// and kernel-only: no program may ask for them (the kernel's gate is the only reader).
 /// P6-223: and the journal of the agent's signed board commands (`shell::agentplaca`), so no program can reset it.
@@ -60,7 +61,7 @@ pub const KERNEL_ONLY_NAMES: &[&str] = &[
     "sinc.cheie",
     "copii.cheie",
 ];
-pub const HUB_DIRS: &[&str] = &["/usb/hub", "/disk/hub", "/etc/hub"];
+pub const HUB_DIRS: &[&str] = &["/usb/hub", "/usb2/hub", "/disk/hub", "/etc/hub"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Denied {

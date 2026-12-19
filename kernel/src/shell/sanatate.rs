@@ -103,7 +103,7 @@ pub fn checks() -> Vec<Check> {
     use crate::mem::{frame, map::PAGE_SIZE};
     let mut out = Vec::new();
     out.push(place("disc", "/disk", "discul intern"));
-    out.push(place("stick", "/usb", "stick-ul"));
+    out.push(place("stick", "/usb", if fs::started_from_own_disk() { "discul de pornire" } else { "stick-ul" }));
     let (used, free) = (frame::used_frames() * PAGE_SIZE, frame::free_frames() * PAGE_SIZE);
     let total = used + free;
     let lvl = if free * 100 < total * 10 { Level::Bad } else if free * 100 < total * 25 { Level::Warn } else { Level::Good };

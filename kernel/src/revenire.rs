@@ -171,8 +171,50 @@ pub fn at_boot(dir: &str) -> Outcome {
     }
 }
 
-/// The old files back in place: each written as `<name>.nou`, read back, then swapped in.
+/// Free space left on the volume after the old files were copied next to the new ones (the reports, the marker).
+const SPARE: u64 = 1 << 20;
+
+/// P6-551: the name a file of the version that failed waits under while the old one takes its place.
+fn failed_name(dest: &str) -> String {
+    format!("{}.picat", dest)
+}
+
+/// P6-551 (found by the lab's bench, P6-TUF-117): without room for a third copy of kernel + initrd (~45 MB), the old files
+/// are moved into place instead of copied (`boot/vechi/` is empty after it). Nothing is written but directory entries.
+/// A move cut half-way goes on at the next boot: a kept file that is gone, with its `.picat` still there, was moved.
+fn move_back(dir: &str) -> Result<(), String> {
+    for (dest, kept) in KEPT {
+        let (dest, kept) = (path(dir, dest), path(dir, kept));
+        let aside = failed_name(&dest);
+        if fs::kind(&kept).is_err() {
+            if fs::kind(&aside).is_ok() && fs::kind(&dest).is_ok() {
+                continue;
+            }
+            return Err(format!("{}: nu exista", kept));
+        }
+        if fs::kind(&dest).is_ok() {
+            let _ = fs::remove(&aside); // of an older return; the file itself is still in its place
+            fs::rename(&dest, &aside).map_err(|e| format!("{}: {}", aside, e.message()))?;
+        }
+        fs::rename(&kept, &dest).map_err(|e| format!("{}: {}", dest, e.message()))?;
+        fs::flush(&dest).map_err(|e| format!("golirea discului: {}", e.message()))?;
+    }
+    for (dest, _) in KEPT {
+        let _ = fs::remove(&failed_name(&path(dir, dest)));
+    }
+    fs::flush(&path(dir, "boot")).map_err(|e| format!("golirea discului: {}", e.message()))
+}
+
+/// The old files back in place: each written as `<name>.nou`, read back, then swapped in; without room for that (P6-551),
+/// moved.
 fn put_back(dir: &str) -> Result<(), String> {
+    for (dest, _) in KEPT {
+        let _ = fs::remove(&format!("{}.nou", path(dir, dest))); // a cut copy only takes room
+    }
+    if KEPT.iter().any(|(_, kept)| fs::kind(&path(dir, kept)).is_err()) && KEPT.iter().any(|(dest, _)| fs::kind(&failed_name(&path(dir, dest))).is_ok()) {
+        crate::warn!("actualizare: o mutare inceputa la pornirea dinainte; o termin");
+        return move_back(dir);
+    }
     let mut olds: Vec<(String, Vec<u8>)> = Vec::new();
     for (dest, kept) in KEPT {
         let data = fs::read_all(&path(dir, kept)).map_err(|e| format!("{}: {}", kept, e.message()))?;
@@ -180,6 +222,13 @@ fn put_back(dir: &str) -> Result<(), String> {
             return Err(format!("{} e gol", kept));
         }
         olds.push((path(dir, dest), data));
+    }
+    let need = olds.iter().map(|(_, d)| d.len() as u64).sum::<u64>() + SPARE;
+    if let Ok(Some((_, free))) = fs::space(&path(dir, "boot"))
+        && free < need
+    {
+        crate::warn!("actualizare: {} MiB liberi, o copie cere {} MiB: mut fisierele vechi la loc", free >> 20, need >> 20);
+        return move_back(dir);
     }
     for (dest, data) in &olds {
         let new = format!("{}.nou", dest);
@@ -478,6 +527,28 @@ pub fn self_test() {
     crate::info!("test: revenire: versiunea picata tinuta minte, capatul randului actualizare OK");
     assert!(reports() >= 2, "test: raportul revenirii lipseste");
     crate::info!("test: revenire: versiunea neconfirmata inlocuita cu cea veche");
+    // P6-551: no room for a third copy: moved, whole and after a cut between two files.
+    let nothing_left = || KEPT.iter().all(|(dest, kept)| fs::kind(&path(d, kept)).is_err() && fs::kind(&failed_name(&path(d, dest))).is_err());
+    let set = || {
+        for (dest, kept) in KEPT {
+            put(dest, format!("{} nou", dest).as_bytes());
+            put(kept, format!("{} vechi", dest).as_bytes());
+        }
+    };
+    let old_back = || KEPT.iter().all(|(dest, _)| get(dest) == format!("{} vechi", dest).as_bytes());
+    let saved: Vec<Vec<u8>> = KEPT.iter().flat_map(|(a, b)| [get(a), get(b)]).collect();
+    set();
+    assert!(move_back(d).is_ok() && old_back() && nothing_left(), "test: revenire prin mutare");
+    set();
+    fs::rename(&path(d, KEPT[0].0), &failed_name(&path(d, KEPT[0].0))).expect("test: mutare taiata");
+    fs::rename(&path(d, KEPT[0].1), &path(d, KEPT[0].0)).expect("test: mutare taiata");
+    assert!(put_back(d).is_ok() && old_back() && nothing_left(), "test: mutarea taiata nu s-a terminat");
+    assert!(move_back(d).is_err() && old_back(), "test: a doua mutare fara copie: eroare, nimic atins");
+    for ((a, b), data) in KEPT.iter().zip(saved.chunks(2)) {
+        put(a, &data[0]);
+        put(b, &data[1]);
+    }
+    crate::info!("test: revenire: fisierele vechi mutate la loc cand nu e loc de o copie, si dupa o mutare taiata");
     // 3. Return asked, nothing to return to -> marker removed, nothing touched.
     let _ = fs::remove("/usb/boot/vechi/initrd.tar");
     put("boot/kernel", b"nucleu NOU");

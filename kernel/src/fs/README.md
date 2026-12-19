@@ -50,3 +50,7 @@
   platformă” și omul tastează codul de 6 cifre afișat pe ecran (5 minute, o singură încercare). Nu e pe nicio listă albă.
   Test: scenariul `pregateste-disc` + `tools/after-pregateste-disc.sh` (mtools, `fsck.fat`).
 - **Surse:** POSIX (formatul ustar); Microsoft „FAT32 File System Specification” (fatgen103); specificația UEFI (GPT); design propriu pentru VFS.
+
+P6-551 (C-203): `boot::partition` names the partition Limine loaded the kernel from; on an own disk it is `/usb` (`mount_boot`),
+the data partition stays `/disk` (`mount_own`), a stick is read only at `/usb2` (`mount_rescue`). One partition for both = one
+volume at two places (`vfs::mount_again`, `vfs::same_place`). Tests: scenarios `pornire-ssd`, `pornire-ssd-una`.

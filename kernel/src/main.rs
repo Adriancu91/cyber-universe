@@ -163,9 +163,13 @@ extern "C" fn kernel_main() -> ! {
     fs::mount_own([nvme, sata].into_iter().flatten().collect(), "/disk");
     drivers::nic::init_global();
     net::init();
-    let sticks = drivers::usb::take_disks();
-    if !sticks.is_empty() {
-        fs::mount_best(sticks.into_iter().map(|s| alloc::boxed::Box::new(s) as alloc::boxed::Box<dyn block::BlockDevice>).collect(), "/usb");
+    let sticks: alloc::vec::Vec<_> =
+        drivers::usb::take_disks().into_iter().map(|s| alloc::boxed::Box::new(s) as alloc::boxed::Box<dyn block::BlockDevice>).collect();
+    // P6-551: started from the own disk, that partition is /usb and a stick is only read, at /usb2.
+    if fs::mount_boot(&sticks, "/usb") {
+        fs::mount_rescue(sticks, "/usb2");
+    } else if !sticks.is_empty() {
+        fs::mount_best(sticks, "/usb");
     }
     versiune::record_at_boot("/usb"); // P6-TUF-07: the version this boot runs (a later update asks for a restart)
     drivers::hda::init_boot(); // P6-TUF-24: after /usb (never during a board test); real hardware: only on command
@@ -590,6 +594,8 @@ fn run_tests() -> ! {
     assert!(boot::medium() == boot::Medium::Disk, "test: pornit de pe {:?}, nu de pe stick", boot::medium());
     #[cfg(feature = "test-usb")]
     info!("{}", pornire::status("/usb")); // P6-102: the stick's limine.conf, as built, has both entries
+    #[cfg(feature = "test-pornire-ssd")]
+    test_own_boot();
     #[cfg(any(feature = "test-disk", feature = "test-ahci", feature = "test-nvme"))]
     test_disk_files("/disk");
     #[cfg(feature = "test-usbdisk")]
@@ -1511,6 +1517,48 @@ fn test_fat_write() {
     let after = drivers::ahci::FLUSHES.load(core::sync::atomic::Ordering::Relaxed);
     assert!(after > before, "test: FLUSH CACHE EXT nu a fost trimis la discul SATA");
     info!("test: ahci: FLUSH CACHE EXT trimis si acceptat ({} -> {})", before, after);
+}
+
+/// P6-551 (C-203, PLAN-OS 3.6), scenarios `pornire-ssd` (the disk of tools/build.sh: copy A, copy B, the data partition; a
+/// stick next to it) and `pornire-ssd-una` (one partition for the OS and the data, no stick): the OS started from the own
+/// disk finds its version, its update files and its data on the right partition.
+#[cfg(feature = "test-pornire-ssd")]
+fn test_own_boot() {
+    use fs::{FsError, Kind, vfs::same_place};
+    let line = |p: &str| fs::read_all(p).ok().map(|b| alloc::string::String::from_utf8_lossy(&b).trim().into()).unwrap_or(alloc::string::String::new());
+    assert!(fs::started_from_own_disk(), "test: pornirea de pe discul propriu nu e recunoscuta");
+    assert!(fs::own_disk_writable(), "test: /disk nu e scriibil");
+    assert!(fs::kind("/usb/boot/kernel") == Ok(Kind::File), "test: /usb nu e partitia de pornire");
+    assert!(acasa::root().0 == "/usb", "test: acasa: {:?}", acasa::root());
+    revenire::write_file("/usb/proba-551.txt", b"551").expect("test: scriere pe partitia de pornire");
+    if fs::kind("/disk/date-a-si-b.txt").is_ok() {
+        assert!(line("/usb/VERSIUNE") == "os-A" && versiune::running().as_deref() == Some("os-A"), "test: versiunea: {}", line("/usb/VERSIUNE"));
+        assert!(fs::kind("/disk/proba-551.txt") == Err(FsError::NotFound) && !same_place("/usb/x", "/disk/x"), "test: /usb si /disk trebuie sa fie doua partitii");
+        info!("test: pornire ssd: copia A e /usb, partitia de date e /disk (nu copia B)");
+        // The stick next to the disk: read only, its keys hidden from the programs, the NVIDIA folder found there.
+        assert!(fs::kind("/usb2/firmware/nvidia/ga102/gsp") == Ok(Kind::Dir), "test: stick-ul nu e la /usb2");
+        assert!(fs::create("/usb2/x.txt", Kind::File) == Err(FsError::ReadOnly), "test: stick-ul se poate scrie");
+        assert!(proc::rights::is_secret("/usb2/github.token") && proc::rights::is_kernel_only("/usb2/hub/live.cheie"), "test: cheile de pe stick");
+        info!("test: pornire ssd: stick-ul la /usb2, doar citire, cheile lui ascunse");
+    } else {
+        assert!(fs::kind("/usb2").is_err(), "test: /usb2 fara stick");
+        assert!(line("/disk/proba-551.txt") == "551" && same_place("/usb/antrenare/x", "/disk/ANTRENARE/x"), "test: /usb si /disk: o singura partitie");
+        assert!(!same_place("/usb/antrenare", "/disk/antrenare/x") && !same_place("/usb/a", "/disk/b") && !same_place("/usb/a", "/a"), "test: same_place");
+        // A copy "from the stick to the own disk" would have removed its own source.
+        for d in ["/usb/antrenare", "/usb/antrenare/pachet", "/usb/antrenare/date"] {
+            fs::create(d, Kind::Dir).expect("test: dosar");
+        }
+        for f in ["/usb/antrenare/pachet/SHA256SUMS", "/usb/antrenare/date/index.json"] {
+            revenire::write_file(f, b"nu ma sterge").expect("test: fisier");
+        }
+        for rows in [shell::antrenare_copiaza_pachet::command(&[]), shell::antrenare_copiaza_date::command(&[])] {
+            assert!(rows.iter().any(|r| r.contains("REFUZAT") && r.contains("acelasi dosar")), "test: copia pe ea insasi: {:?}", rows);
+        }
+        assert!(line("/usb/antrenare/pachet/SHA256SUMS") == "nu ma sterge" && line("/usb/antrenare/date/index.json") == "nu ma sterge", "test: sursa stearsa");
+        info!("test: pornire ssd: o singura partitie, /usb si /disk sunt acelasi loc; copia pe ea insasi refuzata");
+    }
+    let _ = fs::remove("/usb/proba-551.txt");
+    info!("test: pornire ssd OK");
 }
 
 /// P6-100 (C-148 point 5), scenario `disc-propriu`: an NVMe disk like the workstation's (GPT: EFI FAT32 without
