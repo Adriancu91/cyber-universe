@@ -256,7 +256,6 @@ struct OwnPart {
 
 /// Mounts `p` as the computer's own disk.
 fn mount_data(p: OwnPart, at: &str) -> bool {
-    use vfs::FileSystem as _;
     let own = p.fat.writable();
     if own {
         crate::info!("fs: {}: partitia {} ({}) de pe {} are cyber.rw: discul propriu, scriere permisa", at, p.number, p.at.table, p.name);
@@ -298,7 +297,6 @@ pub fn started_from_own_disk() -> bool {
 /// not (the stick is `/usb`, as before). `sticks`: a stick that carries the same partition identifier (one is a raw copy
 /// of the other, so nobody can tell which one Limine read) keeps `/usb` for the stick.
 pub fn mount_boot(sticks: &[Box<dyn crate::block::BlockDevice>], at: &str) -> bool {
-    use vfs::FileSystem as _;
     let Some(from) = BOOT.lock().take() else { return false };
     if crate::boot::partition().is_some_and(|b| sticks.iter().any(|s| part::find_boot(s.as_ref(), &b).is_some())) {
         crate::warn!("fs: stick-ul si discul propriu au aceeasi partitie de pornire (unul e copia celuilalt): {} ramane stick-ul", at);

@@ -376,5 +376,22 @@ if (( USB )) || [[ ",$EXTRA_FEATURES," == *",test-usb,"* ]]; then
         echo "os-B" > "$BUILD/v.ssd" && MTOOLS_SKIP_CHECK=1 mcopy -o -i "$SSD@@$((260096 * 512))" "$BUILD/v.ssd" ::/VERSIUNE
         echo "date" > "$BUILD/v.ssd" && MTOOLS_SKIP_CHECK=1 mcopy -o -i "$SSD@@$((337920 * 512))" "$BUILD/v.ssd" ::/date-a-si-b.txt
     fi
+    # P6-552 (C-203): the stick that installs itself (with a version, settings and a pretend token) and the workstation's
+    # SATA disk in small: a Microsoft-reserved partition, then the data partition (scenario instaleaza-os).
+    if [[ ",$EXTRA_FEATURES," == *",test-instaleaza,"* ]]; then
+        INST="$BUILD/instaleaza-stick.img"; cp "$USB_IMG" "$INST"
+        echo "os-551 proba" > "$BUILD/v.inst" && MTOOLS_SKIP_CHECK=1 mcopy -o -i "$INST@@1M" "$BUILD/v.inst" ::/VERSIUNE
+        echo "token de proba, nu e adevarat" > "$BUILD/v.inst" && MTOOLS_SKIP_CHECK=1 mcopy -o -i "$INST@@1M" "$BUILD/v.inst" ::/github.token
+        MTOOLS_SKIP_CHECK=1 mmd -i "$INST@@1M" ::/config
+        MTOOLS_SKIP_CHECK=1 mcopy -o -i "$INST@@1M" "$ROOT/tests/disk/layoutboot/config/settings.toml" ::/config/settings.toml
+        DATE="$BUILD/instaleaza-disc.img"
+        rm -f "$DATE" && truncate -s 420M "$DATE"
+        printf 'label: gpt\nstart=2048, size=16M, type=E3C9E316-0B5C-4DB8-817D-F92DF00215AE\nstart=34816, size=400M, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n' \
+            | PATH="$PATH:/usr/sbin:/sbin" sfdisk -q "$DATE"
+        PATH="$PATH:/usr/sbin:/sbin" mkfs.fat -F 32 -s 1 -n CYBERDATE --offset 34816 "$DATE" $((400 * 1024)) >/dev/null 2>&1
+        MTOOLS_SKIP_CHECK=1 mcopy -o -i "$DATE@@17M" "$BUILD/cyber.rw.stick" ::/cyber.rw
+        MTOOLS_SKIP_CHECK=1 mmd -i "$DATE@@17M" ::/antrenare
+        echo "datele lui Kronos" > "$BUILD/v.inst" && MTOOLS_SKIP_CHECK=1 mcopy -o -i "$DATE@@17M" "$BUILD/v.inst" ::/antrenare/date.txt
+    fi
     echo "[build] Gata: build/$(basename "$USB_IMG") (de scris pe stick, vezi docs/USB.md)"
 fi

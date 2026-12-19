@@ -35,6 +35,7 @@ pub mod compara;
 pub mod date_bucati;
 pub mod punct_control;
 pub mod hubcmd;
+pub mod instaleaza;
 pub mod live;
 pub mod panou;
 pub mod arata; // P6-TUF-43: an app started and pictured for the panel
@@ -359,6 +360,7 @@ fn dispatch(line: &str) -> bool {
             }
         }
         // P6-365 (C-184): one new, empty partition of the own disk -> FAT32 + cyber.rw, only with the code shown on screen.
+        "instaleaza-os" => instaleaza::command(args).iter().for_each(|r| out!("{}\n", r)), // P6-552 (C-203)
         "pregateste-disc" => crate::fs::pregatire::command(args).iter().for_each(|r| out!("{}\n", r)),
         "disc" => match args {
             // P6-146 (C-158 point 7): chunked data and safe rewrites on the own disk marked cyber.rw.
@@ -697,6 +699,7 @@ fn help() {
     out!("  hub asculta [--la N]   la fiecare N minute (implicit 2) ia si ruleaza comenzile noi din hub; Esc opreste\n");
     out!("  hub opreste      opreste bucla `hub asculta` pornita la pornire (/usb/hub/asculta)\n");
     out!("  live <minute>    canalul viu (C-159): comenzi semnate din hub, live/<sesiune>/ pe ramura os/live; cere /usb/hub/live.cheie\n");
+    out!("  instaleaza-os [scrie]  pune OS-ul de pe stick pe discul propriu, langa date; scrie doar cu hub/permite-disc (C-203)\n");
     out!("  agent-disc <nr> <semn> pregateste-disc-semnat <sectoare> sata <partitie>  doar semnat de centru + hub/permite-disc (C-188)\n");
     out!("  agent-placa <nr> <semn> test-placa ...  doar agentul de bord: test pe placa semnat de centru (C-166 pasul 6)\n");
     out!("  lucrare <nume>   lucrare lunga din /usb/lucrari/<nume>.txt (ora, rapoarte, oprire, reluare); lucrare stare | opreste <nume>\n");

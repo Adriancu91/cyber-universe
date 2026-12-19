@@ -27,7 +27,12 @@ Reguli:
   actualizarea veche nu putea merge pe workstation (fișiere peste 12 MiB, nucleul fără acces la placă, fără copia de întoarcere): reparate. CI-ul face acum
   manifestul cu ce s-a schimbat și semnează când există cheia. QEMU 5 / 5. **Pe placă așteaptă:** cheia (Adrian), BIOS-ul, lanțul cu două versiuni pe bancul
   laboratorului. Plan: `docs/plans/P6-550.md`.
-- [ ] **C-203 punctul 4** OS-ul instalat pe SSD-ul Kingston + pornirea de pe el (PLAN-OS 3.6), cu ce e în `/usb` (setări, seif, liste) când nu e stick.
+- [x] **P6-551** (C-203 punctul 4, pasul 1; PLAN-OS 3.6) pornit de pe SSD, OS-ul își găsește versiunea, actualizarea, revenirea, setările și listele pe partiția de pe care a
+  pornit; datele rămân la `/disk`; stick-ul, doar citire, la `/usb2`. Revenirea merge și fără loc pentru a treia copie. Unită **P6-TUF-117** (bancul actualizării): trece
+  acum pe stick, SATA și NVMe, și pe partiția de 126 MiB. QEMU 15 / 15. Plan: `docs/plans/P6-551.md`.
+- [x] **P6-552** (C-203 punctul 4, pasul 2) `instaleaza-os scrie`: OS-ul de pe stick pus pe partiția de date a SSD-ului, fără partiții schimbate și fără nimic șters, doar cu
+  `hub/permite-disc`. În QEMU discul instalat pornește singur. **Pe workstation așteaptă:** proba (centrul), cheile pe disc sau doar pe stick (Adrian), BIOS-ul. Plan: `docs/plans/P6-552.md`.
+- [ ] **C-203 punctul 4, pasul 3** copiile A și B: când versiunea de pe disc nu pornește deloc (nucleu stricat), pornește singură cealaltă.
 - [ ] **Paznicul și examenele lungi din listă** — așteaptă Adrian (nota centrului 16 dec 02:55: deocamdată nu se schimbă). În listă, paznicul pe nucleu armat de un
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:

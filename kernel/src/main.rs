@@ -596,6 +596,8 @@ fn run_tests() -> ! {
     info!("{}", pornire::status("/usb")); // P6-102: the stick's limine.conf, as built, has both entries
     #[cfg(feature = "test-pornire-ssd")]
     test_own_boot();
+    #[cfg(feature = "test-instaleaza")]
+    shell::instaleaza::self_test();
     #[cfg(any(feature = "test-disk", feature = "test-ahci", feature = "test-nvme"))]
     test_disk_files("/disk");
     #[cfg(feature = "test-usbdisk")]

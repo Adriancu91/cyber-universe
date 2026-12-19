@@ -59,6 +59,8 @@ test-nvme = ["qemu-test"]
 test-usb = ["qemu-test"]
 # P6-551 (C-203, PLAN-OS 3.6): the OS started from the computer's own disk (with test-usb, which makes the disk image).
 test-pornire-ssd = ["qemu-test"]
+# P6-552: the OS on the stick puts itself on the own disk (with test-usb).
+test-instaleaza = ["qemu-test"]
 # P3-07: the test disk is attached as a USB stick and must be readable at /usb.
 test-usbdisk = ["qemu-test"]
 # P3-08: ARP request through the network card, answer from QEMU's virtual gateway.
