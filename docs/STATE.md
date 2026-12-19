@@ -5,17 +5,17 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-19 04:35 RO** — sesiune programată, fără Adrian. C-203 punctul 4, pasul 3. **P6-553** (`719f66ff` [candidat]): pe discul propriu primul program e al nostru (`pornitor/`);
-  versiunea nouă are o încercare, apoi pornește singură cea din `boot/vechi/`; repornire singură după 2 minute când Limine se oprește cu o eroare; actualizarea tăiată se întoarce
-  (marcajul `se-pune`). Unită **P6-TUF-118**. QEMU 6 / 6, bancul `--kingston` pe SATA și NVMe, bancul pe USB. Nimic nou pentru placă.
+- **2026-12-19 06:35 RO** — sesiune programată, fără Adrian. C-203 punctul 5, partea OS. **P6-554** (`87ee8326` [candidat]): modelul unei rulări din pachetul Kronos primește cheile
+  `kronos.*` ale startului; punctul de control ține SHA-256 al startului (`start` în antet; semnătura neschimbată); `antrenare copiaza-pachet <nume>` din `/usb/antrenare/pachete/`,
+  iar un pachet refuzat scoate `SHA256SUMS` al celui vechi; `NOTE KRONOS` în starea cozii. QEMU 7 / 7. Nimic nou pentru placă. **CI 777 (`719f66ff`) VERDE.**
+- 2026-12-19 04:35 RO — C-203 punctul 4, pasul 3: **P6-553** (`719f66ff` [candidat], pornitorul propriu și cele două versiuni de pe disc); unită **P6-TUF-118**. Detalii: jurnal.
 - 2026-12-19 02:35 RO — C-203 punctul 4, pașii 1 și 2: **P6-551** (`4e4f07b1`, pornit de pe SSD), **P6-552** (`37cf897c`, `instaleaza-os [scrie]`); unită **P6-TUF-117**. Detalii: jurnal.
 - 2026-12-19 00:35 RO — **P6-550** (`e5cf37ac`, actualizarea semnată ca rând al cozii). Așteaptă cheia lui Adrian și BIOS-ul. **Nu împinge `.github/workflows` cât ține rularea de noapte.**
 - **2026-12-18 22:35 RO** — sesiune programată, fără Adrian. Comandă nouă: **C-203, „grăbim mutarea în OS”** (ordinea e sus în Coadă; e-mailul și Navigatorul după mutare).
   **P6-549** (`cc2afbfd` [candidat]): coada din hub primește o listă întreagă ca un singur rând, deci nopțile pot merge fără stick schimbat de centru. QEMU 11 / 11. Proba scurtă:
   cele două liste din starea din hub, cu rândul `test-placa --baza --lot-513 6 --pasi-513 400`. Unită **P6-TUF-116** (bancul pornirii de pe SSD), rulat și aici.
   Lista combinată a centrului (nota rulării dinainte, apoi antrenarea) citită în cod: bună, cu `ceas 90`. **Noaptea 2 din 7 TRECE** (română 1,2678); noaptea 3 pornită la 22:45.
-- 2026-12-18 20:35 RO — unită **P6-TUF-115** + **P6-547** (agrafa în lista de e-mail), **P6-548** (a douăzeci și patra predare Navigator); CI 771 verde. Detalii: jurnal.
-- 2026-12-18 18:35 RO — **P6-546** (`fb2ca8f6`): `test_elf` așteaptă închiderea programelor oprite (doar probe); roșul bancului TUF pe `53d833b` e chiar acesta, dinaintea reparației.
+- 2026-12-18 18:35 și 20:35 RO — **P6-546**, **P6-TUF-115** + **P6-547**, **P6-548**. Detalii: jurnal.
 - 2026-12-18 14:35 și 16:35 RO — **P6-541 … P6-545** (atașamentele e-mailului, partea `stick` din CI, limita lui `kronos-gpu-mm-tc-f16-dxdw`). Detalii: jurnal.
 - 2026-12-18 12:35 RO — unită **P6-TUF-112** + **P6-540** (`491f120c`: atașamentul ales dintr-o listă, cu șapte reparații), QEMU 19 / 19. Detalii: jurnal.
 - 2026-12-18 10:35 RO — unite **P6-TUF-110 + P6-TUF-111** + **P6-538** (`3a8bcae5`: filtrul listei și mai multe scrisori deodată în e-mail),
@@ -64,10 +64,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI 777 (`719f66ff`: P6-551 + P6-552 + P6-553; a înlocuit CI 776, care avea 24 de părți verzi și niciuna roșie) și rularea de noapte, care la 05:10 RO
-  nu pornise (GitHub întârzie): `ACTUALIZARE.toml` trebuie să fie în fișierele Release-ului; (2) răspunsul probei cozii (P6-549); (3) **C-203 punctul 5 (3.7, Kronos pornit din OS)**:
-  de citit întâi ce acoperă deja rândul `lista` al cozii (P6-549) și de scris planul. C-203 punctul 4 e gata în cod; pe workstation așteaptă proba centrului (pe candidatul lui
-  `719f66ff`, nu pe cel vechi: discul instalat cu `37cf897c` n-are pornitorul), răspunsul lui Adrian (cheile pe disc?) și BIOS-ul.
+  **Sesiunea următoare:** (1) CI 779 (P6-554) și rularea de noapte 778 (`bb32c483`, codul `719f66ff`; pornită târziu, la 07:50 RO): verde = `GATA DE TEST: os-778`, iar `ACTUALIZARE.toml`
+  trebuie să fie în fișierele Release-ului; (2) răspunsul probei cozii (P6-549); (3) C-203 p. 1–5 sunt gata în cod; urmează **p. 6 (C-202, puntea Claude ↔ OS)**, care așteaptă
+  răspunsurile din §7 al planului, și **p. 7 (2.6 / 2.8, pagina de telefon)**, la laborator și la centru. Pe workstation așteaptă: discul Kingston (P6-553, candidatul lui `719f66ff`),
+  răspunsul lui Adrian (cheile pe disc?), BIOS-ul, cheia de semnare. Cererea Kronos: `integrare/cyber-universe/C-203_5_kronos_din_os.md` din hub.
   Bancuri: `tools/banc-actualizare.sh [--kingston]`, `tools/banc-ssd.sh`, `tools/pornitor.sh --test`.
   **P6-519 (1.9) gata în cod**; pe placă: „da”-ul lui Adrian (4 programe noi, `PATCH_PHASE_ON_BOARD`) și pachetul S174 pe disc. `…-trecere` ține 72 de minute în CI: nu o rula local.
   Scenariile ei: `kronos-gpu-antrenare-513-bucati`, `-bucati-fereastra`, `-bucati-capat`, `-trecere` (30–70 min fiecare).
