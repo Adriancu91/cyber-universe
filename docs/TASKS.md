@@ -22,7 +22,7 @@ Reguli:
 
 - [x] **P6-549** (C-203 punctul 2, PLAN-OS 3.1) coada din hub: o noapte întreagă (lista ei cu `ore-max`, `reia`, antrenarea, nota română) ca un singur rând, deci fără
   stick schimbat de centru. `ultimul-513` = modelul ultimei antrenări terminate. Raportul și oprirea paznicului la capătul oricărui rând; `ASTEAPTA` când placa nu mai
-  are locuri; oprirea de urgență oprește și coada. Proba pe placă: `CERERE DE PROBĂ` în hub. Plan: `docs/plans/P6-549.md`.
+  are locuri; oprirea de urgență oprește și coada. **Pe placă: TRECE** (19 dec 11:45, `cand-766a`, Q-1 și Q-2 GATA). Plan: `docs/plans/P6-549.md`.
 - [x] **P6-550** (C-203 punctul 3, PLAN-OS 3.5) actualizarea din OS, semnată, singură între rulări: rândul `actualizare` în coada din hub, partea OS. La citire,
   actualizarea veche nu putea merge pe workstation (fișiere peste 12 MiB, nucleul fără acces la placă, fără copia de întoarcere): reparate. CI-ul face acum
   manifestul cu ce s-a schimbat și semnează când există cheia. QEMU 5 / 5. **Pe placă așteaptă:** cheia (Adrian), BIOS-ul, lanțul cu două versiuni pe bancul
@@ -38,7 +38,10 @@ Reguli:
   cere o apăsare pe buton. Plan: `docs/plans/P6-553.md`.
 - [x] **P6-554** (C-203 punctul 5; PLAN-OS 3.7, partea OS) Kronos pornit din OS: modelul scris de OS are cheile `kronos.*` ale startului (se notează în Windows fără
   completare); mai multe pachete pe stick, alese după nume (`antrenare copiaza-pachet <nume>`); pachetul cerut lipsă sau punctul altei semințe = refuz, nu altă
-  antrenare; cele cinci note în starea cozii. QEMU 7 / 7, nimic nou pentru placă. **Așteaptă:** proba cozii (`cand-766a`), apoi o cerere scrisă de Kronos. Plan: `docs/plans/P6-554.md`.
+  antrenare; cele cinci note în starea cozii. QEMU 7 / 7, nimic nou pentru placă. Proba cozii a trecut (19 dec, `cand-766a`). **Așteaptă:** o cerere scrisă de Kronos. Plan: `docs/plans/P6-554.md`.
+- [x] **P6-555** (C-203 punctul 4, pasul 4; „da” Adrian 19 dec 11:07) cheile și pe SSD: `instaleaza-os scrie` duce pe disc `github.token` și, din `hub/`, permisiunile, cheile,
+  comutatoarele și jurnalele de numere (unite). `permite-disc`, seiful și celelalte parole rămân pe stick. În QEMU discul pornește singur, cu ele. **Așteaptă:** proba cu Adrian de
+  față; firmware-ul plăcii pe disc sau nu (Adrian). Plan: `docs/plans/P6-555.md`.
 - [ ] **Paznicul și examenele lungi din listă** — așteaptă Adrian (nota centrului 16 dec 02:55: deocamdată nu se schimbă). În listă, paznicul pe nucleu armat de un
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
