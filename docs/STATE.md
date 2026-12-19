@@ -16,8 +16,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   Lista combinată a centrului (nota rulării dinainte, apoi antrenarea) citită în cod: bună, cu `ceas 90`. **Noaptea 2 din 7 TRECE** (română 1,2678); noaptea 3 pornită la 22:45.
 - 2026-12-18 20:35 RO — unită **P6-TUF-115** + **P6-547** (agrafa în lista de e-mail), **P6-548** (a douăzeci și patra predare Navigator); CI 771 verde. Detalii: jurnal.
 - 2026-12-18 18:35 RO — **P6-546** (`fb2ca8f6`): `test_elf` așteaptă închiderea programelor oprite (doar probe); roșul bancului TUF pe `53d833b` e chiar acesta, dinaintea reparației.
-- 2026-12-18 16:35 RO — unită **P6-TUF-114** + **P6-544** (`4a802cdc`, clic pe atașament), **P6-545** (`d568e8ab`, limita lui `kronos-gpu-mm-tc-f16-dxdw`: 4 800 s). Detalii: jurnal.
-- 2026-12-18 14:35 RO — unită **P6-TUF-113** + **P6-541** (atașamentul deschis cu 1–9), **P6-542** (`cdbc4cf3`, partea `stick` din CI; verificarea = **CI 771**), **P6-543**. Detalii: jurnal.
+- 2026-12-18 14:35 și 16:35 RO — **P6-541 … P6-545** (atașamentele e-mailului, partea `stick` din CI, limita lui `kronos-gpu-mm-tc-f16-dxdw`). Detalii: jurnal.
 - 2026-12-18 12:35 RO — unită **P6-TUF-112** + **P6-540** (`491f120c`: atașamentul ales dintr-o listă, cu șapte reparații), QEMU 19 / 19. Detalii: jurnal.
 - 2026-12-18 10:35 RO — unite **P6-TUF-110 + P6-TUF-111** + **P6-538** (`3a8bcae5`: filtrul listei și mai multe scrisori deodată în e-mail),
   QEMU 17 / 17; **P6-539** (`0632fce5`, a douăzeci și doua predare Navigator). **`os-766`** (`72e2c8d8`) = Release oficial, GATA DE TEST. Pe placă: **P6-537 TRECE** (`cand-752b`).
