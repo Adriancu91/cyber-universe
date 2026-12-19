@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# P6-TUF-117 (C-203, 3.4 "the OS updates itself and goes back if the new version fails"): the update chain over REAL
+# boots of the normal build, one boot after another on the same disk image (written, not a snapshot), the way the
+# workstation will live through an update. What `actualizeaza` leaves on the disk after a download is put there from
+# outside (mtools), so the bench tests what happens at boot, on the medium the OS boots from:
+#   1. version A boots normally (no marker);
+#   2. "version B" is put in place the way `actualizeaza` does it: A kept in boot/vechi/, VERSIUNE = B,
+#      boot/incercare.txt = "de-incercat B" -> B's first boot is a trial, confirmed after 60 s; the marker is gone;
+#   3. "version C" that never confirmed (marker "in-incercare C", as after a hang or a power cut in its first boot)
+#      -> at boot the old files come back from boot/vechi/, boot/revenit.txt and boot/picata.txt are written, restart;
+#   4. the next boot is the old version again, normal, with the desktop.
+# The image is booted as the only disk: on USB (the stick, as today) and on SATA (the Kingston SSD of the workstation).
+#
+#   tools/banc-actualizare.sh                 build (tools/build.sh --usb) + the chain on usb and sata
+#   tools/banc-actualizare.sh --fara-build    the image already in build/ (cyber-universe-usb.img)
+#   tools/banc-actualizare.sh ... --doar usb  only one medium (usb | sata | nvme)
+#   tools/banc-actualizare.sh ... --marime MiB    the boot partition's size (default 512; 0 = the 128 MiB image as built,
+#                                                 too small for a return: it needs a third copy of kernel + initrd)
+#   tools/banc-actualizare.sh ... --jurnale DIR   keep every boot's serial log (and the disk images) in DIR
+#
+# Exit code 0 = the chain passes on every medium asked. The result of each medium is printed on its own line.
+set -uo pipefail
+export MTOOLS_SKIP_CHECK=1
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+IMG="$ROOT/build/cyber-universe-usb.img"
+BUILD=1 BUSES=(usb sata) KEEP="" SIZE=512
+while (( $# )); do
+    case "$1" in
+        --fara-build) BUILD=0 ;;
+        --doar) BUSES=("$2"); shift ;;
+        --jurnale) KEEP="$2"; shift ;;
+        --marime) SIZE="$2"; shift ;;
+        *) echo "[banc-actualizare] opțiune necunoscută: $1"; exit 2 ;;
+    esac
+    shift
+done
+if (( BUILD )); then
+    "$ROOT/tools/build.sh" --usb > "$ROOT/build/banc-actualizare-build.log" 2>&1 \
+        || { tail -20 "$ROOT/build/banc-actualizare-build.log"; echo "[banc-actualizare] EȘUAT: build"; exit 1; }
+fi
+[[ -f "$IMG" ]] || { echo "[banc-actualizare] EȘUAT: lipsește $IMG"; exit 1; }
+for t in mcopy mtype mdir mmd; do command -v "$t" > /dev/null || { echo "[banc-actualizare] EȘUAT: lipsește $t (mtools)"; exit 1; }; done
+if [[ -n "$KEEP" ]]; then mkdir -p "$KEEP" && W="$(cd "$KEEP" && pwd)"; else W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT; fi
+
+# The disk image's ESP (the first partition, at 1 MiB, as tools/build.sh --usb makes it).
+put() { printf '%s' "$2" > "$W/put"; mcopy -o -i "$D@@1M" "$W/put" "::/$1"; }
+get() { mtype -i "$D@@1M" "::/$1" 2> /dev/null; }
+has() { mdir -b -i "$D@@1M" "::/$1" > /dev/null 2>&1; }
+boot() { # boot <step> <seconds> --astept ... : one real boot of $D on $BUS, written
+    local step="$1" secs="$2"; shift 2
+    "$ROOT/tools/porneste-de-pe-disc.sh" "$D" --"$BUS" --scrie --secunde "$secs" --jurnal "$W/$BUS-$step.log" --nu "PANIC" "$@" \
+        > "$W/$BUS-$step.out" 2>&1 || { sed 's/^/    /' "$W/$BUS-$step.out" | tail -15; return 1; }
+}
+
+# The image with a boot partition of $SIZE MiB: the same files, the same label (as tools/build.sh --usb, bigger).
+fresh() {
+    if (( SIZE == 0 )); then cp "$IMG" "$D"; return; fi
+    rm -rf "$W/esp" && mkdir -p "$W/esp" && mcopy -s -i "$IMG@@1M" ::/EFI ::/boot ::/cyber.rw "$W/esp/" || return 1
+    rm -f "$D" && truncate -s $(( SIZE + 2 ))M "$D"
+    printf 'label: gpt\nstart=2048, size=%sM, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="CYBER UNIVERSE"\n' "$SIZE" \
+        | PATH="$PATH:/usr/sbin:/sbin" sfdisk -q "$D" || return 1
+    PATH="$PATH:/usr/sbin:/sbin" mkfs.fat -F 32 -s 1 -n CYBERUNIV --offset 2048 "$D" $(( SIZE * 1024 )) > /dev/null 2>&1 || return 1
+    mcopy -s -i "$D@@1M" "$W/esp/EFI" "$W/esp/boot" "$W/esp/cyber.rw" ::/
+}
+
+chain() {
+    D="$W/disc-$BUS.img"
+    fresh || { echo "imaginea de $SIZE MiB nu s-a putut face"; return 1; }
+    put VERSIUNE $'os-A\n' || return 1
+    # 1. version A, a normal boot
+    boot 1-A 120 --astept "versiune: pornit cu os-A" --astept "desktop: pornit" || {
+        if grep -aq "desktop: pornit" "$W/$BUS-1-A.log" && grep -aq "stick-ul nu e montat (/usb)" "$W/$BUS-1-A.log"; then
+            echo "pasul 1: A pornește până la desktop, dar fără stick OS-ul nu-și citește versiunea: VERSIUNE și boot/incercare.txt le caută doar pe /usb, deci pe $BUS nu e nici actualizare, nici revenire"
+        else echo "pasul 1: versiunea A nu pornește"; fi
+        return 1; }
+    # 2. B put in place as `actualizeaza` does: A kept, B on trial
+    mmd -D s -i "$D@@1M" ::/boot/vechi 2> /dev/null
+    mcopy -o -i "$D@@1M" "::/boot/kernel" "$W/k" && mcopy -o -i "$D@@1M" "$W/k" ::/boot/vechi/kernel || return 1
+    mcopy -o -i "$D@@1M" "::/boot/initrd.tar" "$W/i" && mcopy -o -i "$D@@1M" "$W/i" ::/boot/vechi/initrd.tar || return 1
+    put boot/vechi/VERSIUNE $'os-A\n' && put VERSIUNE $'os-B\n' && put boot/incercare.txt $'de-incercat\nos-B\n' || return 1
+    boot 2-B 180 --astept "versiune: pornit cu os-B" --astept "actualizare: prima pornire a versiunii os-B" \
+        --astept "actualizare: versiunea os-B confirmata" \
+        || { echo "pasul 2: versiunea B nu e luată ca încercare sau nu se confirmă (marcajul: $(get boot/incercare.txt | head -1))"; return 1; }
+    has boot/incercare.txt && { echo "pasul 2: marcajul a rămas după confirmare"; return 1; }
+    # 3. C never confirmed (a hang / a power cut in its first boot): back to the old files
+    put boot/vechi/VERSIUNE $'os-B\n' && put VERSIUNE $'os-C\n' && put boot/incercare.txt $'in-incercare\nos-C\n' || return 1
+    boot 3-C 120 --astept "actualizare: versiunea os-C nu s-a confirmat; am pus la loc versiunea veche" \
+        || { echo "pasul 3: revenirea nu a pornit $(grep -aom1 'revenirea la versiunea veche a esuat: .*' "$W/$BUS-3-C.log")"; return 1; }
+    [[ "$(get VERSIUNE | head -1)" == os-B ]] || { echo "pasul 3: VERSIUNE e '$(get VERSIUNE | head -1)', nu os-B"; return 1; }
+    [[ "$(get boot/picata.txt | head -1)" == os-C ]] || { echo "pasul 3: boot/picata.txt nu spune os-C"; return 1; }
+    get boot/revenit.txt | grep -q "os-C nu a ajuns la confirmare" || { echo "pasul 3: lipsește boot/revenit.txt"; return 1; }
+    has boot/incercare.txt && { echo "pasul 3: marcajul a rămas după revenire"; return 1; }
+    cmp -s "$W/k" <(mtype -i "$D@@1M" ::/boot/kernel) || { echo "pasul 3: boot/kernel nu e cel vechi"; return 1; }
+    # 4. the old version again, a normal boot
+    boot 4-B 120 --astept "versiune: pornit cu os-B" --astept "desktop: pornit" || { echo "pasul 4: versiunea veche nu mai pornește"; return 1; }
+    grep -aq "actualizare:" "$W/$BUS-4-B.log" && { echo "pasul 4: s-a mai atins actualizarea: $(grep -a 'actualizare:' "$W/$BUS-4-B.log" | head -1)"; return 1; }
+    echo "ok"
+}
+
+rc=0
+for BUS in "${BUSES[@]}"; do
+    t0=$(date +%s)
+    out="$(chain)"; r=$?
+    if (( r == 0 )); then
+        echo "[banc-actualizare] $BUS: TRECE (4 porniri: A, încercarea B confirmată, C neconfirmată -> înapoi la B, B; $(( $(date +%s) - t0 )) s)"
+    else
+        echo "[banc-actualizare] $BUS: PICĂ — ${out##*$'\n'}"
+        printf '%s\n' "$out" | tail -4 | head -3 | sed 's/^ */    /'
+        rc=1
+    fi
+done
+exit $rc
