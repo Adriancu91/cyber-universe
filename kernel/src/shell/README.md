@@ -96,7 +96,8 @@
   pornire care găsește lista tăiată, dacă rândul tăiat e o antrenare #513 cu puncte (`--pasi-513 N … --punct-513 M`) și
   punctul de pe discul propriu e neterminat, lista continuă de la acel rând, în același raport (`== RELUARE k din N`);
   altfel INTRERUPT, ca înainte. `ramai` = după listă OS-ul rămâne pornit, fără repornire. `antrenare roteste
-  [--pastreaza K]` = modelele vechi `model_513_pas_<N>.kgr` de lângă punct (rămân cele mai noi K); șterge doar cu cheia
+  [--pastreaza K]` = modelele vechi `model_513_pas_<N>.kgr` de lângă punct (rămân cele mai noi K după pas și, mereu, modelul
+  ultimei rulări terminate, P6-556); șterge doar cu cheia
   lui Adrian `hub/permite-rotire`, altfel doar arată. Depinde de `auto.rs`, `punct_control.rs` (antetul punctului).
   Test: `auto` (verificările fără disc), `auto-reluare` (pana simulată), `auto-ramai` (rămâne pornit + rotirea cu cheia).
   Idee: reluarea joburilor din cozile de calcul de la ultimul punct; codul nostru.
@@ -156,7 +157,8 @@
   (`/usb/kronos`, apoi `/disk/kronos`). Examenul pe procesor: `run kronos --model <fișier> --examen <text>` (nucleul e
   fără registre vectoriale, deci calculul stă în program). `--referinta` (doar modele mici): KREF din oracolul F32 al
   Cyber-GPU, pentru `run kronos --verifica`. Depinde de `gpu-compute` (`kgr1`, `train`) și `punct_control`. Testat în
-  scenariul `antrenare-model-513`. La o rulare din pachetul Kronos modelul primește toate cheile lui `start_f32.kgr`
+  scenariul `antrenare-model-513`. Același rând rulat din nou și oprit la același pas cu alte greutăți scrie
+  `model_513_pas_<N>-2.kgr`, nu peste primul (P6-556). La o rulare din pachetul Kronos modelul primește toate cheile lui `start_f32.kgr`
   (`kronos.*`, P6-554), iar `antrenare copiaza-pachet <nume>` alege pachetul din `/usb/antrenare/pachete/` (scenariile
   `kronos-gpu-antrenare-513-start`, `antrenare-copiaza-pachet`).
 - **Oprirea de urgență prin hub (P6-463, C-200):** `urgenta.rs` — un fir al nucleului, pornit la fiecare pornire (înaintea

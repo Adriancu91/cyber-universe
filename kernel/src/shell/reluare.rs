@@ -192,6 +192,12 @@ pub fn to_delete(names: &[String], keep: usize) -> Vec<String> {
     out.into_iter().map(|(_, n)| n).collect()
 }
 
+/// P6-556: `gone` without the files of the last finished run's model (`last` = its path).
+fn spared(gone: Vec<String>, last: Option<&str>) -> Vec<String> {
+    let step = last.and_then(|p| model_step(p.rsplit('/').next().unwrap_or(p)));
+    gone.into_iter().filter(|n| step.is_none() || model_step(n) != step).collect()
+}
+
 /// `antrenare roteste [--pastreaza K]`.
 pub fn roteste(args: &[&str]) -> Vec<String> {
     let keep = match args {
@@ -208,7 +214,9 @@ pub fn roteste(args: &[&str]) -> Vec<String> {
         Err(e) => return alloc::vec![format!("{}: {}: {} (nimic de rotit)", P, dir, e.message())],
     };
     let models = names.iter().filter(|n| model_step(n).is_some()).count();
-    let gone = to_delete(&names, keep);
+    // P6-556: "newest" is by step, and a 2-hour run stops at half the steps of a night: the last run's model always stays.
+    let last = super::antrenare_model513::last_model().ok();
+    let gone = spared(to_delete(&names, keep), last.as_deref());
     let bytes: u64 = gone.iter().map(|n| fs::size(&format!("{}/{}", dir, n)).unwrap_or(0)).sum();
     let mut rows = alloc::vec![format!(
         "{}: {}: {} fisiere de model, raman cele mai noi {} pasi; de sters: {} ({} MiB)",
@@ -317,6 +325,8 @@ pub fn self_test() {
     assert_eq!(to_delete(&names, 2), alloc::vec![String::from("model_513_pas_100.kgr"), String::from("model_513_pas_200.kgr")], "rotire: 2 raman");
     assert_eq!(to_delete(&names, 3), alloc::vec![String::from("model_513_pas_100.kgr")], "rotire: 3 raman");
     assert!(to_delete(&names, 10).is_empty(), "rotire: nimic de sters");
+    assert_eq!(spared(to_delete(&names, 2), Some("/disk/x/model_513_pas_100.kgr")), alloc::vec![String::from("model_513_pas_200.kgr")], "rotire: modelul ultimei rulari ramane");
+    assert_eq!(spared(to_delete(&names, 2), None).len(), 2, "rotire: fara ultima rulare");
     assert_eq!(to_delete(&names, 1).len(), 4, "rotire: .ref merge cu pasul lui");
     crate::info!("test: reluarea dupa pana (P6-459): randul taiat, decizia, limita, rotirea modelelor OK");
 }

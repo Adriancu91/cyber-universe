@@ -21,8 +21,10 @@
 //!
 //! Reads only the checkpoint and the start of one `.kgr` (its keys). Writes only `<dir>/model_513_pas_<N>.kgr` (and
 //! `.ref`) next to the checkpoint, through `<name>.part` renamed at the end (a cut leaves no half model under the real
-//! name); an older file of the same name — this command's own output for the same step — is replaced. Nothing else
-//! is deleted or changed. Nothing is sent to the board.
+//! name); an older file of the same name is replaced only when it holds the same weights (the same checkpoint written
+//! again). P6-556: the same row run twice may stop at the same step with other weights; the second model then goes to
+//! `model_513_pas_<N>-2.kgr`, and that one is "the model of the last run". Nothing else is deleted or changed. Nothing
+//! is sent to the board.
 
 use super::antrenare_mini::{StartKeys, PACHET_513_DIR};
 use super::punct_control as pc;
@@ -409,19 +411,49 @@ fn is_model_of(path: &str, sursa: &str) -> bool {
     keys_of(path).is_ok_and(|keys| keys.iter().any(|(k, v)| k == "sursa" && *v == OwnedValue::Text(String::from(sursa))))
 }
 
+/// The file of the `k`-th model of the step `done` (k from 1): `model_513_pas_<done>.kgr`, then `-2`, `-3`, ...
+fn model_name(done: usize, k: usize) -> String {
+    if k == 1 { format!("model_513_pas_{}.kgr", done) } else { format!("model_513_pas_{}-{}.kgr", done, k) }
+}
+
 /// P6-471 (C-201 p.1 a): the model file in `dir` already written from the checkpoint of `sig` after `done` steps
-/// (`model_513_pas_<done>.kgr` or one of its `-<k>` siblings, whose `sursa` key is that checkpoint's), if any.
+/// (`model_513_pas_<done>.kgr` or one of its `-<k>` siblings, whose `sursa` key is that checkpoint's), if any. P6-556:
+/// the newest one (the largest k): the same row run twice writes the same `sursa` when both runs stop at the same step.
 pub fn exported_model(dir: &str, done: usize, sig: &str, start: Option<&str>) -> Option<String> {
-    let sursa = model_sursa(done, sig, start);
-    let base = format!("model_513_pas_{}", done);
-    let mut names: Vec<String> = fs::list(dir)
-        .ok()?
-        .into_iter()
-        .filter(|(n, k)| *k == Kind::File && n.ends_with(".kgr") && (n.as_str() == format!("{}.kgr", base) || n.starts_with(&format!("{}-", base))))
-        .map(|(n, _)| n)
-        .collect();
-    names.sort();
-    names.into_iter().map(|n| format!("{}/{}", dir, n)).find(|p| is_model_of(p, &sursa))
+    newest_of(dir, done, &model_sursa(done, sig, start))
+}
+
+fn newest_of(dir: &str, done: usize, sursa: &str) -> Option<String> {
+    (1..MODELS_MAX).rev().map(|k| format!("{}/{}", dir, model_name(done, k))).find(|p| fs::size(p).is_ok() && is_model_of(p, sursa))
+}
+
+/// P6-556: whether the last bytes of the model at `path` are the weights `w` (a KGR1 F32 file ends with them), so the keys
+/// in front may differ.
+fn same_weights(path: &str, specs: &[train::TensorSpec], w: &[f32]) -> Result<bool, String> {
+    let bad = |e: fs::FsError| format!("{}: {}", path, e.message());
+    let Some(mut at) = fs::size(path).map_err(bad)?.checked_sub(kgr1::data_bytes(specs)) else { return Ok(false) };
+    let mut o = 0usize;
+    let mut buf = vec![0u8; BLOCK];
+    for s in specs {
+        let n = s.elements();
+        for want in kgr1::tensor_bytes(&w[o..o + n]).chunks(BLOCK) {
+            let mut have = 0usize;
+            while have < want.len() {
+                let got = fs::read(path, at, &mut buf[have..want.len()]).map_err(bad)?;
+                if got == 0 {
+                    return Ok(false);
+                }
+                have += got;
+                at += got as u64;
+            }
+            if &buf[..want.len()] != want {
+                return Ok(false);
+            }
+            let _ = crate::shell::auto::push_safety_clock(120_000);
+        }
+        o += n;
+    }
+    Ok(true)
 }
 
 /// P6-549: the model written from the last #513 checkpoint on the own disk, when that run is over: found by the
@@ -441,17 +473,26 @@ pub fn last_model() -> Result<String, String> {
         .ok_or_else(|| format!("langa {} nu e modelul pasului {} (`antrenare model-513` il scrie)", CKPT_513_PATH, done))
 }
 
-/// P6-471 (C-201 p.1): where the model of `sursa` after `done` steps goes: `model_513_pas_<done>.kgr` when free or
-/// already this checkpoint's model; else (another run's model of the same step) `model_513_pas_<done>-<k>.kgr`, the
-/// first free or own one — another run's model is never written over.
-fn model_path(dir: &str, done: usize, sursa: &str) -> Result<String, String> {
-    for k in 1..100usize {
-        let p = if k == 1 { format!("{}/model_513_pas_{}.kgr", dir, done) } else { format!("{}/model_513_pas_{}-{}.kgr", dir, done, k) };
-        if fs::size(&p).is_err() || is_model_of(&p, sursa) {
+/// One more than the most models of one step.
+const MODELS_MAX: usize = 100;
+
+/// P6-471 (C-201 p.1): where the model of `sursa` after `done` steps goes: `model_513_pas_<done>.kgr` when no model of
+/// that step is there, else the first free `model_513_pas_<done>-<k>.kgr` — another run's model is never written over.
+/// P6-556: the newest model of the same `sursa` is replaced only when it has these very weights (the same checkpoint
+/// written again, perhaps with other keys); the same row run a second time to the same step gets its own file.
+fn model_path(dir: &str, done: usize, sursa: &str, specs: &[train::TensorSpec], w: &[f32]) -> Result<String, String> {
+    if let Some(p) = newest_of(dir, done, sursa) {
+        // A model that cannot be read back is left alone: the new one gets a name of its own.
+        if same_weights(&p, specs, w).unwrap_or(false) {
             return Ok(p);
         }
     }
-    Err(format!("{}: 99 de modele ale altor rulari cu pasul {}; nu scriu peste niciunul", dir, done))
+    // After the last one taken, not in a gap: the largest k stays the newest.
+    let last = (1..MODELS_MAX).rev().find(|k| fs::size(&format!("{}/{}", dir, model_name(done, *k))).is_ok()).unwrap_or(0);
+    if last + 1 < MODELS_MAX {
+        return Ok(format!("{}/{}", dir, model_name(done, last + 1)));
+    }
+    Err(format!("{}: {} de modele cu pasul {}; nu scriu peste niciunul", dir, MODELS_MAX - 1, done))
 }
 
 /// P6-471 (C-201 p.1 c): the KGR1 F32 model of the weights `w` of the run `sig` after `done` steps, in `dir` (the
@@ -476,7 +517,7 @@ fn write_model_with(p: &str, dir: &str, done: usize, sig: &str, start_sha: Optio
     let specs = a.tensors();
     let n_params: usize = specs.iter().map(|s| s.elements()).sum();
     let sursa = model_sursa(done, sig, start_sha);
-    let out = model_path(dir, done, &sursa)?;
+    let out = model_path(dir, done, &sursa, &specs, w)?;
     // P6-554: a start whose keys cannot be carried never costs the model: it is written with the plain keys, and said.
     let carried = match start.map(|s| carried_keys(s, a, &sursa, tok)) {
         Some(Ok(k)) => Some(k),
@@ -641,8 +682,33 @@ pub fn self_test() -> bool {
     let _ = fs::remove(&format!("{}/start_f32.kgr", dir));
     let _ = fs::remove(dir);
     let named = model_sursa(4, "s", None) == "antrenat in OS: #513 pe placa, 4 pasi (s); P6-432" && model_sursa(4, "s", Some(&sha)) != model_sursa(4, "s", Some(&"0".repeat(64)));
+    // P6-556: the same row twice to the same step: two files, the second is the last run's; written again = the same file.
+    let dir = "/tmp/model-proba";
+    let mut rows = Vec::new();
+    let w1: Vec<f32> = params.iter().flatten().copied().collect();
+    let mut w2 = w1.clone();
+    if let Some(x) = w2.last_mut() {
+        *x += 1.0;
+    }
+    let mut put = |w: &[f32], sig: &str| write_model_with("proba", dir, 4, sig, None, None, &a, w, "tok", &mut rows);
+    let file = |k: usize| format!("{}/{}", dir, model_name(4, k));
+    let twice = fs::create_dirs(dir).is_ok()
+        && put(&w1, sig) == Ok(file(1))
+        && put(&w1, sig) == Ok(file(1))
+        && exported_model(dir, 4, sig, None) == Some(file(1))
+        && put(&w2, sig) == Ok(file(2))
+        && put(&w2, sig) == Ok(file(2))
+        && exported_model(dir, 4, sig, None) == Some(file(2))
+        && put(&w1, "alt rand") == Ok(file(3))
+        && exported_model(dir, 4, sig, None) == Some(file(2))
+        && same_weights(&file(1), &a.tensors(), &w1) == Ok(true)
+        && same_weights(&file(1), &a.tensors(), &w2) == Ok(false);
+    for k in 1..=3 {
+        let _ = fs::remove(&file(k));
+    }
+    let _ = fs::remove(dir);
     let want = 16 + seqs.iter().map(|s| 8 + 4 * s.len() + 4 * s.len() * a.vocab + 4 * 3).sum::<usize>();
-    parsed && carried && found && named && kr.len() == want && &kr[..4] == b"KREF" && seqs[0].len() == 12 && seqs[1].len() == 5 && seqs.iter().flatten().all(|&x| (x as usize) < a.vocab)
+    parsed && carried && found && named && twice && kr.len() == want && &kr[..4] == b"KREF" && seqs[0].len() == 12 && seqs[1].len() == 5 && seqs.iter().flatten().all(|&x| (x as usize) < a.vocab)
 }
 
 /// P6-444 (C-197, the centre's note of 13 Dec 04:15, point 1): `antrenare punct-513` — what the last #513 checkpoint

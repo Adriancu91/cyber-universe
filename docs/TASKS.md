@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-555**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-557**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -42,6 +42,9 @@ Reguli:
 - [x] **P6-555** (C-203 punctul 4, pasul 4; „da” Adrian 19 dec 11:07) cheile și pe SSD: `instaleaza-os scrie` duce pe disc `github.token` și, din `hub/`, permisiunile, cheile,
   comutatoarele și jurnalele de numere (unite). `permite-disc`, seiful și celelalte parole rămân pe stick. În QEMU discul pornește singur, cu ele. **Așteaptă:** proba cu Adrian de
   față; firmware-ul plăcii pe disc sau nu (Adrian). Plan: `docs/plans/P6-555.md`.
+- [x] **P6-556** (C-203 punctul 5; „da” Adrian 20 dec 02:09, a doua probă cu aceleași rânduri) două rulări ale aceluiași rând oprite la același pas: al doilea model nu se mai
+  scrie peste primul, primește `-2`; `ultimul-513` = cel nou; rotirea nu șterge modelul ultimei rulări. Cererea K-1 a lui Kronos citită în cod: rândurile sunt bune. QEMU 5 / 5,
+  nimic nou pentru placă. **K-1 așteaptă:** noaptea 7, pachetul pe stick, pre-înregistrarea Kronos. Plan: `docs/plans/P6-556.md`.
 - [ ] **Paznicul și examenele lungi din listă** — așteaptă Adrian (nota centrului 16 dec 02:55: deocamdată nu se schimbă). În listă, paznicul pe nucleu armat de un
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
