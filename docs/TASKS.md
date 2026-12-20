@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-561**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-562**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -53,7 +53,7 @@ Reguli:
   **Rămâne:** pasul în CI (doar când nu lucrează o rulare programată sau la cerere). Plan: `docs/plans/P6-559.md`.
 - [x] **P6-560** (C-202 pasul b) legătura OS → releu: `net/punte.rs`, dovezile cheii în ambele sensuri, uneltele peste fișierele adevărate, jurnalul, semnul pe bară; oprită implicit, doar din
   consolă (`punte porneste`). Gazdă 26 / 26, QEMU `punte` + 7 / 7. Plan: `docs/plans/P6-560.md`. **Așteaptă:** partea releului (laboratorul; nota e în hub), apoi proba pe TUF cu OS-ul în QEMU.
-- [ ] **C-202, înainte de workstation** (liber): rândurile punții în `live/os-agent.md` (cerute de C-202) și o limită pentru `/disk/raport/punte.txt`.
+- [x] **P6-561** (C-202) ultimele 10 rânduri ale punții în `live/os-agent.md`, cât rulează `agent veghe`; jurnalul de pe disc are limită. QEMU `agent`, `punte`: 2 / 2. Plan: `docs/plans/P6-561.md`.
 - [ ] **Paznicul și examenele lungi din listă** — așteaptă Adrian (nota centrului 16 dec 02:55: deocamdată nu se schimbă). În listă, paznicul pe nucleu armat de un
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:

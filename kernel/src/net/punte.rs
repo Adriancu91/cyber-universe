@@ -24,6 +24,9 @@ use cyber_punte::{Bridge, Host, Kind, cale, mcp};
 /// Where the key is looked for, in order.
 const KEY_FILES: &[&str] = &["/usb/punte.cheie", "/disk/punte.cheie"];
 const JOURNAL: &str = "/disk/raport/punte.txt";
+/// P6-561: past `JOURNAL_MAX` bytes the journal goes on in a new file; this one keeps the part before it (so two files at most).
+const JOURNAL_OLD: &str = "/disk/raport/punte-vechi.txt";
+const JOURNAL_MAX: u64 = 256 * 1024;
 /// Failed proofs in a row after which the bridge stops until the next `punte porneste`.
 #[cfg(not(feature = "qemu-test"))]
 const WRONG_MAX: u32 = 10;
@@ -127,6 +130,12 @@ pub fn counters() -> (u32, u32, u32, String) {
 fn note(line: &str) {
     crate::info!("punte: {}", line);
     let text = format!("{} \u{b7} {}\n", auto::now_text(), line);
+    if fs::size(JOURNAL).is_ok_and(|n| n > JOURNAL_MAX) {
+        let _ = fs::remove(JOURNAL_OLD);
+        if let Err(e) = fs::rename(JOURNAL, JOURNAL_OLD) {
+            crate::warn!("punte: jurnalul {} nu s-a putut muta: {}", JOURNAL, e.message());
+        }
+    }
     let _ = fs::create(JOURNAL, fs::Kind::File);
     let written = fs::size(JOURNAL).and_then(|at| fs::write(JOURNAL, at, text.as_bytes())).and_then(|_| fs::flush(JOURNAL));
     if let Err(e) = written {

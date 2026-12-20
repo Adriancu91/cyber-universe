@@ -5,10 +5,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-20 08:35 RO** — sesiune programată, fără Adrian. **CI 786 VERDE → `os-786`** (`5ab06b26`, publicat 09:28) = GATA DE TEST pentru K-1: sumele bune, arhiva pentru stick are
-  aceleași fișiere; coada primește `os-786` dacă `VERSIUNE` de pe stick e identic la octet. Nopțile: 7 din 7. Pre-înregistrarea Kronos e pe GitHub (09:30). **P6-559** (`3fc7ea3e`, C-202 pasul a):
-  uneltele punții, gărzile și (cu Adrian de față, de la 10:04) protocolul MCP, în `punte/`, nelegate de nimic, 18 / 18. K-1 pornit de centru la 10:00 pe `os-786`.
+- **2026-12-20 10:35 RO** — sesiune programată, fără Adrian. **P6-560** (`6b54f574`, C-202 pasul b): puntea Claude sună releul, își dovedește cheia și răspunde la cereri peste fișierele adevărate;
+  oprită implicit, doar din consolă. **P6-561**: jurnalul ei în `live/os-agent.md`, cu limită. Gazdă 26 / 26, QEMU 9 / 9. Nimic nou pentru placă. K-1 (Q-6) rulează din 10:04 pe `os-786`.
   Rândul lui K-1, neschimbat: `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 36446 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
+- 2026-12-20 08:35 RO — CI 786 verde → **`os-786`** (`5ab06b26`) = GATA DE TEST pentru K-1; nopțile 7 din 7; **P6-559** (`3fc7ea3e`, `c52747f2`, uneltele și protocolul punții). Detalii: jurnal.
 - 2026-12-20 04:35 RO — CI 781 roșu la `aplicatii`: **P6-557** (`72705055`); **P6-558** (`5ab06b26`, raportul listei își păstrează sfârșitul). `os-781` nu există. Detalii: jurnal.
 - 2026-12-20 02:35 RO — **P6-556** (`e0221df0` [candidat], al doilea model al aceluiași rând primește `-2`); cererea K-1 verificată. Detalii: jurnal.
 - 2026-12-19 12:35 RO — **P6-555** (`db505629` [candidat], cheile și pe SSD); proba cozii din hub TRECE (`cand-766a`); `os-778` = GATA DE TEST. Detalii: jurnal.
@@ -65,9 +65,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI-ul de push al lui `3fc7ea3e` și rularea programată CI 787 (același cod ca `os-786`; dacă dă `os-787`, K-1 rămâne pe `os-786`); (2) când nu lucrează nicio
-  rulare programată sau la cerere: pasul `punte` în `ci.yml` (P6-559 pasul 3); (3) rezultatul lui K-1, dacă a rulat; C-203 p. 1 **gata** (7 nopți din 7), p. 2–5
-  gata în cod; **p. 6 (C-202)**: pasul a început (P6-559), toate răspunsurile din §7 sunt date (OAuth, la laborator); protocolul e scris; urmează pasul b (legătura OS → releu, `docs/TASKS.md`); **p. 7** e la laborator și la centru. Pe workstation așteaptă: K-1 (pornirea o dă centrul), discul Kingston, BIOS-ul, cheia de semnare.
+  **Sesiunea următoare:** (1) CI-ul de push al ultimului commit și rularea programată CI 787 (cod `68f65773` = `os-786`; dacă dă `os-787`, K-1 rămâne pe `os-786`); (2) când nu lucrează nicio
+  rulare programată sau la cerere: pasul `punte` în `ci.yml` (P6-559 pasul 3); (3) rezultatul lui K-1; C-203 p. 1 **gata**, p. 2–5 gata în cod; **p. 6 (C-202)**: partea OS gata
+  (P6-559 … P6-561), așteaptă releul de la laborator (nota: hub `integrare/cyber-universe/C-202_legatura_releu.md`); **p. 7** e la laborator și la centru. Pe workstation așteaptă: discul Kingston, BIOS-ul, cheia de semnare.
   Bancuri: `tools/banc-actualizare.sh [--kingston]`, `tools/banc-ssd.sh`, `tools/pornitor.sh --test`.
   **P6-519 (1.9) gata în cod**; pe placă: „da”-ul lui Adrian (4 programe noi, `PATCH_PHASE_ON_BOARD`) și pachetul S174 pe disc. `…-trecere` ține 72 de minute în CI: nu o rula local.
   Scenariile ei: `kronos-gpu-antrenare-513-bucati`, `-bucati-fereastra`, `-bucati-capat`, `-trecere` (30–70 min fiecare).

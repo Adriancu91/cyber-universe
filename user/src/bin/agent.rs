@@ -539,6 +539,22 @@ fn important_lines(log: &str, n: usize) -> String {
     from[from.len().saturating_sub(n)..].iter().map(|l| format!("{}\n", l)).collect()
 }
 
+/// P6-561 (C-202): the Claude bridge's journal (`kernel/src/net/punte.rs`: tool, path, bytes, result; never content).
+const BRIDGE_JOURNAL: &str = "/disk/raport/punte.txt";
+
+/// The bridge's last lines as a part of the live page; nothing when it was never started here. The paths were chosen by whoever
+/// asked, so a backtick could close the block they stand in.
+fn bridge_part() -> String {
+    let Some(text) = claude_api::read_file(BRIDGE_JOURNAL, 512 * 1024) else { return String::new() };
+    let text = String::from_utf8_lossy(&text).replace('`', "'");
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    let last: String = lines[lines.len().saturating_sub(10)..].iter().map(|l| format!("{}\n", l)).collect();
+    format!("\n## Puntea Claude (ultimele randuri din {}, fara continut)\n```\n{}```\n", BRIDGE_JOURNAL, last)
+}
+
 /// `agent veghe`: tours until `tours` (0 = until stopped), one every `minutes`. Each tour: the state and the new log lines
 /// (the read-only tools of P6-203) written raw — no Claude, no cost — to the stick and to `live/os-agent.md` in the hub
 /// (P6-209, centre note 25 Nov 14:22: the raw level every ~2 minutes). Claude's short summary only on the first tour,
@@ -617,7 +633,7 @@ fn veghe(s: &Settings, minutes: u64, tours: u64, analysis: u64) -> i64 {
             None => String::from("## Rezumatul lui Claude\n(inca niciunul)"),
         };
         let md = format!(
-            "# Agentul de bord — starea live (Cyber Universe OS)\n\n**Actualizat:** {} (ceasul OS-ului) · tura {} · {}\n\n{}\n\n## Abateri noi\n{}\n## Cifrele brute (la fiecare {} min, fara Claude)\n```\n{}```\n\n## Ultimele randuri importante din jurnal\n```\n{}```\n",
+            "# Agentul de bord — starea live (Cyber Universe OS)\n\n**Actualizat:** {} (ceasul OS-ului) · tura {} · {}\n\n{}\n\n## Abateri noi\n{}\n## Cifrele brute (la fiecare {} min, fara Claude)\n```\n{}```\n\n## Ultimele randuri importante din jurnal\n```\n{}```\n{}",
             stamp,
             tour,
             if alerts.is_empty() { "fara abateri noi" } else { "ABATERE" },
@@ -625,7 +641,8 @@ fn veghe(s: &Settings, minutes: u64, tours: u64, analysis: u64) -> i64 {
             if alerts.is_empty() { String::from("- niciuna\n") } else { alerts.iter().map(|l| format!("- `{}`\n", l.trim())).collect::<String>() },
             minutes,
             state,
-            if important.is_empty() { String::from("(niciunul)\n") } else { important }
+            if important.is_empty() { String::from("(niciunul)\n") } else { important },
+            bridge_part()
         );
         // P6-267: and once more over the whole page (Claude's summary may quote a line).
         let md = agent_tools::hide_ids(&md);

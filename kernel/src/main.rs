@@ -4595,9 +4595,13 @@ fn test_punte() {
     put("/disk/raport/proba.txt", "Raport de prob\u{103}: totul bine.\n".as_bytes());
     put("/disk/raport/github.token", b"SECRET-DE-PROBA");
     put("/disk/in-afara.txt", b"SECRET-DE-PROBA");
+    // P6-561: a full journal is put aside, and the one put aside before it goes.
+    put("/disk/raport/punte-vechi.txt", b"cel mai vechi");
+    put("/disk/raport/punte.txt", &alloc::vec![b'.'; 256 * 1024 + 1]);
     let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: desktop");
     p::start().expect("test: puntea nu a pornit");
     assert!(p::start().is_err(), "test: al doilea start trebuia refuzat");
+    assert!(fs::size("/disk/raport/punte-vechi.txt") == Ok(256 * 1024 + 1) && journal().len() < 1000, "test: punte: jurnalul plin nu s-a mutat");
     wait("nicio legatura", 60, &|| p::counters().0 == 1);
     assert!(p::counters().2 == 0, "test: punte: cheile gresite nu s-au sters dupa una buna");
     // The harness has written /disk/punte/gata.txt: from here a board command runs, until a write was refused because of it.
@@ -4886,10 +4890,18 @@ fn test_agent() {
     let live = fs::read_all("/etc/agent/live/os-agent.md").expect("test: /etc/agent/live/os-agent.md lipseste");
     let live = core::str::from_utf8(&live).expect("test: os-agent.md nu e text");
     assert!(live.contains("tura 2 · fara abateri noi"), "test: os-agent.md: {}", live);
+    // P6-561 (C-202): the Claude bridge's journal is on the page once there is one: its last 10 lines, and nothing that closes the block.
+    assert!(!live.contains("Puntea Claude"), "test: os-agent.md: puntea, desi nu are jurnal");
+    let lines: alloc::string::String = (1..=12).map(|i| alloc::format!("2026-12-20 11:{:02}:00 \u{b7} scrie \u{b7} /disk/punte/nota{}```.txt \u{b7} gata, 5 octeti\n", i, i)).collect();
+    fs::create_dirs("/disk/raport").expect("test: /disk/raport");
+    put("/disk/raport/punte.txt", lines.as_bytes());
     assert_eq!(run(&["agent", "veghe", "0", "2"], "veghe cifre"), 0, "test: agent veghe (doar cifre)");
     let live = fs::read_all("/etc/agent/live/os-agent.md").expect("test: os-agent.md");
     let live = core::str::from_utf8(&live).expect("test: os-agent.md nu e text");
     assert!(live.contains("## Cifrele brute (la fiecare 0 min, fara Claude)") && live.contains("urmatorul la abatere"), "test: os-agent.md (cifre): {}", live);
+    let bridge = live.split("## Puntea Claude").nth(1).unwrap_or("");
+    assert!(bridge.contains("nota3'''.txt") && bridge.contains("nota12'''.txt") && !bridge.contains("nota2'''") && bridge.matches("```").count() == 2, "test: os-agent.md (puntea): {}", live);
+    info!("test: agent veghe: ultimele 10 randuri ale puntii Claude in pagina vie (P6-561)");
     let days = fs::list("/etc/agent/live").expect("test: dosarul live");
     // P6-267: the test line is there, hidden (the day file keeps tour 1's deviations).
     let hidden = days.iter().any(|(name, _)| {
