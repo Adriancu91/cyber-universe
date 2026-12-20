@@ -257,6 +257,10 @@ jobs:
         if: matrix.parte == 'stick'
         run: cd json && cargo test --release
 
+      - name: Puntea Claude — uneltele, gărzile, protocolul și forma legăturii, pe gazdă (punte/, C-202 / P6-559, P6-560)
+        if: matrix.parte == 'stick'
+        run: cd punte && cargo test --release
+
       - name: Ecranul la distanță — plăcile ecranului, pe gazdă (ecran/, C-189 / P6-399 pasul 1)
         if: matrix.parte == 'stick'
         run: cd ecran && cargo test --release

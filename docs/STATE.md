@@ -65,8 +65,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI-ul de push al ultimului commit și rularea programată CI 787 (cod `68f65773` = `os-786`; dacă dă `os-787`, K-1 rămâne pe `os-786`); (2) când nu lucrează nicio
-  rulare programată sau la cerere: pasul `punte` în `ci.yml` (P6-559 pasul 3); (3) rezultatul lui K-1; C-203 p. 1 **gata**, p. 2–5 gata în cod; **p. 6 (C-202)**: partea OS gata
+  **Sesiunea următoare:** (1) CI-ul de push al ultimului commit (primul cu pasul `punte` în partea `stick`); (2) **`os-787`** (CI 787 verde, 11:11, `68f65773`) are același cod ca `os-786`:
+  nu se schimbă nimic pe stick, K-1 rămâne pe `os-786`; (3) rezultatul lui K-1; C-203 p. 1 **gata**, p. 2–5 gata în cod; **p. 6 (C-202)**: partea OS gata
   (P6-559 … P6-561), așteaptă releul de la laborator (nota: hub `integrare/cyber-universe/C-202_legatura_releu.md`); **p. 7** e la laborator și la centru. Pe workstation așteaptă: discul Kingston, BIOS-ul, cheia de semnare.
   Bancuri: `tools/banc-actualizare.sh [--kingston]`, `tools/banc-ssd.sh`, `tools/pornitor.sh --test`.
   **P6-519 (1.9) gata în cod**; pe placă: „da”-ul lui Adrian (4 programe noi, `PATCH_PHASE_ON_BOARD`) și pachetul S174 pe disc. `…-trecere` ține 72 de minute în CI: nu o rula local.

@@ -9,5 +9,5 @@
   care nu există; nu se scrie peste un fișier; fișierul nou se scrie alături (`.punte-nou`), se recitește (SHA-256), abia apoi primește numele; rămâne mereu 1 GiB liber; cel mult
   30 de cereri pe minut; cât lucrează placa, doar citire.
 - **Depinde de:** `crypto/` (SHA-256) și `json/`. `no_std` + `alloc`. Calculatorul e văzut doar prin trăsătura `Host`, scrisă de nucleu.
-- **Cum se testează:** `cargo test --release` (26 de probe, pe un sistem de fișiere de probă); în OS, scenariul QEMU `punte`. Probele de pe gazdă nu sunt încă în CI (vezi `docs/TASKS.md`, P6-559).
+- **Cum se testează:** `cargo test --release` (26 de probe, pe un sistem de fișiere de probă); în OS, scenariul QEMU `punte`. Cele de pe gazdă rulează și în CI (partea `stick`).
 - **Surse:** planul nostru, `docs/plans/P6-523.md`; specificația publică MCP (paginile: `docs/plans/P6-559.md`). Cod propriu.

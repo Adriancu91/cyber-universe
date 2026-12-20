@@ -49,8 +49,8 @@ Reguli:
   a seifului, deschisă cât pornea aplicația, intra în captura trimisă panoului; acum captura se șterge și nu pleacă. QEMU 4 / 4, nimic nou pentru placă. Plan: `docs/plans/P6-557.md`.
 - [x] **P6-558** (observația Cyber-GPU 20 dec 03:11) raportul unei liste din coadă, când e mai lung de 400 KiB, păstrează și sfârșitul (rezumatul și verdictul), cu un rând care spune
   câți octeți lipsesc din mijloc. QEMU `boot`, `ghpush`: 2 / 2; nimic nou pentru placă. Plan: `docs/plans/P6-558.md`.
-- [~] **P6-559** (C-203 punctul 6; C-202 pasul a) puntea Claude ↔ OS: cele șase unelte, gărzile și protocolul MCP, în `punte/`, fără rețea și nelegate de nimic. Teste 26 / 26 (cu legătura din P6-560).
-  **Rămâne:** pasul în CI (doar când nu lucrează o rulare programată sau la cerere). Plan: `docs/plans/P6-559.md`.
+- [x] **P6-559** (C-203 punctul 6; C-202 pasul a) puntea Claude ↔ OS: cele șase unelte, gărzile și protocolul MCP, în `punte/`, fără rețea și nelegate de nimic. Teste 26 / 26 (cu legătura din P6-560).
+  Pasul e și în CI (partea `stick`, 20 dec 11:20). Plan: `docs/plans/P6-559.md`.
 - [x] **P6-560** (C-202 pasul b) legătura OS → releu: `net/punte.rs`, dovezile cheii în ambele sensuri, uneltele peste fișierele adevărate, jurnalul, semnul pe bară; oprită implicit, doar din
   consolă (`punte porneste`). Gazdă 26 / 26, QEMU `punte` + 7 / 7. Plan: `docs/plans/P6-560.md`. **Așteaptă:** partea releului (laboratorul; nota e în hub), apoi proba pe TUF cu OS-ul în QEMU.
 - [x] **P6-561** (C-202) ultimele 10 rânduri ale punții în `live/os-agent.md`, cât rulează `agent veghe`; jurnalul de pe disc are limită. QEMU `agent`, `punte`: 2 / 2. Plan: `docs/plans/P6-561.md`.
