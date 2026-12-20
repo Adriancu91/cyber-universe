@@ -413,6 +413,8 @@ fn run_tests() -> ! {
     test_telecomanda_releu();
     #[cfg(feature = "test-punte")]
     test_punte();
+    #[cfg(feature = "test-punte-tine")]
+    test_punte_tine();
     #[cfg(feature = "test-telecomanda-fereastra")]
     net::telecomanda::window_self_test();
     #[cfg(feature = "test-ram-513")]
@@ -4632,6 +4634,48 @@ fn test_punte() {
     info!("test: punte: gata; {} cereri; {}", requests, p::status());
 }
 
+/// The bridge held open for the lab's relay (C-202, P6-562): the joint probe on TUF. The address (`telecomanda.releu`), the key
+/// (`punte.cheie`) and how long (`punte-secunde.txt`, 180 s when missing) are on the test disk, put there by
+/// tools/before-punte-tine.sh; the relay and claude.ai's side are the lab's (or, in CI, tools/punte-test.py --tine). The kernel
+/// only starts the bridge, says how it is every 30 s, and stops it at the end. It fails if no link was made or the bridge
+/// stopped by itself. Neither the address nor the key is printed.
+#[cfg(feature = "test-punte-tine")]
+fn test_punte_tine() {
+    use net::punte as p;
+    let hz = arch::x86_64::apic::HZ;
+    let now = arch::x86_64::apic::ticks;
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let secs = fs::read_all("/disk/punte-secunde.txt")
+        .ok()
+        .and_then(|b| core::str::from_utf8(&b).ok().and_then(|t| t.trim().parse::<u64>().ok()))
+        .unwrap_or(180)
+        .clamp(10, 3600);
+    p::start().unwrap_or_else(|why| panic!("test: punte-tine: puntea nu a pornit: {}", why));
+    info!("test: punte-tine: pornita, o tin {} s", secs);
+    let begin = now();
+    let mut said = 0;
+    while now() < begin + secs * hz {
+        assert!(p::running(), "test: punte-tine: puntea s-a oprit singura dupa {} s ({})", (now() - begin) / hz, p::status());
+        let at = (now() - begin) / hz;
+        if at >= said + 30 {
+            said = at;
+            info!("test: punte-tine: la {} s: {}", at, p::status());
+        }
+        sched::sleep_ms(250);
+    }
+    let (links, requests, _, error) = p::counters();
+    info!("test: punte-tine: la capat: {}", p::status());
+    assert!(p::stop(), "test: punte-tine: puntea nu mai mergea la capat");
+    let deadline = now() + 60 * hz;
+    while p::running() {
+        assert!(now() < deadline, "test: punte-tine: puntea nu s-a oprit in 60 s");
+        sched::sleep_ms(100);
+    }
+    assert!(links >= 1, "test: punte-tine: nicio legatura in {} s (ultima eroare: {})", secs, error);
+    info!("test: punte-tine: gata; {} legaturi, {} cereri in {} s", links, requests, secs);
+}
+
 /// Programs on the network (P5-05): /bin/fetch downloads the test page over TCP, /bin/udp talks to the UDP
 /// echo server (both started by tools/before-appnet.sh); their output goes to the serial port.
 #[cfg(feature = "test-appnet")]
@@ -4757,7 +4801,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-punte", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide", feature = "test-email-deschide-capcane", feature = "test-email-clic-capcane", feature = "test-email-agrafa"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-punte", feature = "test-punte-tine", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide", feature = "test-email-deschide-capcane", feature = "test-email-clic-capcane", feature = "test-email-agrafa"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;

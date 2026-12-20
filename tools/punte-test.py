@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """The harness side of the `punte` scenario (P6-560, C-202 step b): plays the relay on the lab laptop and claude.ai.
-Started by tools/before-punte.sh; tools/after-punte.sh checks the log.   punte-test.py <key file> <log file>
+Started by tools/before-punte.sh; tools/after-punte.sh checks the log.   punte-test.py <key file> <log file> [--tine <s>]
+With --tine (P6-562, the `punte-tine` scenario): one good link only, held for <s> seconds with read calls every two seconds,
+one write and one copy, as the lab's relay and claude.ai would; then the OS must close by itself.
 TLS 1.3 with the test certificate (tls/tests/data) on 127.0.0.1:18449 (the guest's 10.0.2.2:18449); the link's form is the one in
 punte/src/legatura.rs, written here a second time from its description.
 What the OS meets, one call after another: 409; a relay with another key; a relay that refuses the OS's proof; a whole good link
@@ -27,6 +29,7 @@ NEW, OLD = "2026-07-28", "2025-11-25"
 def main():
     with open(sys.argv[1], "rb") as f:
         key = f.read().strip()
+    hold = int(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[3] == "--tine" else None
     log = open(sys.argv[2], "w", buffering=1)
     problems = []
 
@@ -117,6 +120,10 @@ def main():
             r = json.loads(body)["result"]
             assert status == 200, status
             return r["isError"], [c["text"] for c in r["content"]]
+
+    if hold is not None:
+        held(Os, key, hold, check, log, problems)
+        return
 
     # 1. Another OS holds the place.
     link = Os()
@@ -228,6 +235,45 @@ def main():
             relay.accept()[0].close()
     except OSError:
         pass
+
+
+def held(Os, key, seconds, check, log, problems):
+    """--tine: the link the joint probe on TUF makes, kept until the OS lets it go."""
+    link = Os()
+    began = time.time()
+    check(link.prove(key), "dovada OS-ului e buna")
+    status, body = link.http({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": OLD, "capabilities": {}, "clientInfo": {"name": "proba", "version": "1"}}})
+    check(status == 200, "initialize")
+    status, body = link.http({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, [f"MCP-Protocol-Version: {OLD}"])
+    check(status == 200 and len(json.loads(body)["result"]["tools"]) == 6, "tools/list: sase unelte")
+    bad, t = link.tool("scrie", cale="/disk/punte/tine.txt", text="tinut de proba\n")
+    check(not bad, f"scrie: {t[0][:80]}")
+    bad, t = link.tool("copiaza", din="/disk/punte/tine.txt", **{"in": "/disk/punte/tine-copie.txt"})
+    check(not bad, f"copiaza: {t[0][:80]}")
+    calls, wrong = 0, 0
+    # Below 30 calls a minute (the OS's limit), with a margin; a little before the OS's end, so no call is cut in half.
+    while time.time() < began + seconds - 6:
+        name, args = [("stare", {}), ("listeaza", {"cale": "/disk/punte"}), ("citeste", {"cale": "/disk/punte/tine.txt"})][calls % 3]
+        bad, _ = link.tool(name, **args)
+        calls += 1
+        wrong += bad
+        time.sleep(3)
+    check(calls >= 3 and wrong == 0, f"{calls} cereri de citire in timpul tinut, {wrong} cu eroare")
+    # From here the relay is silent: the OS pings, we answer, until it closes at its end.
+    pings, end = 0, time.time() + 90
+    while time.time() < end:
+        try:
+            line = link.line(10)
+        except (socket.timeout, TimeoutError, OSError):
+            line = None
+        if line is None:
+            break
+        if line == b"ping":
+            pings += 1
+            link.conn.sendall(b"pong\n")
+    check(time.time() < end, f"OS-ul inchide singur la capatul timpului ({pings} ping-uri dupa ultima cerere)")
+    check(time.time() - began >= seconds - 10, f"legatura a tinut {time.time() - began:.0f} s din {seconds}")
+    log.write("PUNTE-TINE: TOATE VERIFICARILE AU TRECUT\n" if not problems else f"PUNTE-TINE: {len(problems)} verificari esuate\n")
 
 
 if __name__ == "__main__":

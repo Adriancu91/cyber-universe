@@ -5,14 +5,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-20 10:35 RO** — sesiune programată, fără Adrian. **P6-560** (`6b54f574`, C-202 pasul b): puntea Claude sună releul, își dovedește cheia și răspunde la cereri peste fișierele adevărate;
-  oprită implicit, doar din consolă. **P6-561**: jurnalul ei în `live/os-agent.md`, cu limită. Gazdă 26 / 26, QEMU 9 / 9. Nimic nou pentru placă. K-1 (Q-6) rulează din 10:04 pe `os-786`.
+- **2026-12-20 22:35 RO** — sesiune programată, fără Adrian. **P6-562** (C-202): scenariul `punte-tine` pentru proba împreună cu releul laboratorului; cum se rulează: `docs/plans/P6-562.md`.
+  QEMU `punte-tine` + `punte`: 2 / 2. Nimic nou pentru placă.
   Rândul lui K-1, neschimbat: `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 36446 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
+- 2026-12-20 10:35 RO — sesiune programată, fără Adrian. **P6-560** (`6b54f574`, C-202 pasul b): puntea Claude sună releul, își dovedește cheia și răspunde la cereri peste fișierele adevărate;
+  oprită implicit, doar din consolă. **P6-561**: jurnalul ei în `live/os-agent.md`, cu limită. Gazdă 26 / 26, QEMU 9 / 9. Nimic nou pentru placă. K-1 (Q-6) rulează din 10:04 pe `os-786`.
 - 2026-12-20 08:35 RO — CI 786 verde → **`os-786`** (`5ab06b26`) = GATA DE TEST pentru K-1; nopțile 7 din 7; **P6-559** (`3fc7ea3e`, `c52747f2`, uneltele și protocolul punții). Detalii: jurnal.
 - 2026-12-20 04:35 RO — CI 781 roșu la `aplicatii`: **P6-557** (`72705055`); **P6-558** (`5ab06b26`, raportul listei își păstrează sfârșitul). `os-781` nu există. Detalii: jurnal.
-- 2026-12-20 02:35 RO — **P6-556** (`e0221df0` [candidat], al doilea model al aceluiași rând primește `-2`); cererea K-1 verificată. Detalii: jurnal.
 - 2026-12-19 12:35 RO — **P6-555** (`db505629` [candidat], cheile și pe SSD); proba cozii din hub TRECE (`cand-766a`); `os-778` = GATA DE TEST. Detalii: jurnal.
-- 2026-12-19 06:35 și 04:35 RO — **P6-554** (`87ee8326` [candidat], Kronos pornit din OS), **P6-553** (`719f66ff` [candidat], cele două versiuni de pe disc); unită **P6-TUF-118**. Detalii: jurnal.
 - 2026-12-19 00:35 RO — **P6-550** (`e5cf37ac`, actualizarea semnată ca rând al cozii). Așteaptă cheia lui Adrian și BIOS-ul. **Nu împinge `.github/workflows` cât ține rularea de noapte.**
 - **2026-12-18 22:35 RO** — sesiune programată, fără Adrian. Comandă nouă: **C-203, „grăbim mutarea în OS”** (ordinea e sus în Coadă; e-mailul și Navigatorul după mutare).
   **P6-549** (`cc2afbfd` [candidat]): coada din hub primește o listă întreagă ca un singur rând, deci nopțile pot merge fără stick schimbat de centru. QEMU 11 / 11. Proba scurtă:
@@ -67,7 +67,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
   **Sesiunea următoare:** (1) CI-ul de push al ultimului commit (primul cu pasul `punte` în partea `stick`); (2) **`os-787`** (CI 787 verde, 11:11, `68f65773`) are același cod ca `os-786`:
   nu se schimbă nimic pe stick, K-1 rămâne pe `os-786`; (3) rezultatul lui K-1; C-203 p. 1 **gata**, p. 2–5 gata în cod; **p. 6 (C-202)**: partea OS gata
-  (P6-559 … P6-561), așteaptă releul de la laborator (nota: hub `integrare/cyber-universe/C-202_legatura_releu.md`); **p. 7** e la laborator și la centru. Pe workstation așteaptă: discul Kingston, BIOS-ul, cheia de semnare.
+  (P6-559 … P6-562; releul e gata la laborator, scenariul probei împreună: `punte-tine`), așteaptă proba pe TUF (nota: hub `integrare/cyber-universe/C-202_legatura_releu.md`); **p. 7** e la laborator și la centru. Pe workstation așteaptă: discul Kingston, BIOS-ul, cheia de semnare.
   Bancuri: `tools/banc-actualizare.sh [--kingston]`, `tools/banc-ssd.sh`, `tools/pornitor.sh --test`.
   **P6-519 (1.9) gata în cod**; pe placă: „da”-ul lui Adrian (4 programe noi, `PATCH_PHASE_ON_BOARD`) și pachetul S174 pe disc. `…-trecere` ține 72 de minute în CI: nu o rula local.
   Scenariile ei: `kronos-gpu-antrenare-513-bucati`, `-bucati-fereastra`, `-bucati-capat`, `-trecere` (30–70 min fiecare).

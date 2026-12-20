@@ -54,6 +54,8 @@ Reguli:
 - [x] **P6-560** (C-202 pasul b) legătura OS → releu: `net/punte.rs`, dovezile cheii în ambele sensuri, uneltele peste fișierele adevărate, jurnalul, semnul pe bară; oprită implicit, doar din
   consolă (`punte porneste`). Gazdă 26 / 26, QEMU `punte` + 7 / 7. Plan: `docs/plans/P6-560.md`. **Așteaptă:** partea releului (laboratorul; nota e în hub), apoi proba pe TUF cu OS-ul în QEMU.
 - [x] **P6-561** (C-202) ultimele 10 rânduri ale punții în `live/os-agent.md`, cât rulează `agent veghe`; jurnalul de pe disc are limită. QEMU `agent`, `punte`: 2 / 2. Plan: `docs/plans/P6-561.md`.
+- [x] **P6-562** (C-202, cererea laboratorului din 20 dec 23:10) scenariul `punte-tine`: nucleul doar pornește puntea spre releul laboratorului (adresa, cheia de probă și durata puse pe discul de probă
+  prin `PUNTE_RELEU` / `PUNTE_CHEIE` / `PUNTE_SECUNDE`) și o ține ~3 min; în CI, `tools/punte-test.py --tine`. QEMU `punte-tine` (CI și felul laboratorului), `punte`: 2 / 2; contraproba fără releu pică. Plan: `docs/plans/P6-562.md`.
 - [ ] **Paznicul și examenele lungi din listă** — așteaptă Adrian (nota centrului 16 dec 02:55: deocamdată nu se schimbă). În listă, paznicul pe nucleu armat de un
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:

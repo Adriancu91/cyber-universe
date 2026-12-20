@@ -120,7 +120,7 @@ pub fn status() -> String {
 }
 
 /// (links, requests, failed proofs in a row, last error), for the self-test.
-#[cfg(feature = "test-punte")]
+#[cfg(any(feature = "test-punte", feature = "test-punte-tine"))]
 pub fn counters() -> (u32, u32, u32, String) {
     let s = STATE.lock();
     (s.links, s.requests, s.wrong, s.last_error.clone())
@@ -393,7 +393,7 @@ impl Host for Machine {
     fn free(&self, path: &str) -> Result<u64, String> {
         let (_, free) = fs::space(path).map_err(text)?.ok_or("locul liber nu se poate afla")?;
         // The test disk is smaller than the space the bridge always leaves; that rule is tested in `punte/tests`.
-        Ok(if cfg!(feature = "test-punte") { free + cyber_punte::SPACE_KEPT } else { free })
+        Ok(if cfg!(any(feature = "test-punte", feature = "test-punte-tine")) { free + cyber_punte::SPACE_KEPT } else { free })
     }
 
     fn create(&mut self, path: &str) -> Result<(), String> {
