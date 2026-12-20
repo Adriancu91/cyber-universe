@@ -7,8 +7,13 @@ name = "cyber_crypto"
 version = "0.1.0"
 
 [[package]]
+name = "cyber_json"
+version = "0.1.0"
+
+[[package]]
 name = "cyber_punte"
 version = "0.1.0"
 dependencies = [
  "cyber_crypto",
+ "cyber_json",
 ]

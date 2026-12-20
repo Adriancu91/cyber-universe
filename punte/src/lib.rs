@@ -1,6 +1,6 @@
 //! C-202 (P6-523 step "a", P6-559): the tools Claude may use in the OS, and the guards around them.
 //!
-//! No network, no protocol and no key here: the caller (later `net/punte.rs`) has already decided who is asking. This crate
+//! [`mcp`] speaks the protocol (JSON in, JSON out). No network and no key here: the caller (later `net/punte.rs`) has already decided who is asking. This crate
 //! decides WHAT may be asked. It reaches the machine only through [`Host`], so the same code runs against a pretend file
 //! system in the tests and against the kernel's in the OS. There is no tool that deletes, formats, changes rights or runs a
 //! command, and starting a list on the card is not here either (the plan's §4: it comes last, with Adrian's own key).
@@ -8,6 +8,7 @@
 extern crate alloc;
 
 pub mod cale;
+pub mod mcp;
 
 use alloc::{format, string::String, vec, vec::Vec};
 use cale::Path;

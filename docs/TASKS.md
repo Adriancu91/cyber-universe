@@ -49,8 +49,10 @@ Reguli:
   a seifului, deschisă cât pornea aplicația, intra în captura trimisă panoului; acum captura se șterge și nu pleacă. QEMU 4 / 4, nimic nou pentru placă. Plan: `docs/plans/P6-557.md`.
 - [x] **P6-558** (observația Cyber-GPU 20 dec 03:11) raportul unei liste din coadă, când e mai lung de 400 KiB, păstrează și sfârșitul (rezumatul și verdictul), cu un rând care spune
   câți octeți lipsesc din mijloc. QEMU `boot`, `ghpush`: 2 / 2; nimic nou pentru placă. Plan: `docs/plans/P6-558.md`.
-- [~] **P6-559** (C-203 punctul 6; C-202 pasul a) puntea Claude ↔ OS: cele șase unelte și gărzile lor, în `punte/`, fără rețea și nelegate de nimic. Teste 11 / 11. **Rămân:**
-  pasul în CI (doar când nu lucrează o rulare programată sau la cerere); protocolul MCP **așteaptă** acordul pentru citirea specificației (cere pe cineva de față). Plan: `docs/plans/P6-559.md`.
+- [~] **P6-559** (C-203 punctul 6; C-202 pasul a) puntea Claude ↔ OS: cele șase unelte, gărzile și protocolul MCP, în `punte/`, fără rețea și nelegate de nimic. Teste 18 / 18.
+  **Rămâne:** pasul în CI (doar când nu lucrează o rulare programată sau la cerere). Plan: `docs/plans/P6-559.md`.
+- [ ] **C-202 pasul b** (următorul, liber): `net/punte.rs` — legătura OS → releu, `Host` peste fișierele nucleului, jurnalul, oprită implicit; QEMU `punte` cu un releu de probă. Forma legăturii
+  se scrie întâi în plan, cu laboratorul (OAuth e la releu). De ținut minte: `docs/plans/P6-559.md`, „Riscuri”.
 - [ ] **Paznicul și examenele lungi din listă** — așteaptă Adrian (nota centrului 16 dec 02:55: deocamdată nu se schimbă). În listă, paznicul pe nucleu armat de un
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:

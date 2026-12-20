@@ -7,6 +7,7 @@ description = "Cyber Universe's Claude bridge (C-202 / P6-523): the tools and th
 
 [dependencies]
 cyber_crypto = { path = "../crypto" }
+cyber_json = { path = "../json" }
 
 [profile.release]
 opt-level = 2
