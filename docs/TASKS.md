@@ -55,8 +55,8 @@ Reguli:
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
-- [~] **P6-523** (C-202, prioritar în etapa 3) puntea Claude ↔ OS, conector MCP propriu: **planul e scris**, `docs/plans/P6-523.md`; centrul a răspuns
-  DA la (2) și (4) (20 dec); (1) și (3) **așteaptă** Adrian. Partea fără rețea: P6-559.
+- [~] **P6-523** (C-202, prioritar în etapa 3) puntea Claude ↔ OS, conector MCP propriu: **planul e scris**, `docs/plans/P6-523.md`; toate cele patru
+  răspunsuri sunt date (20 dec): varianta O (OAuth, la laborator). Partea fără rețea: P6-559.
 - [x] **P6-548** (C-199) a douăzeci și patra predare Navigator (hub `f3a4583fa`): `pagina/` la zi (fișiere, liste, întrebări, tipărire, mouse-ul în câmpuri, codificarea
   ghicită); motorul `js/` neschimbat. Teste proprii 50 + 143; test262 nerulat din nou. Nelegate de `web/`. Plan: `docs/plans/P6-548.md`.
 - [x] **P6-TUF-115 unită, P6-547** (cererea laborator-tuf 18 dec 20:30; PLAN-OS 5.6) e-mailul: o agrafă în listă pe scrisorile cu fișiere. La verificare, un defect
