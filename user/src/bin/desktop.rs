@@ -90,6 +90,8 @@ struct Desktop {
     crashes_seen: u32,
     /// P6-TUF-31: the power profile shown in the bar ("" before the first drawing).
     power: &'static str,
+    /// P6-560: the Claude bridge as the bar shows it (0 = off, nothing shown).
+    bridge: u8,
     /// P6-TUF-27: refusals of installed apps already looked at, the apps already shown this session (the notice comes
     /// only at an app's first refusal), and the notice now on the bar (app, what it tried; a click opens Setari).
     refusals_seen: u64,
@@ -226,6 +228,20 @@ impl Desktop {
             println!("desktop: profil de putere {}", power);
             self.power = power;
         }
+        // P6-560 (C-202): while the Claude bridge runs, its sign is always on the bar, beside the notices and never under them.
+        let bridge = cyber_user::claude_bridge();
+        let mut bridge_w = 0;
+        if bridge != 0 {
+            let name = if bridge == 2 { "PUNTE CLAUDE" } else { "PUNTE (suna)" };
+            bridge_w = name.len() * 6 + 24;
+            let x = w.saturating_sub(clock_w + 24 + power_w + bridge_w);
+            c.fill(x, 8, bridge_w - 8, BAR_H - 16, NOTICE);
+            c.text(x + 8, (BAR_H - GLYPH_H) / 2, name, p.on_notice, 1);
+        }
+        if bridge != self.bridge {
+            println!("desktop: puntea Claude pe bara: {}", ["nu", "suna", "legata"].get(bridge as usize).unwrap_or(&"?"));
+            self.bridge = bridge;
+        }
         let mut buf = [0u8; 160];
         let restart = cyber_user::restart_needed(&mut buf);
         let mut crash_buf = [0u8; 1024];
@@ -316,7 +332,7 @@ impl Desktop {
         }
         if !line.as_str().is_empty() {
             let x = l.notice_x;
-            let room = w.saturating_sub(x + clock_w + 40 + power_w + 12);
+            let room = w.saturating_sub(x + clock_w + 40 + power_w + bridge_w + 12);
             let n = line.as_str().chars().count();
             // Big letters when they fit before the clock, small ones otherwise.
             let scale = if n * 12 <= room { 2 } else { 1 };
@@ -518,7 +534,7 @@ fn main() -> i64 {
         }
     };
     println!("desktop: pornit ({}x{})", win.width, win.height);
-    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, announced: false, crashes: 0, crashes_seen: 0, power: "", refusals_seen: 0, notified: [[0; 32]; 16], notified_n: 0, refusal: None, look: (false, false), pal: cyber_user::tema::DARK, reminder: false, mail: false };
+    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, announced: false, crashes: 0, crashes_seen: 0, power: "", bridge: 0, refusals_seen: 0, notified: [[0; 32]; 16], notified_n: 0, refusal: None, look: (false, false), pal: cyber_user::tema::DARK, reminder: false, mail: false };
     // P6-TUF-48: the theme of the settings, before the first drawing.
     d.look = cyber_user::tema::current();
     d.pal = cyber_user::tema::palette(d.look.0);
@@ -587,7 +603,7 @@ fn main() -> i64 {
                 if ticks % 2 == 0 {
                     d.check_look();
                 }
-                if local_time() != d.clock || new_crash || new_announced || new_refusal || (ticks % 5 == 0 && cyber_user::restart_needed(&mut buf).is_some() != d.restart) {
+                if local_time() != d.clock || new_crash || new_announced || new_refusal || cyber_user::claude_bridge() != d.bridge || (ticks % 5 == 0 && cyber_user::restart_needed(&mut buf).is_some() != d.restart) {
                     d.draw_bar();
                 }
             }

@@ -24,6 +24,8 @@ const SECRET_FILES: &[&str] =
       "/usb/telecomanda.cheie", "/disk/telecomanda.cheie", "/etc/telecomanda.cheie",
       // P6-491: the relay's public address (not a key, but it must not reach the hub).
       "/usb/telecomanda.releu", "/disk/telecomanda.releu",
+      // P6-560: the Claude bridge's key.
+      "/usb/punte.cheie", "/disk/punte.cheie",
       // P6-513: the mail account's password.
       "/usb/email.parola", "/disk/email.parola", "/etc/email.parola",
       // P6-202 (C-166): the on-board agent's API key.

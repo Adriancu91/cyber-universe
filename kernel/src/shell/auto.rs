@@ -584,6 +584,31 @@ fn parse(text: &str) -> Plan {
     p
 }
 
+/// P6-560 (C-202): what the list would say about `row` of `list` before starting it. Nothing runs; the keys of the board's tests
+/// are asked for only when the list runs.
+pub fn check_row(row: &str, list: &str) -> Result<(), String> {
+    let p = parse(row);
+    if let Some(w) = p.warnings.into_iter().next() {
+        return Err(w);
+    }
+    let Some(cmd) = p.commands.first() else { return Ok(()) }; // a setting of the list
+    if let Some(board) = super::ciclu::board_command(cmd) {
+        // Without the hint the reason is the whole form of the row, several thousand characters.
+        board.map_err(|why| super::ciclu::board_refusal_hint(cmd).unwrap_or_else(|| why.chars().take(300).collect()))?;
+        if super::urgenta::long_row(cmd) && parse(list).ore_max_ms == 0 {
+            return Err(String::from("o rulare lunga cere `ore-max N` in lista"));
+        }
+        if super::coada_lista::boards_in(list) > super::ciclu::MAX_BOARD_TESTS {
+            return Err(format!("lista are peste {} teste pe placa", super::ciclu::MAX_BOARD_TESTS));
+        }
+        return Ok(());
+    }
+    if let Some(word @ ("live" | "lucrare")) = cmd.split_whitespace().next() {
+        return Err(format!("`{}` nu se poate verifica prin punte", word));
+    }
+    allowed(cmd).map_err(String::from)
+}
+
 /// The allow-list: commands that only read (from the card, the computer, the stick). `Err` = why not.
 pub fn allowed(line: &str) -> Result<(), &'static str> {
     let words: Vec<&str> = line.split_whitespace().collect();
@@ -1153,7 +1178,7 @@ pub(super) fn date_stamp() -> String {
         .unwrap_or_else(|| String::from("00000000-0000"))
 }
 
-pub(super) fn now_text() -> String {
+pub(crate) fn now_text() -> String {
     crate::drivers::rtc::now()
         .map(|t| format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second))
         .unwrap_or_else(|| String::from("ceasul nu s-a citit"))
@@ -1171,7 +1196,7 @@ pub fn self_test() {
     for ok in ["hw", "gpu", "gpu identifica", "gpu pregatire-i6", "gpu tur", "gpu plan", "gpu stare", "run kronos --profil --n 64 Buna", "run kronos-calcul --cauta", "cpu porneste", "raport", "log gpu 40", "compara /usb/a.txt /usb/b.txt", "log --sumar", "log --avertismente 50", "timp uptime", "timp run kronos --n 16 Buna", "agent ping", "agent cheltuieli", "agent Ce memorie e libera?", "agent veghe 0 1", "panou 5", "panou opreste", "panou stare", "help", "test-unelte", "test-unelte --capturi", "paznic", "paznic proba", "paznic proba-nucleu", "antrenare copiaza-date", "antrenare copiaza-pachet", "antrenare copiaza-pachet S181_R0_t152_s1163_start", "antrenare model-513", "antrenare model-pe-stick", "antrenare model-pe-stick 32990 66480", "antrenare punct-513", "antrenare punct-nou", "antrenare roteste", "antrenare roteste --pastreaza 2", "instaleaza-os", "instaleaza-os scrie"] {
         assert!(allowed(ok).is_ok(), "auto: `{}` trebuia permis", ok);
     }
-    for bad in ["instaleaza-os /disk", "antrenare copiaza-date /usb/altceva", "antrenare copiaza-pachet /usb/altceva", "antrenare copiaza-pachet ..", "antrenare copiaza-pachet a/b", "antrenare copiaza-pachet --x", "antrenare copiaza-pachet a b", "antrenare model-513 /tmp/x.ck", "antrenare model-513 --referinta", "antrenare model-pe-stick /usb/altceva", "antrenare model-pe-stick 4 --x", "antrenare punct-513 /disk/x.ck", "antrenare punct-nou /disk/x.ck", "antrenare roteste /disk", "antrenare roteste --pastreaza", "antrenare date", "test-placa", "test-placa --i9 c135", "gpu i6 --scrie", "gpu i6", "gpu lant", "gpu recupereaza", "gpu recupereaza --sim", "gpu lant --sim", "gpu pregatire-i6 --scrie", "reboot", "run fetch https://x", "http get x", "rtl", "run editor", "mod incarca x", "exit", "test-gata", "timp", "timp reboot", "timp gpu i6 --scrie", "timp timp uptime", "timp run editor", "run kronos --gpu Ana", "run kronos --n 3 --gpu-sim x", "timp run kronos --gpu", "run kronos --conversatie", "agent", "agent veghe", "agent veghe 10", "agent veghe 10 0", "gpu tur --trezire", "timp gpu tur --trezire", "gpu tur --trezire --sim", "panou", "panou porneste", "porneste vechi", "timp porneste vechi", "paznic arma", "paznic proba acum", "paznic proba-nucleu acum"] {
+    for bad in ["instaleaza-os /disk", "antrenare copiaza-date /usb/altceva", "antrenare copiaza-pachet /usb/altceva", "antrenare copiaza-pachet ..", "antrenare copiaza-pachet a/b", "antrenare copiaza-pachet --x", "antrenare copiaza-pachet a b", "antrenare model-513 /tmp/x.ck", "antrenare model-513 --referinta", "antrenare model-pe-stick /usb/altceva", "antrenare model-pe-stick 4 --x", "antrenare punct-513 /disk/x.ck", "antrenare punct-nou /disk/x.ck", "antrenare roteste /disk", "antrenare roteste --pastreaza", "antrenare date", "test-placa", "test-placa --i9 c135", "gpu i6 --scrie", "gpu i6", "gpu lant", "gpu recupereaza", "gpu recupereaza --sim", "gpu lant --sim", "gpu pregatire-i6 --scrie", "reboot", "run fetch https://x", "http get x", "rtl", "run editor", "mod incarca x", "exit", "test-gata", "timp", "timp reboot", "timp gpu i6 --scrie", "timp timp uptime", "timp run editor", "run kronos --gpu Ana", "run kronos --n 3 --gpu-sim x", "timp run kronos --gpu", "run kronos --conversatie", "agent", "agent veghe", "agent veghe 10", "agent veghe 10 0", "gpu tur --trezire", "timp gpu tur --trezire", "gpu tur --trezire --sim", "panou", "panou porneste", "porneste vechi", "timp porneste vechi", "paznic arma", "paznic proba acum", "paznic proba-nucleu acum", "punte porneste", "punte"] {
         assert!(allowed(bad).is_err(), "auto: `{}` trebuia refuzat", bad);
     }
     crate::info!("test: lista alba a modului automat OK");

@@ -1,6 +1,6 @@
 //! C-202 (P6-523 step "a", P6-559): the tools Claude may use in the OS, and the guards around them.
 //!
-//! [`mcp`] speaks the protocol (JSON in, JSON out). No network and no key here: the caller (later `net/punte.rs`) has already decided who is asking. This crate
+//! [`mcp`] speaks the protocol (JSON in, JSON out), [`legatura`] the form of the link to the relay. No network here: the caller (the kernel's `net/punte.rs`) has already decided who is asking. This crate
 //! decides WHAT may be asked. It reaches the machine only through [`Host`], so the same code runs against a pretend file
 //! system in the tests and against the kernel's in the OS. There is no tool that deletes, formats, changes rights or runs a
 //! command, and starting a list on the card is not here either (the plan's §4: it comes last, with Adrian's own key).
@@ -8,6 +8,7 @@
 extern crate alloc;
 
 pub mod cale;
+pub mod legatura;
 pub mod mcp;
 
 use alloc::{format, string::String, vec, vec::Vec};
@@ -57,8 +58,8 @@ pub trait Host {
     fn rename(&mut self, from: &str, to: &str) -> Result<(), String>;
     /// Called only for the bridge's own unfinished file.
     fn remove_unfinished(&mut self, path: &str) -> Result<(), String>;
-    /// The automatic list's own check of one row: `Err(why)` = refused.
-    fn check_row(&self, row: &str) -> Result<(), String>;
+    /// The automatic list's own check of one row of `list` (some rows need another one beside them): `Err(why)` = refused.
+    fn check_row(&self, row: &str, list: &str) -> Result<(), String>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -356,7 +357,7 @@ fn check_list(host: &dyn Host, text: &str) -> Result<Reply, Refusal> {
         .lines()
         .map(|l| l.split('#').next().unwrap_or("").trim()) // as `shell::auto` reads its list
         .filter(|r| !r.is_empty())
-        .map(|r| (String::from(r), host.check_row(r)))
+        .map(|r| (String::from(r), host.check_row(r, text)))
         .collect();
     if rows.is_empty() {
         return Err(Refusal::BadRequest("lista nu are niciun rand"));

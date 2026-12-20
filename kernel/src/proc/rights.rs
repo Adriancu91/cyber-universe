@@ -60,6 +60,7 @@ pub const KERNEL_ONLY_NAMES: &[&str] = &[
     "panou-jurnal.txt",
     "sinc.cheie",
     "copii.cheie",
+    "punte.cheie", // P6-560 (C-202): the Claude bridge's key, shared only with the relay
 ];
 pub const HUB_DIRS: &[&str] = &["/usb/hub", "/usb2/hub", "/disk/hub", "/etc/hub"];
 
@@ -179,6 +180,13 @@ pub fn is_secret(canon: &str) -> bool {
         (SECRET_DIRS.contains(&dir) && is_secret_name(name))
             || ((SECRET_DIRS.contains(&dir) || HUB_DIRS.iter().any(|h| under(dir, h))) && (KERNEL_ONLY_NAMES.contains(&name) || is_secret_name(name)))
     })
+}
+
+/// P6-560 (C-202): a secret's name in any folder at all, for what leaves the computer through the Claude bridge: a key copied by
+/// mistake into a report folder stays at home too. `lower` = an absolute lower-case path.
+pub fn is_secret_anywhere(lower: &str) -> bool {
+    let name = unfinished(lower).rsplit('/').next().unwrap_or("");
+    is_secret(lower) || is_secret_name(name) || KERNEL_ONLY_NAMES.contains(&name) || name.ends_with(".cheie") || name.ends_with(".parola") || name.ends_with(".token")
 }
 
 /// A secret only the kernel reads (`secret(1, …)` refuses it).
@@ -382,6 +390,11 @@ impl Rights {
 /// Boot-time self test (every test build): the rules above on paths, without any program.
 #[cfg(feature = "qemu-test")]
 pub fn self_test() {
+    assert!(is_kernel_only("/usb/punte.cheie") && is_kernel_only("/disk/punte.cheie"), "drepturi: cheia puntii");
+    for hidden in ["/disk/raport/github.token", "/disk/raport/a/live.cheie.nou", "/usb/auto/oarecare.cheie", "/disk/claude.key", "/disk/punte/email-x.parola"] {
+        assert!(is_secret_anywhere(hidden), "drepturi: puntea ar arata {}", hidden);
+    }
+    assert!(!is_secret_anywhere("/disk/raport/cheie.txt"), "drepturi: un raport obisnuit e ascuns");
     let mut r = Rights::default();
     assert!(r.check_path("/usb/claude.key", R_READ) == Err(Denied::Hidden), "drepturi: cheia vizibila implicit");
     assert!(r.check_path("/USB//./x/../Claude.KEY", R_READ) == Err(Denied::Hidden), "drepturi: ocolire prin cale");

@@ -29,13 +29,13 @@ const PORT_DEFAULT: u16 = 443;
 /// The relay may ask the OS already there for a sign of life (5 s) before it answers us.
 const ANSWER_MS: u64 = 15_000;
 #[cfg(not(feature = "qemu-test"))]
-const SILENCE_MS: u64 = 60_000;
+pub(super) const SILENCE_MS: u64 = 60_000;
 #[cfg(feature = "qemu-test")]
-const SILENCE_MS: u64 = 4_000;
+pub(super) const SILENCE_MS: u64 = 4_000;
 #[cfg(not(feature = "qemu-test"))]
-const PONG_MS: u64 = 20_000;
+pub(super) const PONG_MS: u64 = 20_000;
 #[cfg(feature = "qemu-test")]
-const PONG_MS: u64 = 3_000;
+pub(super) const PONG_MS: u64 = 3_000;
 const REDIAL_FIRST_S: u64 = 5;
 const REDIAL_MAX_S: u64 = 300;
 const HEAD_MAX: usize = 4096;
@@ -49,11 +49,11 @@ static TARGET: Mutex<Option<Target>> = Mutex::new(None);
 static STATE: Mutex<State> = Mutex::new(State::new());
 
 #[derive(Clone, PartialEq, Debug)]
-struct Target {
-    host: String,
-    port: u16,
+pub(super) struct Target {
+    pub(super) host: String,
+    pub(super) port: u16,
     /// Only in the QEMU tests: the address of the test relay (its name is in no DNS).
-    address: Option<Ipv4>,
+    pub(super) address: Option<Ipv4>,
 }
 
 /// What `telecomanda stare` and the proof of step 2.3 count.
@@ -73,11 +73,11 @@ impl State {
     }
 }
 
-fn now_ms() -> u64 {
+pub(super) fn now_ms() -> u64 {
     crate::time::uptime_ms().unwrap_or(0)
 }
 
-fn span(ms: u64) -> String {
+pub(super) fn span(ms: u64) -> String {
     match ms / 1000 {
         s @ 0..60 => format!("{} s", s),
         s @ 60..3600 => format!("{} min", s / 60),
@@ -105,16 +105,17 @@ fn parse_target(text: &str) -> Result<Target, &'static str> {
     Ok(Target { host: host.to_ascii_lowercase(), port, address })
 }
 
-fn read_target() -> Result<(Target, &'static str), String> {
+/// The relay's address and the file it came from (also for the Claude bridge, `punte.rs`).
+pub(super) fn read_target() -> Result<(Target, &'static str), String> {
     for &path in FILES {
         let Ok(raw) = crate::fs::read_all(path) else { continue };
         let text = core::str::from_utf8(&raw).map_err(|_| "nu e text");
         return match text.and_then(parse_target) {
             Ok(t) => Ok((t, path)),
-            Err(why) => Err(format!("telecomanda: releu: {} nu e bun: {} (nu pornesc)", path, why)),
+            Err(why) => Err(format!("{} nu e bun: {} (nu pornesc)", path, why)),
         };
     }
-    Err(String::from("telecomanda: releu: lipseste adresa: pune un fisier telecomanda.releu (un rand: <nume>[:port]) pe stick sau pe disc (nu pornesc)"))
+    Err(String::from("lipseste adresa: pune un fisier telecomanda.releu (un rand: <nume>[:port]) pe stick sau pe disc (nu pornesc)"))
 }
 
 /// Starts calling the relay. The text says what happened (for the shell), never the address.
@@ -122,7 +123,7 @@ pub fn start() -> Result<String, String> {
     if running() {
         return Err(String::from("telecomanda: releu: merge deja (`telecomanda releu stare`)"));
     }
-    let (target, from) = read_target()?;
+    let (target, from) = read_target().map_err(|why| format!("telecomanda: releu: {}", why))?;
     let (key, key_from) = telecomanda::find_key()?;
     if !telecomanda::has_screen() {
         return Err(String::from("telecomanda: releu: nu am ecran (nu pornesc)"));
@@ -201,7 +202,7 @@ pub fn status() -> String {
 }
 
 /// Seconds to wait before the next call after `fails` calls in a row without a link.
-fn redial_s(fails: u32) -> u64 {
+pub(super) fn redial_s(fails: u32) -> u64 {
     (REDIAL_FIRST_S << fails.saturating_sub(1).min(10)).min(REDIAL_MAX_S)
 }
 
@@ -265,13 +266,10 @@ fn service() {
     crate::info!("telecomanda: releu: oprit");
 }
 
-/// One link, from the request to its end.
-fn talk(link: &mut Link, host: &str) -> End {
-    let ask = format!("GET /os HTTP/1.1\r\nHost: {}\r\nUpgrade: cyber-releu/1\r\nConnection: Upgrade\r\n\r\n", host);
-    if let Err(e) = link.send(ask.as_bytes()) {
-        return End::Refused(e);
-    }
-    // The answer's head; what follows it in the same record stays in `got`.
+/// Asks the relay for the place at `path`, as protocol `upgrade`. `Ok` = what came after the answer's head in the same record.
+pub(super) fn open(link: &mut Link, host: &str, path: &str, upgrade: &str, stop: &AtomicBool) -> Result<Vec<u8>, String> {
+    let ask = format!("GET {} HTTP/1.1\r\nHost: {}\r\nUpgrade: {}\r\nConnection: Upgrade\r\n\r\n", path, host, upgrade);
+    link.send(ask.as_bytes())?;
     let deadline = now_ms() + ANSWER_MS;
     let mut got: Vec<u8> = Vec::new();
     let head_end = loop {
@@ -279,18 +277,25 @@ fn talk(link: &mut Link, host: &str) -> End {
             break i + 4;
         }
         if got.len() > HEAD_MAX {
-            return End::Refused(String::from("raspuns prea lung"));
+            return Err(String::from("raspuns prea lung"));
         }
-        match next(link, deadline) {
-            Ok(Some(d)) => got.extend_from_slice(&d),
-            Ok(None) => return End::Refused(String::from("niciun raspuns de la releu")),
-            Err(e) => return End::Refused(e),
+        match next(link, deadline, stop)? {
+            Some(d) => got.extend_from_slice(&d),
+            None => return Err(String::from("niciun raspuns de la releu")),
         }
     };
-    if let Err(why) = check_answer(&got[..head_end]) {
-        return End::Refused(why);
-    }
+    check_answer(&got[..head_end], upgrade)?;
     got.drain(..head_end);
+    Ok(got)
+}
+
+/// One link, from the request to its end.
+fn talk(link: &mut Link, host: &str) -> End {
+    let deadline = now_ms() + ANSWER_MS;
+    let mut got = match open(link, host, "/os", "cyber-releu/1", &STOP) {
+        Ok(rest) => rest,
+        Err(why) => return End::Refused(why),
+    };
 
     // The lines, until a phone joins.
     let mut taken_at = None;
@@ -329,7 +334,7 @@ fn talk(link: &mut Link, host: &str) -> End {
             (_, None) => heard + SILENCE_MS,
             (_, Some(at)) => at + PONG_MS,
         };
-        match next(link, until) {
+        match next(link, until, &STOP) {
             Ok(Some(d)) => got.extend_from_slice(&d),
             Ok(None) if STOP.load(Ordering::Acquire) => return End::Fell(String::from("oprit")),
             Ok(None) if taken_at.is_none() => return End::Refused(String::from("releul nu a spus ASTEPT")),
@@ -361,8 +366,8 @@ fn taken(link: &Link) -> u64 {
 }
 
 /// The next bytes before `until`; `Ok(None)` = nothing came, or we were asked to stop.
-fn next(link: &mut Link, until: u64) -> Result<Option<Vec<u8>>, String> {
-    while now_ms() < until && !STOP.load(Ordering::Acquire) {
+pub(super) fn next(link: &mut Link, until: u64, stop: &AtomicBool) -> Result<Option<Vec<u8>>, String> {
+    while now_ms() < until && !stop.load(Ordering::Acquire) {
         match link.poll(200) {
             Ok(Some(d)) if d.is_empty() => return Err(String::from("releul a inchis legatura")),
             Ok(Some(d)) => return Ok(Some(d)),
@@ -375,7 +380,7 @@ fn next(link: &mut Link, until: u64) -> Result<Option<Vec<u8>>, String> {
 
 /// `101` with our protocol, or why not. The header names are compared without case and in any order: Funnel may pass
 /// the answer through an HTTP proxy of its own.
-fn check_answer(head: &[u8]) -> Result<(), String> {
+fn check_answer(head: &[u8], upgrade: &str) -> Result<(), String> {
     let text = core::str::from_utf8(head).map_err(|_| String::from("raspuns care nu e HTTP"))?;
     let mut lines = text.split("\r\n");
     let mut first = lines.next().unwrap_or("").split(' ');
@@ -391,8 +396,8 @@ fn check_answer(head: &[u8]) -> Result<(), String> {
     }
     let ours = lines
         .filter_map(|l| l.split_once(':'))
-        .any(|(k, v)| k.trim().eq_ignore_ascii_case("upgrade") && v.trim().eq_ignore_ascii_case("cyber-releu/1"));
-    if ours { Ok(()) } else { Err(String::from("101 fara Upgrade: cyber-releu/1")) }
+        .any(|(k, v)| k.trim().eq_ignore_ascii_case("upgrade") && v.trim().eq_ignore_ascii_case(upgrade));
+    if ours { Ok(()) } else { Err(format!("101 fara Upgrade: {}", upgrade)) }
 }
 
 /// The session's pipe: the TLS link, after `PERECHE`.
@@ -430,7 +435,7 @@ pub fn self_test() {
     for bad in ["", "# doar atat", "https://a.ts.net", "a.ts.net/os", "a.ts.net:0", "a.ts.net:99999", "fara-punct", "a..net", "a.ts.net 10.0.2.2 x"] {
         assert!(parse_target(bad).is_err(), "telecomanda: releu: adresa gresita primita: {:?}", bad);
     }
-    assert!(check_answer(b"HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nUPGRADE: Cyber-Releu/1\r\n\r\n").is_ok());
+    assert!(check_answer(b"HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nUPGRADE: Cyber-Releu/1\r\n\r\n", "cyber-releu/1").is_ok());
     for (bad, why) in [
         (&b"HTTP/1.1 409 Conflict\r\n\r\n"[..], "alt OS"),
         (b"HTTP/1.1 502 Bad Gateway\r\n\r\n", "nu merge"),
@@ -438,7 +443,7 @@ pub fn self_test() {
         (b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n", "fara Upgrade"),
         (b"SSH-2.0-x\r\n\r\n", "nu e HTTP"),
     ] {
-        assert!(check_answer(bad).is_err_and(|e| e.contains(why)), "telecomanda: releu: raspunsul {:?}", why);
+        assert!(check_answer(bad, "cyber-releu/1").is_err_and(|e| e.contains(why)), "telecomanda: releu: raspunsul {:?}", why);
     }
     assert_eq!([1, 2, 3, 6, 7, 100].map(redial_s), [5, 10, 20, 160, 300, 300]);
     crate::info!("test: telecomanda: releu: adresa, raspunsul si pauzele OK");

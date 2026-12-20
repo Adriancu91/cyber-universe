@@ -528,6 +528,7 @@ fn dispatch(line: &str) -> bool {
         "sanatate" => out!("{}", sanatate::command(args)), // P6-TUF-47: the health report
         "remote" => remote(args),
         "telecomanda" => telecomanda(args),
+        "punte" => punte(args),
         "live" => live::command(args), // C-159 step 1 (P6-108, P6-109)
         "agent-disc" => agentplaca::disk_command(args), // C-188 (P6-400): `pregateste-disc` from afar, signed + hub/permite-disc
         "urgenta" => urgenta::command(args), // P6-463 (C-200): the emergency stop through the hub
@@ -717,6 +718,7 @@ fn help() {
     out!("  remote porneste [port]|opreste|stare  consola text prin retea (cheia din remote.cheie; implicit portul 2323)\n");
     out!("  telecomanda porneste [port]|opreste|stare|vedere  ecranul prin retea (cheia telecomanda.cheie; portul 2324; control doar cu parola unica de pe ecran)\n");
     out!("  telecomanda releu porneste|opreste|stare  acelasi ecran de oriunde: OS-ul suna releul de pe TUF (adresa: telecomanda.releu pe stick)\n");
+    out!("  punte porneste|opreste|stare  puntea Claude: OS-ul suna releul de pe TUF si raspunde la cereri (cheia punte.cheie; oprita implicit)\n");
     out!("  cpu [porneste]   nucleele procesorului (porneste = porneste-le pe celelalte)\n");
     out!("  usb citire [mare|mica]  citirea de pe stick: 64 KiB pe comanda (varianta noua) sau 4 KiB (implicit)\n");
     out!("  usb timp                cat au durat scrierile si sincronizarile pe stick de la pornire\n");
@@ -791,6 +793,19 @@ fn remote(args: &[&str]) {
         ["opreste"] => out!("{}\n", if remote::stop() { "remote: opresc serviciul" } else { "remote: serviciul nu merge" }),
         ["stare"] | [] => out!("{}\n", remote::status()),
         _ => out!("folosire: remote porneste [port] | remote opreste | remote stare\n"),
+    }
+}
+
+/// P6-560 (C-202): the Claude bridge, started only here.
+fn punte(args: &[&str]) {
+    use crate::net::punte as p;
+    match args {
+        ["porneste"] => match p::start() {
+            Ok(msg) | Err(msg) => out!("{}\n", msg),
+        },
+        ["opreste"] => out!("{}\n", if p::stop() { "punte: o opresc" } else { "punte: nu merge" }),
+        ["stare"] | [] => out!("{}\n", p::status()),
+        _ => out!("folosire: punte porneste|opreste|stare\n"),
     }
 }
 

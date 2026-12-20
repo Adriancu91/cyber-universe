@@ -376,6 +376,13 @@ pub fn restart_needed(buf: &mut [u8]) -> Option<(&str, &str)> {
     core::str::from_utf8(&buf[..n as usize]).ok()?.split_once('\t')
 }
 
+/// P6-560 (C-202): the Claude bridge: 0 = off, 1 = started (it calls the relay), 2 = linked.
+pub fn claude_bridge() -> u8 {
+    let mut b = [0u8; 4];
+    let n = syscall3(SYS_SYSINFO, 9, b.as_mut_ptr() as u64, b.len() as u64);
+    if n == 1 { b[0].wrapping_sub(b'0') } else { 0 }
+}
+
 /// P6-TUF-56: the lock screen (the kernel's `SYS_LOCK`). Unlocking is only by typing the vault's password on it.
 pub mod lock {
     use super::syscall3;

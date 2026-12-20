@@ -13,6 +13,8 @@ cyber_crypto = { path = "../crypto" }
 cyber_json = { path = "../json" }
 # P6-399 (C-189): the remote screen's tiles (only the changed 64x64 tiles travel).
 cyber_ecran = { path = "../ecran" }
+# P6-560 (C-202): the Claude bridge: its tools, their guards, the protocol and the form of the link.
+cyber_punte = { path = "../punte" }
 # P6-455 (PLAN-OS 2.3 a): our own TLS 1.3 client in the kernel, the pipe of the remote screen's link to the relay.
 cyber_tls = { path = "../tls" }
 # P6-01: Realtek RTL8168/8111 driver logic (tested on the host against a model of the chip).
@@ -94,6 +96,8 @@ test-telecomanda-fereastra = ["qemu-test"]
 test-telecomanda-reporneste = ["qemu-test"]
 # P6-491 (PLAN-OS 2.3 c): the remote screen through a relay: tools/telecomanda-releu-test.py plays the relay and the phone.
 test-telecomanda-releu = ["qemu-test"]
+# P6-560 (C-202 step b): the Claude bridge: tools/punte-test.py plays the relay and claude.ai.
+test-punte = ["qemu-test"]
 # P6-458 (PLAN-OS 2.4): the screen's load in A / B blocks beside "steps" pinned to a reserved processor (run with -smp 4).
 test-ecran-antrenare = ["qemu-test", "test-smp-all"]
 # P5-05: /bin/fetch and /bin/udp against tools/before-appnet.sh (web server + UDP echo).

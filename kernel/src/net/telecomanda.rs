@@ -323,7 +323,7 @@ impl NullCoder {
 }
 
 /// P6-496: the machine in one line, for someone who may only look.
-fn state_line() -> String {
+pub(super) fn state_line() -> String {
     let min = now_ms() / 60_000;
     let version = crate::versiune::running().unwrap_or_else(|| String::from("necunoscuta"));
     let heat = match crate::hw::temp::read().ok().and_then(|r| r.hottest()) {

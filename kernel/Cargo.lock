@@ -32,6 +32,7 @@ dependencies = [
  "cyber_e1000e",
  "cyber_ecran",
  "cyber_json",
+ "cyber_punte",
  "cyber_rtl8168",
  "cyber_tls",
  "gpu-compute",
@@ -40,6 +41,14 @@ dependencies = [
  "gpu-sim",
  "limine",
  "nvidia-ga104",
+]
+
+[[package]]
+name = "cyber_punte"
+version = "0.1.0"
+dependencies = [
+ "cyber_crypto",
+ "cyber_json",
 ]
 
 [[package]]

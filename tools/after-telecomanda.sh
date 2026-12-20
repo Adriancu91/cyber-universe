@@ -11,7 +11,7 @@ done
 if cmp -s "$ROOT/build/telecomanda-ecran-1.png" "$ROOT/build/telecomanda-ecran-2.png"; then
     echo "[telecomanda] ESUAT: copiile ecranului sunt identice (randurile noi nu au ajuns)"; exit 1
 fi
-if grep -qF "$(cat "$ROOT/build/telecomanda-test.cheie")" "$ROOT/build/serial-telecomanda.log"; then
+if grep -qF -- "$(cat "$ROOT/build/telecomanda-test.cheie")" "$ROOT/build/serial-telecomanda.log"; then
     echo "[telecomanda] ESUAT: cheia apare pe portul serial"; exit 1
 fi
 # P6-399 step 4: the one-time password is shown only on the screen (`print!`), never on the serial port / the log.

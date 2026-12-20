@@ -32,7 +32,7 @@ impl Host for Small {
     fn append(&mut self, _: &str, _: u64, d: &[u8]) -> Result<(), String> { self.wrote.last_mut().unwrap().1.extend(d); Ok(()) }
     fn rename(&mut self, _: &str, to: &str) -> Result<(), String> { self.wrote.last_mut().unwrap().0 = to.into(); Ok(()) }
     fn remove_unfinished(&mut self, _: &str) -> Result<(), String> { self.wrote.pop(); Ok(()) }
-    fn check_row(&self, r: &str) -> Result<(), String> { if r == "paznic" { Ok(()) } else { Err("nu".into()) } }
+    fn check_row(&self, r: &str, _list: &str) -> Result<(), String> { if r == "paznic" { Ok(()) } else { Err("nu".into()) } }
 }
 impl Small {
     fn bytes(&self, p: &str) -> Vec<u8> {

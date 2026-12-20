@@ -118,7 +118,7 @@ impl Host for Mem {
         self.files.remove(&self.key(p).unwrap());
         Ok(())
     }
-    fn check_row(&self, row: &str) -> Result<(), String> {
+    fn check_row(&self, row: &str, _list: &str) -> Result<(), String> {
         if row == "paznic" || row.starts_with("ceas ") { Ok(()) } else { Err("nu e pe lista alba".into()) }
     }
 }

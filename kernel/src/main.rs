@@ -411,6 +411,8 @@ fn run_tests() -> ! {
     }
     #[cfg(feature = "test-telecomanda-releu")]
     test_telecomanda_releu();
+    #[cfg(feature = "test-punte")]
+    test_punte();
     #[cfg(feature = "test-telecomanda-fereastra")]
     net::telecomanda::window_self_test();
     #[cfg(feature = "test-ram-513")]
@@ -4556,6 +4558,76 @@ fn test_telecomanda_releu() {
     info!("test: releu: gata; {}", relay::status());
 }
 
+/// The Claude bridge (P6-560, C-202 step b). tools/punte-test.py plays the relay (TLS 1.3 with the test certificate, reached as
+/// 10.0.2.2:18449) and claude.ai: both proofs of the key, every tool over the real files of the test disk, what is refused,
+/// what closes the link. Here: nothing starts without the key or the address; the desktop shows the bridge; a board command
+/// runs while the harness asks for a write; after the failed proofs the bridge stays stopped.
+#[cfg(feature = "test-punte")]
+fn test_punte() {
+    use net::punte as p;
+    let put = |path: &str, data: &[u8]| {
+        let _ = fs::remove(path);
+        fs::create(path, fs::Kind::File).expect("test: punte: fisier");
+        fs::write(path, 0, data).expect("test: punte: fisier");
+    };
+    let wait = |what: &str, secs: u64, done: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + secs * arch::x86_64::apic::HZ;
+        while !done() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test: punte: {} ({})", what, p::status());
+            sched::sleep_ms(50);
+        }
+    };
+    let journal = || alloc::string::String::from_utf8_lossy(&fs::read_all("/disk/raport/punte.txt").unwrap_or_default()).into_owned();
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let key = fs::read_all("/disk/cheia-puntii.txt").expect("test: cheia de proba");
+    fs::remove("/disk/cheia-puntii.txt").expect("test: cheia de proba");
+    assert!(p::start().is_err_and(|e| e.contains("lipseste adresa")), "test: puntea a pornit fara adresa");
+    put("/disk/telecomanda.releu", b"# releul de proba\ntest.cyber.local:18449 10.0.2.2\n");
+    assert!(p::start().is_err_and(|e| e.contains("lipseste cheia")), "test: puntea a pornit fara cheie");
+    put("/disk/punte.cheie", b"prea-scurta");
+    assert!(p::start().is_err_and(|e| e.contains("nu e buna")), "test: puntea a pornit cu o cheie scurta");
+    put("/disk/punte.cheie", &key);
+    assert!(!p::running() && p::shown() == 0, "test: puntea merge fara sa fie pornita");
+    info!("test: punte: nu porneste fara adresa, fara cheie sau cu o cheie scurta");
+
+    fs::create_dirs("/disk/raport").expect("test: /disk/raport");
+    put("/disk/raport/proba.txt", "Raport de prob\u{103}: totul bine.\n".as_bytes());
+    put("/disk/raport/github.token", b"SECRET-DE-PROBA");
+    put("/disk/in-afara.txt", b"SECRET-DE-PROBA");
+    let desktop = proc::spawn_path("/bin/desktop", &["desktop"]).expect("test: desktop");
+    p::start().expect("test: puntea nu a pornit");
+    assert!(p::start().is_err(), "test: al doilea start trebuia refuzat");
+    wait("nicio legatura", 60, &|| p::counters().0 == 1);
+    assert!(p::counters().2 == 0, "test: punte: cheile gresite nu s-au sters dupa una buna");
+    // The harness has written /disk/punte/gata.txt: from here a board command runs, until a write was refused because of it.
+    wait("cererile nu au ajuns", 60, &|| fs::kind("/disk/punte/gata.txt").is_ok());
+    sched::sleep_ms(1500);
+    info!("PUNTE: captura");
+    sched::sleep_ms(1500);
+    {
+        let _board = net::telecomanda::board_busy();
+        wait("scrierea cu placa ocupata nu a fost refuzata", 60, &|| journal().contains("placa lucreaza"));
+    }
+    info!("test: punte: cat lucreaza placa, scrierea e refuzata");
+    wait("puntea nu s-a oprit dupa cheile gresite", 120, &|| !p::running());
+    let (links, requests, wrong, error) = p::counters();
+    assert!(links == 2 && wrong == 3 && error.contains("3 chei gresite"), "test: punte: {} legaturi, {} chei gresite, {}", links, wrong, error);
+    assert!(!p::stop() && p::shown() == 0, "test: puntea merge dupa oprire");
+    let text = journal();
+    assert!(!text.contains("SECRET") && !text.contains("Raport de") && !text.contains("cyber.local"), "test: punte: jurnalul arata prea mult: {}", text);
+    for want in ["pornita de la consola", "scrie \u{b7} /disk/punte/gata.txt \u{b7} gata", "citeste \u{b7} /disk/raport/github.token \u{b7} REFUZAT: nu exista", "copiaza \u{b7} ", "prea multe cereri", "3 chei gresite la rand", "oprita"] {
+        assert!(text.contains(want), "test: punte: lipseste din jurnal `{}`: {}", want, text);
+    }
+    assert!(fs::list("/disk/punte").unwrap().iter().all(|(n, _)| !n.ends_with(".punte-nou")), "test: punte: a ramas un fisier neterminat");
+    // Stopped at the console, in the middle of the calls.
+    p::start().expect("test: puntea nu a pornit din nou");
+    assert!(p::running() && p::stop(), "test: puntea trebuia sa mearga");
+    wait("oprirea", 30, &|| !p::running());
+    let _ = proc::kill(desktop);
+    info!("test: punte: gata; {} cereri; {}", requests, p::status());
+}
+
 /// Programs on the network (P5-05): /bin/fetch downloads the test page over TCP, /bin/udp talks to the UDP
 /// echo server (both started by tools/before-appnet.sh); their output goes to the serial port.
 #[cfg(feature = "test-appnet")]
@@ -4681,7 +4753,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide", feature = "test-email-deschide-capcane", feature = "test-email-clic-capcane", feature = "test-email-agrafa"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-punte", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide", feature = "test-email-deschide-capcane", feature = "test-email-clic-capcane", feature = "test-email-agrafa"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;

@@ -1,0 +1,425 @@
+//! The Claude bridge's link (C-202 step b, P6-560): the OS calls the relay on the lab laptop (TUF, behind Tailscale Funnel), proves
+//! that it knows the key, checks the relay's own proof, then answers the requests the relay passes on from claude.ai. What may
+//! be asked is decided in `punte/` (the folders, the secrets, the limits); this file gives it the network, the files and the
+//! journal. The form of the link: `punte/src/legatura.rs`.
+//!
+//! Off unless someone starts it at the console (`punte porneste`): no start at boot, not in the automatic list, not from the hub.
+//! It needs `punte.cheie` (the key shared with the relay, kernel-only) and the relay's address, the same `telecomanda.releu` the
+//! remote screen uses; the two links are separate and may run together. Neither the key nor the address is ever logged.
+//!
+//! Every request leaves one line (tool, path, bytes, result; never content) in the log and in `/disk/raport/punte.txt`.
+
+use super::telecomanda;
+use super::telecomanda_releu::{self as releu, PONG_MS, SILENCE_MS, now_ms, redial_s, span};
+use super::tls_link::{self, Link};
+use crate::fs;
+use crate::sched::{self, Mutex};
+use crate::shell::{auto, lucrare};
+use alloc::{format, string::String, vec::Vec};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use cyber_crypto::ct_eq;
+use cyber_punte::legatura::{self, Reader, Said};
+use cyber_punte::{Bridge, Host, Kind, cale, mcp};
+
+/// Where the key is looked for, in order.
+const KEY_FILES: &[&str] = &["/usb/punte.cheie", "/disk/punte.cheie"];
+const JOURNAL: &str = "/disk/raport/punte.txt";
+/// Failed proofs in a row after which the bridge stops until the next `punte porneste`.
+#[cfg(not(feature = "qemu-test"))]
+const WRONG_MAX: u32 = 10;
+#[cfg(feature = "qemu-test")]
+const WRONG_MAX: u32 = 3;
+/// The relay's part of the proofs must come within this.
+const PROOF_MS: u64 = 15_000;
+/// The rest of a request whose first bytes are here.
+const REST_MS: u64 = 30_000;
+const SEND_MS: u64 = 60_000;
+/// The certificate checks and the tools run deeper than a plain kernel thread's 16 KiB.
+const STACK: usize = 128 * 1024;
+
+static RUNNING: AtomicBool = AtomicBool::new(false);
+static STOP: AtomicBool = AtomicBool::new(false);
+static START: Mutex<Option<(releu::Target, Vec<u8>)>> = Mutex::new(None);
+static STATE: Mutex<State> = Mutex::new(State { linked_since: None, links: 0, requests: 0, wrong: 0, last_error: String::new() });
+/// For the bar: 0 = off, 1 = started, 2 = linked.
+static SHOWN: AtomicU32 = AtomicU32::new(0);
+
+struct State {
+    linked_since: Option<u64>,
+    links: u32,
+    requests: u32,
+    /// Failed proofs in a row.
+    wrong: u32,
+    last_error: String,
+}
+
+fn read_key() -> Result<(Vec<u8>, &'static str), String> {
+    for &path in KEY_FILES {
+        let Ok(mut raw) = fs::read_all(path) else { continue };
+        let key = legatura::key(&raw).map(<[u8]>::to_vec);
+        raw.fill(0);
+        return key.map(|k| (k, path)).ok_or_else(|| format!("cheia din {} nu e buna: trebuie {}-{} caractere vizibile, fara spatii", path, legatura::KEY_MIN, legatura::KEY_MAX));
+    }
+    Err(format!("lipseste cheia: pune un fisier punte.cheie (cel putin {} de caractere) pe stick sau pe disc", legatura::KEY_MIN))
+}
+
+/// Starts calling the relay. The text says what happened (for the console), never the address.
+pub fn start() -> Result<String, String> {
+    let refuse = |why: String| format!("punte: {} (nu pornesc)", why);
+    let (target, _) = releu::read_target().map_err(|why| format!("punte: {}", why))?;
+    let (key, key_from) = read_key().map_err(refuse)?;
+    if RUNNING.swap(true, Ordering::AcqRel) {
+        return Err(String::from("punte: merge deja (`punte stare`)"));
+    }
+    *START.lock() = Some((target, key));
+    *STATE.lock() = State { linked_since: None, links: 0, requests: 0, wrong: 0, last_error: String::new() };
+    STOP.store(false, Ordering::Release);
+    SHOWN.store(1, Ordering::Release);
+    // The only folders anything may be written in. Without them `scrie` and `copiaza` just say "nu exista".
+    for dir in ["/disk/raport", cale::WRITE_DIR, "/usb/punte"] {
+        let _ = fs::create_dirs(dir);
+    }
+    note(&format!("pornita de la consola (cheia din {})", key_from));
+    sched::spawn_with_stack(service, STACK);
+    Ok(String::from("punte: porneste; `punte stare` arata legatura, `punte opreste` o opreste"))
+}
+
+/// Asks the bridge to end. `false` if it was not running.
+pub fn stop() -> bool {
+    let was = running();
+    if was {
+        STOP.store(true, Ordering::Release);
+    }
+    was
+}
+
+pub fn running() -> bool {
+    RUNNING.load(Ordering::Acquire)
+}
+
+/// For the desktop's bar: 0 = off (nothing is shown), 1 = started but without the relay, 2 = linked.
+pub fn shown() -> u32 {
+    SHOWN.load(Ordering::Acquire)
+}
+
+pub fn status() -> String {
+    if !running() {
+        let why = STATE.lock().last_error.clone();
+        let why = if why.is_empty() { why } else { format!("; ultima eroare: {}", why) };
+        return format!("punte: oprita (`punte porneste`; cheia: punte.cheie, adresa: telecomanda.releu, pe stick sau pe disc){}", why);
+    }
+    let s = STATE.lock();
+    let what = match s.linked_since {
+        Some(t) => format!("legata de {}", span(now_ms().saturating_sub(t))),
+        None => String::from("nelegata (sun din nou singura)"),
+    };
+    format!("punte: {}; cereri: {}, legaturi: {}; ultima eroare: {}", what, s.requests, s.links, if s.last_error.is_empty() { "niciuna" } else { &s.last_error })
+}
+
+/// (links, requests, failed proofs in a row, last error), for the self-test.
+#[cfg(feature = "test-punte")]
+pub fn counters() -> (u32, u32, u32, String) {
+    let s = STATE.lock();
+    (s.links, s.requests, s.wrong, s.last_error.clone())
+}
+
+/// One line in the log and in the journal on the disk.
+fn note(line: &str) {
+    crate::info!("punte: {}", line);
+    let text = format!("{} \u{b7} {}\n", auto::now_text(), line);
+    let _ = fs::create(JOURNAL, fs::Kind::File);
+    let written = fs::size(JOURNAL).and_then(|at| fs::write(JOURNAL, at, text.as_bytes())).and_then(|_| fs::flush(JOURNAL));
+    if let Err(e) = written {
+        crate::warn!("punte: jurnalul {} nu s-a scris: {}", JOURNAL, e.message());
+    }
+}
+
+/// How a link ended.
+enum End {
+    /// The relay had us and both proofs were good, then the link fell.
+    Fell(String),
+    /// It never came so far.
+    Refused(String),
+    /// One of the two proofs failed: the keys differ.
+    WrongKey(&'static str),
+}
+
+fn service() {
+    let Some((target, mut key)) = START.lock().take() else { return ended() };
+    let mut bridge = Bridge::new(); // one for all links: calling again does not start the minute's count anew
+    let mut fails = 0u32;
+    let mut last = String::new();
+    while !STOP.load(Ordering::Acquire) {
+        let end = tls_link::with_tls(&target.host, target.address, target.port, |link| talk(link, &target.host, &key, &mut bridge)).unwrap_or_else(End::Refused);
+        STATE.lock().linked_since = None;
+        SHOWN.store(1, Ordering::Release);
+        if STOP.load(Ordering::Acquire) {
+            break;
+        }
+        let why = match end {
+            End::Fell(why) => {
+                fails = 0;
+                last.clear();
+                format!("legatura a cazut ({})", why)
+            }
+            End::Refused(why) => {
+                fails += 1;
+                why
+            }
+            End::WrongKey(who) => {
+                fails += 1;
+                let wrong = {
+                    let mut s = STATE.lock();
+                    s.wrong += 1;
+                    s.wrong
+                };
+                note(&format!("cheie gresita ({}), {} la rand", who, wrong));
+                if wrong >= WRONG_MAX {
+                    STATE.lock().last_error = format!("{} chei gresite la rand", wrong);
+                    note(&format!("{} chei gresite la rand: ma opresc pana la `punte porneste`", wrong));
+                    break;
+                }
+                format!("cheie gresita ({})", who)
+            }
+        };
+        let wait = redial_s(fails.max(1));
+        // The same refusal for hours (the laptop is off): after the first ones, about one line an hour.
+        if why != last || fails <= 7 || fails % 12 == 0 {
+            crate::warn!("punte: {}; refac in {} s (incercarea {})", why, wait, fails.max(1));
+        }
+        last.clone_from(&why);
+        STATE.lock().last_error = why;
+        let until = now_ms() + wait * 1000;
+        while now_ms() < until && !STOP.load(Ordering::Acquire) {
+            sched::sleep_ms(100);
+        }
+    }
+    key.fill(0);
+    ended();
+    note("oprita");
+}
+
+fn ended() {
+    SHOWN.store(0, Ordering::Release);
+    RUNNING.store(false, Ordering::Release);
+}
+
+/// One link, from the request to its end.
+fn talk(link: &mut Link, host: &str, key: &[u8], bridge: &mut Bridge) -> End {
+    let mut said = Reader::new();
+    match releu::open(link, host, legatura::PATH, legatura::UPGRADE, &STOP) {
+        Ok(rest) => said.feed(&rest),
+        Err(why) => return End::Refused(why),
+    }
+    if let Err(end) = prove(link, &mut said, key) {
+        return end;
+    }
+    {
+        let mut s = STATE.lock();
+        s.wrong = 0;
+        s.links += 1;
+        s.linked_since = Some(now_ms());
+    }
+    SHOWN.store(2, Ordering::Release);
+    let (dns, tcp, tls) = link.times;
+    crate::info!("punte: legata (DNS {} ms, TCP {} ms, TLS {} ms, certificat si cheie verificate)", dns, tcp, tls);
+    End::Fell(serve(link, &mut said, bridge))
+}
+
+/// The two proofs. The relay speaks first; our key never travels.
+fn prove(link: &mut Link, said: &mut Reader, key: &[u8]) -> Result<(), End> {
+    let deadline = now_ms() + PROOF_MS;
+    let refused = |why: &str| End::Refused(String::from(why));
+    let mut nonces: Option<([u8; 32], [u8; 32])> = None;
+    loop {
+        while let Some(what) = said.next().map_err(refused)? {
+            match (what, &nonces) {
+                (Said::Ping, _) => link.send(b"pong\n").map_err(End::Refused)?,
+                (Said::Wait(relay), None) => {
+                    let mut os = [0; 32];
+                    crate::random::fill(&mut os);
+                    link.send(legatura::os_line(key, &relay, &os).as_bytes()).map_err(End::Refused)?;
+                    nonces = Some((relay, os));
+                }
+                (Said::Relay(proof), Some((relay, os))) => {
+                    if !ct_eq(&proof, &legatura::relay_proof(key, relay, os)) {
+                        return Err(End::WrongKey("dovada releului nu se potriveste"));
+                    }
+                    said.trust();
+                    return Ok(());
+                }
+                (Said::WrongKey, Some(_)) => return Err(End::WrongKey("releul nu primeste dovada noastra")),
+                (Said::Pong | Said::Other, _) => {}
+                _ => return Err(refused("releul nu respecta ordinea dovezilor")),
+            }
+        }
+        match releu::next(link, deadline, &STOP) {
+            Ok(Some(d)) => said.feed(&d),
+            Ok(None) => return Err(refused("releul nu a dovedit cheia la timp")),
+            Err(why) => return Err(End::Refused(why)),
+        }
+    }
+}
+
+/// Answers requests, one at a time, until the link ends; why it ended.
+fn serve(link: &mut Link, said: &mut Reader, bridge: &mut Bridge) -> String {
+    let version = crate::versiune::running().unwrap_or_else(|| String::from("necunoscuta"));
+    let mut heard = now_ms();
+    let mut pinged = None;
+    loop {
+        loop {
+            if STOP.load(Ordering::Acquire) {
+                return String::from("oprita");
+            }
+            let what = match said.next() {
+                Ok(Some(what)) => what,
+                Ok(None) => break,
+                Err(why) => return String::from(why),
+            };
+            let sent = match what {
+                Said::Ping => link.send_within(b"pong\n", SEND_MS),
+                Said::Request { number, head, body } => {
+                    let (status, body) = answer(bridge, version.trim(), &head, &body);
+                    link.send_within(&legatura::answer(number, status, &body), SEND_MS)
+                }
+                Said::Pong | Said::Other => Ok(()),
+                Said::Wait(_) | Said::Relay(_) | Said::WrongKey => return String::from("releul a reluat dovezile"),
+            };
+            if let Err(why) = sent {
+                return why;
+            }
+            heard = now_ms();
+            pinged = None;
+        }
+        let until = match pinged {
+            _ if said.partial() => heard + REST_MS,
+            None => heard + SILENCE_MS,
+            Some(at) => at + PONG_MS,
+        };
+        match releu::next(link, until, &STOP) {
+            Ok(Some(d)) => {
+                said.feed(&d);
+                heard = now_ms();
+            }
+            Ok(None) if STOP.load(Ordering::Acquire) => return String::from("oprita"),
+            Ok(None) if said.partial() => return String::from("o cerere a ramas neterminata"),
+            Ok(None) if pinged.is_some() => return format!("fara pong {} s", PONG_MS / 1000),
+            Ok(None) => {
+                if let Err(why) = link.send(b"ping\n") {
+                    return why;
+                }
+                pinged = Some(now_ms());
+            }
+            Err(why) => return why,
+        }
+    }
+}
+
+fn answer(bridge: &mut Bridge, version: &str, head: &[u8], body: &[u8]) -> (u16, String) {
+    STATE.lock().requests += 1;
+    let Some((method, headers)) = legatura::head(head) else {
+        crate::warn!("punte: cerere cu antete gresite, refuzata");
+        return (400, String::new());
+    };
+    let r = mcp::answer(bridge, &mut Machine, version, &mcp::Request { method, headers: &headers, body });
+    if let Some(line) = &r.journal {
+        note(line);
+    }
+    (r.status, r.body)
+}
+
+/// This computer, as the bridge's tools see it.
+struct Machine;
+
+fn text(e: fs::FsError) -> String {
+    String::from(e.message())
+}
+
+impl Host for Machine {
+    fn now_s(&self) -> u64 {
+        now_ms() / 1000
+    }
+
+    fn busy(&self) -> bool {
+        telecomanda::board_running() || auto::list_in_loop() || lucrare::running_job().is_some()
+    }
+
+    fn is_secret(&self, lower: &str) -> bool {
+        crate::proc::rights::is_secret_anywhere(lower)
+    }
+
+    fn status(&self) -> String {
+        let mut s = telecomanda::state_line();
+        s.push_str(if auto::list_in_loop() { "\nlista automata: ruleaza" } else { "\nlista automata: nu ruleaza" });
+        if let Some(job) = lucrare::running_job() {
+            s.push_str(&format!("\nlucrare in curs: {}", job));
+        }
+        for at in ["/disk", "/usb", "/usb2"] {
+            if let Ok(Some((total, free))) = fs::space(at) {
+                s.push_str(&format!("\n{}: {} MiB liberi din {}", at, free >> 20, total >> 20));
+            }
+        }
+        if fs::started_from_own_disk() {
+            s.push_str("\nOS-ul a pornit de pe discul propriu: /usb e acel disc, stick-ul e /usb2");
+        }
+        s
+    }
+
+    fn kind(&self, path: &str) -> Option<Kind> {
+        fs::kind(path).ok().map(kind)
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<(String, Kind)>, String> {
+        Ok(fs::list(path).map_err(text)?.into_iter().map(|(name, k)| (name, kind(k))).collect())
+    }
+
+    fn size(&self, path: &str) -> Result<u64, String> {
+        fs::size(path).map_err(text)
+    }
+
+    fn read(&self, path: &str, offset: u64, buf: &mut [u8]) -> Result<usize, String> {
+        fs::read(path, offset, buf).map_err(text)
+    }
+
+    fn free(&self, path: &str) -> Result<u64, String> {
+        let (_, free) = fs::space(path).map_err(text)?.ok_or("locul liber nu se poate afla")?;
+        // The test disk is smaller than the space the bridge always leaves; that rule is tested in `punte/tests`.
+        Ok(if cfg!(feature = "test-punte") { free + cyber_punte::SPACE_KEPT } else { free })
+    }
+
+    fn create(&mut self, path: &str) -> Result<(), String> {
+        fs::create(path, fs::Kind::File).map_err(text)
+    }
+
+    fn append(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), String> {
+        match fs::write(path, offset, data).map_err(text)? {
+            n if n == data.len() => Ok(()),
+            _ => Err(String::from("scriere incompleta")),
+        }
+    }
+
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), String> {
+        // The file system refuses an existing `to` as well.
+        if fs::kind(to).is_ok() {
+            return Err(String::from("exista deja"));
+        }
+        fs::flush(from).map_err(text)?;
+        fs::rename(from, to).map_err(text)?;
+        fs::flush(to).map_err(text)
+    }
+
+    fn remove_unfinished(&mut self, path: &str) -> Result<(), String> {
+        if !path.to_ascii_lowercase().ends_with(cale::UNFINISHED) {
+            return Err(String::from("puntea nu sterge"));
+        }
+        fs::remove(path).map_err(text)
+    }
+
+    fn check_row(&self, row: &str, list: &str) -> Result<(), String> {
+        auto::check_row(row, list)
+    }
+}
+
+fn kind(k: fs::Kind) -> Kind {
+    if k == fs::Kind::Dir { Kind::Dir } else { Kind::File }
+}

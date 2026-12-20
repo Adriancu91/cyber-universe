@@ -1333,6 +1333,11 @@ fn sysinfo(kind: u64, buf: u64, len: u64) -> i64 {
         },
         // P6-TUF-11: the crashes since boot (`cadere::summary`).
         6 => crate::cadere::summary().into_bytes(),
+        // P6-560: the Claude bridge, for the bar: nothing when off, then "1" (calls the relay) or "2" (linked).
+        9 => match crate::net::punte::shown() {
+            0 => alloc::vec::Vec::new(),
+            n => alloc::format!("{}", n).into_bytes(),
+        },
         // P6-TUF-54: the device manager lines (`hw::dispozitive`).
         8 => {
             let mut text = alloc::string::String::new();
