@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-558**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-559**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -47,6 +47,8 @@ Reguli:
   nimic nou pentru placă. **K-1 așteaptă:** noaptea 7, pachetul pe stick, pre-înregistrarea Kronos. Plan: `docs/plans/P6-556.md`.
 - [x] **P6-557** (CI roșu) `aplicatii` picat în CI 781: proba pornea un program care se închidea singur, deci trecea din noroc. La citire, un defect adevărat: fereastra de parolă
   a seifului, deschisă cât pornea aplicația, intra în captura trimisă panoului; acum captura se șterge și nu pleacă. QEMU 4 / 4, nimic nou pentru placă. Plan: `docs/plans/P6-557.md`.
+- [x] **P6-558** (observația Cyber-GPU 20 dec 03:11) raportul unei liste din coadă, când e mai lung de 400 KiB, păstrează și sfârșitul (rezumatul și verdictul), cu un rând care spune
+  câți octeți lipsesc din mijloc. QEMU `boot`, `ghpush`: 2 / 2; nimic nou pentru placă. Plan: `docs/plans/P6-558.md`.
 - [ ] **Paznicul și examenele lungi din listă** — așteaptă Adrian (nota centrului 16 dec 02:55: deocamdată nu se schimbă). În listă, paznicul pe nucleu armat de un
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:

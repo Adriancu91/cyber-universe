@@ -205,7 +205,7 @@ pub fn end_text(id: &str, tag: &str) -> String {
     let Some((what, note, report)) = outcome(id) else {
         return String::from("CICLU ESUAT: lista nu a ajuns la capat (vezi rapoartele din auto/ de pe stick)\n");
     };
-    let body = read(&report).map(|t| String::from(report_part(&t))).unwrap_or_default();
+    let body = read(&report).map(|t| report_part(&t, REPORT_MAX)).unwrap_or_default();
     let line = match what.as_str() {
         "GATA" => format!("CICLU GATA ({}): {}", tag, note),
         _ => format!("CICLU ESUAT: {}", note),
@@ -213,13 +213,27 @@ pub fn end_text(id: &str, tag: &str) -> String {
     format!("{}\n-- raportul listei: {}\n{}\n", line, report, body)
 }
 
-/// The part of the list's report worth sending: up to its result (the boot log after it stays on the stick).
-fn report_part(text: &str) -> &str {
-    let mut end = text.find("\n== REZULTAT: ").map_or(text.len(), |i| text[i + 1..].find('\n').map_or(text.len(), |j| i + 1 + j)).min(REPORT_MAX);
-    while !text.is_char_boundary(end) {
-        end -= 1;
+/// The part of the list's report worth sending: up to its result (the boot log after it stays on the stick). A longer one
+/// keeps its start and, mostly, its end, where the summaries and the verdicts are (P6-558), with a row saying what is missing.
+fn report_part(text: &str, max: usize) -> String {
+    let end = text.find("\n== REZULTAT: ").map_or(text.len(), |i| text[i + 1..].find('\n').map_or(text.len(), |j| i + 1 + j));
+    let text = &text[..end];
+    if text.len() <= max {
+        return String::from(text);
     }
-    &text[..end]
+    // Whole rows: the head ends after a line feed, the tail starts after one (a row longer than its part is cut in it).
+    let mut a = max * 3 / 8;
+    while !text.is_char_boundary(a) {
+        a -= 1;
+    }
+    let head = text[..a].rfind('\n').map_or(a, |i| i + 1);
+    let mut b = text.len() - (max - max * 3 / 8);
+    while !text.is_char_boundary(b) {
+        b += 1;
+    }
+    let tail = text[b..].find('\n').filter(|i| b + i + 1 < text.len()).map_or(b, |i| b + i + 1);
+    let gap = if text[..head].ends_with('\n') { "" } else { "\n" };
+    format!("{}{}-- lipsesc {} octeti din mijlocul raportului (intreg: pe stick) --\n{}", &text[..head], gap, tail - head, &text[tail..])
 }
 
 /// The word of a `run kronos` row that stands for the model of the last finished #513 run (its step is only known after
@@ -287,7 +301,21 @@ pub fn self_test() {
     let st = format!("{}nota=a=b; c\nraport=/usb/auto/r.txt\ncapat=GATA\n", st);
     assert_eq!(outcome_in(&st, "Q-31"), Some((String::from("GATA"), String::from("a=b; c"), String::from("/usb/auto/r.txt"))));
     assert!(outcome_in(&st, "Q-3").is_none());
-    assert_eq!(report_part("a\n== REZULTAT: 1 rulate ==\njurnal\n"), "a\n== REZULTAT: 1 rulate ==");
+    assert_eq!(report_part("a\n== REZULTAT: 1 rulate ==\njurnal\n", REPORT_MAX), "a\n== REZULTAT: 1 rulate ==");
+    // P6-558: a night's report is longer than the limit; its end (the verdict) must get through, in whole rows.
+    let rows: String = (0..200).map(|i| format!("pasul {:03} ă\n", i)).collect();
+    let long = format!("{}TRECE\n== REZULTAT: 1 rulate ==\njurnal\n", rows);
+    let full = long.len() - "\njurnal\n".len();
+    assert_eq!(report_part(&long, full), long[..full]);
+    for max in 400..430 {
+        let part = report_part(&long, max);
+        let (head, rest) = part.split_once("-- lipsesc ").expect("coada lista: raportul lung fara semn");
+        let (missing, tail) = rest.split_once(" octeti din mijlocul raportului (intreg: pe stick) --\n").expect("coada lista: semnul");
+        assert!(head.starts_with("pasul 000 ă\n") && head.ends_with("ă\n") && tail.starts_with("pasul ") && tail.ends_with("ă\nTRECE\n== REZULTAT: 1 rulate =="), "coada lista: {}", part);
+        assert!(head.len() + tail.len() <= max && missing.parse() == Ok(full - head.len() - tail.len()), "coada lista: {}", part);
+    }
+    let one = "x".repeat(1000);
+    assert!(report_part(&one, 80) == format!("{}\n-- lipsesc 920 octeti din mijlocul raportului (intreg: pe stick) --\n{}", &one[..30], &one[..50]));
     assert!(stored_word(&format!("lista {}", "a".repeat(64))).is_some() && stored_word("lista rm").is_none() && stored_word("listas").is_none());
     // The model of the last finished run.
     let m = || Ok(String::from("/disk/m.kgr"));
