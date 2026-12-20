@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-559**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-560**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -49,12 +49,14 @@ Reguli:
   a seifului, deschisă cât pornea aplicația, intra în captura trimisă panoului; acum captura se șterge și nu pleacă. QEMU 4 / 4, nimic nou pentru placă. Plan: `docs/plans/P6-557.md`.
 - [x] **P6-558** (observația Cyber-GPU 20 dec 03:11) raportul unei liste din coadă, când e mai lung de 400 KiB, păstrează și sfârșitul (rezumatul și verdictul), cu un rând care spune
   câți octeți lipsesc din mijloc. QEMU `boot`, `ghpush`: 2 / 2; nimic nou pentru placă. Plan: `docs/plans/P6-558.md`.
+- [~] **P6-559** (C-203 punctul 6; C-202 pasul a) puntea Claude ↔ OS: cele șase unelte și gărzile lor, în `punte/`, fără rețea și nelegate de nimic. Teste 11 / 11. **Rămân:**
+  pasul în CI (doar când nu lucrează o rulare programată sau la cerere); protocolul MCP **așteaptă** acordul pentru citirea specificației (cere pe cineva de față). Plan: `docs/plans/P6-559.md`.
 - [ ] **Paznicul și examenele lungi din listă** — așteaptă Adrian (nota centrului 16 dec 02:55: deocamdată nu se schimbă). În listă, paznicul pe nucleu armat de un
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
   examenul înaintea testelor. Propunere: ieșirea programului = semn de viață (ca pașii lungi, P6-439). Citit în cod, neprobat.
-- [~] **P6-523** (C-202, prioritar în etapa 3) puntea Claude ↔ OS, conector MCP propriu: **planul e scris**, `docs/plans/P6-523.md`; codul **așteaptă** citirea de către
-  centru și răspunsurile din §7.
+- [~] **P6-523** (C-202, prioritar în etapa 3) puntea Claude ↔ OS, conector MCP propriu: **planul e scris**, `docs/plans/P6-523.md`; centrul a răspuns
+  DA la (2) și (4) (20 dec); (1) și (3) **așteaptă** Adrian. Partea fără rețea: P6-559.
 - [x] **P6-548** (C-199) a douăzeci și patra predare Navigator (hub `f3a4583fa`): `pagina/` la zi (fișiere, liste, întrebări, tipărire, mouse-ul în câmpuri, codificarea
   ghicită); motorul `js/` neschimbat. Teste proprii 50 + 143; test262 nerulat din nou. Nelegate de `web/`. Plan: `docs/plans/P6-548.md`.
 - [x] **P6-TUF-115 unită, P6-547** (cererea laborator-tuf 18 dec 20:30; PLAN-OS 5.6) e-mailul: o agrafă în listă pe scrisorile cu fișiere. La verificare, un defect

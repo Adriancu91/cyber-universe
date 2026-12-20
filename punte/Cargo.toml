@@ -1,0 +1,12 @@
+[package]
+name = "cyber_punte"
+version = "0.1.0"
+edition = "2024"
+license-file = "../LICENSE"
+description = "Cyber Universe's Claude bridge (C-202 / P6-523): the tools and their guards, over a host given by the caller. no_std + alloc, no network."
+
+[dependencies]
+cyber_crypto = { path = "../crypto" }
+
+[profile.release]
+opt-level = 2
