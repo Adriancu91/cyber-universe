@@ -714,13 +714,53 @@ pub fn self_test_apps() {
     assert!(super::arata::command(&["putere"]).contains("nu e pe lista"), "test aplicatii: putere");
     assert!(super::arata::command(&[]).contains("folosire"), "test aplicatii: fara nume");
     // P6-359: no picture while the vault's window is open (the picture is of the whole screen).
-    let vault = crate::proc::spawn_path("/bin/seif", &["seif"]).expect("test aplicatii: /bin/seif");
-    let r = super::arata::command(&["ceas"]);
-    assert!(r.contains("seifului e deschisa"), "test aplicatii: captura cu seiful deschis: {}", r);
-    if crate::proc::kill(vault) {
-        crate::proc::wait(vault);
+    // P6-557: a real closed vault (test password), so that its window stays open: `seif` alone only prints the state and
+    // ends, and whether it was still running when `arata` looked was a matter of luck (CI 781).
+    let seif = |args: &[&str]| crate::proc::wait(crate::proc::spawn_path("/bin/seif", args).expect("test aplicatii: /bin/seif"));
+    let password = "/disk/parola-aplicatii.txt";
+    let _ = fs::remove(password);
+    fs::create(password, fs::Kind::File).expect("test aplicatii: parola");
+    fs::write(password, 0, b"parola-de-test-aplicatii\n").expect("test aplicatii: parola");
+    assert!(seif(&["seif", "creeaza", "--test", "--parola-din", password]) == 0 && seif(&["seif", "inchide"]) == 0, "test aplicatii: seiful de test");
+    let close_vault = || {
+        for (id, _) in crate::proc::list().into_iter().filter(|(_, n)| n == "seif") {
+            if crate::proc::kill(id) {
+                crate::proc::wait(id);
+            }
+        }
+        assert!(!super::arata::vault_on_screen(), "test aplicatii: seiful a ramas deschis");
+    };
+    let refused = |what: &str| {
+        let r = super::arata::command(&["ceas"]);
+        assert!(r.contains("seifului e deschisa"), "test aplicatii: {}: {}", what, r);
+        assert!(fs::kind(&super::arata::picture("ceas")).is_err(), "test aplicatii: {}: captura a ramas", what);
+        assert!(!crate::proc::list().iter().any(|(_, n)| n == "ceas"), "test aplicatii: {}: Ceas a ramas deschis", what);
+    };
+    let vault = crate::proc::spawn_path("/bin/seif", &["seif", "fereastra"]).expect("test aplicatii: /bin/seif");
+    let mut left = 500;
+    while !crate::ui::has_window(vault) && left > 0 {
+        crate::sched::sleep_ms(20);
+        left -= 1;
     }
-    assert!(!super::arata::vault_on_screen(), "test aplicatii: seiful a ramas deschis");
+    assert!(crate::ui::has_window(vault), "test aplicatii: fereastra seifului nu s-a deschis");
+    refused("captura cu seiful deschis");
+    close_vault();
+    // The vault opens after the check at the start, while the app draws: still no picture.
+    crate::sched::spawn(|| {
+        for _ in 0..1000 {
+            if crate::proc::list().iter().any(|(id, n)| n == "ceas" && crate::ui::has_window(*id)) {
+                let _ = crate::proc::spawn_path("/bin/seif", &["seif", "fereastra"]);
+                return;
+            }
+            crate::sched::sleep_ms(10);
+        }
+    });
+    refused("seiful deschis cat deseneaza aplicatia");
+    close_vault();
+    for f in [password, "/disk/seif.cus"] {
+        let _ = fs::remove(f);
+    }
+    info!("test: aplicatii: nicio captura cu seiful deschis, nici daca se deschide intre timp OK");
     assert!(level("arata settings") == Ok("verde") && level("arata putere").is_err() && level("arata").is_err(), "test aplicatii: nivelurile");
     // A fixed vector, checked the same way by tools/panou/panou.py (picture_signature).
     assert_eq!(sign_picture(b"cheie-de-test-panou-cyber-universe-0123456789", "ceas", b"x"), "185270be58516c18c22b6db2ef3dd8402d37f53a1ab9f7a429f24a54881d4f5e", "test aplicatii: semnatura");

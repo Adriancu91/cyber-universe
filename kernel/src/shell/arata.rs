@@ -4,12 +4,13 @@
 //! (`POST /os/captura`, see panou.rs), whose tab "Aplicatii" shows it.
 //!
 //! Only the apps of `APPS` (they only show things: no network writes, no board, no power, no vault), and never while
-//! the vault's window is open (P6-359: the picture is of the whole screen); the panel's
+//! the vault's window is open (P6-359: the picture is of the whole screen; P6-557: nor when it opens meanwhile); the panel's
 //! catalog (`tools/panou/catalog.json`, field `arata`) holds the same list (test_panou.py checks).
 //! Idea: the "screenshot of a running app" of remote device dashboards; our own code.
 
 use crate::{fs, proc, sched, ui};
 use alloc::{format, string::String};
+use core::cell::Cell;
 
 /// The apps `arata` may start (the same list as `arata` in tools/panou/catalog.json).
 pub const APPS: &[&str] = &[
@@ -19,6 +20,8 @@ pub const APPS: &[&str] = &[
 /// How long the app has to open its window, and how long it may draw before the picture.
 const OPEN_MS: u64 = 10_000;
 const DRAW_MS: u64 = 1_500;
+/// The refusal while the vault's window may be on the screen.
+const VAULT_OPEN: &str = "fereastra seifului e deschisa: nicio captura cat se vede seiful";
 /// How long `/bin/captura` may take.
 const CAPTURE_MS: u64 = 30_000;
 
@@ -72,7 +75,7 @@ pub fn run(app: &str) -> Result<String, String> {
     // P6-359 (OS check of the merge): the picture is of the whole screen and goes over the home network signed but not
     // encrypted, so none while the vault's window is open (it may show a password or a secret).
     if vault_on_screen() {
-        return Err(String::from("fereastra seifului e deschisa: nicio captura cat se vede seiful"));
+        return Err(String::from(VAULT_OPEN));
     }
     let bin = format!("/bin/{}", app);
     if fs::kind(&bin).is_err() {
@@ -83,7 +86,11 @@ pub fn run(app: &str) -> Result<String, String> {
         stop(id);
         return Err(format!("{} nu a deschis nicio fereastra in {} s", app, OPEN_MS / 1000));
     }
-    sched::sleep_ms(DRAW_MS);
+    // P6-557: the app needs seconds to open and draw; the vault may open its window meanwhile (the desktop starts it).
+    if wait_until(DRAW_MS, &vault_on_screen) || vault_on_screen() {
+        stop(id);
+        return Err(String::from(VAULT_OPEN));
+    }
     let path = picture(app);
     let dir = format!("{}/capturi", root());
     if fs::kind(&dir).is_err() {
@@ -91,9 +98,13 @@ pub fn run(app: &str) -> Result<String, String> {
     }
     let _ = fs::remove(&path);
     let shot = proc::spawn_path("/bin/captura", &["captura", "ecran", &path]);
+    let vault_seen = Cell::new(false);
     let done = match shot {
         Ok(c) => {
-            let ended = wait_until(CAPTURE_MS, &|| !proc::running(c));
+            let ended = wait_until(CAPTURE_MS, &|| {
+                vault_seen.set(vault_seen.get() || vault_on_screen());
+                !proc::running(c)
+            });
             if ended {
                 proc::wait(c) == 0
             } else {
@@ -104,6 +115,11 @@ pub fn run(app: &str) -> Result<String, String> {
         Err(_) => false,
     };
     stop(id);
+    if vault_seen.get() || vault_on_screen() {
+        // The picture may hold the vault's window: it must not stay, nor be sent.
+        let _ = fs::remove(&path);
+        return Err(String::from(VAULT_OPEN));
+    }
     let size = fs::read_all(&path).map(|v| v.len()).unwrap_or(0);
     if !done || size == 0 {
         return Err(format!("{}: captura nu a reusit (/bin/captura)", app));
