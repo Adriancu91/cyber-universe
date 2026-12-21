@@ -1,9 +1,11 @@
 # Desktopul si bara
-cuvinte: start meniu bara ceas pornire ecran anunt notificare
+cuvinte: start meniu categorii bara ceas pornire ecran anunt notificare
 program: desktop
 
 Desktopul porneste singur. Jos e bara:
-- Start: meniul cu toate programele din /bin; un clic porneste unul.
+- Start: meniul cu toate programele, pe categorii (Birou, Internet, Imagini si sunet, Kronos si Claude, Sistem, Jocuri, Consola si probe).
+  Clic pe o categorie in stanga, apoi pe program in dreapta. Din tastatura: sageata sus deschide meniul, sagetile aleg, Enter porneste, Esc inchide.
+  Programele care scriu doar text (categoria Consola si probe) se deschid intr-un terminal.
 - Cauta: lansatorul cu cautare. La fel daca scrii o litera direct pe desktop.
 - Dreapta: profilul de putere si ceasul (cu fusul orar din Setari).
 Culorile (intunecat / luminos) si marimea literelor se aleg in Setari > Aspect (vezi: ajutor aspect).

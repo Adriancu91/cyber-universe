@@ -25,6 +25,7 @@ se schimba paginile din `boot/initrd/ajutor/`, apoi se ruleaza `tools/fa-manual.
 - [Dispozitivele si driverele](#dispozitive)
 - [Documente (scrisori, rapoarte)](#documente)
 - [Drepturile aplicatiilor](#drepturi)
+- [E-mailul](#email)
 - [Editorul de imagini](#foto)
 - [Editorul de text](#editor)
 - [Filme](#video)
@@ -47,6 +48,7 @@ se schimba paginile din `boot/initrd/ajutor/`, apoi se ruleaza `tools/fa-manual.
 - [Notite](#notite)
 - [PDF](#pdf)
 - [Prezentarea de imagini](#prezentare)
+- [Prezentarile PowerPoint (.pptx)](#diapozitive)
 - [Prima pornire](#prima-pornire)
 - [Profilul de putere](#putere)
 - [Profilul tau](#profil)
@@ -276,10 +278,12 @@ Fara alta destinatie, fisierul ajunge in dosarul descarcari/ de pe stick.
 ## Desktopul si bara
 
 Porneste: `desktop`  
-Cuvinte de cautare: start meniu bara ceas pornire ecran anunt notificare
+Cuvinte de cautare: start meniu categorii bara ceas pornire ecran anunt notificare
 
 Desktopul porneste singur. Jos e bara:  
-- Start: meniul cu toate programele din /bin; un clic porneste unul.  
+- Start: meniul cu toate programele, pe categorii (Birou, Internet, Imagini si sunet, Kronos si Claude, Sistem, Jocuri, Consola si probe).  
+  Clic pe o categorie in stanga, apoi pe program in dreapta. Din tastatura: sageata sus deschide meniul, sagetile aleg, Enter porneste, Esc inchide.  
+  Programele care scriu doar text (categoria Consola si probe) se deschid intr-un terminal.  
 - Cauta: lansatorul cu cautare. La fel daca scrii o litera direct pe desktop.  
 - Dreapta: profilul de putere si ceasul (cu fusul orar din Setari).  
 Culorile (intunecat / luminos) si marimea literelor se aleg in Setari > Aspect (vezi: ajutor aspect).  
@@ -365,6 +369,88 @@ Setari > "Aplicatii si drepturi": ce cere si ce are fiecare aplicatie, ultimele 
 Retrage = scoate un drept, Permite tot = le da inapoi. Aplicatia care merge deja le pastreaza pana se opreste.  
 
 ![Drepturile aplicatiilor](../boot/initrd/ajutor/capturi/drepturi.png)
+
+<a id="email"></a>
+## E-mailul
+
+Porneste: `email`  
+Cuvinte de cautare: email e-mail posta mail scrisoare scrisori imap smtp atasament gmail outlook yahoo dosar dosare cauta cautare arhiva
+
+Citeste scrisorile din casuta postala (IMAP) si trimite scrisori (SMTP), cu atasamente. Legatura e mereu  
+criptata (TLS 1.3, cu certificatul serverului verificat); fara criptare nu merge.  
+Fereastra: "email" fara alte cuvinte. Lista scrisorilor (Enter sau un clic deschide una; Ctrl+N scrie;  
+Ctrl+L reincarca; Ctrl+F cauta; Ctrl+D dosarele), scrisoarea (Ctrl+R raspunde; Ctrl+S salveaza atasamentele in primite/; Ctrl+E o salveaza  
+ca email/scrisoare-N.eml; Esc inapoi), scrierea (Catre, Subiect, Atasamente = cai separate prin virgula, textul;  
+Tab trece la campul urmator; Ctrl+T trimite; Esc de doua ori renunta, iar ciorna ramane in email/ciorne/).  
+Ciornele: in lista, Ctrl+O arata ciornele pastrate (cea mai noua sus); Enter o deschide si scrii mai departe.  
+Dupa trimitere, fisierul ciornei trece in email/ciorne/trimise; daca o lasi iar cu Esc, cea veche trece in  
+email/ciorne/vechi. Nu se sterge nimic. In terminal: email ciorne. O ciorna pleaca din contul din care a fost scrisa.  
+Atasamentele unei scrisori redirectionate nu raman in ciorna: fereastra scrie cu rosu care lipsesc.  
+In scrisoarea deschisa, tastele 1-9 deschid atasamentul cu acel numar in programul lui (poze, PDF, tabele...);  
+copia lui ramane in email/deschise. Un clic pe randul atasamentului face la fel (si dupa al noualea).  
+Un program primit nu se deschide de aici, orice nume ar avea (Ctrl+S il salveaza).  
+Un fisier .eml se deschide din Fisiere (sau "email <fisier.eml>"), fara cont.  
+Din terminal:  
+  email cont                       contul folosit (parola nu se arata niciodata)  
+  email lista [n]                  ultimele n scrisori (20 daca nu spui)  
+  email citeste <nr>               o scrisoare: de la, catre, data, subiect, text, atasamente  
+  email citeste <fisier.eml>       o scrisoare salvata pe disc  
+  email atasamente <nr> <dosar>    salveaza atasamentele (nu scrie peste fisiere care exista)  
+  email salveaza <nr> <fisier.eml> salveaza scrisoarea intreaga  
+  email trimite <catre> <subiect> <fisier-text> [atasament...]   (mai multi destinatari: a@x.ro,b@y.ro)  
+  email dosare                     dosarele contului (Trimise, Arhiva, ...)  
+  email cauta <text>               scrisorile care au textul (in antete sau in text; mari / mici nu conteaza)  
+  email necitite [n]               doar scrisorile necitite din tot dosarul (cele mai noi n, 20 daca lipseste)  
+  email cu-stea [n]                doar scrisorile cu stea  
+  email dosar <nume> <comanda>     o comanda de mai sus in alt dosar, de ex.: email dosar Arhivă lista  
+  email noi                        ce a venit in INBOX de la ultima privire; vestea apare pe bara de jos  
+  email sterge <nr>                muta scrisoarea in Cos (de acolo o poti aduce inapoi: email dosar Coș muta <nr> INBOX)  
+  email muta <nr> <dosar>          muta scrisoarea in alt dosar, de ex.: email muta 3 Arhivă  
+  email necitita <nr>              pune la loc semnul "necitita" (email citita <nr> il scoate)  
+  email redirectioneaza <nr> <catre> [fisier-text]   trimite scrisoarea altcuiva, cu atasamentele ei  
+  email conturi                    conturile puse pe stick  
+  email contul <nume> <comanda>    o comanda cu alt cont, de ex.: email contul birou lista  
+  email contul <nume>              fereastra, direct pe contul acela  
+  email adrese [text]              agenda de adrese (toate, sau cele care se potrivesc cu textul)  
+  email adrese adauga <adresa>     pune o adresa in agenda, de ex.: email adrese adauga "Ana Pop <ana@exemplu.ro>"  
+In fereastra: Delete = in Cos, Ctrl+M = muta (alegi dosarul, Enter), pe scrisoarea deschisa sau cea aleasa din lista.  
+Scrisorile necitite au un punct albastru si scris ingrosat (in terminal: * inaintea numarului). Cand deschizi o  
+scrisoare, devine citita si pe server (o vezi citita si pe telefon); Ctrl+U o face iar necitita, sau citita.  
+In scrisoarea deschisa: Ctrl+R raspunde celui care a scris, Ctrl+A raspunde tuturor (fara tine, fara dubluri),  
+Ctrl+G o redirectioneaza (scrii destinatarul; atasamentele ei merg si ele, plus ce mai adaugi).  
+Agenda de adrese: fiecare om caruia ii scrii intra singur in agenda (in email/adrese.txt, pe stick). Cand scrii la  
+"Catre" primele litere ale numelui sau ale adresei, apare lista celor potriviti: Jos / Sus alegi, Tab sau Enter il  
+pune (sau un clic pe el), Esc ascunde lista. O adresa scrisa intreaga ramane cum ai scris-o. Diacriticele nu  
+conteaza ("s" gaseste si "Stefan" scris cu S-virgula).  
+Contul se scrie pe stick, in /usb/email.conf, cate un rand "nume = valoare":  
+  imap = imap.gmail.com         smtp = smtp.gmail.com  
+  utilizator = eu@gmail.com     nume = Numele Meu  
+Dupa trimitere, o copie a scrisorii ramane in dosarul de trimise al contului (cel marcat de server; altul cu  
+"trimise = <dosar>", niciuna cu "trimise = nu"). La Gmail si Outlook copia o face serverul singur.  
+Steaua: o scrisoare importanta primeste o stea cu Ctrl+I (in lista sau deschisa); Ctrl+I din nou o ia. Steaua  
+ramane pe server, deci o vezi si pe telefon. In terminal: email stea <nr>, email fara-stea <nr>; lista scrie [stea].  
+O scrisoare cu fisiere atasate are in lista o agrafa (in terminal: [atasamente] la capatul randului).  
+Filtrul: in fereastra, Ctrl+T arata doar necititele, inca o data doar cele cu stea, inca o data iar toate; Esc  
+inapoi la toata lista. Serverul cauta in tot dosarul, nu doar in cele mai noi 50. Merge si impreuna cu Ctrl+F.  
+Mai multe deodata: in lista, Spatiu alege scrisoarea (si trece la urmatoarea), Ctrl+A le alege pe toate. Apoi  
+Del, Ctrl+M, Ctrl+U sau Ctrl+I lucreaza pe toate cele alese. Esc renunta la alegere.  
+Atasamentele se aleg dintr-o lista: in campul Atasamente apar fisierele de pe stick (apoi din dosarul ultimului  
+fisier luat). Jos / Sus alege, Enter ia fisierul sau deschide dosarul, ".." urca un dosar, literele scrise  
+strang lista, Esc o ascunde. Calea se poate scrie si de mana; una cu virgula, intre ghilimele. Fisierul cu  
+parola contului nu apare si nu se trimite.  
+Semnatura: "semnatura = Numele Meu\nTelefonul meu" in cont (\n = rand nou), sau "semnatura = /usb/semnatura.txt"  
+(un fisier text, cel mult 12 randuri). Scrisorile noi, raspunsurile si redirectionarile incep cu ea sub "-- ";  
+o poti sterge inainte sa trimiti. "email trimite" o pune la sfarsit, afara de textele care au deja una.  
+Scrisorile noi: cu "verifica = 10" in cont, OS-ul se uita singur la 10 minute (de la pornire) si pune vestea  
+pe bara de jos ("E-mail: scrisoare noua de la ..."); un clic pe ea deschide e-mailul. Vestea pleaca si cand  
+deschizi lista scrisorilor. Fara "verifica", nu se uita singur.  
+Mai multe conturi: fiecare cont in plus e alt fisier, /usb/email-<nume>.conf (nume cu litere mici, cifre si -), cu  
+parola in /usb/email-<nume>.parola. In fereastra, Ctrl+K trece la contul urmator. Veghea se uita la toate conturile  
+care au "verifica"; vestea de pe bara spune contul, de ex. "(birou) scrisoare noua de la ...".  
+Parola sta in /usb/email.parola (un singur rand). La Gmail, Outlook si Yahoo trebuie o "parola de aplicatie",  
+facuta din contul tau de pe site; parola obisnuita nu merge.  
+Ce nu face: golirea Cosului (se face pe site-ul contului; nimic nu se pierde din OS); porturile fara criptare de la  
+inceput (143 / 587).  
 
 <a id="foto"></a>
 ## Editorul de imagini
@@ -737,6 +823,22 @@ Din terminal: prezentare [dosar sau poza] [--secunde N]; fara nimic: /usb/poze, 
 
 ![Prezentarea de imagini](../boot/initrd/ajutor/capturi/prezentare.png)
 
+<a id="diapozitive"></a>
+## Prezentarile PowerPoint (.pptx)
+
+Porneste: `diapozitive`  
+Cuvinte de cautare: diapozitive prezentare powerpoint pptx slide slideuri diapozitiva
+
+Arata o prezentare .pptx pe tot ecranul, diapozitiva cu diapozitiva: textul (marimi, ingrosat, inclinat,  
+subliniat, culori, liste), formele, pozele PNG / JPEG, tabelele si fundalurile.  
+Sageti, Spatiu, Enter sau clic = urmatoarea; Sageata stanga sau Backspace = precedenta; Home / End = prima /  
+ultima; o = notitele vorbitorului; Esc = iesire. Diapozitivele ascunse se sar, ca in programele de prezentari.  
+Din Fisiere: clic pe un fisier .pptx.  
+Din terminal: diapozitive <fisier.pptx>; diapozitive info <fisier>; diapozitive text <fisier> [n];  
+diapozitive poza <fisier> <n> <iesire.png> [latime] (o diapozitiva intr-o poza noua; nu scrie peste alta).  
+Se vad doar: literele sunt cele ale sistemului (nu fonturile prezentarii); rotirile, umbrele, animatiile si  
+graficele nu se deseneaza (graficele apar ca un chenar).  
+
 <a id="prima-pornire"></a>
 ## Prima pornire
 
@@ -748,7 +850,7 @@ limba si tastatura (1 = romana, 2 = engleza), fusul orar (Stanga / Dreapta), num
 reteaua (ce are cablul acum; r = verifica din nou) si Gata (Termina salveaza in setari).  
 Enter = inainte, Backspace = inapoi, Esc = mai tarziu (nimic salvat; intreaba din nou la pornirea urmatoare).  
 Nu se cere si nu se salveaza nicio parola: tokenurile si cheile merg in seif (ajutor seif).  
-Se poate porni oricand din Start > prima-pornire; porneste de la setarile deja salvate.  
+Se poate porni oricand din Start > Sistem > Prima pornire; porneste de la setarile deja salvate.  
 
 ![Prima pornire](../boot/initrd/ajutor/capturi/prima-pornire.png)
 

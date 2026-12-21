@@ -11,7 +11,7 @@
   aliniază stiva la 16 octeți, cum cere SSE. Nucleul rămâne soft-float.
 - **Programe:** `hello` — scrie „hello din ELF” și iese cu 0; `cat <fișier>...` — afișează fișiere (cod 1 dacă unul lipsește).
 - `demo` — deschide o fereastră 320×200 cu un dreptunghi roșu, marchează clicurile, iese la tasta `q` (scenariul `appwindow`).
-- `desktop` — desktopul „Cyber Universe”: fundal cu numele, bară jos cu butonul Start (meniu cu programele din `/bin`,
+- `desktop` — desktopul „Cyber Universe”: fundal cu numele, bară jos cu butonul Start (P6-568: meniu pe categorii, cu semne, din `src/programe.rs`, lista comună cu `lansator`,
   clic = pornește programul) și ceasul (din ceasul calculatorului, actualizat la fiecare minut). Esc îl închide.
   Din shell: comanda `desktop`. Test: scenariul `desktop`.
 - `mod_salut` — programul modulului de test `salut` (`modules/salut`); programele `mod_*` nu intră în `/bin`, ci în pachetele de module.

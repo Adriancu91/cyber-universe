@@ -237,9 +237,12 @@ MTOOLS_SKIP_CHECK=1 mcopy -o -i "$FWSTICK" "$BUILD/cyber.rw.pick" ::/cyber.rw
 MTOOLS_SKIP_CHECK=1 mmd -i "$FWSTICK" ::/firmware ::/firmware/nvidia ::/firmware/nvidia/ga102 ::/firmware/nvidia/ga102/gsp
 echo "proba C-74, NU fisierul NVIDIA" > "$BUILD/booter_load.proba"
 MTOOLS_SKIP_CHECK=1 mcopy -o -i "$FWSTICK" "$BUILD/booter_load.proba" ::/firmware/nvidia/ga102/gsp/booter_load-570.144.bin
-# P6-569: a small package asked for by name, only on this stick (scenario pornire-ssd: found at /usb2).
-MTOOLS_SKIP_CHECK=1 mmd -i "$FWSTICK" ::/antrenare ::/antrenare/pachete ::/antrenare/pachete/S569_proba
-MTOOLS_SKIP_CHECK=1 mcopy -o -i "$FWSTICK" "$ROOT"/tests/disk/copiaza-pachet-stick/antrenare/stricat/* ::/antrenare/pachete/S569_proba/
+# P6-569: a small package asked for by name, only on this stick and only for the scenario pornire-ssd (found at /usb2);
+# other builds may already have an /antrenare folder on the stick.
+if [[ ",$EXTRA_FEATURES," == *",test-pornire-ssd,"* ]]; then
+    MTOOLS_SKIP_CHECK=1 mmd -i "$FWSTICK" ::/antrenare ::/antrenare/pachete ::/antrenare/pachete/S569_proba
+    MTOOLS_SKIP_CHECK=1 mcopy -o -i "$FWSTICK" "$ROOT"/tests/disk/copiaza-pachet-stick/antrenare/stricat/* ::/antrenare/pachete/S569_proba/
+fi
 # P6-100 (C-148 point 5): an "own disk" like the workstation's (scenario disc-propriu, attached as NVMe): GPT with an
 # EFI FAT32 partition WITHOUT cyber.rw first, then a FAT32 data partition WITH cyber.rw and kronos/ (the tiny model under
 # the name of #513), then a Linux partition. The OS must mount the second one at /disk.

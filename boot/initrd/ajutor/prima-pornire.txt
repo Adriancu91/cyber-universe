@@ -7,4 +7,4 @@ limba si tastatura (1 = romana, 2 = engleza), fusul orar (Stanga / Dreapta), num
 reteaua (ce are cablul acum; r = verifica din nou) si Gata (Termina salveaza in setari).
 Enter = inainte, Backspace = inapoi, Esc = mai tarziu (nimic salvat; intreaba din nou la pornirea urmatoare).
 Nu se cere si nu se salveaza nicio parola: tokenurile si cheile merg in seif (ajutor seif).
-Se poate porni oricand din Start > prima-pornire; porneste de la setarile deja salvate.
+Se poate porni oricand din Start > Sistem > Prima pornire; porneste de la setarile deja salvate.

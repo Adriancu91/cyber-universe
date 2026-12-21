@@ -11031,16 +11031,39 @@ fn test_desktop() {
     );
     serial_println!("TASTATURA: astept taste"); // the harness moves the mouse onto Start and clicks
     wait_for("meniul nu se deschide", &|| screen(150, h - 32 - 6) == Some(MENU));
-    // Menu items from the top: the programs in /bin except the desktop, sorted (cat, claude, demo, ...)
-    // (24 pixels each, 4 of margin, the bar is 32 high); the cursor is on Start (46, h - 16).
-    let mut names: alloc::vec::Vec<_> = fs::list("/bin").expect("test: /bin").into_iter().map(|(n, _)| n).filter(|n| n != "desktop").collect();
-    names.sort();
-    let items = names.len().min(28); // desktop.rs MAX_ITEMS: the rest are found with Cauta (the launcher)
-    let demo = names.iter().position(|n| n == "demo").expect("test: /bin/demo");
-    let demo_y = h - 32 - (items * 24 + 8) + 4 + demo * 24 + 12;
-    push_mouse(MouseEvent { dx: 4, dy: demo_y as i16 - (h - 16) as i16, buttons: 0 });
-    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
-    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    // P6-568: the categories are on the left (24 pixels each, 4 of margin under the menu's first line, which is found on
+    // the screen, left of the rows); the cursor is on Start (46, h - 16). Every program of /bin is in some category.
+    let top = (0..h - 34).rev().find(|y| screen(6, *y) != Some(MENU)).expect("test: meniul nu are capat");
+    assert!(screen(6, top) == Some(START), "test: prima linie a meniului: {:x?}", screen(6, top));
+    let click = |x: usize, y: usize| {
+        let (cx, cy) = ui::cursor().expect("test: cursorul");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(300);
+    };
+    let row = |i: usize| top + 4 + i * 24 + 12;
+    let start = proc::list().len();
+    click(120, row(4)); // Sistem
+    serial_println!("MENIU: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    assert!(screen(230, row(4)) == Some(START), "test: categoria aleasa nu e marcata");
+    click(120, row(12)); // under the categories: nothing
+    assert!(proc::list().len() == start && screen(150, h - 32 - 6) == Some(MENU), "test: un clic pe gol");
+    // By keys: Escape closes only the menu, Up opens it on the same category, Down goes to Jocuri, then Consola si probe.
+    push_key(Key::Escape);
+    wait_for("Esc nu inchide meniul", &|| screen(150, h - 32 - 6) != Some(MENU));
+    assert!(proc::list().iter().any(|(p, _)| *p == id), "test: Esc a inchis desktopul cu meniul deschis");
+    push_key(Key::Up);
+    wait_for("sageata sus nu deschide meniul", &|| screen(230, row(4)) == Some(START));
+    push_key(Key::Down);
+    push_key(Key::Down);
+    wait_for("sagetile nu merg prin categorii", &|| screen(230, row(6)) == Some(START));
+    push_key(Key::Right);
+    push_key(Key::Down);
+    wait_for("sagetile nu merg prin programe", &|| screen(590, row(1)) == Some(START));
+    // `demo` is the first of the last category.
+    click(400, row(0));
     let demo_up = || ui::top_window().is_some_and(|(o, (x, y))| o != id && screen(x + 30, y + 30) == Some(0xE03030));
     wait_for("programul demo nu porneste din meniu", &demo_up);
     assert!(screen(150, h - 32 - 6) != Some(MENU), "meniul a ramas deschis");

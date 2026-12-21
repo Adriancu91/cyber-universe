@@ -1,6 +1,10 @@
 //! The "Cyber Universe" desktop: the background with the name, a bar at the bottom with the Start
 //! button and the clock. Start opens a menu with the programs in /bin; a click on one starts it.
 //! Escape closes the desktop (the screen goes back to the text console).
+//! P6-568 (Adrian, 21 Dec 08:30): the menu has the categories on the left (Birou, Internet, ..., `programe.rs`) and the
+//! programs of the picked one on the right, each with its sign and its Romanian name. By keys: Up opens it, the arrows
+//! choose, Enter starts, Escape closes the menu (only then the desktop). A program that only writes text opens in a
+//! terminal. Inspiration (ideas only): the start menus with categories of desktop systems.
 //! P6-TUF-12: the "Cauta" button next to Start, or a letter typed on the desktop, opens the launcher with search
 //! (`/bin/lansator`, the letter already typed).
 //! P6-TUF-34: `desktop pornire` (the kernel's start) opens the first-start steps when there are no settings yet; the
@@ -17,7 +21,14 @@ extern crate alloc;
 #[allow(dead_code)] // the desktop only reads the profile
 mod profil;
 
-use cyber_user::gfx::{Canvas, Event, GLYPH_H, Window};
+#[path = "../programe.rs"]
+#[allow(dead_code)] // the search words are the launcher's
+mod programe;
+
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use cyber_user::gfx::{Canvas, Event, GLYPH_H, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP, Window};
 use cyber_user::{println, spawn, time};
 
 cyber_user::entry!(main);
@@ -33,10 +44,9 @@ const REMINDER: u32 = 0x00_5C_B8_E8;
 const BAR_H: usize = 32;
 const MAX_W: usize = 2560;
 const START_X: usize = 4;
-const MAX_ITEMS: usize = 28;
 /// The biggest menu (big text): its pixels are kept for that size.
-const MENU_W_MAX: usize = 330;
-const MENU_H_MAX: usize = MAX_ITEMS * 32 + 8;
+const MENU_W_MAX: usize = 860;
+const MENU_H_MAX: usize = 24 * 32 + 8;
 
 static mut BAR_PIXELS: [u32; MAX_W * BAR_H] = [0; MAX_W * BAR_H];
 static mut MENU_PIXELS: [u32; MENU_W_MAX * MENU_H_MAX] = [0; MENU_W_MAX * MENU_H_MAX];
@@ -45,34 +55,39 @@ static mut LOGO_PIXELS: [u32; 320 * 40] = [0; 320 * 40];
 const AVATAR: usize = 56;
 static mut AVATAR_PIXELS: [u32; AVATAR * AVATAR] = [0; AVATAR * AVATAR];
 
-/// The programs in /bin (without the desktop itself), sorted by the file system.
+/// The programs in /bin that the menu shows: (file name, title, sign), by category.
 struct Apps {
-    names: [[u8; 32]; MAX_ITEMS],
-    lens: [usize; MAX_ITEMS],
-    count: usize,
+    groups: [Vec<(String, String, &'static programe::Sign)>; programe::CATEGORIES.len()],
 }
 
 impl Apps {
     fn read() -> Apps {
-        let mut apps = Apps { names: [[0; 32]; MAX_ITEMS], lens: [0; MAX_ITEMS], count: 0 };
-        let mut buf = [0u8; 1024];
+        let mut apps = Apps { groups: Default::default() };
+        let mut buf = alloc::vec![0u8; 4096];
         let n = cyber_user::list("/bin", &mut buf);
         if n <= 0 {
             return apps;
         }
-        for line in buf[..n as usize].split(|&b| b == b'\n') {
-            if line.is_empty() || line.ends_with(b"/") || line == b"desktop" || line.len() > 32 || apps.count == MAX_ITEMS {
-                continue;
-            }
-            apps.names[apps.count][..line.len()].copy_from_slice(line);
-            apps.lens[apps.count] = line.len();
-            apps.count += 1;
+        let text = String::from_utf8_lossy(&buf[..n as usize]);
+        let mut names: Vec<&str> = text.lines().filter(|l| !l.is_empty() && !l.ends_with('/') && !programe::HIDDEN.contains(l)).collect();
+        names.sort_by(|a, b| programe::rank(a).cmp(&programe::rank(b)).then(a.cmp(b)));
+        for name in names {
+            let known = programe::find(name);
+            let category = known.map_or(programe::Category::Console, |p| p.category);
+            let at = programe::CATEGORIES.iter().position(|c| c.0 == category).unwrap_or(0);
+            let (title, sign) = known.map_or((name, programe::CATEGORIES[at].2), |p| (p.title, p.sign));
+            apps.groups[at].push((name.to_string(), title.to_string(), sign));
         }
         apps
     }
 
-    fn name(&self, i: usize) -> &str {
-        core::str::from_utf8(&self.names[i][..self.lens[i]]).unwrap_or("?")
+    fn count(&self) -> usize {
+        self.groups.iter().map(Vec::len).sum()
+    }
+
+    /// The rows of the menu: its longest column.
+    fn rows(&self) -> usize {
+        self.groups.iter().map(Vec::len).max().unwrap_or(0).max(self.groups.len())
     }
 }
 
@@ -80,6 +95,10 @@ struct Desktop {
     win: Window,
     apps: Apps,
     menu_open: bool,
+    /// P6-568: the picked category, the picked program in it, and whether the arrows are in the programs' column.
+    group: usize,
+    item: usize,
+    in_items: bool,
     clock: Option<(u8, u8)>,
     /// P6-TUF-07: a new OS version waits on the stick for a restart (the notice is on the bar).
     restart: bool,
@@ -115,15 +134,21 @@ struct Layout {
     search_w: usize,
     /// Where the bar's notices start (after Start and Cauta).
     notice_x: usize,
+}
+
+/// P6-568: the menu's sizes: letter scale, row height, the width of the categories' column and of the whole menu.
+struct MenuLayout {
+    scale: usize,
     item_h: usize,
-    menu_w: usize,
+    left_w: usize,
+    w: usize,
 }
 
 fn layout(big: bool) -> Layout {
     let scale = cyber_user::tema::scale(big);
     let start_w = 5 * 6 * scale + 24;
     let search_x = START_X + start_w + 6;
-    Layout { scale, start_w, search_x, search_w: start_w, notice_x: search_x + start_w + 24, item_h: 8 * scale + 8, menu_w: if big { MENU_W_MAX } else { 200 } }
+    Layout { scale, start_w, search_x, search_w: start_w, notice_x: search_x + start_w + 24 }
 }
 
 /// The number of refusals since boot and the text of the newest ones (`module<TAB>what<TAB>seconds` lines).
@@ -146,15 +171,30 @@ impl Desktop {
         layout(self.look.1)
     }
 
-    /// The programs that fit in the menu above the bar.
-    fn menu_items(&self) -> usize {
-        self.apps.count.min(self.bar_y().saturating_sub(8) / self.lay().item_h)
+    /// The menu in the biggest letters that fit on the screen: big text falls back to the normal size, then to the small one.
+    fn menu_lay(&self) -> MenuLayout {
+        let sizes = [
+            MenuLayout { scale: 3, item_h: 32, left_w: 340, w: MENU_W_MAX },
+            MenuLayout { scale: 2, item_h: 24, left_w: 236, w: 600 },
+            MenuLayout { scale: 1, item_h: 18, left_w: 136, w: 330 },
+        ];
+        let (rows, room) = (self.apps.rows(), self.bar_y().min(MENU_H_MAX));
+        let fits = |m: &MenuLayout| rows * m.item_h + 8 <= room && m.w + START_X <= self.win.width;
+        let first = if self.look.1 { 0 } else { 1 };
+        let [big, normal, small] = sizes;
+        if first == 0 && fits(&big) {
+            big
+        } else if fits(&normal) {
+            normal
+        } else {
+            small
+        }
     }
 
     fn menu_rect(&self) -> (usize, usize, usize, usize) {
-        let l = self.lay();
-        let h = self.menu_items() * l.item_h + 8;
-        (START_X, self.bar_y() - h, l.menu_w, h)
+        let l = self.menu_lay();
+        let h = (self.apps.rows() * l.item_h + 8).min(self.bar_y()).min(MENU_H_MAX);
+        (START_X, self.bar_y() - h, l.w.min(self.win.width - START_X), h)
     }
 
     /// P6-TUF-48: reads the look again; on a change the whole desktop is drawn in the new colours.
@@ -355,25 +395,102 @@ impl Desktop {
         // SAFETY: one thread; the only reference to MENU_PIXELS.
         let pixels = unsafe { &mut (&mut *core::ptr::addr_of_mut!(MENU_PIXELS))[..w * h] };
         let mut c = Canvas::new(w, h, pixels);
-        let (p, l) = (self.pal, self.lay());
+        let (p, l) = (self.pal, self.menu_lay());
         c.fill(0, 0, w, h, p.surface);
         c.fill(0, 0, w, 1, p.accent);
-        for i in 0..self.menu_items() {
-            c.text(12, 4 + i * l.item_h + (l.item_h - l.scale * GLYPH_H) / 2 + 1, self.apps.name(i), p.text, l.scale);
+        c.fill(l.left_w, 8, 1, h - 16, p.dim);
+        // The picked row of the column the keys are in is a button; the open category keeps the desktop's colour.
+        let mut row = |x: usize, w: usize, i: usize, sign: &programe::Sign, text: &str, pick: Option<bool>| {
+            let y = 4 + i * l.item_h;
+            let (back, ink, mark) = match pick {
+                Some(true) => (p.accent, p.on_accent, p.on_accent),
+                Some(false) => (p.background, p.text, p.highlight),
+                None => (p.surface, p.text, p.highlight),
+            };
+            c.fill(x, y, w, l.item_h, back);
+            let dot = if l.scale == 3 { 2 } else { 1 };
+            let (sx, sy) = (x + 8, y + (l.item_h - 12 * dot) / 2);
+            for (r, line) in sign.iter().enumerate() {
+                for (col, _) in line.bytes().enumerate().filter(|(_, b)| *b == b'#') {
+                    c.fill(sx + col * dot, sy + r * dot, dot, dot, mark);
+                }
+            }
+            c.text(sx + 12 * dot + 8, y + (l.item_h - l.scale * GLYPH_H) / 2 + 1, text, ink, l.scale);
+        };
+        for (i, (_, name, sign)) in programe::CATEGORIES.iter().enumerate() {
+            row(4, l.left_w - 8, i, sign, name, (i == self.group).then_some(!self.in_items));
+        }
+        for (i, (_, title, sign)) in self.apps.groups[self.group].iter().enumerate() {
+            row(l.left_w + 5, w - l.left_w - 9, i, sign, title, (self.in_items && i == self.item).then_some(true));
         }
         self.win.draw(&c, x, y);
     }
 
     fn set_menu(&mut self, open: bool) {
+        let was = self.menu_open;
         self.menu_open = open;
         if open {
+            (self.item, self.in_items) = (0, false);
             self.draw_menu();
-            println!("desktop: meniu deschis ({} programe)", self.menu_items());
-        } else {
+            println!("desktop: meniu deschis ({} categorii, {} programe): {}", programe::CATEGORIES.len(), self.apps.count(), programe::CATEGORIES[self.group].1);
+        } else if was {
             let (x, y, w, h) = self.menu_rect();
             self.win.fill(x, y, w, h, self.pal.background);
+            self.draw_logo(); // the menu is wide enough to cover a part of it
         }
         self.draw_bar();
+    }
+
+    /// Shows category `i`.
+    fn show_group(&mut self, i: usize) {
+        self.group = i.min(programe::CATEGORIES.len() - 1);
+        (self.item, self.in_items) = (0, false);
+        println!("desktop: meniu: {} ({} programe)", programe::CATEGORIES[self.group].1, self.apps.groups[self.group].len());
+        self.draw_menu();
+    }
+
+    /// Starts program `i` of the open category and closes the menu.
+    fn start_item(&mut self, i: usize) {
+        let Some((name, ..)) = self.apps.groups[self.group].get(i) else { return };
+        let path = format!("/bin/{}", name);
+        let r = if programe::in_terminal(name) {
+            println!("desktop: pornesc {} in terminal", path);
+            cyber_user::spawn_with("/bin/terminal", &format!("run {}", name))
+        } else {
+            println!("desktop: pornesc {}", path);
+            spawn(&path)
+        };
+        if r < 0 {
+            println!("desktop: {}: {}", path, cyber_user::error_text(r));
+        }
+        self.set_menu(false);
+    }
+
+    /// A key while the menu is open; false = not one of the menu's keys.
+    fn menu_key(&mut self, k: char) -> bool {
+        let items = self.apps.groups[self.group].len();
+        match k {
+            KEY_UP | KEY_DOWN if self.in_items => {
+                self.item = if k == KEY_DOWN { self.item + 1 } else { self.item + items - 1 } % items.max(1);
+                self.draw_menu();
+            }
+            KEY_UP | KEY_DOWN => {
+                let n = programe::CATEGORIES.len();
+                self.show_group(if k == KEY_DOWN { self.group + 1 } else { self.group + n - 1 } % n);
+            }
+            KEY_RIGHT | '\n' if !self.in_items => {
+                (self.item, self.in_items) = (0, items > 0);
+                self.draw_menu();
+            }
+            KEY_LEFT => {
+                self.in_items = false;
+                self.draw_menu();
+            }
+            '\n' => self.start_item(self.item),
+            '\u{1b}' => self.set_menu(false),
+            _ => return false,
+        }
+        true
     }
 
     fn click(&mut self, x: usize, y: usize) {
@@ -419,17 +536,16 @@ impl Desktop {
             let r = cyber_user::spawn_with("/bin/settings", "versiune noua");
             println!("desktop: anuntul de versiune noua -> Setari{}", if r < 0 { " (nu porneste)" } else { "" });
         } else if self.menu_open && (mx..mx + mw).contains(&x) && (my + 4..my + mh - 4).contains(&y) {
-            let i = ((y - my - 4) / l.item_h).min(self.menu_items().saturating_sub(1));
-            let mut path = [0u8; 40];
-            path[..5].copy_from_slice(b"/bin/");
-            path[5..5 + self.apps.lens[i]].copy_from_slice(&self.apps.names[i][..self.apps.lens[i]]);
-            let path = core::str::from_utf8(&path[..5 + self.apps.lens[i]]).unwrap_or("");
-            println!("desktop: pornesc {}", path);
-            let r = spawn(path);
-            if r < 0 {
-                println!("desktop: {}: {}", path, cyber_user::error_text(r));
+            // P6-568: a category on the left opens on the right; a program on the right starts; the empty part does nothing.
+            let m = self.menu_lay();
+            let i = (y - my - 4) / m.item_h;
+            if x < mx + m.left_w {
+                if i < programe::CATEGORIES.len() {
+                    self.show_group(i);
+                }
+            } else {
+                self.start_item(i);
             }
-            self.set_menu(false);
         } else if self.menu_open {
             self.set_menu(false);
         }
@@ -534,7 +650,7 @@ fn main() -> i64 {
         }
     };
     println!("desktop: pornit ({}x{})", win.width, win.height);
-    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, clock: None, restart: false, announced: false, crashes: 0, crashes_seen: 0, power: "", bridge: 0, refusals_seen: 0, notified: [[0; 32]; 16], notified_n: 0, refusal: None, look: (false, false), pal: cyber_user::tema::DARK, reminder: false, mail: false };
+    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, group: 0, item: 0, in_items: false, clock: None, restart: false, announced: false, crashes: 0, crashes_seen: 0, power: "", bridge: 0, refusals_seen: 0, notified: [[0; 32]; 16], notified_n: 0, refusal: None, look: (false, false), pal: cyber_user::tema::DARK, reminder: false, mail: false };
     // P6-TUF-48: the theme of the settings, before the first drawing.
     d.look = cyber_user::tema::current();
     d.pal = cyber_user::tema::palette(d.look.0);
@@ -579,7 +695,9 @@ fn main() -> i64 {
     loop {
         match d.win.wait_event_for(1000) {
             Err(()) => break,
+            Ok(Some(Event::Key(k))) if d.menu_open && d.menu_key(k) => {}
             Ok(Some(Event::Key('\u{1b}'))) => break,
+            Ok(Some(Event::Key(KEY_UP))) => d.set_menu(true),
             Ok(Some(Event::Key(k))) if k.is_alphanumeric() => {
                 d.set_menu(false);
                 let mut b = [0u8; 4];

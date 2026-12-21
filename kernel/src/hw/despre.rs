@@ -36,12 +36,10 @@ pub fn lines() -> Vec<String> {
     if let Some(more) = smbios.get(1) {
         out.push(format!("detalii: {}", more.trim()));
     }
-    out.push(format!(
-        "procesor: {} ({} procesoare, {} pornite)",
-        crate::shell::cpu_name().trim(),
-        crate::acpi::madt::get().cpu_count,
-        crate::sched::running_cpus()
-    ));
+    // P6-568: the other processors start when a program needs them (`cpu porneste`); the row has to say it, or it reads as a fault.
+    let (all, on) = (crate::acpi::madt::get().cpu_count, crate::sched::running_cpus());
+    let rest = if (on as u64) < all as u64 { "; celelalte pornesc la cerere" } else { "" };
+    out.push(format!("procesor: {} ({} procesoare, {} pornite{})", crate::shell::cpu_name().trim(), all, on, rest));
     let (used, free) = (frame::used_frames() * PAGE_SIZE, frame::free_frames() * PAGE_SIZE);
     out.push(format!("memorie: {} MiB ({} MiB libere)", (used + free) >> 20, free >> 20));
     match crate::gfx::framebuffer::boot_info() {

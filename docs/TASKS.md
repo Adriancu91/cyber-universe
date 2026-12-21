@@ -68,9 +68,9 @@ Reguli:
 - [x] **P6-567** („da” centrul 21 dec 08:02) semnul secret din adresa releului: `telecomanda.releu` = `<nume>[:port]/<semn>`, OS-ul cere `/os/<semn>`; fără semn, ca înainte. QEMU `telecomanda-releu`,
   `punte`: 2 / 2. **Așteaptă:** releul laboratorului să primească semnul. Plan: `docs/plans/P6-567.md`.
 - [x] **P6-569** (centrul, 21 dec 10:00 și 10:45) proba 1.9 a fost citită de `os-786` de pe Kingston, nu de candidatul de pe stick: starea cozii spune acum cine a citit rândul, iar
-  pornit de pe Kingston pachetul se ia și de pe stick. QEMU 3 / 3. **Așteaptă:** pornirea de pe stick (centrul, cu acordul lui Adrian). Plan: `docs/plans/P6-569.md`.
-- [ ] **P6-568** (Adrian, 21 dec 08:30) meniul Start: pe categorii (Birou, Sistem, Internet, Kronos), cu iconițe, în loc de lista lungă alfabetică. Tot de aici: „Despre” spune „36 procesoare, 1 pornite”
-  (celelalte pornesc doar la cerere, `cpu porneste`): textul să o spună. Plan: de scris.
+  pornit de pe Kingston pachetul se ia și de pe stick. QEMU 3 / 3; candidatul `e54a1f3` picat din cauza pregătirii testului (`tools/build.sh`), reparat. **Așteaptă:** pornirea de pe stick (centrul, cu acordul lui Adrian). Plan: `docs/plans/P6-569.md`.
+- [x] **P6-568** (Adrian, 21 dec 08:30) meniul Start pe șapte categorii, cu iconițe și nume în română; merge și din taste; programele de consolă se deschid în terminal. „Despre” spune că
+  celelalte procesoare pornesc la cerere. QEMU 8 / 8. **Așteaptă:** părerea lui Adrian, la prima pornire cu versiunea nouă. Plan: `docs/plans/P6-568.md`.
 - [ ] **Paznicul și examenele lungi din listă** — așteaptă Adrian (nota centrului 16 dec 02:55: deocamdată nu se schimbă). În listă, paznicul pe nucleu armat de un
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:

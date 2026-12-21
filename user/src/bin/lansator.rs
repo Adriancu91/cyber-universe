@@ -19,6 +19,9 @@ use alloc::vec::Vec;
 use cyber_user::gfx::{Canvas, Event, KEY_DOWN, KEY_UP, Window};
 use cyber_user::{error_text, println, spawn, spawn_with};
 
+#[path = "../programe.rs"]
+#[allow(dead_code)] // the categories and the signs are the Start menu's
+mod programe;
 #[path = "../setari_lista.rs"]
 mod setari_lista;
 use setari_lista::{ENTRIES, PANELS};
@@ -37,72 +40,6 @@ const DARK_BG: u32 = 0x00_14_1C_26;
 fn sizes(big: bool) -> (usize, usize, usize) {
     if big { (3, 48, 36) } else { (2, 40, 28) }
 }
-
-/// What the known programs are called and what they are for (lower case, no diacritics: typed text has none).
-const CATALOG: [(&str, &str, &str); 58] = [
-    ("cauta", "Cauta in fisiere", "gaseste fisier document cuvant continut nume unde e"),
-    ("files", "Fisiere", "dosare explorer copiere mutare stick disc usb cos gunoi documente"),
-    ("imagini", "Imagini", "poze fotografii png jpg jpeg bmp vizualizator"),
-    ("arhive", "Arhive", "zip tar gz tgz comprima dezarhiveaza despacheteaza impacheteaza"),
-    ("captura", "Captura de ecran", "screenshot poza ecranului imprima print fereastra png"),
-    ("notite", "Notite", "note notita liste bifat sarcini de facut cumparaturi memento"),
-    ("ceas", "Ceas si calendar", "ora data calendar alarma trezire sarbatori luna ziua ceasul"),
-    ("tabele", "Tabele (CSV)", "tabel tabele csv excel foaie de calcul coloane randuri sortare filtru date"),
-    ("documente", "Documente", "document scrisoare raport word titlu lista aldin redactare text formatat office"),
-    ("prezentare", "Prezentare de imagini", "prezentare slideshow poze fotografii ecran intreg diapozitive album"),
-    ("foto", "Editor de imagini", "foto editor imagini poze decupare rotire marime luminozitate gri png"),
-    ("agenda", "Agenda si contacte", "agenda calendar evenimente intalniri contacte telefon email adrese criptat seif"),
-    ("inregistrare", "Inregistrare audio", "inregistrare audio microfon sunet voce wav reportofon"),
-    ("diferente", "Compara fisiere si dosare", "diferente compara diff fisiere dosare text schimbari versiuni"),
-    ("planificate", "Sarcini planificate", "planificate program ora fixa zilnic saptamanal amintire alarma copii automat cron"),
-    ("pdf", "Cititor PDF", "pdf document carte citire pagini text acrobat"),
-    ("player", "Player de sunet", "muzica sunet audio cantec wav flac ogg vorbis asculta player difuzor"),
-    ("video", "Player de filme", "film video avi mjpeg clip vizioneaza camera"),
-    ("calculator", "Calculator", "calcul socoteli matematica stiintific conversii unitati"),
-    ("harta", "Harta discului", "spatiu disc stick plin ocupat mare dosare marime"),
-    ("confidentialitate", "Confidentialitate", "intimitate secrete drepturi permisiuni urme istoric temporare cine are acces"),
-    ("prima-pornire", "Prima pornire", "bun venit configurare inceput nume limba tastatura fus orar asistent"),
-    ("ajutor", "Ajutor", "help manual ghid intrebari cum fac pagini explicatii instructiuni"),
-    ("putere", "Profil de putere", "energie baterie economie performanta caldura ventilator zgomot"),
-    ("discuri", "Discuri", "disc ssd nvme sata hdd partitii sanatate smart temperatura stick"),
-    ("editor", "Editor de text", "scrie notite text fisier document"),
-    ("terminal", "Terminal", "shell comenzi consola linie de comanda"),
-    ("monitor", "Monitor de sistem", "procese programe cpu procesor memorie grafice task manager opreste"),
-    ("settings", "Setari", "fus orar ceas ora tema preferinte configurare optiuni"),
-    ("copii", "Copii de rezerva", "backup copie rezerva salvare restaurare pune la loc"),
-    ("jurnale", "Jurnale", "log erori rapoarte caderi evenimente"),
-    ("blocare", "Blocheaza ecranul", "blocare blocheaza ecran lock parola pauza plec siguranta seif"),
-    ("dispozitive", "Dispozitive", "hardware drivere pci usb placa controler device manager gestionar periferice"),
-    ("despre", "Despre sistem", "hardware versiune procesor memorie calculator informatii revenire"),
-    ("network", "Retea", "internet ip wifi dhcp conexiune"),
-    ("navigator", "Navigator web", "internet pagini browser site web https legaturi semne favorite descarcari formular cautare"),
-    ("fetch", "Descarca", "http descarcare internet fisier"),
-    ("agent", "Agentul", "ia asistent automat comenzi ajutor"),
-    ("claude-app", "Claude (fereastra)", "ia asistent chat intrebari"),
-    ("claude", "Claude (text)", "ia asistent chat intrebari"),
-    ("kronos-chat", "Kronos (conversatie)", "ia model limbaj chat conversatie intrebari asistent fereastra"),
-    ("kronos", "Kronos", "ia model limbaj chat"),
-    ("kronos-calcul", "Kronos (calcul)", "ia model placa video gpu"),
-    ("modules", "Module", "pachete instalare extensii"),
-    ("actualizeaza", "Actualizare OS", "update versiune noua stick"),
-    ("demo", "Demo grafic", "animatie grafica"),
-    ("memorie", "Proba de memorie", "test ram"),
-    ("vectori", "Proba de vectori", "test calcul simd"),
-    ("fire", "Proba de fire", "test threads procesoare"),
-    ("cat", "Afiseaza un fisier", "text citeste"),
-    ("udp", "Proba UDP", "retea test"),
-    ("hello", "Salut (proba)", "test"),
-    ("test-pc", "Testeaza calculatorul", "test verificare calculator pc hardware memorie disc sanatate temperatura raport diagnostic"),
-    ("joc-2048", "2048 (joc)", "joc jocuri 2048 numere puzzle sageti distractie"),
-    ("mine", "Mine (joc)", "joc jocuri mine minesweeper bombe steag puzzle distractie"),
-    ("sah", "Sah (joc)", "joc jocuri sah chess regina rege calculator tabla distractie"),
-    ("profil", "Profil", "profil nume poza avatar utilizator cont culoare salut"),
-    ("magazin", "Magazin de aplicatii", "aplicatii programe instaleaza descarca module pachete magazin noi"),
-];
-
-/// Programs that are not for the launcher.
-// `web` stays a terminal command; the launcher opens the windowed navigator (P6-TUF-51).
-const HIDDEN: [&str; 5] = ["desktop", "lansator", "gh-ia", "gh-trimite", "web"];
 
 static mut PIXELS: [u32; W * H] = [0; W * H];
 
@@ -264,17 +201,15 @@ impl Launcher {
         let mut apps = Vec::new();
         if n > 0 {
             for name in String::from_utf8_lossy(&buf[..n as usize]).lines() {
-                if name.is_empty() || name.ends_with('/') || HIDDEN.contains(&name) {
+                if name.is_empty() || name.ends_with('/') || programe::HIDDEN.contains(&name) {
                     continue;
                 }
-                let known = CATALOG.iter().find(|(n, _, _)| *n == name);
-                let (title, words) = known.map_or((name, ""), |&(_, t, w)| (t, w));
+                let (title, words) = programe::find(name).map_or((name, ""), |p| (p.title, p.words));
                 apps.push(App { name: name.to_string(), title: title.to_string(), words: words.to_string() });
             }
         }
         // Known programs in the catalog's order (the useful ones first), the rest after them by name.
-        let rank = |a: &App| CATALOG.iter().position(|(n, _, _)| *n == a.name).unwrap_or(CATALOG.len());
-        apps.sort_by(|a, b| rank(a).cmp(&rank(b)).then(a.name.cmp(&b.name)));
+        apps.sort_by(|a, b| programe::rank(&a.name).cmp(&programe::rank(&b.name)).then(a.name.cmp(&b.name)));
         let pages = read_pages();
         let index = read_file(FILES_INDEX, FILES_INDEX_MAX)
             .map(|d| String::from_utf8_lossy(&d).into_owned())
