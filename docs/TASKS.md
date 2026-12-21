@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-569**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-570**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -67,6 +67,8 @@ Reguli:
   `kronos-rezumat`: 2 / 2. Plan: `docs/plans/P6-566.md`.
 - [x] **P6-567** („da” centrul 21 dec 08:02) semnul secret din adresa releului: `telecomanda.releu` = `<nume>[:port]/<semn>`, OS-ul cere `/os/<semn>`; fără semn, ca înainte. QEMU `telecomanda-releu`,
   `punte`: 2 / 2. **Așteaptă:** releul laboratorului să primească semnul. Plan: `docs/plans/P6-567.md`.
+- [x] **P6-569** (centrul, 21 dec 10:00 și 10:45) proba 1.9 a fost citită de `os-786` de pe Kingston, nu de candidatul de pe stick: starea cozii spune acum cine a citit rândul, iar
+  pornit de pe Kingston pachetul se ia și de pe stick. QEMU 3 / 3. **Așteaptă:** pornirea de pe stick (centrul, cu acordul lui Adrian). Plan: `docs/plans/P6-569.md`.
 - [ ] **P6-568** (Adrian, 21 dec 08:30) meniul Start: pe categorii (Birou, Sistem, Internet, Kronos), cu iconițe, în loc de lista lungă alfabetică. Tot de aici: „Despre” spune „36 procesoare, 1 pornite”
   (celelalte pornesc doar la cerere, `cpu porneste`): textul să o spună. Plan: de scris.
 - [ ] **Paznicul și examenele lungi din listă** — așteaptă Adrian (nota centrului 16 dec 02:55: deocamdată nu se schimbă). În listă, paznicul pe nucleu armat de un

@@ -423,6 +423,17 @@ fn update_free(r: &Row) -> bool {
     false
 }
 
+/// P6-569: which OS read the queue, for the state file. A row is checked by the version that RUNS, before the one it asks for
+/// is put in place; with an OS on the stick and one on the own disk, the centre has to see which one that was.
+fn reader() -> String {
+    reader_words(crate::versiune::running().as_deref(), fs::started_from_own_disk())
+}
+
+fn reader_words(version: Option<&str>, own_disk: bool) -> String {
+    let version: String = version.unwrap_or("versiune necunoscuta").trim_start_matches("commit ").chars().filter(|c| *c != '\u{b7}').take(20).collect();
+    format!("citit de OS-ul {} pornit de pe {}", version, if own_disk { "discul propriu" } else { "stick" })
+}
+
 /// `HH:MM` of the board's clock plus `minutes`.
 fn hhmm_plus(minutes: u32) -> String {
     match crate::drivers::rtc::now() {
@@ -489,7 +500,7 @@ pub fn round() {
                 }
                 return;
             }
-            Next::Wrong(id, why) => (state_line(id, "ESUAT", &hhmm(), &format!("rand gresit: {}", why.replace('\u{b7}', "-"))), None),
+            Next::Wrong(id, why) => (state_line(id, "ESUAT", &hhmm(), &format!("rand gresit: {}; {}", why.replace('\u{b7}', "-"), reader())), None),
             // P6-461: a Windows window that started: back through the Windows script = GATA, else ESUAT with why.
             Next::Resume(r) if r.is_windows() => match crate::pornire::back_from_windows("/usb", r.id) {
                 crate::pornire::Trip::Back(l) => (state_line(r.id, "GATA", &hhmm(), &format!("intors din Windows: {}", l)), None),
@@ -526,7 +537,7 @@ pub fn round() {
                 if !(if r.is_update() { update_free(&r) } else { board_free(&r) }) {
                     return;
                 }
-                (state_line(r.id, "PORNIT", &hhmm(), &r.release), Some(r))
+                (state_line(r.id, "PORNIT", &hhmm(), &format!("{}; {}", r.release, reader())), Some(r))
             }
         };
         if let Err(e) = append_state(&line) {
@@ -657,6 +668,14 @@ pub fn self_test() {
     assert!(matches!(next(uq, ""), Next::Start(ref r) if r.id == 50 && r.is_update() && coada_lista::boards_in(&r.test) == 0), "coada: actualizare {:?}", next(uq, ""));
     let rows = queue(uq);
     assert!(rows.len() == 4 && matches!(rows[1], Err((51, ref w)) if w.contains("oficiala")) && rows[2].is_err() && rows[3].is_err(), "coada: actualizare {:?}", rows);
+    // 15. (P6-569) The state says which OS read the row; PORNIT with it is still a start, a wrong row still a wrong row.
+    let who = reader_words(Some("commit 5ab06b267f305964fef62303799ed8e104d7c789"), true);
+    assert_eq!(who, "citit de OS-ul 5ab06b267f305964fef6 pornit de pe discul propriu");
+    assert_eq!(reader_words(None, false), "citit de OS-ul versiune necunoscuta pornit de pe stick");
+    let lq = format!("- Q-60 \u{b7} cand-1a \u{b7} uptime\n");
+    assert!(matches!(next(&lq, &state_line(60, "PORNIT", "09:59", &format!("cand-1a; {}", who))), Next::Resume(ref r) if r.id == 60));
+    let wrong = state_line(60, "ESUAT", "09:33", &format!("rand gresit: x; {}", who));
+    assert!(failures_in_a_row(&wrong) == 0 && next(&lq, &wrong) == Next::Empty, "coada: P6-569");
     crate::info!("test: coada OS (P6-550): randul `actualizare` primit doar pentru os-<numar>, niciodata in lista OK");
     coada_lista::self_test();
     crate::info!("test: coada OS (P6-461): fereastra Windows `windows \u{b7} <minute>` primita, formele gresite refuzate OK");

@@ -292,6 +292,20 @@ pub fn started_from_own_disk() -> bool {
     FROM_OWN.load(core::sync::atomic::Ordering::Relaxed)
 }
 
+/// P6-569: where the stick's file or folder `path` (`/usb/…`) is now. Started from the own disk, `/usb` is that disk and
+/// the stick is `/usb2`: what is missing on the disk is taken from the stick, as the board's firmware is.
+pub fn on_stick(path: &str) -> String {
+    if started_from_own_disk() && kind(path).is_err() {
+        if let Some(rest) = path.strip_prefix("/usb/") {
+            let other = alloc::format!("/usb2/{}", rest);
+            if kind(&other).is_ok() {
+                return other;
+            }
+        }
+    }
+    String::from(path)
+}
+
 /// P6-551 (C-203, PLAN-OS 3.6): the OS started from the computer's own disk: the partition it started from is `at`
 /// (`/usb`), the place where the version, the update's marker, the settings, the keys and the lists are. False = it did
 /// not (the stick is `/usb`, as before). `sticks`: a stick that carries the same partition identifier (one is a raw copy

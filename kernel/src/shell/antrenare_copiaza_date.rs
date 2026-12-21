@@ -48,7 +48,7 @@ fn now_ms() -> u64 {
 /// `antrenare copiaza-date [sursa]`.
 pub fn command(args: &[&str]) -> Vec<String> {
     let src = match args {
-        [] => String::from(SOURCE),
+        [] => fs::on_stick(SOURCE),
         [s] if !s.starts_with("--") => String::from(s.trim_end_matches('/')),
         _ => return vec![format!("folosire: {} [sursa] (implicit {} -> {})", P, SOURCE, DEST)],
     };

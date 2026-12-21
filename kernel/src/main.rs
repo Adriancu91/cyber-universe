@@ -1546,6 +1546,11 @@ fn test_own_boot() {
         assert!(fs::kind("/usb2/firmware/nvidia/ga102/gsp") == Ok(Kind::Dir), "test: stick-ul nu e la /usb2");
         assert!(fs::create("/usb2/x.txt", Kind::File) == Err(FsError::ReadOnly), "test: stick-ul se poate scrie");
         assert!(proc::rights::is_secret("/usb2/github.token") && proc::rights::is_kernel_only("/usb2/hub/live.cheie"), "test: cheile de pe stick");
+        // P6-569: what the disk does not have is taken from the stick; what it has stays the disk's own.
+        assert!(fs::on_stick("/usb/firmware/nvidia/ga102/gsp") == "/usb2/firmware/nvidia/ga102/gsp" && fs::on_stick("/usb/VERSIUNE") == "/usb/VERSIUNE" && fs::on_stick("/usb/nicaieri") == "/usb/nicaieri", "test: on_stick");
+        let rows = shell::antrenare_copiaza_pachet::command(&["S569_proba"]);
+        assert!(rows.iter().any(|r| r.contains("sursa /usb2/antrenare/pachete/S569_proba: 4 fisiere")), "test: pachetul de pe stick: {:?}", rows);
+        info!("test: pornire ssd: pachetul lipsa de pe disc e luat de pe stick (/usb2)");
         info!("test: pornire ssd: stick-ul la /usb2, doar citire, cheile lui ascunse");
     } else {
         assert!(fs::kind("/usb2").is_err(), "test: /usb2 fara stick");

@@ -18,6 +18,8 @@
 //!   windows, start keys); a failed check removes the new `SHA256SUMS`.
 //! Nothing at the source is changed.
 //!
+//! P6-569: started from the own disk, a package that is not on that disk is taken from the stick (`/usb2`, `fs::on_stick`).
+//!
 //! P6-554 (C-203 point 5): several packages wait on the stick, and a row of the hub's queue names the one its training
 //! needs. When that one cannot be put on the disk, another package left there loses its `SHA256SUMS` (its files stay), so
 //! the training after it refuses (`LIPSESTE PACHETUL`) instead of running on the wrong recipe or seed.
@@ -58,16 +60,16 @@ pub fn is_name(s: &str) -> bool {
 /// `antrenare copiaza-pachet [nume | sursa]`.
 pub fn command(args: &[&str]) -> Vec<String> {
     let (src, name) = match args {
-        [] => (String::from(SOURCE), None),
+        [] => (fs::on_stick(SOURCE), None),
         [s] if s.starts_with('/') => (String::from(s.trim_end_matches('/')), None),
-        [s] if is_name(s) => (format!("{}/{}", NAMED, s), Some(*s)),
+        [s] if is_name(s) => (fs::on_stick(&format!("{}/{}", NAMED, s)), Some(*s)),
         _ => return vec![format!("folosire: {} [sursa] (implicit {} -> {}; un nume = {}/<nume>)", P, SOURCE, DEST, NAMED)],
     };
     let mut rows = Vec::new();
     if let Err(e) = copy(&src, &mut rows) {
         rows.push(format!("{}: REFUZAT: {}", P, e));
         if let Some(name) = name {
-            let here: Vec<String> = fs::list(NAMED).unwrap_or_default().into_iter().filter(|(n, k)| *k == Kind::Dir && is_name(n)).map(|(n, _)| n).collect();
+            let here: Vec<String> = fs::list(&fs::on_stick(NAMED)).unwrap_or_default().into_iter().filter(|(n, k)| *k == Kind::Dir && is_name(n)).map(|(n, _)| n).collect();
             rows.push(format!("{}: {}: {}; {}; pe stick, in {}: {}", P, NOT_THERE, name, retire(), NAMED, if here.is_empty() { String::from("niciun pachet") } else { here.join(", ") }));
         }
     }
