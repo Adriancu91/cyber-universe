@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-564**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-566**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -58,6 +58,11 @@ Reguli:
   prin `PUNTE_RELEU` / `PUNTE_CHEIE` / `PUNTE_SECUNDE`) și o ține ~3 min; în CI, `tools/punte-test.py --tine`. QEMU `punte-tine` (CI și felul laboratorului), `punte`: 2 / 2; contraproba fără releu pică. Plan: `docs/plans/P6-562.md`.
 - [x] **P6-563** (C-202, găsit de laborator la proba împreună, 28 / 28) puntea primește și un client cu versiunea 2025-11-25 care trimite `Mcp-Method`; înainte îl refuza. Antetele puse trebuie
   să spună ce spune corpul. Gazdă 27 / 27, QEMU `punte`, `punte-tine`: 2 / 2. **C-202 așteaptă:** „da”-ul centrului pentru releul de pe TUF, cheia pusă de Adrian. Plan: `docs/plans/P6-563.md`.
+- [x] **P6-564** (C-198 pasul 1.9; „da” Adrian 21 dec 08:31) faza pe bucăți poate rula pe placă, doar prin rândul `--faza-bucati`. Găsit la recitire: cu `antrenare punct-nou` în listă,
+  faza a doua ar fi fost refuzată (noapte fără model); reparat. Lanțul întreg verificat pe procesor la mărimea adevărată. QEMU 6 / 6 (cu P6-565). **Așteaptă:** proba scurtă de 400
+  de pași, apoi 2 h (S171), apoi noaptea (S174). Plan: `docs/plans/P6-564.md`.
+- [x] **P6-565** (C-203 punctul 4; „da” Adrian 21 dec 08:10) `instaleaza-os firmware`: cele 4 fișiere ale plăcii și licența, de pe stick pe SSD, cu suma verificată înainte și după.
+  **Așteaptă:** rândul pus de centru în lista următoare. Plan: `docs/plans/P6-565.md`.
 - [ ] **Paznicul și examenele lungi din listă** — așteaptă Adrian (nota centrului 16 dec 02:55: deocamdată nu se schimbă). În listă, paznicul pe nucleu armat de un
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:

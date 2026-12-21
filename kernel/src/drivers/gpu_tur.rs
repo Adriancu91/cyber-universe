@@ -799,7 +799,7 @@ pub static TRAIN_513_PHASE_CHANGE: core::sync::atomic::AtomicBool = core::sync::
 
 /// P6-519 step 5: a row with Kronos's patch phase (`test-placa … --ferestre-pachet --faza-bucati`): the run takes the phase
 /// its checkpoint is at (`shell::reluare::row_phase`): patches first, then, when the same row is run again, the tokens. Set
-/// by the cycle and, in the test build, by `gpu bucati513-sim rand`; on the board refused (4 programs that never ran there).
+/// by the cycle and, in the test build, by `gpu bucati513-sim rand`; on the board since P6-564 (Adrian's "da", 21 Dec 08:31).
 pub static TRAIN_513_PATCH_ROW: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// P6-261 (C-168 p.2): #513's step on Kronos's real data (`test-placa … --antrenare-513 … --date-reale`): #513's own start

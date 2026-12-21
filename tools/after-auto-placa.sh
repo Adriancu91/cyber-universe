@@ -31,8 +31,8 @@ mapfile -t refs < <(echo "$files" | grep -E '/ciclu-auto-[0-9]{8}-[0-9]{4}-refuz
 (( ${#refs[@]} == 3 )) || { echo "[after-auto-placa] EȘUAT: trebuiau 3 rapoarte ciclu-auto-…-refuzat, sunt ${#refs[@]}"; echo "$files"; exit 1; }
 rtext=""
 for r in "${refs[@]}"; do rtext+="$(m mtype -i "$IMG@@1M" "::${r#::}" 2>/dev/null)"$'\n'; done
-for want in "randul [2/7]: test-placa-sim --gresit" "de ce: \`--gresit\` nu e o optiune cunoscuta" "randul [6/7]: test-placa-sim" "REFUZAT: placa nu a revenit" "randul [7/7]: test-placa-sim --baza" "\`--faza-bucati\` (P6-519) cere \"da\" separat al lui Adrian" "nimic nu s-a scris in placa; restul listei a continuat."; do
+for want in "randul [2/7]: test-placa-sim --gresit" "de ce: \`--gresit\` nu e o optiune cunoscuta" "randul [6/7]: test-placa-sim" "REFUZAT: placa nu a revenit" "randul [7/7]: test-placa-sim --baza" "nimic nu s-a scris in placa; restul listei a continuat."; do
     grep -qF -- "$want" <<<"$rtext" || { echo "[after-auto-placa] EȘUAT: rapoartele refuzurilor nu au: $want"; echo "$rtext"; exit 1; }
 done
 grep -qF -- "REFUZAT, de ce: \`--gresit\` nu e o optiune cunoscuta" <<<"$text" || { echo "[after-auto-placa] EȘUAT: raportul listei fără motivul refuzului"; exit 1; }
-echo "[after-auto-placa] ok: 4 teste pe placa intr-o pornire, ${#reps[@]} rapoarte, E10 reincercat o data, al cincilea refuzat, faza pe bucati refuzata (P6-519)"
+echo "[after-auto-placa] ok: 4 teste pe placa intr-o pornire, ${#reps[@]} rapoarte, E10 reincercat o data, al cincilea si al saselea (--faza-bucati) refuzate"

@@ -2199,17 +2199,10 @@ pub const TRAIN_513_SCREEN_AB: &str = " --ecran-ab";
 pub const TRAIN_513_WINDOWS_PACKAGE: &str = " --ferestre-pachet";
 /// P6-519 step 5 (C-198 step 1.9): suffix of the I9 text, the very last, right after ` --ferestre-pachet`, only with
 /// ` --punct-513 M --rata-kronos --start-pachet`: the long run has Kronos's patch phase (K = 4). One run = one phase: the
-/// first does the patches up to the recipe's `bucati_secunde`, the same row run again goes on with the tokens.
+/// first does the patches up to the recipe's `bucati_secunde`, the same row run again goes on with the tokens. P6-564
+/// (Adrian, 21 Dec 08:31: "da" for step 1.9): allowed on the board, its four programs (`emb_fwd_k`, `xent_k`, `emb_back_k`,
+/// `xent_ko16`) included; only by this word in the row.
 pub const TRAIN_513_PATCH_PHASE: &str = " --faza-bucati";
-/// P6-519: the patch phase on the board sends four programs that never ran there (`emb_fwd_k`, `xent_k`, `emb_back_k`,
-/// `xent_ko16`): false until Adrian's separate "da" (`REGULI.md` §7 of the hub).
-const PATCH_PHASE_ON_BOARD: bool = false;
-
-/// P6-519 step 5: why this I9 text may not start on the board now (None = it may, as far as the patch phase goes).
-pub fn patch_phase_refused(i9: &str) -> Option<&'static str> {
-    (!PATCH_PHASE_ON_BOARD && i9.split_whitespace().any(|w| w == TRAIN_513_PATCH_PHASE.trim()))
-        .then_some("`--faza-bucati` (P6-519) cere \"da\" separat al lui Adrian: 4 programe care n-au rulat niciodata pe placa; nimic trimis la placa")
-}
 
 /// P6-426: splits ` --punct-513 M` off the end of an I9 text -> (the rest, M).
 pub fn split_ckpt_513(i9: &str) -> (&str, Option<usize>) {
@@ -2918,10 +2911,6 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
         Some(x) => (x, true),
         None => (i9, false),
     };
-    // P6-519 step 5: refused here too, whatever road the row came by.
-    if let Some(why) = patch_phase_refused(i9) {
-        return (String::new(), format!("rezultat lant: REFUZAT: {}", why));
-    }
     let (i9, patch_phase) = match i9.strip_suffix(TRAIN_513_PATCH_PHASE) {
         Some(x) => (x, true),
         None => (i9, false),
@@ -6251,11 +6240,9 @@ pub fn self_test() {
     for bad in ["--baza --date-reale --lot-513 6 --pasi-513 100 --ferestre-pachet", "--baza --lot-513 6 --ferestre-pachet", "--baza --pasi-513 100 --norme-grupuri --ferestre-pachet", "--baza --pas-q8-adunare-2 --pasi-513 100 --ferestre-pachet --adunare-loturi", "--baza --pasi-513 100 --ferestre-pachet --start-pachet"] {
         assert!(board_command(&format!("test-placa {}", bad)).is_some_and(|r| r.is_err()), "ciclu: `{}` trebuia refuzat (P6-435 c)", bad);
     }
-    // P6-519 step 5: `--faza-bucati` right after `--ferestre-pachet`, with the recipe's clock, start and checkpoints; on the
-    // board refused by name.
+    // P6-519 step 5: `--faza-bucati` right after `--ferestre-pachet`, with the recipe's clock, start and checkpoints.
     const PATCH_ROW: &str = "--baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 124810 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati";
-    assert!(board_command(&format!("test-placa {}", PATCH_ROW)).is_some_and(|r| r.is_ok_and(|t| t.ends_with(" --ferestre-pachet --faza-bucati") && patch_phase_refused(&t).is_some_and(|w| w.contains("\"da\"")))), "ciclu: randul cu faza pe bucati (P6-519)");
-    assert!(patch_phase_refused("c135 --pasi-513 1000 --ferestre-pachet").is_none());
+    assert!(board_command(&format!("test-placa {}", PATCH_ROW)).is_some_and(|r| r.is_ok_and(|t| t.ends_with(" --ferestre-pachet --faza-bucati"))), "ciclu: randul cu faza pe bucati (P6-519)");
     for (from, to) in [(" --ferestre-pachet --faza-bucati", " --faza-bucati --ferestre-pachet"), (" --ferestre-pachet", ""), (" --start-pachet", ""), (" --rata-kronos", ""), (" --punct-513 2000", ""), (" --faza-bucati", " --faza-bucati --faza-bucati"), (" --faza-bucati", " --faza-bucati --ecran-ab")] {
         let bad = format!("test-placa {}", PATCH_ROW.replace(from, to));
         assert!(board_command(&bad).is_some_and(|r| r.is_err()), "ciclu: `{}` trebuia refuzat (P6-519)", bad);

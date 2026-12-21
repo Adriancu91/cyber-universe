@@ -3,13 +3,15 @@
 //!
 //!   instaleaza-os         what it would do; nothing is written
 //!   instaleaza-os scrie   does it; only with the stick file `hub/permite-disc` (used up after a good installation)
+//!   instaleaza-os firmware   P6-565 (Adrian, 21 Dec 08:10: "da"): only the board's four files, from the stick on the disk
 //!
 //! No partition is made, formatted or changed, and none of the files already on the disk is removed or written over,
 //! except the files of an OS installed there before. Written: `EFI/BOOT/BOOTX64.EFI` (our starter, P6-553), `EFI/cyber/limine.efi`, `boot/limine/limine.conf`,
 //! `boot/kernel`, `boot/initrd.tar`, `VERSIUNE`, `ACTUALIZARE.toml` (if the stick has it), and the files of `config/` the
 //! disk does not have (the settings). P6-555 (Adrian, 19 Dec 11:07: "da", the keys on the disk too, so the OS works without
 //! the stick): also `github.token` and, of `hub/`, the keys, the switches and the journals of numbers ([`hub_file`]). The
-//! stick keeps its own. Every other secret (the vault, `claude.key`, the passwords, the remote screen's key), the lists and
+//! stick keeps its own. The NVIDIA firmware goes there only by `instaleaza-os firmware`, each file checked against Cyber-GPU's
+//! pinned size and SHA-256 before and after; it never goes in the repo, in an image or in the hub. Every other secret (the vault, `claude.key`, the passwords, the remote screen's key), the lists and
 //! the one-use `permite-disc` stay on the stick only; the rows at the end name what was left behind.
 //!
 //! A cut at any moment leaves a disk that either does not start (the firmware goes on to the stick / Windows) or starts a
@@ -62,18 +64,93 @@ fn err(what: &str, e: fs::FsError) -> String {
     format!("{}: {}", what, e.message())
 }
 
-/// `instaleaza-os [scrie]`.
+/// `instaleaza-os [scrie | firmware]`.
 pub fn command(args: &[&str]) -> Vec<String> {
     let write = match args {
         [] => false,
         ["scrie"] => true,
-        _ => return vec![format!("folosire: {} (doar arata) | {} scrie (cere fisierul hub/{} pe stick)", P, P, super::agentplaca::DISK_KEY)],
+        ["firmware"] => return firmware(&pinned()),
+        _ => {
+            return vec![format!(
+                "folosire: {} (doar arata) | {} scrie (cere fisierul hub/{} pe stick) | {} firmware (fisierele placii video de pe stick pe disc)",
+                P, P, super::agentplaca::DISK_KEY, P
+            )];
+        }
     };
     let mut rows = Vec::new();
     if let Err(e) = run(write, &mut rows) {
         rows.push(format!("{}: REFUZAT: {}", P, e));
     }
     rows
+}
+
+/// A file of the board's firmware under `firmware/`: its path there, its size, its SHA-256.
+type Pin = (&'static str, u64, [u8; 32]);
+
+fn pinned() -> Vec<Pin> {
+    nvidia_ga104::firmware::GSP_570_144.iter().map(|p| (p.path, p.size, p.sha256)).collect()
+}
+
+/// P6-565: the files `pins` and the licence next to them, from the stick on the own disk. From the stick's OS: `/usb` (or the
+/// second stick) -> `/disk`; from the disk's own OS: the stick is `/usb2`, the disk `/usb`.
+fn firmware(pins: &[Pin]) -> Vec<String> {
+    let mut rows = Vec::new();
+    let (sticks, to): (&[&str], &str) = if fs::started_from_own_disk() { (&["/usb2"], "/usb") } else { (&["/usb", "/usb2"], TO) };
+    match firmware_run(pins, sticks, to, &mut rows) {
+        Ok(()) => rows.push(format!("{} firmware: GATA: firmware-ul placii e si pe discul propriu; OS-ul pornit fara stick il gaseste acolo", P)),
+        Err(e) => rows.push(format!("{} firmware: REFUZAT: {}", P, e)),
+    }
+    rows
+}
+
+fn firmware_run(pins: &[Pin], sticks: &[&str], to: &str, rows: &mut Vec<String>) -> Result<(), String> {
+    if !fs::own_disk_writable() || fs::kind(&at(to, "cyber.rw")).is_err() {
+        return Err(format!("{} nu e o partitie a discului propriu cu cyber.rw", to));
+    }
+    let place = |dir: &str, rel: &str| format!("{}/firmware/{}", dir, rel);
+    let is = |path: &str, pin: &Pin| Ok::<bool, String>(fs::size(path) == Ok(pin.1) && pass(path, None)? == pin.2);
+    let mut todo: Vec<(String, &str)> = Vec::new();
+    let mut need = SPARE;
+    // Every file is found and checked before the first one is written.
+    for pin in pins {
+        if is(&place(to, pin.0), pin)? {
+            rows.push(format!("{} firmware: {}: deja pe disc, suma SHA-256 buna", P, pin.0));
+            continue;
+        }
+        let Some(from) = sticks.iter().map(|d| place(d, pin.0)).find(|p| fs::kind(p) == Ok(Kind::File)) else {
+            return Err(format!("{} nu e pe stick; nimic scris", pin.0));
+        };
+        if !is(&from, pin)? {
+            return Err(format!("{}: nu e fisierul oficial 570.144 (marimea sau suma SHA-256 difera); nimic scris", from));
+        }
+        need += pin.1;
+        todo.push((from, pin.0));
+    }
+    let free = fs::space(to).ok().flatten().map(|(_, f)| f).unwrap_or(0);
+    if free < need {
+        return Err(format!("e nevoie de {} MiB liberi pe disc, sunt {}; nimic scris", need >> 20, free >> 20));
+    }
+    for (from, rel) in &todo {
+        let dest = place(to, rel);
+        if let Err(e) = copy_new(from, &dest) {
+            let _ = fs::remove(&format!("{}.nou", dest));
+            return Err(e);
+        }
+        into_place(&dest)?;
+        let _ = super::auto::push_safety_clock(120_000);
+        rows.push(format!("{} firmware: {}: copiat si recitit, suma SHA-256 buna", P, rel));
+    }
+    // NVIDIA's licence stays next to its files.
+    let licence = nvidia_ga104::fw_check::LICENCE;
+    if let Some(from) = sticks.iter().map(|d| place(d, licence)).find(|p| fs::kind(p) == Ok(Kind::File)) {
+        if fs::kind(&place(to, licence)).is_err() {
+            copy_new(&from, &place(to, licence))?;
+            into_place(&place(to, licence))?;
+        }
+    } else {
+        rows.push(format!("{} firmware: ATENTIE: {} nu e pe stick, langa fisiere", P, licence));
+    }
+    Ok(())
 }
 
 /// The SHA-256 of `path`, read block by block; with `to`, every block is also written there.
@@ -310,6 +387,9 @@ fn run(write: bool, rows: &mut Vec<String>) -> Result<(), String> {
     let left = left_behind();
     if !left.is_empty() {
         rows.push(format!("{}: raman doar pe stick: {}", P, left.join(", ")));
+        if left.iter().any(|n| n.eq_ignore_ascii_case("firmware/")) {
+            rows.push(format!("{}: firmware-ul placii merge pe disc cu `{} firmware`", P, P));
+        }
     }
     let stamp = crate::drivers::rtc::now()
         .map(|t| format!("{:04}{:02}{:02}-{:02}{:02}", t.year, t.month, t.day, t.hour, t.minute))
@@ -320,6 +400,54 @@ fn run(write: bool, rows: &mut Vec<String>) -> Result<(), String> {
     rows.push(format!("{}: {}", P, super::agentplaca::use_up_disk_key(&at(FROM, "hub"), &stamp).trim()));
     rows.push(format!("{}: GATA: {} e pe discul propriu; calculatorul porneste de pe el cand BIOS-ul il alege (stick-ul ramane de salvare)", P, version));
     Ok(())
+}
+
+/// P6-565: stand-ins for the board's files (NOT NVIDIA files): the size and the sum decide, as for the real ones.
+#[cfg(feature = "test-instaleaza")]
+fn stand_ins() -> Vec<(Pin, Vec<u8>)> {
+    [("nvidia/ga102/gsp/unu.bin", 700_000usize), ("nvidia/ga102/gsp/doi.bin", 3_000_001)]
+        .into_iter()
+        .map(|(path, n)| {
+            let b: Vec<u8> = (0..n).map(|i| (i * 31 + i / 257) as u8).collect();
+            let mut h = Sha256::new();
+            h.update(&b);
+            let mut d = [0u8; 32];
+            h.finish_into(&mut d);
+            ((path, n as u64, d), b)
+        })
+        .collect()
+}
+
+#[cfg(feature = "test-instaleaza")]
+fn firmware_self_test() {
+    let has = |rows: &[String], t: &str| rows.iter().any(|r| r.contains(t));
+    let files = stand_ins();
+    let pins: Vec<Pin> = files.iter().map(|(p, _)| *p).collect();
+    let on = |dir: &str, i: usize| format!("{}/firmware/{}", dir, pins[i].0);
+    let put = |p: &str, t: &[u8]| crate::revenire::write_file(p, t).expect("test: firmware: scriere");
+    // The real pins against a stick without the files: refused, nothing on the disk.
+    assert!(has(&command(&["firmware"]), "nu e pe stick; nimic scris") && fs::kind("/disk/firmware").is_err(), "test: firmware: lipsa");
+    fs::create_dirs("/usb/firmware/nvidia/ga102/gsp").expect("test: firmware: dosar");
+    put(&on("/usb", 0), &files[0].1);
+    let mut wrong = files[1].1.clone();
+    wrong[2_999_999] ^= 1;
+    put(&on("/usb", 1), &wrong);
+    let r = firmware(&pins);
+    assert!(has(&r, "nu e fisierul oficial") && fs::kind("/disk/firmware").is_err(), "test: firmware: un bit schimbat: {:?}", r);
+    put(&on("/usb", 1), &files[1].1);
+    put("/usb/firmware/LICENCE.nvidia", b"licenta de proba\n");
+    // A copy cut on the disk earlier: another content under the right name.
+    fs::create_dirs("/disk/firmware/nvidia/ga102/gsp").expect("test: firmware: dosar");
+    put(&on("/disk", 0), b"taiat");
+    let r = firmware(&pins);
+    assert!(has(&r, "GATA") && !has(&r, "deja") && !has(&r, "ATENTIE"), "test: firmware: {:?}", r);
+    let r = firmware(&pins);
+    assert!(r.iter().filter(|x| x.contains("deja pe disc")).count() == 2 && has(&r, "GATA"), "test: firmware a doua oara: {:?}", r);
+    for (i, (_, b)) in files.iter().enumerate() {
+        assert!(fs::read_all(&on("/disk", i)).unwrap() == *b, "test: firmware: {} pe disc", i);
+    }
+    assert!(fs::kind("/disk/firmware/LICENCE.nvidia").is_ok(), "test: firmware: licenta");
+    crate::info!("test: instalare: firmware-ul (fisiere de proba): lipsa si un bit schimbat refuzate, copia taiata refacuta, a doua oara nimic de facut OK");
 }
 
 /// Scenario `instaleaza-os`: from the stick the installation, then (tools/after-instaleaza-os.sh) the same kernel started
@@ -338,6 +466,13 @@ pub fn self_test() {
         for p in ["/usb/github.token", "/disk/github.token", "/usb/hub/live.cheie", "/disk/hub/live.cheie", "/disk/github.token.nou", "/disk/hub/live.cheie.nou"] {
             assert!(crate::proc::rights::is_secret(p), "test: instalare: {} se vede", p);
         }
+        // P6-565: the board's files where the driver looks for them, without the stick; nothing to copy without a stick.
+        for ((path, size, sha), _) in stand_ins() {
+            let p = format!("/usb/firmware/{}", path);
+            assert!(fs::size(&p) == Ok(size) && pass(&p, None) == Ok(sha), "test: instalare: {}", p);
+        }
+        let r = firmware(&stand_ins().iter().map(|(p, _)| *p).collect::<Vec<Pin>>());
+        assert!(has(&r, "deja pe disc") && has(&r, "GATA"), "test: instalare: firmware de pe disc: {:?}", r);
         let r = command(&["scrie"]);
         assert!(has(&r, "REFUZAT: OS-ul e deja pornit de pe discul propriu"), "test: instalare: {:?}", r);
         crate::info!("test: instalare: pornit de pe discul instalat, cu versiunea, setarile, cheile si datele la loc OK");
@@ -404,5 +539,6 @@ pub fn self_test() {
             assert!(hub_file(&n), "test: instalare: {} nu avea ce cauta pe disc", n);
         }
     }
+    firmware_self_test();
     crate::info!("test: instalare: de doua ori la rand (si dupa una taiata), cheile si pe disc, cheia de unica folosinta, datele neatinse OK");
 }

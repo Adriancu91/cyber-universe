@@ -14214,13 +14214,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let label = if board { "placa" } else { "SIMULARE" };
     let tag = if board { "antrenare #513 pe placa (arena in VRAM)" } else { "antrenare #513 pe placa (arena in VRAM; SIMULARE pe modelul mic)" };
     journal.push(Event::Value { what: KT_513_PASS, value: 0 });
-    // P6-519: refused by name before anything is mapped or sent. On the board always: four programs that never ran there
-    // (`emb_fwd_k`, `xent_k`, `emb_back_k`, `xent_ko16`) need Adrian's separate "da".
+    // P6-519: refused by name before anything is mapped or sent. P6-564 (Adrian, 21 Dec 08:31, "da" for step 1.9): on the
+    // board only by the row's own word `--faza-bucati`, never by the test build's switches.
     if patch_k > 0 || after_k > 0 {
         use core::sync::atomic::Ordering::SeqCst;
         let on = |a: &core::sync::atomic::AtomicBool| a.load(SeqCst);
-        let why = if board {
-            Some("pe placa cere \"da\" separat al lui Adrian (4 programe noi)")
+        let why = if board && !patch_row {
+            Some("pe placa doar prin rand (--faza-bucati)")
         } else if patch_k != 4 && after_k == 0 {
             Some("doar K = 4")
         } else if after_k > 0 && (!on(&super::gpu_tur::TRAIN_513_LR_KRONOS) || super::gpu_tur::TRAIN_513_CKPT_EVERY.load(SeqCst) == 0) {
@@ -20523,7 +20523,7 @@ fn row_phase_513(board: bool, lines: &mut Vec<String>, p: &str) -> bool {
     let (dir, path) = ckpt_513_place(board, steps <= super::gpu_tur::TRAIN_513_PROBE_MAX.load(SeqCst));
     let h = crate::shell::punct_control::head(path).ok();
     let point = h.as_ref().map(|h| (h.get("semnatura").unwrap_or("?"), h.get("oprit"), h.get("pas").and_then(|x| x.parse().ok()).unwrap_or(0)));
-    let agreed = crate::fs::kind(&format!("{}/{}", dir, crate::shell::antrenare_model513::AGREE_FILE)).is_ok();
+    let agreed = h.as_ref().is_some_and(|h| crate::shell::antrenare_model513::agreed(dir, h));
     let (tokens, why) = crate::shell::reluare::row_phase(point, steps, agreed);
     lines.push(format!("{}: kronos --gpu: randul cere faza pe bucati (--faza-bucati, P6-519 pasul 5); acum: {} ({})", p, if tokens { "faza pe SIMBOLURI, din punctul fazei pe bucati" } else { "faza pe BUCATI" }, why));
     tokens
@@ -20533,8 +20533,8 @@ fn row_phase_513(board: bool, lines: &mut Vec<String>, p: &str) -> bool {
 /// Not when a new run was agreed (`antrenare punct-nou`).
 fn ckpt_513_row_done(dir: &str, path: &str, patch: &str) -> bool {
     let Some(token) = ckpt_513_after_patches(patch) else { return false };
-    crate::fs::kind(&format!("{}/{}", dir, crate::shell::antrenare_model513::AGREE_FILE)).is_err()
-        && crate::shell::punct_control::head(path).is_ok_and(|h| h.get("semnatura") == Some(token.as_str()))
+    crate::shell::punct_control::head(path)
+        .is_ok_and(|h| h.get("semnatura") == Some(token.as_str()) && !crate::shell::antrenare_model513::agreed(dir, &h))
 }
 
 /// P6-519 step 2: what a step needs from its batch, on a token plan (x = inputs, y = targets) or on a patch plan (x = the
@@ -20714,6 +20714,24 @@ pub fn ckpt_513_start_self_test() {
             Ok(r) => assert!(taken && r.done == 1, "punct start: {:?} reluat de {:?}", theirs, ours),
             Err(why) => assert!(!taken && why.contains("al altui start"), "punct start: {:?} / {:?}: {}", theirs, ours, why),
         }
+    }
+    // P6-564: the night's list: `antrenare punct-nou` for the old run's checkpoint, then the `--faza-bucati` row twice. After
+    // the first phase the old agreement does not name the new checkpoint, so the row goes on with the tokens.
+    {
+        use crate::shell::antrenare_model513 as m513;
+        let phase = |sig: &str, pas: usize, end: Option<&str>| {
+            let one = || alloc::vec![1.0f32];
+            let v = alloc::vec![2.0f32; pas];
+            let ck = ckpt_513_checkpoint(sig, None, pas, 6, 8, one(), one(), one(), &v, &v, 0.0, end);
+            crate::shell::punct_control::save_with(&path, &ck, crate::fs::bucati::CHUNK_MAX).expect("punct start: scrierea");
+            let h = crate::shell::punct_control::head(&path).expect("punct start: antetul");
+            let agreed = m513::agreed(DIR, &h);
+            (agreed, crate::shell::reluare::row_phase(Some((sig, h.get("oprit"), pas)), 4, agreed).0)
+        };
+        let old = "vechi; dupa bucati 4";
+        crate::revenire::write_file(&format!("{}/{}", DIR, m513::AGREE_FILE), m513::agree_text(2, old).as_bytes()).expect("punct start: acordul");
+        assert_eq!(phase(old, 2, None), (true, false), "punct start: acordul pentru punctul vechi");
+        assert_eq!(phase("nou; bucati 4", 2, Some(CKPT_513_AT_PHASE_END)), (false, true), "punct start: acordul vechi dupa faza pe bucati");
     }
     for (n, _) in crate::fs::list(DIR).unwrap_or_default() {
         let _ = crate::fs::remove(&format!("{}/{}", DIR, n));

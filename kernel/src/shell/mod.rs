@@ -700,7 +700,7 @@ fn help() {
     out!("  hub asculta [--la N]   la fiecare N minute (implicit 2) ia si ruleaza comenzile noi din hub; Esc opreste\n");
     out!("  hub opreste      opreste bucla `hub asculta` pornita la pornire (/usb/hub/asculta)\n");
     out!("  live <minute>    canalul viu (C-159): comenzi semnate din hub, live/<sesiune>/ pe ramura os/live; cere /usb/hub/live.cheie\n");
-    out!("  instaleaza-os [scrie]  pune OS-ul de pe stick pe discul propriu, langa date; scrie doar cu hub/permite-disc (C-203)\n");
+    out!("  instaleaza-os [scrie|firmware]  pune OS-ul de pe stick (sau doar firmware-ul placii) pe discul propriu, langa date; scrie doar cu hub/permite-disc (C-203)\n");
     out!("  agent-disc <nr> <semn> pregateste-disc-semnat <sectoare> sata <partitie>  doar semnat de centru + hub/permite-disc (C-188)\n");
     out!("  agent-placa <nr> <semn> test-placa ...  doar agentul de bord: test pe placa semnat de centru (C-166 pasul 6)\n");
     out!("  lucrare <nume>   lucrare lunga din /usb/lucrari/<nume>.txt (ora, rapoarte, oprire, reluare); lucrare stare | opreste <nume>\n");

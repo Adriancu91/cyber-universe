@@ -591,6 +591,13 @@ pub fn agree_text(done: usize, sig: &str) -> String {
     format!("pas {}; semnatura {}\n", done, sig)
 }
 
+/// P6-564: whether the agreement in `dir` names the checkpoint `h` itself. One given for an older checkpoint whose model was
+/// already out stays on the disk unused; taken for the new one, it sent a `--faza-bucati` row back to its first phase.
+pub fn agreed(dir: &str, h: &pc::Head) -> bool {
+    let done = h.get("pas").and_then(|v| v.parse().ok()).unwrap_or(0);
+    fs::read_all(&format!("{}/{}", dir, AGREE_FILE)).is_ok_and(|t| t == agree_text(done, h.get("semnatura").unwrap_or("-")).as_bytes())
+}
+
 /// P6-471: `antrenare punct-nou` — the agreement (in the list, before a run of another row) that the checkpoint on the
 /// own disk may be written over without its model. Writes only `acord-punct-nou.txt` next to it; nothing is deleted.
 pub fn punct_nou() -> Vec<String> {
