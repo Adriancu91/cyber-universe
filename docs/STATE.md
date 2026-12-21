@@ -40,8 +40,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
     După un test pe placă, paznicul pe nucleu rămâne armat și cere un rând de jurnal la cel mult 30 de minute; un examen lung și tăcut după
     el poate fi tăiat de o repornire. D scrie doar în `punct-proba.ck`. Listele: starea din hub.
 - În starea din hub cererile se scriu exact `CERERE DE PROBĂ: <commit> — …`: așa știe curățarea ce nu are voie să șteargă (P6-485).
-- Sesiunile 15–19 dec care nu mai sunt aici: `docs/jurnal/2026-12.md`. **Nu împinge `.github/workflows` cât ține rularea de noapte.**
-- Sesiunile 15 dec 22:35, 12:35, 08:35, 04:35 (P6-476, os-708), 02:35 (P6-475), 00:35 (P6-473 / P6-474), 14 dec 20:40 (P6-471 / P6-472, C-201) și mai vechi: `docs/jurnal/2026-12.md`.
+- Sesiunile 15–19 dec care nu mai sunt aici: `docs/jurnal/2026-12.md`. **Nu împinge `.github/workflows` cât ține rularea de noapte.** Mai vechi: tot acolo.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
