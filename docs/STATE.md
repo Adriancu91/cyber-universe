@@ -5,10 +5,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-21 14:35 RO** — sesiune programată, fără Adrian. CI 799 verde (`35355c1`), bucla TUF verde pe `d7acc24` (442 de scenarii), `cand-795a` publicat. **1.9 pasul 1 TRECE** (Q-12, pornit de pe stick):
-  pasul întreg 93,6 ms (prezis ~90; pragul 86), cel mult 68 °C, firmware-ul e pe Kingston. Pasul 2 (Q-13) rulează din 14:20, apoi nota (Q-14). `os-795` = GATA DE TEST, nu cere probă.
-  **P6-570**: alegerea stick-ului în scriptul din Windows, pe `wip/P6-570`, **neprobată**. Rândul pasului 3 (noaptea, doar dacă pasul 2 iese ≤ 1,3288), neschimbat, de două ori:
+- **2026-12-22 00:35 RO** — sesiune programată, fără Adrian. **1.9 pasul 2 TRECE** (Q-14: română 1,3100 ≤ 1,3288); pasul 3 (Q-15) rulează de la 19:24 pe `cand-795a`, de pe stick.
+  **P6-571** (`8f474c0` [candidat], C-205 p. 1, „da” Adrian 21 dec 22:36): `instaleaza-os kronos` pune pe Kingston `kronos/` (modelele de conversație), textele notelor
+  (`antrenare/validare`, `examen_bpb`, `martori`) și `antrenare/pachete`, cu suma verificată înainte și după; nu scrie peste un fișier altfel pe disc. QEMU `instaleaza-os`, `auto`: 2 / 2.
+  Rândul pentru listă (fără alte cuvinte): `instaleaza-os kronos`. Rândul pasului 3, neschimbat, de două ori:
   `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 124810 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati`
+- 2026-12-21 14:35 RO — 1.9 pasul 1 TRECE (Q-12: 93,6 ms pe pas, 68 °C, firmware-ul pe Kingston); `os-795` = GATA DE TEST; **P6-570** pe `wip/P6-570`, neprobat. Detalii: jurnal.
 - **2026-12-21 10:35 RO** — sesiune programată, fără Adrian. **P6-569**: proba 1.9 (Q-9, Q-10) a pornit de pe Kingston (`os-786`), nu de pe stick (`cand-787a`), deci rândurile noi au fost
   refuzate. Starea cozii spune acum ce OS a citit rândul și de unde a pornit; pornit de pe Kingston, pachetul de antrenare se ia și de pe stick. QEMU 3 / 3. Rândul probei scurte, neschimbat:
   `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 400 --punct-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati`
@@ -23,12 +25,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **2026-12-21 02:35 RO** — sesiune programată, fără Adrian. **P6-563** (C-202): puntea primește și un client cu versiunea 2025-11-25 care trimite `Mcp-Method` (găsit de laborator).
   Gazdă 27 / 27, QEMU `punte` + `punte-tine`: 2 / 2. Nimic nou pentru placă. CI-ul lui `7be2071` e verde. **K-1 TRECE** (20 dec 14:45, `os-786`): română 1,3309, cinci note din cinci.
   Rândul lui K-1, neschimbat: `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 36446 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
-- 2026-12-20 22:35 RO — **P6-562** (C-202): scenariul `punte-tine`; proba împreună cu releul laboratorului a trecut, 28 / 28 (21 dec 02:05). Detalii: jurnal.
 - 2026-12-20 10:35 RO — sesiune programată, fără Adrian. **P6-560** (`6b54f574`, C-202 pasul b): puntea Claude sună releul, își dovedește cheia și răspunde la cereri peste fișierele adevărate;
   oprită implicit, doar din consolă. **P6-561**: jurnalul ei în `live/os-agent.md`, cu limită. Gazdă 26 / 26, QEMU 9 / 9. Nimic nou pentru placă. K-1 (Q-6) rulează din 10:04 pe `os-786`.
 - 2026-12-20 08:35 RO — CI 786 verde → **`os-786`** (`5ab06b26`) = GATA DE TEST pentru K-1; nopțile 7 din 7; **P6-559** (`3fc7ea3e`, `c52747f2`, uneltele și protocolul punții). Detalii: jurnal.
 - 2026-12-20 04:35 RO — CI 781 roșu la `aplicatii`: **P6-557** (`72705055`); **P6-558** (`5ab06b26`, raportul listei își păstrează sfârșitul). `os-781` nu există. Detalii: jurnal.
-- Sesiunile 18 dec 12:35 și 10:35 (P6-538 … P6-540, `os-766`): jurnal.
 - 2026-12-18 00:35 RO — **P6-534** (`0a74f25e`); **1.7 TRECE** (română 1,2666 ≤ 1,2818). 2026-12-17 22:35 RO — unite **P6-TUF-107 + P6-TUF-108** + **P6-532** (`89f16d37`, ciornele și semnătura e-mailului), **P6-533** (a douăzecea predare Navigator). Detalii: jurnal.
 - 2026-12-17 18:35 RO — **P6-530**, unită **P6-TUF-106** + **P6-531**, **P6-519 pasul 4**; CI 758 verde. Detalii: jurnal. Rândul lui 1.7:
   `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 72819 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
@@ -64,8 +64,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) Q-13 și Q-14 în `placa/coada-os-stare.md`: română ≤ 1,3288 = pasul 3 la noapte; peste = pasul 3 nu pornește; (2) P6-570 așteaptă „da” pentru proba în PowerShell sau proba
-  centrului pe workstation; (3) în Coadă nu e niciun rând liber de cod.
+  **Sesiunea următoare:** (1) CI-ul și candidatul TUF ale lui `8f474c0` (P6-571); (2) Q-15 / Q-16 (1.9 pasul 3: română ≤ 1,2601) în `placa/coada-os-stare.md`; (3) P6-570 așteaptă
+  „da” pentru proba în PowerShell sau proba centrului; (4) C-205 p. 2 (Kronos antrenat în OS) așteaptă planul lui Kronos; în Coadă nu e niciun rând liber de cod.
   C-203 p. 1, 2, 4 și 5 dovedite pe placă; p. 3 așteaptă cheia de semnare și BIOS-ul; **p. 6 (C-202)**: releul e pornit, versiunea cu semnul există (`cand-795a`), așteaptă fișierele
   puse de Adrian; p. 7 e la laborator și la centru. Un cuvânt nou în coadă trece abia când **rulează** versiunea care îl știe.
   Bancuri: `tools/banc-actualizare.sh [--kingston]`, `tools/banc-ssd.sh`, `tools/pornitor.sh --test`.
