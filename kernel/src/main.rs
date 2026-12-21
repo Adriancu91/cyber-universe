@@ -4537,7 +4537,7 @@ fn test_telecomanda_releu() {
     wait("oprirea in mijlocul pauzei", 2, &|| !relay::running());
     info!("test: releu: numele gresit refuzat, oprit in mijlocul pauzei");
 
-    address("# releul de proba\ntest.cyber.local:18448 10.0.2.2\n");
+    address("# releul de proba\ntest.cyber.local:18448/semn-de-proba-0123456789 10.0.2.2\n");
     t::start(t::PORT_DEFAULT).expect("test: telecomanda nu a pornit");
     // P6-492: from here on as at a boot with the address on the stick: no command.
     assert!(relay::start_at_boot(), "test: adresa trebuia gasita la pornire");
@@ -4585,7 +4585,7 @@ fn test_punte() {
     let key = fs::read_all("/disk/cheia-puntii.txt").expect("test: cheia de proba");
     fs::remove("/disk/cheia-puntii.txt").expect("test: cheia de proba");
     assert!(p::start().is_err_and(|e| e.contains("lipseste adresa")), "test: puntea a pornit fara adresa");
-    put("/disk/telecomanda.releu", b"# releul de proba\ntest.cyber.local:18449 10.0.2.2\n");
+    put("/disk/telecomanda.releu", b"# releul de proba\ntest.cyber.local:18449/semn-de-proba-0123456789 10.0.2.2\n");
     assert!(p::start().is_err_and(|e| e.contains("lipseste cheia")), "test: puntea a pornit fara cheie");
     put("/disk/punte.cheie", b"prea-scurta");
     assert!(p::start().is_err_and(|e| e.contains("nu e buna")), "test: puntea a pornit cu o cheie scurta");
@@ -8971,12 +8971,21 @@ fn test_kronos_window() {
     let chat = proc::spawn_path("/bin/kronos-chat", &["kronos-chat"]).expect("test kronos fereastra: /bin/kronos-chat");
     assert!(proc::wait(chat) == 0, "test kronos fereastra: kronos-chat nu porneste kronos");
     let started = || proc::list().into_iter().find(|(id, n)| n == "kronos" && *id != app).map(|(id, _)| id);
-    // (kronos-chat's exit 0 = the spawn worked; the started kronos may already have left for want of a model)
     sched::sleep_ms(2000);
     if let Some(id) = started() {
         proc::kill(id);
         proc::wait(id);
     }
+    // P6-566: without a model the window stays, says why, and Esc closes it.
+    let none = proc::spawn_path("/bin/kronos", &["kronos", "--dosar", "/disk/fara-model", "--fereastra"]).expect("test kronos fereastra: /bin/kronos");
+    wait_for("fereastra fara model nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == none));
+    sched::sleep_ms(1500);
+    assert!(ui::top_window().is_some_and(|(o, _)| o == none), "test kronos fereastra: fara model, fereastra a disparut fara mesaj");
+    serial_println!("KRONOS-FEREASTRA: fara model");
+    sched::sleep_ms(1500);
+    push_key(Key::Escape);
+    assert!(proc::wait(none) == 4, "test kronos fereastra: fara model trebuia codul 4");
+    serial_println!("test: kronos fereastra: fara model, motivul ramane pe ecran pana la Esc OK");
     serial_println!("test: kronos fereastra OK");
 }
 

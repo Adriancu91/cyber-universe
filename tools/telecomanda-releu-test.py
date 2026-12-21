@@ -3,7 +3,7 @@
 Adrian's phone. Started by tools/before-telecomanda-releu.sh; tools/after-telecomanda-releu.sh checks the log.
   telecomanda-releu-test.py <key file> <log file> <png file>
 The relay: TLS 1.3 with the test certificate (tls/tests/data) on 127.0.0.1:18448 (the guest's 10.0.2.2:18448), the
-form of docs/plans/P6-455.md section 2.3: GET /os + Upgrade -> 101, then ASTEPT / ping / PERECHE, then only bytes.
+form of docs/plans/P6-455.md section 2.3: GET /os/<sign> (P6-567) + Upgrade -> 101, then ASTEPT / ping / PERECHE, then only bytes.
 The phone: tools/telecomanda-client.py on 127.0.0.1:12325, passed through to the OS once it is paired.
 What the OS meets, one call after another: 409; a link cut while it waits; a phone with a wrong key; a whole session
 (with a second viewer on the OS's own port, 12324 -> 2324, refused meanwhile); a relay that goes silent; a good link.
@@ -24,7 +24,7 @@ spec.loader.exec_module(tc)
 
 DATA = os.path.join(HERE, "..", "tls", "tests", "data")
 RELAY, PHONE, LOCAL = 18448, 12325, 12324
-REQUEST = b"GET /os HTTP/1.1\r\nHost: test.cyber.local\r\nUpgrade: cyber-releu/1\r\nConnection: Upgrade\r\n\r\n"
+REQUEST = b"GET /os/semn-de-proba-0123456789 HTTP/1.1\r\nHost: test.cyber.local\r\nUpgrade: cyber-releu/1\r\nConnection: Upgrade\r\n\r\n"
 OK = b"HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: cyber-releu/1\r\n\r\n"
 
 

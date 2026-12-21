@@ -10,7 +10,7 @@ grep -q "RELEU: TOATE VERIFICARILE AU TRECUT" "$log" || { echo "[releu] ESUAT: r
 if grep -qF -- "$(cat "$ROOT/build/telecomanda-releu.cheie")" "$serial"; then
     echo "[releu] ESUAT: cheia apare pe portul serial"; exit 1
 fi
-if grep -qE "cyber\.local|:18448" "$serial"; then
+if grep -qE "cyber\.local|:18448|semn-de-proba" "$serial"; then
     echo "[releu] ESUAT: adresa releului apare pe portul serial"; exit 1
 fi
 if grep -q "parola unica: " "$serial"; then

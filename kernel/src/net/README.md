@@ -66,7 +66,7 @@ telecomenzii spre releul de pe TUF (2.3 c). Scenariul `https-nucleu`: serverul O
 pagina citită întreagă, numele greșit refuzat.
 
 **`telecomanda_releu.rs` (P6-491, PLAN-OS 2.3 c):** aceeași sesiune ca `telecomanda.rs`, dar legătura o deschide OS-ul spre releul
-de pe TUF: `telecomanda releu porneste | opreste | stare`. Adresa: un rând `<nume>[:port]` în `telecomanda.releu`, pe stick sau pe
+de pe TUF: `telecomanda releu porneste | opreste | stare`. Adresa: un rând `<nume>[:port][/<semn>]` în `telecomanda.releu` (cu semn, OS-ul cere `/os/<semn>`; P6-567), pe stick sau pe
 disc; nu apare în jurnal și nici în rapoarte. `GET /os` + `Upgrade: cyber-releu/1` → `101`, `ASTEPT`, `ping` / `pong`, `PERECHE`, apoi
 octeții sesiunii. Se reface singură (5 s … 5 min). Cu fișierul pe stick pornește singur
 la pornirea OS-ului, după lista automată (P6-492, 2.3 d). Cele două drumuri au împreună o singură sesiune odată și aceeași numărătoare a

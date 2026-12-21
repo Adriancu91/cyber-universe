@@ -6,7 +6,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 
 ## Ultima sesiune
 - **2026-12-21 08:35 RO** — sesiune programată, fără Adrian. Dimineața: OS-ul e pe Kingston și pornește fără stick (C-203 p. 4 GATA); „da” la 1.9 și la firmware pe SSD.
-  **P6-564** ([candidat]): faza pe bucăți lăsată pe placă; reparat: `punct-nou` din listă ar fi oprit faza a doua. **P6-565**: `instaleaza-os firmware`. QEMU 6 / 6. Rândurile:
+  **P6-564** (`02b8f7a` [candidat]): faza pe bucăți lăsată pe placă; reparat: `punct-nou` din listă ar fi oprit faza a doua. **P6-565**: `instaleaza-os firmware`. **P6-566**: „Kronos (conversație)”
+  spune pe ecran de ce nu pornește. **P6-567**: semnul releului (`<nume>[:port]/<semn>`). QEMU 10 / 10. Predicțiile și pragurile probei 1.9: `docs/plans/P6-564.md`. Rândurile:
   proba scurtă `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 400 --punct-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati`
   2 h, S171, de două ori `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 65663 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati`
   noapte, S174, de două ori `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 124810 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati`
@@ -19,7 +20,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - 2026-12-20 08:35 RO — CI 786 verde → **`os-786`** (`5ab06b26`) = GATA DE TEST pentru K-1; nopțile 7 din 7; **P6-559** (`3fc7ea3e`, `c52747f2`, uneltele și protocolul punții). Detalii: jurnal.
 - 2026-12-20 04:35 RO — CI 781 roșu la `aplicatii`: **P6-557** (`72705055`); **P6-558** (`5ab06b26`, raportul listei își păstrează sfârșitul). `os-781` nu există. Detalii: jurnal.
 - 2026-12-19 12:35 RO — **P6-555** (`db505629` [candidat], cheile și pe SSD); proba cozii din hub TRECE (`cand-766a`); `os-778` = GATA DE TEST. Detalii: jurnal.
-- 2026-12-19 00:35 RO — **P6-550** (`e5cf37ac`, actualizarea semnată ca rând al cozii). Așteaptă cheia lui Adrian și BIOS-ul. **Nu împinge `.github/workflows` cât ține rularea de noapte.**
 - **2026-12-18 22:35 RO** — sesiune programată, fără Adrian. Comandă nouă: **C-203, „grăbim mutarea în OS”** (ordinea e sus în Coadă; e-mailul și Navigatorul după mutare).
   **P6-549** (`cc2afbfd` [candidat]): coada din hub primește o listă întreagă ca un singur rând, deci nopțile pot merge fără stick schimbat de centru. QEMU 11 / 11. Proba scurtă:
   cele două liste din starea din hub, cu rândul `test-placa --baza --lot-513 6 --pasi-513 400`. Unită **P6-TUF-116** (bancul pornirii de pe SSD), rulat și aici.
@@ -27,15 +27,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - 2026-12-18 12:35 RO — unită **P6-TUF-112** + **P6-540** (`491f120c`: atașamentul ales dintr-o listă, cu șapte reparații), QEMU 19 / 19. Detalii: jurnal.
 - 2026-12-18 10:35 RO — unite **P6-TUF-110 + P6-TUF-111** + **P6-538** (`3a8bcae5`: filtrul listei și mai multe scrisori deodată în e-mail),
   QEMU 17 / 17; **P6-539** (`0632fce5`, a douăzeci și doua predare Navigator). **`os-766`** (`72e2c8d8`) = Release oficial, GATA DE TEST. Pe placă: **P6-537 TRECE** (`cand-752b`).
-- 2026-12-18 06:35 RO — unită **P6-TUF-109** + **P6-536** (steaua), **P6-537** (`950c6d1b` = `cand-752b`, `antrenare model-pe-stick`); 04:35 — **P6-519 pasul 5** (`a5f93f44`, doar SIMULARE). Detalii: jurnal.
 - 2026-12-18 00:35 RO — **P6-534** (`0a74f25e`); **1.7 TRECE** (română 1,2666 ≤ 1,2818). 2026-12-17 22:35 RO — unite **P6-TUF-107 + P6-TUF-108** + **P6-532** (`89f16d37`, ciornele și semnătura e-mailului), **P6-533** (a douăzecea predare Navigator). Detalii: jurnal.
 - 2026-12-17 18:35 RO — **P6-530**, unită **P6-TUF-106** + **P6-531**, **P6-519 pasul 4**; CI 758 verde. Detalii: jurnal. Rândul lui 1.7:
   `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 72819 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
-- 2026-12-17 16:35 RO — unită **P6-TUF-105** + **P6-528** (parolele conturilor noi), **P6-529**, **P6-519 pasul 3**; **proba D2 = 3.2 TRECE** pe `cand-739c`. Detalii: jurnal.
-- 2026-12-17 12:35 RO — **P6-525** (`9ed5bee`, reluarea compară semnătura punctului), **P6-TUF-104** + **P6-526**, **P6-519 pasul 2**, **P6-527**, `os-752` = GATA DE TEST. Detalii: jurnal.
-- Sesiunile 16 dec 20:35 – 17 dec 08:35 (P6-506 … P6-523, `cand-739a` … `cand-739c`): `docs/jurnal/2026-12.md`.
-- 2026-12-16 18:35 și 12:35 RO — după proba 1.6 care n-a pornit: **P6-498** (`d94c6dc` = `cand-708e`, rezerva de RAM la 6 × 4), **P6-499**, **P6-500**, **P6-501**
-  (toate nucleele scriu ecranul *write-combining*, `39bb476` = `cand-708f`), **P6-TUF-89 pasul 4**. Detalii: jurnal.
 - **2026-12-16 02:35 RO** — **P6-488** (`575cf331`), CI roșu 726 / 727 reparat (`println!` într-un singur apel). **`os-726` NU există** (403 la publicare,
   foarte probabil `ci.yml` schimbat pe `main` în timpul rulării). **Nu împinge `.github/workflows` cât lucrează o rulare `schedule` / la cerere.**
   Paznicul și examenele lungi: nu se schimbă, hotărăște Adrian.
@@ -45,8 +39,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
     el poate fi tăiat de o repornire. D scrie doar în `punct-proba.ck`. Listele: starea din hub.
 - 2026-12-15 18:35 RO — **P6-482** (rev-ul Cyber-GPU `5cfb7fa`), **P6-483**, **P6-484** (reluarea citea alt punct, `31cf17b` = `cand-708a`), **P6-485**
   (în starea din hub cererile se scriu exact `CERERE DE PROBĂ: <commit> — …`: așa știe curățarea ce nu are voie să șteargă). Detalii: jurnal.
-- 2026-12-15 — **P6-481** (`9f9280c` = `cand-708d`), **P6-480** (ceasul nucleului; de la el limitele în secunde țin cât scrie). Detalii: jurnal.
-- **Pe placă, 15 dec 15:14:** `cand-708c` (P6-477 + P6-478) **TRECE**: mediana 0 noduri pe pas; 20 000 / 20 000.
+- Sesiunile 15–19 dec care nu mai sunt aici: `docs/jurnal/2026-12.md`. **Nu împinge `.github/workflows` cât ține rularea de noapte.**
 - Sesiunile 15 dec 22:35, 12:35, 08:35, 04:35 (P6-476, os-708), 02:35 (P6-475), 00:35 (P6-473 / P6-474), 14 dec 20:40 (P6-471 / P6-472, C-201) și mai vechi: `docs/jurnal/2026-12.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
@@ -71,14 +64,15 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI-ul commit-ului P6-563; (2) pe stick e `os-786`, K-1 a trecut pe el; puntea cu P6-563 are nevoie de un Release nou **doar când** centrul cere legarea
-  adevărată; (3) C-203 p. 1, 2 și 5 dovedite pe placă, p. 3 și 4 gata în cod; **p. 6 (C-202)**: partea OS și proba împreună gata, așteaptă „da”-ul centrului pentru releu și cheia pusă de Adrian; **p. 7** e la laborator și la centru. Pe workstation așteaptă: discul Kingston, BIOS-ul, cheia de semnare.
+  **Sesiunea următoare:** (1) CI-ul ultimului commit și candidatul lui `02b8f7a` (`laborator-tuf/teste-os.md`); (2) rezultatul probei scurte 1.9, dacă a rulat: se citește `pasul intreg` pe bucăți
+  față de pragurile din P6-564 (80 / 86 ms); (3) primul rând liber din Coadă = P6-568 (meniul Start pe categorii, cerut de Adrian). C-203 p. 1, 2, 4 și 5 dovedite pe placă; p. 3 așteaptă cheia de semnare
+  și BIOS-ul; **p. 6 (C-202)** așteaptă releul repornit de laborator (are „da”) și cheia pusă de Adrian; p. 7 e la laborator și la centru. Puntea și semnul cer un Release nou (rularea de noapte).
   Bancuri: `tools/banc-actualizare.sh [--kingston]`, `tools/banc-ssd.sh`, `tools/pornitor.sh --test`.
-  **P6-519 (1.9) gata în cod**; pe placă: „da”-ul lui Adrian (4 programe noi, `PATCH_PHASE_ON_BOARD`) și pachetul S174 pe disc. `…-trecere` ține 72 de minute în CI: nu o rula local.
+  **1.9 (P6-519 + P6-564)** are „da”: așteaptă probele pe placă. `…-trecere` ține 72 de minute în CI: nu o rula local.
   Scenariile ei: `kronos-gpu-antrenare-513-bucati`, `-bucati-fereastra`, `-bucati-capat`, `-trecere` (30–70 min fiecare).
   O predare Navigator = `git archive <commit> navigator` din hub: `js/` (păstrezi `js/README.md`) și `pagina/`, apoi test262 o dată.
   C-198 **4.6 gata** (P6-475;
-  „gata când” = folosit de Adrian). Din „Pe sesiuni” nu e nimic liber: 1.9 așteaptă „da”-ul pentru placă, 4.5 cere 3.5, 3.5 cere ca centrul să
+  „gata când” = folosit de Adrian). Din „Pe sesiuni” nu e nimic liber: 1.9 așteaptă probele, 4.5 cere 3.5, 3.5 cere ca centrul să
   închidă 3.1, proba 2.3 cere Funnel și un candidat, 5.4 modelul imprimantei (D4). Fără predare / comandă nouă = „Nimic nou.”.
   C-201 (punctele OS) gata. Noaptea lungă în OS:
   după proba P6-470 (CERERE DE PROBĂ în hub), decizia centrului. C-198 următorul: **4.5** (construiește și testează din OS; depinde și de 3.5) sau

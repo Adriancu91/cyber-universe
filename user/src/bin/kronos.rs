@@ -1333,6 +1333,15 @@ fn conversation(m: &mut Model, tok: &Tokenizer, hist: &str, n: usize, context: u
 // left). Enter asks, Esc closes; "Sterge conversatia" asks "Sigur?" first and then moves the history aside
 // (`conversatie-vechi-N.txt` next to it), so nothing is lost.
 
+/// What stopped Kronos, in one plain sentence for its windows; the exact reason goes under it.
+fn stopped_short(code: i64) -> &'static str {
+    match code {
+        3 => "Fisierul modelului e stricat sau e alt model decat cel asteptat.",
+        4 => "Nu gasesc modelul Kronos sau nu se poate citi. Modelul sta in dosarul kronos/, de obicei pe stick: baga stick-ul si porneste de pe el, sau copiaza dosarul pe discul propriu.",
+        _ => "Kronos s-a oprit la pornire.",
+    }
+}
+
 mod chat_win {
     use super::*;
     use cyber_user::gfx::{Canvas, Event, Window};
@@ -1510,6 +1519,26 @@ mod chat_win {
         c.text(16, 10, "Kronos", TEXT, 2);
         c.text(16, 60, what, DIM, 2);
         win.present_all(c);
+    }
+
+    /// P6-566: Kronos stopped before the conversation: the window says why and waits for Esc.
+    pub fn failed(win: Window, mut c: Canvas, code: i64, reason: &str) {
+        c.fill(0, 0, W, H, BG);
+        c.text(16, 10, "Kronos nu a pornit", TEXT, 2);
+        for (i, line) in wrap(super::stopped_short(code), (W - 32) / 12).iter().enumerate() {
+            c.text(16, 60 + i * 26, line, TEXT, 2);
+        }
+        for (i, line) in wrap(reason, (W - 32) / 6).iter().take(8).enumerate() {
+            c.text(16, 200 + i * 16, line, DIM, 1);
+        }
+        c.text(16, H - 34, "Esc: inchide", DIM, 2);
+        win.present_all(&mut c);
+        println!("kronos: fereastra: Kronos nu a pornit (cod {}), motivul e pe ecran", code);
+        while let Some(e) = win.wait_event() {
+            if matches!(e, Event::Key('\u{1b}')) {
+                break;
+            }
+        }
     }
 
     pub fn run(win: Window, mut c: Canvas, m: &mut Model, tok: &Tokenizer, hist: &str, n: usize, context: usize, name: &str) -> i64 {
@@ -2170,16 +2199,13 @@ mod summary_win {
     }
 
     /// Kronos stopped before the summary: the reason is in the log; the window says where to look and waits for Esc.
-    pub fn failed(win: Window, mut c: Canvas, code: i64) {
+    pub fn failed(win: Window, mut c: Canvas, code: i64, reason: &str) {
         c.fill(0, 0, W, H, BG);
         c.text(16, 12, "Rezumat: Kronos nu a pornit", ERR, 2);
-        let why = match code {
-            3 => "Modelul de pe stick nu are suma SHA-256 asteptata (fisier stricat sau alt model).",
-            4 => "Modelul Kronos nu se poate citi.",
-            _ => "Nu gasesc modelul Kronos (un fisier .kgr in kronos/ pe stick) sau nu se poate porni.",
-        };
-        c.text(16, 70, why, TEXT, 1);
-        c.text(16, 92, "Motorul spune exact ce lipseste in Jurnale (randurile kronos: ...). Modelul sta pe stick, in kronos/.", DIM, 1);
+        c.text(16, 70, stopped_short(code), TEXT, 1);
+        for (i, line) in chat_win::wrap(reason, (W - 32) / 6).iter().take(6).enumerate() {
+            c.text(16, 92 + i * 16, line, DIM, 1);
+        }
         c.text(16, BAR_Y + 4, "Esc = inchide", DIM, 1);
         win.present_all(&mut c);
         println!("kronos: rezumat: Kronos nu a pornit (cod {})", code);
@@ -2239,15 +2265,38 @@ mod summary_win {
 fn main() -> i64 {
     // P6-TUF-65: a summary window still open here means Kronos stopped before the summary (no model, a bad file): the
     // window says so and waits for Esc instead of vanishing.
-    let mut sum_window = None;
-    let code = run(&mut sum_window);
-    if let Some((win, canvas)) = sum_window.take() {
-        summary_win::failed(win, canvas, code);
+    // P6-566 (Adrian, 21 Dec: the chat opened from the disk without the stick vanished without a word): the chat window too,
+    // and both say the reason itself.
+    let mut held = Held { summary: None, chat: None, why: String::new() };
+    let code = run(&mut held);
+    if let Some((win, canvas)) = held.summary.take() {
+        summary_win::failed(win, canvas, code, &held.why);
+    }
+    if let Some((win, canvas)) = held.chat.take() {
+        chat_win::failed(win, canvas, code, &held.why);
     }
     code
 }
 
-fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas<'static>)>) -> i64 {
+type Open = Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas<'static>)>;
+
+/// The window opened before the model is read, until the conversation or the summary takes it; `why` = what stopped Kronos.
+struct Held {
+    summary: Open,
+    chat: Open,
+    why: String,
+}
+
+impl Held {
+    /// The reason in the log (as before) and kept for the window.
+    fn stop(&mut self, code: i64, why: String) -> i64 {
+        println!("kronos: {}", why);
+        self.why = why;
+        code
+    }
+}
+
+fn run(held: &mut Held) -> i64 {
     let mut o = match parse_args() {
         Ok(o) => o,
         Err(e) => {
@@ -2256,12 +2305,11 @@ fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas
         }
     };
     // coada #42: the window opens before the model is read (a real model takes seconds), with a line saying so.
-    let mut window = None;
     if let (true, Some(doc)) = (o.window, &o.summarize) {
         match summary_win::open() {
             Ok((win, mut canvas)) => {
                 summary_win::loading(&win, &mut canvas, doc);
-                *sum_window = Some((win, canvas));
+                held.summary = Some((win, canvas));
             }
             Err(e) => {
                 println!("kronos: nu pot deschide fereastra ({})", cyber_user::error_text(e));
@@ -2272,7 +2320,7 @@ fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas
         match chat_win::open() {
             Ok((win, mut canvas)) => {
                 chat_win::loading(&win, &mut canvas, "Se incarca modelul...");
-                window = Some((win, canvas));
+                held.chat = Some((win, canvas));
             }
             Err(e) => {
                 println!("kronos: nu pot deschide fereastra ({})", cyber_user::error_text(e));
@@ -2326,8 +2374,7 @@ fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas
                 Some((j, kind.clone()))
             }
             Err(e) => {
-                println!("kronos: {}", e);
-                return 4;
+                return held.stop(4, alloc::format!("{}", e));
             }
         },
         None => None,
@@ -2350,8 +2397,7 @@ fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas
                 p
             }
             None => {
-                println!("kronos: niciun model: pune {} (si {}.sha256) pe stick in {}/ (sau --model <cale>)", KNOWN[0].file, KNOWN[0].file, dir);
-                return 4;
+                return held.stop(4, alloc::format!("niciun model: pune {} (si {}.sha256) pe stick in {}/ (sau --model <cale>)", KNOWN[0].file, KNOWN[0].file, dir));
             }
         },
     };
@@ -2359,8 +2405,7 @@ fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas
     let bytes = match read_all(&path) {
         Ok(b) => b,
         Err(e) => {
-            println!("kronos: {}", e);
-            return 4;
+            return held.stop(4, alloc::format!("{}", e));
         }
     };
     let t_read = now_ms();
@@ -2378,8 +2423,7 @@ fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas
     match expected.as_deref().map(|s| s.trim().split_whitespace().next().unwrap_or("").to_ascii_lowercase()) {
         Some(e) if e == sum => println!("kronos: SHA-256 {} = suma asteptata", sum),
         Some(e) => {
-            println!("kronos: SHA-256 GRESIT: fisierul are {}, astept {} — fisierul e stricat sau altul", sum, e);
-            return 3;
+            return held.stop(3, alloc::format!("SHA-256 GRESIT: fisierul are {}, astept {} — fisierul e stricat sau altul", sum, e));
         }
         None => println!("kronos: SHA-256 {} (nicio suma asteptata: --suma sau {}.sha256)", sum, path),
     }
@@ -2394,8 +2438,7 @@ fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas
     let file = match File::parse(bytes) {
         Ok(f) => f,
         Err(e) => {
-            println!("kronos: {}: {}", path, e);
-            return 4;
+            return held.stop(4, alloc::format!("{}: {}", path, e));
         }
     };
     if known.is_none() {
@@ -2408,8 +2451,7 @@ fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas
     let mut m = match Model::new(&file) {
         Ok(m) => m,
         Err(e) => {
-            println!("kronos: {}: {}", path, e);
-            return 4;
+            return held.stop(4, alloc::format!("{}: {}", path, e));
         }
     };
     m.tune = tuning(&o);
@@ -2449,8 +2491,7 @@ fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas
                 Some(t)
             }
             Err(e) => {
-                println!("kronos: {}: {}", path, e);
-                return 4;
+                return held.stop(4, alloc::format!("{}: {}", path, e));
             }
         }
     } else {
@@ -2501,14 +2542,14 @@ fn run(sum_window: &mut Option<(cyber_user::gfx::Window, cyber_user::gfx::Canvas
     if let (Some(doc), Some(tok)) = (&o.summarize, &tok) {
         let name = known.map(|k| k.name).unwrap_or("model necunoscut");
         let n = if o.n != 32 { o.n } else { SUMMARY_TOKENS }; // 32 = the default of --n: a summary gets more
-        let code = match sum_window.take() {
+        let code = match held.summary.take() {
             Some((win, canvas)) => summary_win::run(win, canvas, &mut m, tok, doc, n, c.context, name),
             None => summarize_terminal(&mut m, tok, doc, n, c.context, name),
         };
         kgr::stop_pool();
         return code;
     }
-    if let (Some((win, canvas)), Some(tok)) = (window.take(), &tok) {
+    if let (Some((win, canvas)), Some(tok)) = (held.chat.take(), &tok) {
         let hist = o.history.clone().unwrap_or_else(|| alloc::format!("{}/conversatie.txt", dir));
         let code = chat_win::run(win, canvas, &mut m, tok, &hist, o.n, c.context, known.map(|k| k.name).unwrap_or("model necunoscut"));
         kgr::stop_pool();

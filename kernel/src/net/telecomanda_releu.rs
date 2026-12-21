@@ -5,6 +5,8 @@
 //!
 //! The address is one line, `<name>[:port]` (443 when missing), in `telecomanda.releu` on the stick or the disk. It is
 //! no key, but it is the public address, so it never appears in the log, the status or the reports.
+//! P6-567 (the centre's "da", 21 Dec 08:02): `<name>[:port]/<sign>` when the relay has a secret sign: the OS then asks for
+//! `/os/<sign>`, so a stranger from the internet cannot hold the one place of the OS. Without a sign: `/os`, as before.
 //!
 //! Over TLS 1.3 (`tls_link.rs`, the certificate checked):
 //! ```text
@@ -54,6 +56,8 @@ pub(super) struct Target {
     pub(super) port: u16,
     /// Only in the QEMU tests: the address of the test relay (its name is in no DNS).
     pub(super) address: Option<Ipv4>,
+    /// What the OS asks the relay for: `/os` or `/os/<sign>`.
+    pub(super) path: String,
 }
 
 /// What `telecomanda stare` and the proof of step 2.3 count.
@@ -85,24 +89,30 @@ pub(super) fn span(ms: u64) -> String {
     }
 }
 
-/// The first line that is not empty and not a `#` comment: `<name>[:port]`.
+/// The first line that is not empty and not a `#` comment: `<name>[:port][/<sign>]`.
 fn parse_target(text: &str) -> Result<Target, &'static str> {
     let line = text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).ok_or("fisierul e gol")?;
     let mut words = line.split_whitespace();
     let name = words.next().unwrap_or("");
     let address = if cfg!(feature = "qemu-test") { words.next().and_then(super::parse_ip) } else { None };
     if words.next().is_some() {
-        return Err("un singur cuvant: <nume>[:port]");
+        return Err("un singur cuvant: <nume>[:port][/<semn>]");
     }
+    // Long enough not to be guessed, and nothing in it that a request line could take for something else.
+    let (name, path) = match name.split_once('/') {
+        Some((n, sign)) if (16..=64).contains(&sign.len()) && sign.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') => (n, format!("/os/{}", sign)),
+        Some(_) => return Err("dupa `/` vine semnul releului: 16-64 de litere, cifre, `-` sau `_`; fara https://"),
+        None => (name, String::from("/os")),
+    };
     let (host, port) = match name.split_once(':') {
         Some((h, p)) => (h, p.parse::<u16>().ok().filter(|p| *p != 0).ok_or("portul: 1-65535")?),
         None => (name, PORT_DEFAULT),
     };
     let label = |l: &str| !l.is_empty() && l.len() <= 63 && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
     if host.len() > 253 || !host.contains('.') || !host.split('.').all(label) {
-        return Err("numele: litere, cifre, `-` si puncte, fara https:// si fara `/`");
+        return Err("numele: litere, cifre, `-` si puncte, fara https://");
     }
-    Ok(Target { host: host.to_ascii_lowercase(), port, address })
+    Ok(Target { host: host.to_ascii_lowercase(), port, address, path })
 }
 
 /// The relay's address and the file it came from (also for the Claude bridge, `punte.rs`).
@@ -221,7 +231,7 @@ fn service() {
     let mut fails = 0u32;
     let mut last = String::new();
     while let Some(t) = target.as_ref().filter(|_| !STOP.load(Ordering::Acquire)) {
-        let end = tls_link::with_tls(&t.host, t.address, t.port, |link| talk(link, &t.host)).unwrap_or_else(End::Refused);
+        let end = tls_link::with_tls(&t.host, t.address, t.port, |link| talk(link, &t.host, &t.path)).unwrap_or_else(End::Refused);
         {
             let mut s = STATE.lock();
             if let Some(since) = s.linked_since.take() {
@@ -290,9 +300,9 @@ pub(super) fn open(link: &mut Link, host: &str, path: &str, upgrade: &str, stop:
 }
 
 /// One link, from the request to its end.
-fn talk(link: &mut Link, host: &str) -> End {
+fn talk(link: &mut Link, host: &str, path: &str) -> End {
     let deadline = now_ms() + ANSWER_MS;
-    let mut got = match open(link, host, "/os", "cyber-releu/1", &STOP) {
+    let mut got = match open(link, host, path, "cyber-releu/1", &STOP) {
         Ok(rest) => rest,
         Err(why) => return End::Refused(why),
     };
@@ -430,9 +440,11 @@ impl Pipe for RelayPipe<'_, '_> {
 #[cfg(feature = "qemu-test")]
 pub fn self_test() {
     let t = parse_target("# releul\n\n  Calc.Exemplu.ts.net:8443 \n").expect("telecomanda: releu: adresa");
-    assert!(t.host == "calc.exemplu.ts.net" && t.port == 8443 && t.address.is_none());
+    assert!(t.host == "calc.exemplu.ts.net" && t.port == 8443 && t.address.is_none() && t.path == "/os");
+    let t = parse_target("a.ts.net/Semn_de-proba-0123").expect("telecomanda: releu: semnul");
+    assert!(t.host == "a.ts.net" && t.port == PORT_DEFAULT && t.path == "/os/Semn_de-proba-0123");
     assert_eq!(parse_target("a.ts.net").map(|t| t.port), Ok(PORT_DEFAULT));
-    for bad in ["", "# doar atat", "https://a.ts.net", "a.ts.net/os", "a.ts.net:0", "a.ts.net:99999", "fara-punct", "a..net", "a.ts.net 10.0.2.2 x"] {
+    for bad in ["", "# doar atat", "https://a.ts.net", "a.ts.net/os", "a.ts.net/", "a.ts.net/semn-prea-scurt", "a.ts.net/semn-cu/bara-0123456", "a.ts.net/semn-cu?intrebare-01", "a.ts.net:0", "a.ts.net:99999", "fara-punct", "a..net", "a.ts.net 10.0.2.2 x"] {
         assert!(parse_target(bad).is_err(), "telecomanda: releu: adresa gresita primita: {:?}", bad);
     }
     assert!(check_answer(b"HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nUPGRADE: Cyber-Releu/1\r\n\r\n", "cyber-releu/1").is_ok());
