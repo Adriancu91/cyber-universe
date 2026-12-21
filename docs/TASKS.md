@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-570**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-571**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -71,6 +71,8 @@ Reguli:
   pornit de pe Kingston pachetul se ia și de pe stick. QEMU 3 / 3; candidatul `e54a1f3` picat din cauza pregătirii testului (`tools/build.sh`), reparat. **Așteaptă:** pornirea de pe stick (centrul, cu acordul lui Adrian). Plan: `docs/plans/P6-569.md`.
 - [x] **P6-568** (Adrian, 21 dec 08:30) meniul Start pe șapte categorii, cu iconițe și nume în română; merge și din taste; programele de consolă se deschid în terminal. „Despre” spune că
   celelalte procesoare pornesc la cerere. QEMU 8 / 8. **Așteaptă:** părerea lui Adrian, la prima pornire cu versiunea nouă. Plan: `docs/plans/P6-568.md`.
+- [~] **P6-570** (nota centrului 21 dec 13:46) scriptul din Windows alege pornirea după partiția stick-ului, nu după nume sau după un identificator vechi, și nu mai ia Kingston-ul drept
+  stick. Cod pe `wip/P6-570`, **neprobat** (proba în PowerShell, oprită de modul automat). **Așteaptă:** „da” pentru probă sau proba centrului pe workstation. Plan: `docs/plans/P6-570.md`.
 - [ ] **Paznicul și examenele lungi din listă** — așteaptă Adrian (nota centrului 16 dec 02:55: deocamdată nu se schimbă). În listă, paznicul pe nucleu armat de un
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
