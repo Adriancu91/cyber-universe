@@ -4,6 +4,8 @@
 //!   instaleaza-os         what it would do; nothing is written
 //!   instaleaza-os scrie   does it; only with the stick file `hub/permite-disc` (used up after a good installation)
 //!   instaleaza-os firmware   P6-565 (Adrian, 21 Dec 08:10: "da"): only the board's four files, from the stick on the disk
+//!   instaleaza-os kronos     P6-571 (C-205 p. 1, Adrian 21 Dec 22:36: "da"): Kronos's conversation models (`kronos/`), the
+//!                            texts of his notes and the named training packages, from the stick on the disk ([`KRONOS_DIRS`])
 //!
 //! No partition is made, formatted or changed, and none of the files already on the disk is removed or written over,
 //! except the files of an OS installed there before. Written: `EFI/BOOT/BOOTX64.EFI` (our starter, P6-553), `EFI/cyber/limine.efi`, `boot/limine/limine.conf`,
@@ -70,10 +72,11 @@ pub fn command(args: &[&str]) -> Vec<String> {
         [] => false,
         ["scrie"] => true,
         ["firmware"] => return firmware(&pinned()),
+        ["kronos"] => return kronos(),
         _ => {
             return vec![format!(
-                "folosire: {} (doar arata) | {} scrie (cere fisierul hub/{} pe stick) | {} firmware (fisierele placii video de pe stick pe disc)",
-                P, P, super::agentplaca::DISK_KEY, P
+                "folosire: {} (doar arata) | {} scrie (cere fisierul hub/{} pe stick) | {} firmware (fisierele placii video de pe stick pe disc) | {} kronos (modelele de conversatie, textele notelor si pachetele de antrenare de pe stick pe disc)",
+                P, P, super::agentplaca::DISK_KEY, P, P
             )];
         }
     };
@@ -132,7 +135,7 @@ fn firmware_run(pins: &[Pin], sticks: &[&str], to: &str, rows: &mut Vec<String>)
     }
     for (from, rel) in &todo {
         let dest = place(to, rel);
-        if let Err(e) = copy_new(from, &dest) {
+        if let Err(e) = copy_new(from, &dest).map(|_| ()) {
             let _ = fs::remove(&format!("{}.nou", dest));
             return Err(e);
         }
@@ -144,7 +147,7 @@ fn firmware_run(pins: &[Pin], sticks: &[&str], to: &str, rows: &mut Vec<String>)
     let licence = nvidia_ga104::fw_check::LICENCE;
     if let Some(from) = sticks.iter().map(|d| place(d, licence)).find(|p| fs::kind(p) == Ok(Kind::File)) {
         if fs::kind(&place(to, licence)).is_err() {
-            copy_new(&from, &place(to, licence))?;
+            copy_new(&from, &place(to, licence)).map(|_| ())?;
             into_place(&place(to, licence))?;
         }
     } else {
@@ -178,8 +181,8 @@ fn pass(path: &str, to: Option<&str>) -> Result<[u8; 32], String> {
     Ok(d)
 }
 
-/// `from` -> `<to>.nou`, read back and compared.
-fn copy_new(from: &str, to: &str) -> Result<(), String> {
+/// `from` -> `<to>.nou`, read back and compared; the SHA-256 of what was copied.
+fn copy_new(from: &str, to: &str) -> Result<[u8; 32], String> {
     let new = format!("{}.nou", to);
     if let Some((dir, _)) = to.rsplit_once('/') {
         fs::create_dirs(dir).map_err(|e| err(dir, e))?;
@@ -191,7 +194,7 @@ fn copy_new(from: &str, to: &str) -> Result<(), String> {
     if pass(&new, None)? != want {
         return Err(format!("{}: ce am citit inapoi nu e ce am scris", new));
     }
-    Ok(())
+    Ok(want)
 }
 
 /// `<to>.nou` becomes `to`.
@@ -201,6 +204,159 @@ fn into_place(to: &str) -> Result<(), String> {
     }
     fs::rename(&format!("{}.nou", to), to).map_err(|e| err(to, e))?;
     fs::flush(to).map_err(|e| err(to, e))
+}
+
+/// P6-571 (C-205 p. 1): what Kronos needs from the stick so that the OS started from the disk works without it: the
+/// conversation models (`kronos/`, read by `kronos` from `/disk/kronos` or `/usb/kronos`), the texts of his notes
+/// (`--note-kronos <dosar>/antrenare`, `NOTE_FILES` of `kronos.rs`) and the packages asked for by name
+/// (`antrenare copiaza-pachet <nume>`). Not `antrenare/pachet`: on the disk that is where `copiaza-pachet` puts the one
+/// package in use; not `antrenare/date` (`antrenare copiaza-date` has its own checks).
+pub const KRONOS_DIRS: [&str; 5] = ["kronos", "antrenare/validare", "antrenare/examen_bpb", "antrenare/martori", "antrenare/pachete"];
+const KRONOS_MAX_FILES: usize = 4000;
+const KRONOS_MAX_DEPTH: usize = 6;
+/// Free space kept on the disk beyond the copy (the reports and the next checkpoints are written there too); at most
+/// an eighth of a small disk.
+const KRONOS_SPARE: u64 = 256 << 20;
+const SUMS: &str = "SHA256SUMS";
+
+fn hex(d: &[u8; 32]) -> String {
+    d.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+/// `instaleaza-os kronos`: from the stick's OS `/usb` (or the second stick) -> `/disk`; from the disk's own OS `/usb2` -> `/usb`.
+fn kronos() -> Vec<String> {
+    let mut rows = Vec::new();
+    let (sticks, to): (&[&str], &str) = if fs::started_from_own_disk() { (&["/usb2"], "/usb") } else { (&["/usb", "/usb2"], TO) };
+    if let Err(e) = kronos_run(sticks, to, &mut rows) {
+        rows.push(format!("{} kronos: REFUZAT: {}", P, e));
+    }
+    rows
+}
+
+/// Every file under `root/rel`, as paths relative to `root`; the pieces of a cut copy (`.nou`, `.tmp`) are not files.
+fn walk(root: &str, rel: &str, depth: usize, out: &mut Vec<String>) -> Result<(), String> {
+    let dir = at(root, rel);
+    let mut items = fs::list(&dir).map_err(|e| err(&dir, e))?;
+    items.sort_by(|a, b| a.0.cmp(&b.0));
+    for (name, kind) in items {
+        if name == "." || name == ".." || name.ends_with(".nou") || name.ends_with(".tmp") {
+            continue;
+        }
+        let r = format!("{}/{}", rel, name);
+        match kind {
+            Kind::Dir if depth >= KRONOS_MAX_DEPTH => return Err(format!("{}: prea multe dosare unul in altul; nimic scris", at(root, &r))),
+            Kind::Dir => walk(root, &r, depth + 1, out)?,
+            _ => {
+                if out.len() >= KRONOS_MAX_FILES {
+                    return Err(format!("mai mult de {} fisiere sub {}; nimic scris", KRONOS_MAX_FILES, dir));
+                }
+                out.push(r);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The SHA-256 the stick itself gives for `rel` (a `<name>.sha256` next to it, or its line in the folder's
+/// `SHA256SUMS`), if any: the first 64 hexadecimal characters, lower case.
+fn declared(stick: &str, rel: &str) -> Option<String> {
+    let (dir, name) = rel.rsplit_once('/')?;
+    let first = |t: &[u8]| -> Option<String> {
+        let t = core::str::from_utf8(t).ok()?.trim();
+        let h = t.get(..64)?;
+        h.bytes().all(|b| b.is_ascii_hexdigit()).then(|| h.to_ascii_lowercase())
+    };
+    if let Ok(t) = fs::read_all(&format!("{}/{}.sha256", at(stick, dir), name)) {
+        return first(&t);
+    }
+    let t = fs::read_all(&format!("{}/{}", at(stick, dir), SUMS)).ok()?;
+    let t = core::str::from_utf8(&t).ok()?;
+    t.lines().find_map(|l| {
+        let (h, n) = l.trim().split_once(char::is_whitespace)?;
+        (n.trim().trim_start_matches('*') == name).then(|| first(h.as_bytes())).flatten()
+    })
+}
+
+fn kronos_run(sticks: &[&str], to: &str, rows: &mut Vec<String>) -> Result<(), String> {
+    if !fs::own_disk_writable() || fs::kind(&at(to, "cyber.rw")).is_err() {
+        return Err(format!("{} nu e o partitie a discului propriu cu cyber.rw", to));
+    }
+    let k = |p: &str| format!("{} kronos: {}", P, p);
+    // (stick, relative path, size, SHA-256)
+    let mut todo: Vec<(String, String, u64, [u8; 32])> = Vec::new();
+    let (mut same, mut kept, mut found) = (0usize, Vec::new(), 0usize);
+    let space = fs::space(to).ok().flatten();
+    let mut need = space.map_or(KRONOS_SPARE, |(total, _)| KRONOS_SPARE.min(total / 8));
+    // Every file is found, summed and checked against what the stick declares before the first one is written.
+    for d in KRONOS_DIRS {
+        let Some(stick) = sticks.iter().find(|s| fs::kind(&at(s, d)) == Ok(Kind::Dir)) else {
+            rows.push(k(&format!("{}/ nu e pe stick; sarit", d)));
+            continue;
+        };
+        found += 1;
+        let mut files = Vec::new();
+        walk(stick, d, 1, &mut files)?;
+        for rel in files {
+            let from = at(stick, &rel);
+            let size = fs::size(&from).map_err(|e| err(&from, e))?;
+            let sum = pass(&from, None)?;
+            let _ = super::auto::push_safety_clock(120_000);
+            if let Some(want) = declared(stick, &rel)
+                && want != hex(&sum)
+            {
+                return Err(format!("{}: suma SHA-256 nu e cea scrisa pe stick langa el; nimic scris", from));
+            }
+            let dest = at(to, &rel);
+            if fs::kind(&dest) == Ok(Kind::File) {
+                if fs::size(&dest) == Ok(size) && pass(&dest, None)? == sum {
+                    same += 1;
+                } else {
+                    kept.push(rel);
+                }
+                continue;
+            }
+            need += size;
+            todo.push((String::from(*stick), rel, size, sum));
+        }
+    }
+    if found == 0 {
+        return Err(format!("niciunul din {} nu e pe stick; nimic scris", KRONOS_DIRS.join("/, ")));
+    }
+    let free = space.map(|(_, f)| f).unwrap_or(0);
+    if free < need {
+        return Err(format!("e nevoie de {} MiB liberi pe disc, sunt {}; nimic scris", need >> 20, free >> 20));
+    }
+    // A package's `SHA256SUMS` comes after its files, so a half copy is never taken for a whole package.
+    todo.sort_by_key(|t| t.1.ends_with(SUMS));
+    let mut bytes = 0u64;
+    for (stick, rel, size, sum) in &todo {
+        let dest = at(to, rel);
+        match copy_new(&at(stick, rel), &dest) {
+            Ok(got) if got == *sum => {}
+            Ok(_) => {
+                let _ = fs::remove(&format!("{}.nou", dest));
+                return Err(format!("{}: s-a schimbat pe stick in timpul copierii; oprit (ce e copiat ramane bun)", at(stick, rel)));
+            }
+            Err(e) => {
+                let _ = fs::remove(&format!("{}.nou", dest));
+                return Err(e);
+            }
+        }
+        into_place(&dest)?;
+        bytes += size;
+        let _ = super::auto::push_safety_clock(120_000);
+        rows.push(k(&format!("{}: copiat si recitit, suma SHA-256 buna ({} octeti)", rel, size)));
+    }
+    if !kept.is_empty() {
+        rows.push(k(&format!("ATENTIE: {} fisiere sunt altfel pe disc decat pe stick si au ramas cum erau pe disc: {}", kept.len(), names(&kept))));
+    }
+    rows.push(k(&format!(
+        "GATA: {} fisiere copiate ({} MiB), {} deja pe disc; OS-ul pornit fara stick are modelul de conversatie, textele notelor si pachetele",
+        todo.len(),
+        bytes >> 20,
+        same
+    )));
+    Ok(())
 }
 
 /// The settings (`config/`) the disk does not have yet, never a secret.
@@ -355,7 +511,7 @@ fn run(write: bool, rows: &mut Vec<String>) -> Result<(), String> {
     // 1. Every file whole next to its place; nothing that starts has changed yet.
     let all: Vec<String> = files.iter().map(|f| String::from(*f)).chain(settings.iter().cloned()).chain(keys.iter().cloned()).collect();
     for f in &all {
-        let copied = if is_journal(f) { join_new(f) } else { copy_new(&source(f), &at(TO, f)) };
+        let copied = if is_journal(f) { join_new(f) } else { copy_new(&source(f), &at(TO, f)).map(|_| ()) };
         if let Err(e) = copied {
             for f in &all {
                 let _ = fs::remove(&format!("{}.nou", at(TO, f)));
@@ -450,6 +606,57 @@ fn firmware_self_test() {
     crate::info!("test: instalare: firmware-ul (fisiere de proba): lipsa si un bit schimbat refuzate, copia taiata refacuta, a doua oara nimic de facut OK");
 }
 
+/// P6-571: Kronos's files (stand-ins) from the stick on the disk.
+#[cfg(feature = "test-instaleaza")]
+fn kronos_self_test() {
+    let has = |rows: &[String], t: &str| rows.iter().any(|r| r.contains(t));
+    let put = |p: &str, t: &[u8]| crate::revenire::write_file(p, t).expect("test: kronos: scriere");
+    let sum = |t: &[u8]| {
+        let mut h = Sha256::new();
+        h.update(t);
+        let mut d = [0u8; 32];
+        h.finish_into(&mut d);
+        hex(&d)
+    };
+    let model: Vec<u8> = (0..2_500_000usize).map(|i| (i * 7 + i / 991) as u8).collect();
+    let (a, b) = (b"fereastra de proba\n".as_slice(), b"{\"reteta\": 1}\n".as_slice());
+    for d in ["/usb/kronos", "/usb/antrenare/validare/1", "/usb/antrenare/pachete/P1", "/usb/antrenare/pachet"] {
+        fs::create_dirs(d).expect("test: kronos: dosar");
+    }
+    let r = kronos();
+    assert!(has(&r, "kronos/ nu e pe stick") || has(&r, "GATA"), "test: kronos: {:?}", r);
+    put("/usb/kronos/kronos_513_q8_0.kgr", &model);
+    put("/usb/kronos/kronos_513_q8_0.kgr.sha256", format!("{}  kronos_513_q8_0.kgr\n", "0".repeat(64)).as_bytes());
+    put("/usb/antrenare/validare/1/validare_curata.txt", "Bună ziua, România.\n".as_bytes());
+    put("/usb/antrenare/pachete/P1/ferestre.bin", a);
+    put("/usb/antrenare/pachete/P1/reteta.json", b);
+    put("/usb/antrenare/pachete/P1/SHA256SUMS", format!("{}  ferestre.bin\n{} *reteta.json\n", sum(a), sum(b)).as_bytes());
+    put("/usb/antrenare/pachet/start.kgr", b"pachetul in lucru");
+    // A wrong sum next to the model: refused before anything is written.
+    let r = kronos();
+    assert!(has(&r, "nu e cea scrisa pe stick") && fs::kind("/disk/kronos").is_err() && fs::kind("/disk/antrenare/pachete").is_err(), "test: kronos: suma gresita: {:?}", r);
+    put("/usb/kronos/kronos_513_q8_0.kgr.sha256", format!("{}  kronos_513_q8_0.kgr\n", sum(&model)).as_bytes());
+    // A copy cut earlier (a `.nou` left) and a disk file the stick has otherwise (kept).
+    fs::create_dirs("/disk/kronos").expect("test: kronos: dosar");
+    put("/disk/kronos/kronos_513_q8_0.kgr.nou", b"taiat");
+    fs::create_dirs("/disk/antrenare/validare/1").expect("test: kronos: dosar");
+    put("/disk/antrenare/validare/1/validare_curata.txt", b"textul de pe disc");
+    let r = kronos();
+    for l in &r {
+        crate::info!("{}", l);
+    }
+    assert!(has(&r, "GATA: 5 fisiere copiate") && has(&r, "ATENTIE: 1 fisiere") && has(&r, "antrenare/validare/1/validare_curata.txt"), "test: kronos: {:?}", r);
+    assert!(fs::read_all("/disk/kronos/kronos_513_q8_0.kgr").unwrap() == model && fs::kind("/disk/kronos/kronos_513_q8_0.kgr.nou").is_err(), "test: kronos: modelul");
+    assert!(fs::read_all("/disk/antrenare/pachete/P1/reteta.json").unwrap() == b && fs::kind("/disk/antrenare/pachete/P1/SHA256SUMS").is_ok(), "test: kronos: pachetul");
+    assert!(fs::read_all("/disk/antrenare/validare/1/validare_curata.txt").unwrap() == b"textul de pe disc", "test: kronos: fisierul de pe disc a fost scris peste");
+    assert!(fs::kind("/disk/antrenare/pachet/start.kgr").is_err(), "test: kronos: antrenare/pachet nu se copiaza");
+    let r = kronos();
+    assert!(has(&r, "GATA: 0 fisiere copiate (0 MiB), 5 deja pe disc"), "test: kronos a doua oara: {:?}", r);
+    // The disk's own copy as the stick has it, for the start from the disk.
+    put("/disk/antrenare/validare/1/validare_curata.txt", "Bună ziua, România.\n".as_bytes());
+    crate::info!("test: instalare: Kronos (fisiere de proba): suma gresita refuzata, copia taiata refacuta, fisierul altfel de pe disc neatins, a doua oara nimic de facut OK");
+}
+
 /// Scenario `instaleaza-os`: from the stick the installation, then (tools/after-instaleaza-os.sh) the same kernel started
 /// from the disk it wrote.
 #[cfg(feature = "test-instaleaza")]
@@ -473,6 +680,10 @@ pub fn self_test() {
         }
         let r = firmware(&stand_ins().iter().map(|(p, _)| *p).collect::<Vec<Pin>>());
         assert!(has(&r, "deja pe disc") && has(&r, "GATA"), "test: instalare: firmware de pe disc: {:?}", r);
+        // P6-571: Kronos's model, texts and package where `kronos` / `--note-kronos` / `copiaza-pachet` look for them.
+        for p in ["/usb/kronos/kronos_513_q8_0.kgr", "/usb/antrenare/validare/1/validare_curata.txt", "/usb/antrenare/pachete/P1/SHA256SUMS"] {
+            assert!(fs::kind(p) == Ok(Kind::File), "test: instalare: {} lipseste de pe disc", p);
+        }
         let r = command(&["scrie"]);
         assert!(has(&r, "REFUZAT: OS-ul e deja pornit de pe discul propriu"), "test: instalare: {:?}", r);
         crate::info!("test: instalare: pornit de pe discul instalat, cu versiunea, setarile, cheile si datele la loc OK");
@@ -540,5 +751,6 @@ pub fn self_test() {
         }
     }
     firmware_self_test();
+    kronos_self_test();
     crate::info!("test: instalare: de doua ori la rand (si dupa una taiata), cheile si pe disc, cheia de unica folosinta, datele neatinse OK");
 }
