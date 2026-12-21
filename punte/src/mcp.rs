@@ -156,8 +156,16 @@ fn modern(req: &Request, method: &str, params: &Value) -> Result<bool, Fault> {
     let meta = params.get("_meta");
     let named = meta.and_then(|m| m.get(META_VERSION));
     let old = |v: Option<&str>| v.is_none_or(|v| v == LEGACY);
-    if named.is_none() && old(header) && req.header("mcp-method")?.is_none() {
-        return Ok(false);
+    if named.is_none() && old(header) {
+        let method_header = req.header("mcp-method")?;
+        if method_header.is_none() {
+            return Ok(false);
+        }
+        // `Mcp-Method` beside the old version: the version the client names decides. The header is not needed there, but it may not lie.
+        if header == Some(LEGACY) {
+            named_like_body(req, method, params, false)?;
+            return Ok(false);
+        }
     }
     let Some(header) = header else { return Err(fault(400, HEADER_MISMATCH, "MCP-Protocol-Version is missing")) };
     let Some(named) = named.and_then(Value::as_str) else {
@@ -173,16 +181,23 @@ fn modern(req: &Request, method: &str, params: &Value) -> Result<bool, Fault> {
     if !matches!(meta.and_then(|m| m.get(META_CLIENT)), Some(Value::Object(_))) {
         return Err(fault(400, INVALID_PARAMS, "_meta: clientCapabilities is missing"));
     }
+    named_like_body(req, method, params, true)?;
+    Ok(true)
+}
+
+/// `Mcp-Method` and, for a tool, `Mcp-Name` say what the body says. `needed`: `Mcp-Name` must be there.
+fn named_like_body(req: &Request, method: &str, params: &Value, needed: bool) -> Result<(), Fault> {
     if req.header("mcp-method")? != Some(method) {
         return Err(fault(400, HEADER_MISMATCH, "Mcp-Method is missing or differs from the body"));
     }
     if method == "tools/call" {
-        let name = req.header("mcp-name")?.and_then(plain);
-        if name.is_none() || name.as_deref() != params.get("name").and_then(Value::as_str) {
+        let header = req.header("mcp-name")?;
+        let name = header.and_then(plain);
+        if (needed || header.is_some()) && (name.is_none() || name.as_deref() != params.get("name").and_then(Value::as_str)) {
             return Err(fault(400, HEADER_MISMATCH, "Mcp-Name is missing or differs from the body"));
         }
     }
-    Ok(true)
+    Ok(())
 }
 
 /// A header's value as text: `=?base64?…?=` is opened, the rest must be visible ASCII.

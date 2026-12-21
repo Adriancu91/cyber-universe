@@ -156,6 +156,8 @@ def main():
     status, body = link.http({"jsonrpc": "2.0", "id": "a", "method": "tools/list", "params": {"_meta": meta}}, [f"MCP-Protocol-Version: {NEW}", "Mcp-Method: tools/list"])
     names = [t["name"] for t in json.loads(body)["result"]["tools"]]
     check(status == 200 and names == ["stare", "listeaza", "citeste", "scrie", "copiaza", "lista-verifica"], f"tools/list (2026-07-28): {names}")
+    status, body = link.http({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}, [f"MCP-Protocol-Version: {OLD}", "Mcp-Method: tools/list"])
+    check(status == 200 and len(json.loads(body)["result"]["tools"]) == 6, "tools/list (2025-11-25, cu Mcp-Method)")
     status, body = link.http(b"", method="GET")
     check((status, body) == (405, b""), "GET = 405")
     status, _ = link.http(b"{}", ["Origin: https://alt.exemplu"])

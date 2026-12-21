@@ -5,9 +5,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-20 22:35 RO** — sesiune programată, fără Adrian. **P6-562** (C-202): scenariul `punte-tine` pentru proba împreună cu releul laboratorului; cum se rulează: `docs/plans/P6-562.md`.
-  QEMU `punte-tine` + `punte`: 2 / 2. Nimic nou pentru placă.
+- **2026-12-21 02:35 RO** — sesiune programată, fără Adrian. **P6-563** (C-202): puntea primește și un client cu versiunea 2025-11-25 care trimite `Mcp-Method` (găsit de laborator).
+  Gazdă 27 / 27, QEMU `punte` + `punte-tine`: 2 / 2. Nimic nou pentru placă. CI-ul lui `7be2071` e verde. **K-1 TRECE** (20 dec 14:45, `os-786`): română 1,3309, cinci note din cinci.
   Rândul lui K-1, neschimbat: `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 36446 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
+- 2026-12-20 22:35 RO — **P6-562** (C-202): scenariul `punte-tine`; proba împreună cu releul laboratorului a trecut, 28 / 28 (21 dec 02:05). Detalii: jurnal.
 - 2026-12-20 10:35 RO — sesiune programată, fără Adrian. **P6-560** (`6b54f574`, C-202 pasul b): puntea Claude sună releul, își dovedește cheia și răspunde la cereri peste fișierele adevărate;
   oprită implicit, doar din consolă. **P6-561**: jurnalul ei în `live/os-agent.md`, cu limită. Gazdă 26 / 26, QEMU 9 / 9. Nimic nou pentru placă. K-1 (Q-6) rulează din 10:04 pe `os-786`.
 - 2026-12-20 08:35 RO — CI 786 verde → **`os-786`** (`5ab06b26`) = GATA DE TEST pentru K-1; nopțile 7 din 7; **P6-559** (`3fc7ea3e`, `c52747f2`, uneltele și protocolul punții). Detalii: jurnal.
@@ -65,9 +66,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI-ul de push al ultimului commit (primul cu pasul `punte` în partea `stick`); (2) **`os-787`** (CI 787 verde, 11:11, `68f65773`) are același cod ca `os-786`:
-  nu se schimbă nimic pe stick, K-1 rămâne pe `os-786`; (3) rezultatul lui K-1; C-203 p. 1 **gata**, p. 2–5 gata în cod; **p. 6 (C-202)**: partea OS gata
-  (P6-559 … P6-562; releul e gata la laborator, scenariul probei împreună: `punte-tine`), așteaptă proba pe TUF (nota: hub `integrare/cyber-universe/C-202_legatura_releu.md`); **p. 7** e la laborator și la centru. Pe workstation așteaptă: discul Kingston, BIOS-ul, cheia de semnare.
+  **Sesiunea următoare:** (1) CI-ul commit-ului P6-563; (2) pe stick e `os-786`, K-1 a trecut pe el; puntea cu P6-563 are nevoie de un Release nou **doar când** centrul cere legarea
+  adevărată; (3) C-203 p. 1, 2 și 5 dovedite pe placă, p. 3 și 4 gata în cod; **p. 6 (C-202)**: partea OS și proba împreună gata, așteaptă „da”-ul centrului pentru releu și cheia pusă de Adrian; **p. 7** e la laborator și la centru. Pe workstation așteaptă: discul Kingston, BIOS-ul, cheia de semnare.
   Bancuri: `tools/banc-actualizare.sh [--kingston]`, `tools/banc-ssd.sh`, `tools/pornitor.sh --test`.
   **P6-519 (1.9) gata în cod**; pe placă: „da”-ul lui Adrian (4 programe noi, `PATCH_PHASE_ON_BOARD`) și pachetul S174 pe disc. `…-trecere` ține 72 de minute în CI: nu o rula local.
   Scenariile ei: `kronos-gpu-antrenare-513-bucati`, `-bucati-fereastra`, `-bucati-capat`, `-trecere` (30–70 min fiecare).

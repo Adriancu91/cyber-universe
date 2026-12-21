@@ -126,6 +126,32 @@ fn the_2026_requests() {
     assert_eq!(h.calls.get(), ran);
 }
 
+/// Found by the laboratory's trial (21 Dec): an old client that also sends the 2026 headers is still an old client.
+#[test]
+fn the_2025_requests_with_the_2026_headers() {
+    let mut h = small();
+    let head = |m| [JSON, ("MCP-Protocol-Version", LEGACY), ("Mcp-Method", m)];
+    let v = result(&send(&mut h, &head("tools/list"), r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#));
+    assert!(v.get("tools").is_some() && v.get("resultType").is_none() && v.get("ttlMs").is_none());
+    assert_eq!(send(&mut h, &head("ping"), r#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#).status, 200);
+    let stare = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"stare"}}"#;
+    let call = head("tools/call");
+    let with = |name| [&call[..], &[("Mcp-Name", name)]].concat();
+    for good in [call.to_vec(), with("stare")] {
+        let v = result(&send(&mut h, &good, stare));
+        assert_eq!((text(&v, 0), v.get("resultType").is_none()), ("os-786, liber", true));
+    }
+    let ran = h.calls.get();
+    // A header that says something else than the body: nothing runs.
+    for bad in [head("tools/list").to_vec(), with("citeste"), with(""), [with("stare"), vec![("mcp-name", "scrie")]].concat(), [&call[..], &[("mcp-method", "ping")]].concat()] {
+        assert_eq!(code(&send(&mut h, &bad, stare)), (400, -32020), "{bad:?}");
+    }
+    // No version anywhere, or the new one without its `_meta`: refused as before.
+    assert_eq!(code(&send(&mut h, &[JSON, call[2]], stare)), (400, -32020));
+    assert_eq!(code(&send(&mut h, &[JSON, ("MCP-Protocol-Version", MODERN), call[2]], stare)), (400, -32602));
+    assert_eq!(h.calls.get(), ran);
+}
+
 fn call(h: &mut Small, tool: &str, args: &str) -> (Value, Option<String>) {
     let r = old(h, &format!(r#"{{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{{"name":"{tool}","arguments":{args}}}}}"#));
     (result(&r), r.journal)

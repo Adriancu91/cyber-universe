@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-562**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-564**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -44,7 +44,7 @@ Reguli:
   față; firmware-ul plăcii pe disc sau nu (Adrian). Plan: `docs/plans/P6-555.md`.
 - [x] **P6-556** (C-203 punctul 5; „da” Adrian 20 dec 02:09, a doua probă cu aceleași rânduri) două rulări ale aceluiași rând oprite la același pas: al doilea model nu se mai
   scrie peste primul, primește `-2`; `ultimul-513` = cel nou; rotirea nu șterge modelul ultimei rulări. Cererea K-1 a lui Kronos citită în cod: rândurile sunt bune. QEMU 5 / 5,
-  nimic nou pentru placă. **K-1 așteaptă:** noaptea 7, pachetul pe stick, pre-înregistrarea Kronos. Plan: `docs/plans/P6-556.md`.
+  nimic nou pentru placă. **K-1 TRECE** (20 dec 14:45, `os-786`: română 1,3309, toate cinci notele). Plan: `docs/plans/P6-556.md`.
 - [x] **P6-557** (CI roșu) `aplicatii` picat în CI 781: proba pornea un program care se închidea singur, deci trecea din noroc. La citire, un defect adevărat: fereastra de parolă
   a seifului, deschisă cât pornea aplicația, intra în captura trimisă panoului; acum captura se șterge și nu pleacă. QEMU 4 / 4, nimic nou pentru placă. Plan: `docs/plans/P6-557.md`.
 - [x] **P6-558** (observația Cyber-GPU 20 dec 03:11) raportul unei liste din coadă, când e mai lung de 400 KiB, păstrează și sfârșitul (rezumatul și verdictul), cu un rând care spune
@@ -56,6 +56,8 @@ Reguli:
 - [x] **P6-561** (C-202) ultimele 10 rânduri ale punții în `live/os-agent.md`, cât rulează `agent veghe`; jurnalul de pe disc are limită. QEMU `agent`, `punte`: 2 / 2. Plan: `docs/plans/P6-561.md`.
 - [x] **P6-562** (C-202, cererea laboratorului din 20 dec 23:10) scenariul `punte-tine`: nucleul doar pornește puntea spre releul laboratorului (adresa, cheia de probă și durata puse pe discul de probă
   prin `PUNTE_RELEU` / `PUNTE_CHEIE` / `PUNTE_SECUNDE`) și o ține ~3 min; în CI, `tools/punte-test.py --tine`. QEMU `punte-tine` (CI și felul laboratorului), `punte`: 2 / 2; contraproba fără releu pică. Plan: `docs/plans/P6-562.md`.
+- [x] **P6-563** (C-202, găsit de laborator la proba împreună, 28 / 28) puntea primește și un client cu versiunea 2025-11-25 care trimite `Mcp-Method`; înainte îl refuza. Antetele puse trebuie
+  să spună ce spune corpul. Gazdă 27 / 27, QEMU `punte`, `punte-tine`: 2 / 2. **C-202 așteaptă:** „da”-ul centrului pentru releul de pe TUF, cheia pusă de Adrian. Plan: `docs/plans/P6-563.md`.
 - [ ] **Paznicul și examenele lungi din listă** — așteaptă Adrian (nota centrului 16 dec 02:55: deocamdată nu se schimbă). În listă, paznicul pe nucleu armat de un
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
