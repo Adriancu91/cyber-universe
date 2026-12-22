@@ -5,6 +5,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-22 22:35 RO** — sesiune programată, fără Adrian. **P6-580** (`[candidat]`, C-206 p. 3): unelte noi în punte, `lista-porneste` (exact textul verificat cu `lista-verifica`,
+  cu `sha256`-ul lui; toate rândurile PRIMIT; doar cu cheia lui Adrian `/usb/hub/permite-punte-lista`, coada oprită, nimic altceva în lucru; lista rulează într-un fir al ei, cu codul listei de la
+  pornire), `coada-opreste` (și cât lucrează placa; fișierul `/usb/hub/coada-oprita-prin-punte`) și `coada-porneste` (ridică doar oprirea punții). `stare` arată coada.
+  `punte` cargo 31 / 31; QEMU `punte` (lista `ceas 5 / ramai / hw` pornită prin punte, rulată, închisă), `punte-tine`, `punte-reporneste`. Nimic nou pentru placa video.
 - **2026-12-22 20:35 RO** — sesiune programată, fără Adrian. **P6-578** (`8aa44d7` [candidat], C-206 p. 2): unelte noi în punte, `reporneste` (`unde` = `os` / `windows` + `minute`, Windows doar cu
   `permite-windows-o-data`, drumul cozii P6-461) și `opreste-calculatorul` (ACPI S5 nou: `_S5_` din DSDT, PM1a/b_CNT din FADT). Refuzate cât lucrează placa, în primul minut al unei versiuni,
   înainte de confirmarea gărzii, într-un ciclu. Fapta după răspuns, rând în jurnal, discuri golite. QEMU `punte`, `punte-tine`, `punte-reporneste`, `punte-opreste`: 4 / 4.
@@ -12,10 +16,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **2026-12-22 18:35 RO** — sesiune programată, fără Adrian. Comanda nouă **C-206** (puntea = control întreg de la distanță) preluată; ordinea propusă: 1, 2, 3, 6, 5, 4.
   **P6-577** (`b664d63` [candidat], C-206 p. 1): puntea pornește singură la fiecare pornire când `punte.cheie` + `telecomanda.releu` sunt pe stick sau pe disc (Setări > Pornire o poate opri;
   nu cât rulează o listă automată). QEMU `punte`, `punte-tine`, `setari`, `servicii`: 4 / 4. Pe Kingston fără stick: cheia și adresa nu sunt pe disc — aștept „da”. CI 806 pornit.
-- **2026-12-22 16:35 RO** — sesiune programată, fără Adrian. **P6-576** (`8e85212`, C-199): a 39-a predare Navigator (hub `f3eeb608f`, cuprinde 25–38, neunite din 18 dec) în `js/` + `pagina/`,
-  la octet; teste 54 + 188, construirea pentru nucleu, test262 48 954 / 48 974. Nelegat de `web/`, nimic pentru placă. CI 805 pornit (a anulat-o pe 804, `db0df83`, o acoperă).
-- **2026-12-22 14:35 RO** — sesiune programată, fără Adrian. **`os-801`** (CI 801, `898b777` = codul lui `cand-795b`) anunțat GATA DE TEST, trecut în `RELEASES_PASTRATE.md`.
-  **P6-575** (`db0df83`, C-202, întrebarea laboratorului): jurnalul punții pe disc are căderile, refuzurile și legările din nou; răspuns: după o cădere sună singură, după o repornire nu. QEMU 2 / 2.
 - **2026-12-22 10:35 RO** — sesiune programată, fără Adrian. **P6-573** (`4807f65`, C-205): cheia publică de semnare făcută de Adrian pe TUF (laboratorul, `wip/tuf-cheie-publica`)
   e unită în `main`: orice OS construit de acum are `/etc/cheie-actualizari.pub` și ia din rețea doar versiuni semnate. `tools/release-files.sh` verifică semnătura cu cheia din OS
   și oprește Release-ul dacă nu se potrivesc (`tools/cheie-pem.py`). Testul cozii din `ghpush` scoate cheia și o pune la loc. QEMU `boot`, `update`, `magazin`, `ghpush`: 4 / 4.
@@ -62,7 +62,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (00) **C-206 p. 3** (listele și coada prin punte, verificate cu `lista-verifica`, inclusiv antrenările Kronos), apoi p. 6, 5, 4; p. 1 și 2 așteaptă probele pe stick; (0) CI-ul lui P6-574 (după CI 802, `4807f65`) și primul Release semnat: dacă Release-ul pică la „semnatura nu se potriveste”, secretul nu e perechea cheii — scrie-o la Blocaje pentru Adrian / laborator; (1) rezultatul listei P6-572 (Kingston cu `cand-795b` + Kronos) în raportul din `rezultate/os-automat/`; (2) 1.9 a trecut întreg (română 1,2441); (3) P6-570 așteaptă
+  **Sesiunea următoare:** (00) **C-206 p. 6** (oprirea de urgență prin punte, și a unei liste care rulează), apoi p. 5 (citirea + placa: predarea Cyber-GPU `2c9524d`), p. 4; p. 1, 2, 3 așteaptă probele pe stick (p. 3 cere cheia `permite-punte-lista` de la Adrian); (0) CI-ul lui P6-574 (după CI 802, `4807f65`) și primul Release semnat: dacă Release-ul pică la „semnatura nu se potriveste”, secretul nu e perechea cheii — scrie-o la Blocaje pentru Adrian / laborator; (1) rezultatul listei P6-572 (Kingston cu `cand-795b` + Kronos) în raportul din `rezultate/os-automat/`; (2) 1.9 a trecut întreg (română 1,2441); (3) P6-570 așteaptă
   „da” pentru proba în PowerShell sau proba centrului; (4) C-205 p. 2: P6-574 gata; dacă Kronos alege șirul amestecat (W2 + conversație), sarcina OS = indexul datelor trecut în `SHA256SUMS` al pachetului (P6-574 „Răspunsul”); altfel nimic liber.
   C-203 p. 1, 2, 4 și 5 dovedite pe placă; p. 3: cheia e în OS din 22 dec (P6-573), așteaptă BIOS-ul și prima versiune semnată; **p. 6 (C-202)**: releul e pornit, versiunea cu semnul există (`cand-795a`), așteaptă fișierele
   puse de Adrian; p. 7 e la laborator și la centru. Un cuvânt nou în coadă trece abia când **rulează** versiunea care îl știe.
@@ -101,6 +101,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   B-007 are testul țintit (P6-422, nereprodus în 12 877 de procese); rămâne `i7-citit` (E10, reîncercarea P6-413 pe placă — așteaptă Release-ul și proba) — C191-9 așteaptă vizita lui Adrian. `--baza` se schimbă odată cu
   orice implicit nou al lanțului (`BASE_CHAIN` în `ciclu.rs`).
 ## Ce aștept de la alții
+- **Adrian (C-206 p. 3, P6-580) — aștept „da”:** cheia `/usb/hub/permite-punte-lista` pe stick (fără ea `lista-porneste` doar refuză); apoi proba din claude.ai (planul P6-580, „Pe placă”).
 - **Adrian (3.3, P6-461) — aștept „da”:** cheia `/usb/hub/permite-windows-o-data` pe stick + sarcina programată
   `CyberInapoi` în Windows (comanda în `docs/BUCLA_AUTOMATA.md`); apoi centrul pune un rând `windows · <minute>` în coadă
   și urmărește o plecare și o întoarcere. Fără cheie nu se schimbă nimic.
