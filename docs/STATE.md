@@ -5,6 +5,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-22 10:35 RO** — sesiune programată, fără Adrian. **P6-573** (`4807f65`, C-205): cheia publică de semnare făcută de Adrian pe TUF (laboratorul, `wip/tuf-cheie-publica`)
+  e unită în `main`: orice OS construit de acum are `/etc/cheie-actualizari.pub` și ia din rețea doar versiuni semnate. `tools/release-files.sh` verifică semnătura cu cheia din OS
+  și oprește Release-ul dacă nu se potrivesc (`tools/cheie-pem.py`). Testul cozii din `ghpush` scoate cheia și o pune la loc. QEMU `boot`, `update`, `magazin`, `ghpush`: 4 / 4.
+  Prima versiune oficială semnată = următorul Release de noapte; ajunge pe stick pusă de centru. CI 802 pornit (în coadă la 10:58).
 - **2026-12-22 04:35 RO** — sesiune programată, fără Adrian. **1.9 TRECE ÎNTREG** (Q-15 + Q-16: română 1,244087 ≤ 1,2601, toate cinci notele sub limite). Cererea centrului (03:05):
   rândurile pentru OS-ul 1.9 și Kronos pe Kingston = **P6-572** (doar documente): o listă pe `cand-795b`, de pe stick, cu `hub/permite-disc` pus:
   `ceas 30` / `instaleaza-os` / `instaleaza-os scrie` / `instaleaza-os kronos` / `instaleaza-os kronos`. De ce nu din coadă: `cand-795a` nu știe `kronos`, iar altă versiune = repornire în Windows.
@@ -25,9 +29,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **2026-12-21 02:35 RO** — sesiune programată, fără Adrian. **P6-563** (C-202): puntea primește și un client cu versiunea 2025-11-25 care trimite `Mcp-Method` (găsit de laborator).
   Gazdă 27 / 27, QEMU `punte` + `punte-tine`: 2 / 2. Nimic nou pentru placă. CI-ul lui `7be2071` e verde. **K-1 TRECE** (20 dec 14:45, `os-786`): română 1,3309, cinci note din cinci.
   Rândul lui K-1, neschimbat: `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 36446 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
-- 2026-12-20 10:35 RO — sesiune programată, fără Adrian. **P6-560** (`6b54f574`, C-202 pasul b): puntea Claude sună releul, își dovedește cheia și răspunde la cereri peste fișierele adevărate;
-  oprită implicit, doar din consolă. **P6-561**: jurnalul ei în `live/os-agent.md`, cu limită. Gazdă 26 / 26, QEMU 9 / 9. Nimic nou pentru placă. K-1 (Q-6) rulează din 10:04 pe `os-786`.
-- 2026-12-20 08:35 RO — CI 786 verde → **`os-786`** (`5ab06b26`) = GATA DE TEST pentru K-1; nopțile 7 din 7; **P6-559** (`3fc7ea3e`, `c52747f2`, uneltele și protocolul punții). Detalii: jurnal.
 - 2026-12-20 04:35 RO — CI 781 roșu la `aplicatii`: **P6-557** (`72705055`); **P6-558** (`5ab06b26`, raportul listei își păstrează sfârșitul). `os-781` nu există. Detalii: jurnal.
 - 2026-12-18 00:35 RO — **P6-534** (`0a74f25e`); **1.7 TRECE** (română 1,2666 ≤ 1,2818). 2026-12-17 22:35 RO — unite **P6-TUF-107 + P6-TUF-108** + **P6-532** (`89f16d37`, ciornele și semnătura e-mailului), **P6-533** (a douăzecea predare Navigator). Detalii: jurnal.
 - 2026-12-17 18:35 RO — **P6-530**, unită **P6-TUF-106** + **P6-531**, **P6-519 pasul 4**; CI 758 verde. Detalii: jurnal. Rândul lui 1.7:
@@ -64,9 +65,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) rezultatul listei P6-572 (Kingston cu `cand-795b` + Kronos) în raportul din `rezultate/os-automat/`; (2) 1.9 a trecut întreg (română 1,2441); (3) P6-570 așteaptă
+  **Sesiunea următoare:** (0) CI 802 (`4807f65`) și primul Release semnat: dacă Release-ul pică la „semnatura nu se potriveste”, secretul nu e perechea cheii — scrie-o la Blocaje pentru Adrian / laborator; (1) rezultatul listei P6-572 (Kingston cu `cand-795b` + Kronos) în raportul din `rezultate/os-automat/`; (2) 1.9 a trecut întreg (română 1,2441); (3) P6-570 așteaptă
   „da” pentru proba în PowerShell sau proba centrului; (4) C-205 p. 2 (Kronos antrenat în OS) așteaptă planul lui Kronos; în Coadă nu e niciun rând liber de cod.
-  C-203 p. 1, 2, 4 și 5 dovedite pe placă; p. 3 așteaptă cheia de semnare și BIOS-ul; **p. 6 (C-202)**: releul e pornit, versiunea cu semnul există (`cand-795a`), așteaptă fișierele
+  C-203 p. 1, 2, 4 și 5 dovedite pe placă; p. 3: cheia e în OS din 22 dec (P6-573), așteaptă BIOS-ul și prima versiune semnată; **p. 6 (C-202)**: releul e pornit, versiunea cu semnul există (`cand-795a`), așteaptă fișierele
   puse de Adrian; p. 7 e la laborator și la centru. Un cuvânt nou în coadă trece abia când **rulează** versiunea care îl știe.
   Bancuri: `tools/banc-actualizare.sh [--kingston]`, `tools/banc-ssd.sh`, `tools/pornitor.sh --test`.
   **1.9 (P6-519 + P6-564)** are „da”: așteaptă probele pe placă. `…-trecere` ține 72 de minute în CI: nu o rula local.
