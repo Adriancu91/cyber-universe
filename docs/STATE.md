@@ -5,6 +5,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-22 12:35 RO** — sesiune programată, fără Adrian. **P6-574** (C-205 p. 2, cererea Kronos din `stare/kronos.md`): raportul oricărei rulări lungi #513 are rândul
+  `pierderea medie pe minut (P6-574 …): minutul 5 <x> (<n> pasi), minutul 30 …, minutul 120 …, minutul 240 …` pe ceasul rețetei (`--rata-kronos`, fără timpul punctelor de control);
+  fără ceas `NESOCOTITA`; minut fără pași = `neatins` / `inainte de reluare`. Nimic nou în drumul antrenării. QEMU `kronos-gpu-antrenare-513-pasi`, `-rata`: 2 / 2.
+  Răspuns Kronos (două șiruri): azi un singur șir, `index.json` = W2; propus un șir amestecat + o schimbare mică în OS (indexul trecut în `SHA256SUMS`), sarcină nouă după numele șirului.
 - **2026-12-22 10:35 RO** — sesiune programată, fără Adrian. **P6-573** (`4807f65`, C-205): cheia publică de semnare făcută de Adrian pe TUF (laboratorul, `wip/tuf-cheie-publica`)
   e unită în `main`: orice OS construit de acum are `/etc/cheie-actualizari.pub` și ia din rețea doar versiuni semnate. `tools/release-files.sh` verifică semnătura cu cheia din OS
   și oprește Release-ul dacă nu se potrivesc (`tools/cheie-pem.py`). Testul cozii din `ghpush` scoate cheia și o pune la loc. QEMU `boot`, `update`, `magazin`, `ghpush`: 4 / 4.
@@ -13,11 +17,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   rândurile pentru OS-ul 1.9 și Kronos pe Kingston = **P6-572** (doar documente): o listă pe `cand-795b`, de pe stick, cu `hub/permite-disc` pus:
   `ceas 30` / `instaleaza-os` / `instaleaza-os scrie` / `instaleaza-os kronos` / `instaleaza-os kronos`. De ce nu din coadă: `cand-795a` nu știe `kronos`, iar altă versiune = repornire în Windows.
   `cand-795b` = `cand-795a` + doar `instaleaza-os kronos` (drumul 1.9 același cod). QEMU `instaleaza-os`: 1 / 1. Plan: `docs/plans/P6-572.md`.
-- 2026-12-22 00:35 RO — sesiune programată, fără Adrian. **1.9 pasul 2 TRECE** (Q-14: română 1,3100 ≤ 1,3288); pasul 3 (Q-15) rulează de la 19:24 pe `cand-795a`, de pe stick.
-  **P6-571** (`8f474c0` [candidat], C-205 p. 1, „da” Adrian 21 dec 22:36): `instaleaza-os kronos` pune pe Kingston `kronos/` (modelele de conversație), textele notelor
-  (`antrenare/validare`, `examen_bpb`, `martori`) și `antrenare/pachete`, cu suma verificată înainte și după; nu scrie peste un fișier altfel pe disc. QEMU `instaleaza-os`, `auto`: 2 / 2.
-  Rândul pentru listă (fără alte cuvinte): `instaleaza-os kronos`. Rândul pasului 3, neschimbat, de două ori:
-  `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 124810 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati`
+- 2026-12-22 00:35 RO — 1.9 pasul 2 trece (Q-14); **P6-571** (`8f474c0` [candidat]): `instaleaza-os kronos`. Rândurile pasului 3: jurnal.
 - 2026-12-21 14:35 RO — 1.9 pasul 1 TRECE (Q-12: 93,6 ms pe pas, 68 °C, firmware-ul pe Kingston); `os-795` = GATA DE TEST; **P6-570** pe `wip/P6-570`, neprobat. Detalii: jurnal.
 - 2026-12-21 10:35 RO — **P6-569** (starea cozii spune ce OS a citit rândul și de unde a pornit), **P6-568** (meniul Start pe categorii). Detalii: jurnal.
 - **2026-12-21 08:35 RO** — sesiune programată, fără Adrian. Dimineața: OS-ul e pe Kingston și pornește fără stick (C-203 p. 4 GATA); „da” la 1.9 și la firmware pe SSD.
@@ -64,8 +64,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (0) CI 802 (`4807f65`) și primul Release semnat: dacă Release-ul pică la „semnatura nu se potriveste”, secretul nu e perechea cheii — scrie-o la Blocaje pentru Adrian / laborator; (1) rezultatul listei P6-572 (Kingston cu `cand-795b` + Kronos) în raportul din `rezultate/os-automat/`; (2) 1.9 a trecut întreg (română 1,2441); (3) P6-570 așteaptă
-  „da” pentru proba în PowerShell sau proba centrului; (4) C-205 p. 2 (Kronos antrenat în OS) așteaptă planul lui Kronos; în Coadă nu e niciun rând liber de cod.
+  **Sesiunea următoare:** (0) CI-ul lui P6-574 (după CI 802, `4807f65`) și primul Release semnat: dacă Release-ul pică la „semnatura nu se potriveste”, secretul nu e perechea cheii — scrie-o la Blocaje pentru Adrian / laborator; (1) rezultatul listei P6-572 (Kingston cu `cand-795b` + Kronos) în raportul din `rezultate/os-automat/`; (2) 1.9 a trecut întreg (română 1,2441); (3) P6-570 așteaptă
+  „da” pentru proba în PowerShell sau proba centrului; (4) C-205 p. 2: P6-574 gata; dacă Kronos alege șirul amestecat (W2 + conversație), sarcina OS = indexul datelor trecut în `SHA256SUMS` al pachetului (P6-574 „Răspunsul”); altfel nimic liber.
   C-203 p. 1, 2, 4 și 5 dovedite pe placă; p. 3: cheia e în OS din 22 dec (P6-573), așteaptă BIOS-ul și prima versiune semnată; **p. 6 (C-202)**: releul e pornit, versiunea cu semnul există (`cand-795a`), așteaptă fișierele
   puse de Adrian; p. 7 e la laborator și la centru. Un cuvânt nou în coadă trece abia când **rulează** versiunea care îl știe.
   Bancuri: `tools/banc-actualizare.sh [--kingston]`, `tools/banc-ssd.sh`, `tools/pornitor.sh --test`.
