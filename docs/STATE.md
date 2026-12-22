@@ -19,8 +19,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   rândurile pentru OS-ul 1.9 și Kronos pe Kingston = **P6-572** (doar documente): o listă pe `cand-795b`, de pe stick, cu `hub/permite-disc` pus:
   `ceas 30` / `instaleaza-os` / `instaleaza-os scrie` / `instaleaza-os kronos` / `instaleaza-os kronos`. De ce nu din coadă: `cand-795a` nu știe `kronos`, iar altă versiune = repornire în Windows.
   `cand-795b` = `cand-795a` + doar `instaleaza-os kronos` (drumul 1.9 același cod). QEMU `instaleaza-os`: 1 / 1. Plan: `docs/plans/P6-572.md`.
-- 2026-12-22 00:35 RO — 1.9 pasul 2 trece (Q-14); **P6-571** (`8f474c0` [candidat]): `instaleaza-os kronos`. Rândurile pasului 3: jurnal.
-- 2026-12-21 14:35 RO — 1.9 pasul 1 TRECE (Q-12: 93,6 ms pe pas, 68 °C, firmware-ul pe Kingston); `os-795` = GATA DE TEST; **P6-570** pe `wip/P6-570`, neprobat. Detalii: jurnal.
+- 2026-12-22 00:35 RO — 1.9 pasul 2 trece (Q-14); **P6-571** (`8f474c0` [candidat]): `instaleaza-os kronos`. Rândurile pasului 3: jurnal; 21 dec 14:35: 1.9 pasul 1 TRECE (Q-12), `os-795` GATA DE TEST, **P6-570** pe `wip/P6-570`. Detalii: jurnal.
 - **2026-12-21 08:35 RO** — sesiune programată, fără Adrian. Dimineața: OS-ul e pe Kingston și pornește fără stick (C-203 p. 4 GATA); „da” la 1.9 și la firmware pe SSD.
   **P6-564** (`02b8f7a` [candidat]): faza pe bucăți lăsată pe placă; reparat: `punct-nou` din listă ar fi oprit faza a doua. **P6-565**: `instaleaza-os firmware`. **P6-566**: „Kronos (conversație)”
   spune pe ecran de ce nu pornește. **P6-567**: semnul releului (`<nume>[:port]/<semn>`). QEMU 10 / 10. Predicțiile și pragurile probei 1.9: `docs/plans/P6-564.md`. Rândurile:
@@ -149,3 +148,4 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - Detaliile tehnice despre scenarii, servere de test, porturi, discul de test: `docs/NOTITE-TESTE.md`.
 - Nu edita `tools/test.sh` cât rulează un test; nu rula două `tools/test.sh` deodată (porturi fixe).
 - Hub-ul se clonează direct: `https://github.com/Adriancu91/Cyber-hub` (C mare).
+
