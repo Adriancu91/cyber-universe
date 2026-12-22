@@ -26,7 +26,7 @@ PORT = 18449
 REQUEST = b"GET /punte HTTP/1.1\r\nHost: test.cyber.local\r\nUpgrade: cyber-punte/1\r\nConnection: Upgrade\r\n\r\n"
 OK = b"HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: cyber-punte/1\r\n\r\n"
 NEW, OLD = "2026-07-28", "2025-11-25"
-TOOLS = ["stare", "listeaza", "citeste", "scrie", "copiaza", "lista-verifica", "reporneste", "opreste-calculatorul", "lista-porneste", "coada-opreste", "coada-porneste"]
+TOOLS = ["stare", "listeaza", "citeste", "scrie", "copiaza", "lista-verifica", "reporneste", "opreste-calculatorul", "lista-porneste", "coada-opreste", "opreste-urgent", "coada-porneste"]
 
 
 def main():
@@ -164,7 +164,7 @@ def main():
     names = [t["name"] for t in json.loads(body)["result"]["tools"]]
     check(status == 200 and names == TOOLS, f"tools/list (2026-07-28): {names}")
     hints = {t["name"]: t["annotations"]["destructiveHint"] for t in json.loads(body)["result"]["tools"]}
-    check([n for n, d in hints.items() if d] == ["reporneste", "opreste-calculatorul", "lista-porneste"], f"destructiveHint: {hints}")
+    check([n for n, d in hints.items() if d] == ["reporneste", "opreste-calculatorul", "lista-porneste", "opreste-urgent"], f"destructiveHint: {hints}")
     status, body = link.http({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}, [f"MCP-Protocol-Version: {OLD}", "Mcp-Method: tools/list"])
     check(status == 200 and len(json.loads(body)["result"]["tools"]) == len(TOOLS), "tools/list (2025-11-25, cu Mcp-Method)")
     status, body = link.http(b"", method="GET")
@@ -254,6 +254,11 @@ def main():
     check(not bad and "hw" in t[1] and "ramai" in t[1], f"raportul listei: {t[1][:200] if len(t) > 1 else t!r}")
     bad, t = link.tool("scrie", cale="/disk/punte/gata.txt", text="gata")
     check(not bad, "gata.txt")
+    # P6-582 (C-206 p. 6): the emergency stop through the bridge; with nothing at work there is nothing to stop.
+    bad, t = link.tool("opreste-urgent", motiv="proba punte")
+    check(bad and "nimic nu lucreaza" in t[0], f"opreste-urgent fara lucru: {t}")
+    bad, t = link.tool("opreste-urgent", nivel="tot")
+    check(bad and "nivel: opreste sau opreste-acum" in t[0], f"opreste-urgent cu alt nivel: {t}")
 
     # The kernel's test now holds the board as a running test does.
     end = time.time() + 40

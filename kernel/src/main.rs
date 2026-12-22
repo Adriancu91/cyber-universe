@@ -10066,6 +10066,40 @@ fn test_urgenta() {
     info!("test: urgenta: jurnalul de pe stick:\n{}", journal);
     assert!(journal.lines().count() == 5, "test: urgenta: jurnalul are {} randuri", journal.lines().count());
     info!("test: urgenta: nivelul 2 (opreste-acum), nivelul 3 (reporneste, gata dupa repornire), numar vechi, rand copiat, text strain OK");
+    // P6-582 (C-206 p. 6): the same levels through the bridge (`opreste-urgent`): nothing at work = refused; level 1 waits for
+    // the board, then ends with a restart; a second stop during the first is refused; level 2 ends at once. The hub file is
+    // not written (no number); the stick journal gets `punte ...` lines.
+    let wait_restarts = |n: u32, what: &str| {
+        let until = time::since_boot_us().unwrap_or(0) + 15_000_000;
+        while urgenta::RESTARTS.load(Ordering::Acquire) < n && time::since_boot_us().unwrap_or(0) < until {
+            sched::sleep_ms(100);
+        }
+        assert!(urgenta::RESTARTS.load(Ordering::Acquire) == n, "test: urgenta: punte: {}: {} reporniri", what, urgenta::RESTARTS.load(Ordering::Acquire));
+    };
+    let r = urgenta::from_bridge(false, "proba punte");
+    assert!(matches!(r, Err(ref w) if w.contains("nimic nu lucreaza")), "test: urgenta: punte fara lucru: {:?}", r);
+    let board = net::telecomanda::board_busy();
+    let r = urgenta::from_bridge(false, "proba punte nivel 1");
+    assert!(matches!(r, Ok(ref t) if t.contains("nivelul 1")), "test: urgenta: punte nivelul 1: {:?}", r);
+    let r2 = urgenta::from_bridge(true, "a doua");
+    assert!(matches!(r2, Err(ref w) if w.contains("deja")), "test: urgenta: punte: a doua oprire: {:?}", r2);
+    sched::sleep_ms(3_500);
+    assert!(urgenta::stop_asked() && urgenta::RESTARTS.load(Ordering::Acquire) == 3, "test: urgenta: punte: nivelul 1 nu asteapta placa");
+    drop(board);
+    wait_restarts(4, "nivelul 1");
+    assert!(!urgenta::stop_asked(), "test: urgenta: punte: nivelul 1 nu s-a incheiat");
+    let board = net::telecomanda::board_busy();
+    let r = urgenta::from_bridge(true, "proba punte nivel 2");
+    assert!(matches!(r, Ok(ref t) if t.contains("nivelul 2")), "test: urgenta: punte nivelul 2: {:?}", r);
+    drop(board);
+    wait_restarts(5, "nivelul 2");
+    let md = hub("punte");
+    assert!(!md.contains("proba punte"), "test: urgenta: puntea a scris in hub");
+    let journal = alloc::string::String::from_utf8_lossy(&fs::read_all("/etc/hub/urgenta.txt").unwrap()).into_owned();
+    let bridge: alloc::vec::Vec<&str> = journal.lines().filter(|l| l.starts_with("punte ")).collect();
+    info!("test: urgenta: punte: jurnalul:\n{}", bridge.join("\n"));
+    assert!(bridge.len() == 4 && bridge[0].starts_with("punte opreste incepe") && bridge[1].starts_with("punte gata") && bridge[2].starts_with("punte opreste-acum incepe") && bridge[3].contains("fara punct de control nou"), "test: urgenta: punte: jurnalul: {:?}", bridge);
+    info!("test: urgenta: prin punte (C-206 p. 6): fara lucru refuzat, nivelul 1 asteapta placa, a doua oprire refuzata, nivelul 2, hub-ul neatins OK");
     info!("test: oprirea de urgenta prin hub (C-200) OK");
 }
 

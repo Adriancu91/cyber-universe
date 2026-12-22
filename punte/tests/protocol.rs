@@ -37,6 +37,7 @@ impl Host for Small {
     fn power(&mut self, what: Power) -> Result<String, String> { self.power.push(what); Ok("repornesc".into()) }
     fn start_list(&mut self, _: &str, sha: &str) -> Result<String, String> { Ok(format!("pornita {}", &sha[..8])) }
     fn queue(&mut self, on: bool) -> Result<String, String> { Ok(if on { "merge".into() } else { "oprita".into() }) }
+    fn emergency(&mut self, now: bool, _: &str) -> Result<String, String> { Ok(if now { "acum".into() } else { "sigur".into() }) }
 }
 impl Small {
     fn bytes(&self, p: &str) -> Vec<u8> {
@@ -84,7 +85,7 @@ fn the_2025_opening() {
     }
     assert_eq!(old(&mut h, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#), Response { status: 202, body: "".into(), journal: None });
     assert_eq!(old(&mut h, r#"{"jsonrpc":"2.0","id":"123","method":"ping"}"#).body, r#"{"jsonrpc":"2.0","id":"123","result":{}}"#);
-    assert_eq!(result(&old(&mut h, r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)).get("tools").unwrap().as_array().unwrap().len(), 11);
+    assert_eq!(result(&old(&mut h, r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)).get("tools").unwrap().as_array().unwrap().len(), 12);
     assert_eq!(code(&old(&mut h, r#"{"jsonrpc":"2.0","id":2,"method":"resources/list"}"#)), (200, -32601));
     assert_eq!(code(&send(&mut h, &[JSON, ("MCP-Protocol-Version", "1900-01-01")], r#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#)), (400, -32022));
 }
@@ -210,7 +211,7 @@ fn the_shown_table_is_the_checked_one() {
         let args: Vec<String> = props.iter().map(|(k, p)| format!(r#""{k}":{}"#, if s(p, "type") == "integer" { "0" } else { r#""x""# })).collect();
         let (v, _) = call(&mut h, s(t, "name"), &format!("{{{}}}", args.join(",")));
         assert!(!text(&v, 0).contains("argument"), "{}", s(t, "name"));
-        let power = ["reporneste", "opreste-calculatorul", "lista-porneste"].contains(&s(t, "name"));
+        let power = ["reporneste", "opreste-calculatorul", "lista-porneste", "opreste-urgent"].contains(&s(t, "name"));
         let writes = power || ["scrie", "copiaza", "coada-opreste", "coada-porneste"].contains(&s(t, "name"));
         assert_eq!(t.get("annotations").unwrap().get("readOnlyHint").unwrap().as_bool(), Some(!writes));
         assert_eq!(t.get("annotations").unwrap().get("destructiveHint").unwrap().as_bool(), Some(power), "{}", s(t, "name"));

@@ -9,6 +9,9 @@
 //! P6-580 (C-206 p. 3, Adrian 22 Dec 12:09-12:13 "da"): an automatic list may be started (`lista-porneste`: exactly the text
 //! checked with `lista-verifica`, named by its SHA-256, every row accepted again, then the machine's own guards and Adrian's
 //! key) and the hub's queue paused or let go on (`coada-opreste` / `coada-porneste`). Stopping a list that runs is p. 6.
+//! P6-582 (C-206 p. 6): `opreste-urgent` — the emergency stop of the hub (C-200, levels 1 and 2) asked through the bridge, the
+//! only tool besides the reading ones that goes on while the card works: it ends what runs (a training at its checkpoint, a
+//! list after the row in progress), then the machine restarts. Nothing starts, nothing is written to the card.
 #![no_std]
 extern crate alloc;
 
@@ -26,6 +29,8 @@ pub const READ_MAX: usize = 64 * 1024;
 pub const WRITE_MAX: usize = 256 * 1024;
 /// Most entries one `listeaza` gives.
 pub const LIST_MAX: usize = 500;
+/// P6-582: longest reason `opreste-urgent` takes (it goes into the journals).
+pub const REASON_MAX: usize = 200;
 /// Longest list `lista-verifica` reads.
 pub const ROWS_MAX: usize = 200;
 /// Requests taken in any 60 seconds.
@@ -90,6 +95,10 @@ pub trait Host {
     /// P6-580: `false` = the queue starts no new row (the row in progress goes on); `true` = it may again (only the bridge's
     /// own pause goes; Adrian's switch and a `coada: OPRITA` line stay his). `Ok(what the queue does now)`.
     fn queue(&mut self, on: bool) -> Result<String, String>;
+    /// P6-582: the emergency stop of the hub (C-200) asked through the bridge: `now` = level 2 (`opreste-acum`, no new
+    /// checkpoint), else level 1 (`opreste`, the training ends at its checkpoint). Only checks and starts it; the machine
+    /// restarts at its end. `Ok(what happens now)`, `Err(why not)` (e.g. nothing works, a stop already in progress).
+    fn emergency(&mut self, now: bool, reason: &str) -> Result<String, String>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,6 +115,8 @@ pub enum Call {
     StartList { text: String, sha256: String },
     /// P6-580: `true` = `coada-porneste`, `false` = `coada-opreste`.
     Queue(bool),
+    /// P6-582: `opreste-urgent`; `now` = level 2 (`opreste-acum`).
+    Emergency { now: bool, reason: String },
 }
 
 impl Call {
@@ -122,17 +133,19 @@ impl Call {
             Call::StartList { .. } => "lista-porneste",
             Call::Queue(true) => "coada-porneste",
             Call::Queue(false) => "coada-opreste",
+            Call::Emergency { .. } => "opreste-urgent",
         }
     }
 
     /// Changes nothing on any disk.
     pub fn read_only(&self) -> bool {
-        !matches!(self, Call::Write { .. } | Call::Copy { .. } | Call::Power(_) | Call::StartList { .. } | Call::Queue(_))
+        !matches!(self, Call::Write { .. } | Call::Copy { .. } | Call::Power(_) | Call::StartList { .. } | Call::Queue(_) | Call::Emergency { .. })
     }
 
-    /// Allowed while the card works. P6-580: pausing the queue only keeps a new row from starting.
+    /// Allowed while the card works. P6-580: pausing the queue only keeps a new row from starting. P6-582: the emergency
+    /// stop is for exactly that time.
     fn while_busy(&self) -> bool {
-        matches!(self, Call::Status | Call::List { .. } | Call::Read { .. } | Call::Queue(false))
+        matches!(self, Call::Status | Call::List { .. } | Call::Read { .. } | Call::Queue(false) | Call::Emergency { .. })
     }
 }
 
@@ -181,7 +194,7 @@ impl Refusal {
             Refusal::Exists => "exista deja; puntea nu scrie peste un fisier".into(),
             Refusal::TooBig => "prea mare".into(),
             Refusal::BadRequest(why) => format!("cerere gresita: {}", why),
-            Refusal::Busy => "placa lucreaza: acum merg doar stare, listeaza, citeste si coada-opreste (repornirea, oprirea si o lista noua, dupa oprirea curata a rularii)".into(),
+            Refusal::Busy => "placa lucreaza: acum merg doar stare, listeaza, citeste, coada-opreste si opreste-urgent (repornirea, oprirea si o lista noua, dupa oprirea curata a rularii)".into(),
             Refusal::TooMany => format!("prea multe cereri (cel mult {} pe minut)", PER_MINUTE),
             Refusal::NoSpace => "nu e loc destul pe disc".into(),
             Refusal::Failed(why) => format!("eroare: {}", why),
@@ -241,6 +254,12 @@ fn execute(host: &mut dyn Host, call: &Call) -> Result<Reply, Refusal> {
         }
         Call::StartList { text, sha256 } => start_list(host, text, sha256),
         Call::Queue(on) => host.queue(*on).map(Reply::Power).map_err(Refusal::Refused),
+        Call::Emergency { now, reason } => {
+            if reason.chars().count() > REASON_MAX || reason.chars().any(char::is_control) {
+                return Err(Refusal::BadRequest("motiv: cel mult 200 de caractere, pe un singur rand"));
+            }
+            host.emergency(*now, reason.trim()).map(Reply::Power).map_err(Refusal::Refused)
+        }
     }
 }
 
@@ -446,6 +465,7 @@ fn journal(call: &Call, result: &Result<Reply, Refusal>) -> String {
         Call::Power(Power::Windows { minutes }) => format!("windows {} min", minutes),
         Call::Power(Power::Off) | Call::Queue(_) => String::from("-"),
         Call::StartList { sha256, .. } => format!("sha256 {}", shown(&sha256.chars().take(16).collect::<String>())),
+        Call::Emergency { now, .. } => String::from(if *now { "opreste-acum" } else { "opreste" }),
     };
     let end = match result {
         Ok(Reply::Status(_)) => String::from("gata"),
@@ -454,6 +474,7 @@ fn journal(call: &Call, result: &Result<Reply, Refusal>) -> String {
         Ok(Reply::Stored { bytes, .. }) => format!("gata, {} octeti", bytes),
         Ok(Reply::Power(_)) => String::from(match call {
             Call::StartList { .. } => "gata, pornita",
+            Call::Emergency { .. } => "gata, oprirea a inceput",
             Call::Queue(_) => "gata",
             _ => "gata, pregatit",
         }),

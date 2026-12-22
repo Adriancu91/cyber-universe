@@ -353,6 +353,14 @@ Toate randurile trebuie sa fie PRIMIT. Doar cu cheia lui Adrian permite-punte-li
         destructive: false,
     },
     Tool {
+        name: "opreste-urgent",
+        about: "Oprirea de urgenta (ca live/urgenta.md, C-200) a ce lucreaza acum: nivel=opreste (implicit) = antrenarea se incheie la punctul ei de control, lista dupa randul in curs; \
+nivel=opreste-acum = fara punct nou (ramane ultimul bun). Merge si cat lucreaza placa. La capat calculatorul reporneste (BIOS-ul alege unde: Windows sau stick-ul).",
+        args: &[("nivel", false, false, "opreste (implicit) sau opreste-acum"), ("motiv", false, false, "de ce, pe scurt (in jurnal)")],
+        changes: true,
+        destructive: true,
+    },
+    Tool {
         name: "coada-porneste",
         about: "Coada de probe din hub merge din nou (doar oprirea pusa prin punte se ridica; comutatorul lui Adrian si randul `coada: OPRITA` raman ale lui).",
         args: &[],
@@ -423,6 +431,11 @@ fn arguments(name: &str, given: Option<&Value>) -> Result<Call, &'static str> {
         "lista-porneste" => Call::StartList { text: text("text"), sha256: text("sha256") },
         "coada-opreste" => Call::Queue(false),
         "coada-porneste" => Call::Queue(true),
+        "opreste-urgent" => match find("nivel").and_then(Value::as_str).unwrap_or("opreste") {
+            "opreste" => Call::Emergency { now: false, reason: text("motiv") },
+            "opreste-acum" => Call::Emergency { now: true, reason: text("motiv") },
+            _ => return Err("nivel: opreste sau opreste-acum"),
+        },
         _ => return Err("unealta necunoscuta"),
     })
 }

@@ -1,7 +1,7 @@
 # punte — uneltele și gărzile punții Claude ↔ OS (C-202, P6-559)
 
 - **Ce face:** hotărăște CE poate cere Claude în OS: `stare`, `listeaza`, `citeste`, `scrie`, `copiaza`, `lista-verifica`; de la P6-578 (C-206 p. 2)
-  și `reporneste` (`unde` = `os` sau `windows` + `minute`) și `opreste-calculatorul` — niciodată cât lucrează placa; aici doar se cer, nucleul le face după răspuns. De la P6-580 (C-206 p. 3): `lista-porneste` (exact textul verificat cu `lista-verifica`, cu SHA-256-ul lui; toate rândurile PRIMIT; cheia lui Adrian `permite-punte-lista`), `coada-opreste`, `coada-porneste`. Un singur drum: `Bridge::run(host, call)`
+  și `reporneste` (`unde` = `os` sau `windows` + `minute`) și `opreste-calculatorul` — niciodată cât lucrează placa; aici doar se cer, nucleul le face după răspuns. De la P6-580 (C-206 p. 3): `lista-porneste` (exact textul verificat cu `lista-verifica`, cu SHA-256-ul lui; toate rândurile PRIMIT; cheia lui Adrian `permite-punte-lista`), `coada-opreste`, `coada-porneste`. De la P6-582 (C-206 p. 6): `opreste-urgent` (`nivel` = `opreste` sau `opreste-acum`, `motiv`) = oprirea de urgență din hub (C-200, nivelurile 1 și 2), singura unealtă care schimbă ceva și merge și cât lucrează placa; la capăt calculatorul repornește. Un singur drum: `Bridge::run(host, call)`
   → răspuns sau refuz, plus rândul de jurnal (unealta, calea, octeții, rezultatul; niciodată conținutul).
 - **Protocolul:** `mcp::answer` primește o cerere HTTP deja despărțită și dă răspunsul MCP (2026-07-28 și 2025-11-25), plus rândul de jurnal.
 - **Legătura:** `legatura` taie octeții releului în ce a spus el, face și verifică dovezile cheii, desparte antetele (forma e scrisă în capul fișierului).

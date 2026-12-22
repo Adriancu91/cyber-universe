@@ -24,6 +24,9 @@ struct Mem {
     lists: Vec<String>,
     queue: Vec<bool>,
     list_no: Option<&'static str>,
+    /// P6-582: the emergency stops asked (level 2?, reason), and the machine's refusal when set.
+    stops: Vec<(bool, String)>,
+    stop_no: Option<&'static str>,
 }
 
 const SECRETS: &[&str] = &["github.token", "claude.key", "live.cheie", "punte.cheie"];
@@ -145,6 +148,13 @@ impl Host for Mem {
     fn queue(&mut self, on: bool) -> Result<String, String> {
         self.queue.push(on);
         Ok(if on { "coada merge".into() } else { "coada oprita".into() })
+    }
+    fn emergency(&mut self, now: bool, reason: &str) -> Result<String, String> {
+        if let Some(why) = self.stop_no {
+            return Err(why.into());
+        }
+        self.stops.push((now, reason.into()));
+        Ok("oprirea a inceput".into())
     }
 }
 
@@ -449,4 +459,28 @@ fn the_queue_pauses_any_time_and_goes_on_when_free() {
     assert_eq!(ask(&mut m, Call::Queue(true)), Ok(Reply::Power("coada merge".into())));
     assert_eq!(m.queue, [false, true]);
     assert!(!Call::Queue(false).read_only() && !Call::StartList { text: String::new(), sha256: String::new() }.read_only());
+}
+
+/// P6-582 (C-206 p. 6): the emergency stop goes while the card works (that is its time), with level 1 by default, level 2 when
+/// asked; a long or many-line reason and the machine's refusal are refused; nothing on any disk changes here.
+#[test]
+fn the_emergency_stop_goes_while_the_card_works() {
+    let mut m = Mem::new();
+    m.busy = true;
+    let (r, line) = Bridge::new().run(&mut m, &Call::Emergency { now: false, reason: "temperatura".into() });
+    assert_eq!(r, Ok(Reply::Power("oprirea a inceput".into())));
+    assert_eq!(line, "opreste-urgent \u{b7} opreste \u{b7} gata, oprirea a inceput");
+    let (r, line) = Bridge::new().run(&mut m, &Call::Emergency { now: true, reason: String::new() });
+    assert!(r.is_ok() && line.starts_with("opreste-urgent \u{b7} opreste-acum \u{b7} "), "{line}");
+    assert_eq!(m.stops, [(false, String::from("temperatura")), (true, String::new())]);
+    for bad in ["a\nb", &"x".repeat(201)] {
+        assert!(matches!(ask(&mut m, Call::Emergency { now: false, reason: bad.into() }), Err(Refusal::BadRequest(_))));
+    }
+    m.stop_no = Some("nimic nu lucreaza");
+    let (r, line) = Bridge::new().run(&mut m, &Call::Emergency { now: false, reason: String::new() });
+    assert_eq!(r, Err(Refusal::Refused("nimic nu lucreaza".into())));
+    assert!(line.contains("REFUZAT"), "{line}");
+    assert_eq!(m.stops.len(), 2);
+    assert_eq!(m.changes, 0);
+    assert!(!Call::Emergency { now: false, reason: String::new() }.read_only());
 }

@@ -18,6 +18,8 @@
 //!
 //! P6-580 (C-206 p. 3): `lista-porneste` (the list goes on the stick and runs in its own thread: `shell::coada_lista`, with
 //! Adrian's key `permite-punte-lista`) and `coada-opreste` / `coada-porneste` (the bridge's pause of the hub's queue).
+//!
+//! P6-582 (C-206 p. 6): `opreste-urgent` = the hub's emergency stop, levels 1 and 2 (`shell::urgenta::from_bridge`).
 
 use super::telecomanda;
 use super::telecomanda_releu::{self as releu, PONG_MS, SILENCE_MS, now_ms, redial_s, span};
@@ -475,6 +477,9 @@ impl Host for Machine {
         if let Some(job) = lucrare::running_job() {
             s.push_str(&format!("\nlucrare in curs: {}", job));
         }
+        if crate::shell::urgenta::stop_asked() {
+            s.push_str("\noprire de urgenta: in curs (la capat calculatorul reporneste)");
+        }
         s.push('\n');
         s.push_str(&crate::shell::coada::state_text());
         for at in ["/disk", "/usb", "/usb2"] {
@@ -575,6 +580,13 @@ Daca firmware-ul porneste intai alt disc (de ex. Windows), calculatorul ajunge a
 
     fn queue(&mut self, on: bool) -> Result<String, String> {
         crate::shell::coada::pause(on)
+    }
+
+    fn emergency(&mut self, now: bool, reason: &str) -> Result<String, String> {
+        if PENDING.lock().is_some() {
+            return Err(String::from("o repornire / oprire e deja ceruta"));
+        }
+        crate::shell::urgenta::from_bridge(now, reason)
     }
 }
 

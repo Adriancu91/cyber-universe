@@ -30,6 +30,12 @@
 //!
 //! In a virtual machine (the hypervisor bit of CPUID, e.g. the OS in QEMU on TUF) the thread does not listen unless
 //! `<hub>/urgenta-si-in-vm` is on the stick: a request for the workstation must not restart another machine.
+//! P6-582 (C-206 p. 6, Adrian 22 Dec 12:09-12:13): the same levels 1 and 2 asked through the Claude bridge (`opreste-urgent`,
+//! [`from_bridge`]), for when the hub is slow or the centre speaks through claude.ai: no hub number (the journal line says
+//! `punte`), nothing written to `live/urgenta.md`; it starts 2 s after the bridge's answer, in its own thread (so it ends even
+//! when this file's listener is off: no token, a virtual machine), and ends as a hub request does: the list closed, the
+//! reports to the hub, every disk flushed, restart. Refused when nothing works (that is `reporneste`) or a stop is in progress.
+//!
 //! Idea: the remote kill switches of unattended labs and the agent channel's line format; our own code.
 
 #![cfg_attr(feature = "qemu-test", allow(dead_code))]
@@ -55,6 +61,12 @@ const STOP_FORCE_MS: u64 = 9 * 60_000;
 /// Level 2: at most this long for a running board step to stop by the Esc path.
 const NOW_WAIT_MS: u64 = 20_000;
 const RESULT_MAX: usize = 240;
+
+/// P6-582: a stop asked through the bridge is in progress (its number is 0) and its level (1 or 2).
+static BY_BRIDGE: AtomicBool = AtomicBool::new(false);
+static BRIDGE_LEVEL: AtomicU32 = AtomicU32::new(0);
+/// P6-582: the bridge's answer leaves first.
+const BRIDGE_AFTER_MS: u64 = 2_000;
 
 /// The three levels of C-200.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -542,6 +554,8 @@ fn finish(nr: u32, level: Level, text: &str) {
     // nr 0 = an automatic limit of the list (P6-464): no request number, nothing in the journal or the hub file.
     if nr > 0 {
         journal_add(&format!("{} gata {} {}", nr, stamp(), short(text)));
+    } else if BY_BRIDGE.load(Ordering::Acquire) {
+        journal_add(&format!("punte gata {} {}", stamp(), short(text)));
     }
     if level == Level::Stop {
         auto::close_for_emergency(&format!("oprire de urgenta (C-200, {}): {}", who(nr), text));
@@ -555,7 +569,7 @@ fn finish(nr: u32, level: Level, text: &str) {
         let sent = write_state(nr, "preluat", "gata", Some(&format!("{}; repornesc (Windows revine)", text)));
         tell(&format!("oprire de urgenta {}: gata ({}); `gata` in hub: {}", nr, text, match &sent { Ok(()) => String::from("da"), Err(e) => format!("NU ({}; se scrie la urmatoarea pornire in OS)", e) }));
     } else {
-        tell(&format!("oprire de urgenta (limita automata): gata ({}); repornesc (Windows revine)", text));
+        tell(&format!("oprire de urgenta ({}): gata ({}); repornesc (Windows revine)", who(nr), text));
     }
     restart(nr, level);
 }
@@ -584,12 +598,67 @@ fn restart(nr: u32, level: Level) {
 
 /// The words for who asked: a hub request or the list's automatic limit.
 fn who(nr: u32) -> String {
-    if nr > 0 { format!("cererea {}", nr) } else { String::from("limita automata a listei") }
+    if nr > 0 {
+        format!("cererea {}", nr)
+    } else if BY_BRIDGE.load(Ordering::Acquire) {
+        String::from("cererea prin punte")
+    } else {
+        String::from("limita automata a listei")
+    }
 }
 
 /// A second caller of `finish` waits for the restart the first one does.
 fn park() -> ! {
     loop {
+        crate::sched::sleep_ms(1000);
+    }
+}
+
+/// P6-582 (C-206 p. 6): `opreste-urgent` through the bridge. `now` = level 2, else level 1. Checks, writes the journal line
+/// and starts the stop in its own thread [`BRIDGE_AFTER_MS`] later (the answer leaves first). `Ok(what happens now)`.
+pub fn from_bridge(now: bool, reason: &str) -> Result<String, String> {
+    if FINISHING.load(Ordering::Acquire) {
+        return Err(String::from("o oprire de urgenta se incheie deja (urmeaza repornirea)"));
+    }
+    if stop_asked() || BY_BRIDGE.load(Ordering::Acquire) {
+        return Err(format!("o oprire de urgenta e deja in curs ({})", who(ACTIVE.load(Ordering::Acquire))));
+    }
+    if !work_running() {
+        return Err(String::from("nimic nu lucreaza (nici placa, nici o lista automata): nimic de oprit; pentru o repornire: `reporneste`"));
+    }
+    if BY_BRIDGE.swap(true, Ordering::AcqRel) {
+        return Err(String::from("o oprire prin punte e deja ceruta"));
+    }
+    let level = if now { Level::StopNow } else { Level::Stop };
+    journal_add(&format!("punte {} incepe {} {}", level.word(), stamp(), short(reason)));
+    tell(&format!(
+        "OPRIRE DE URGENTA (C-206 p. 6) ceruta prin punte: nivelul {}, motiv: {}",
+        level.word(),
+        if reason.is_empty() { "-" } else { reason }
+    ));
+    BRIDGE_LEVEL.store(if now { 2 } else { 1 }, Ordering::Release);
+    crate::sched::spawn_system(bridge_stop);
+    Ok(String::from(if now {
+        "oprirea de urgenta, nivelul 2 (opreste-acum): in cateva secunde rularea de pe placa se opreste fara punct nou (ramane ultimul bun, cel mult 20 s), \
+lista se inchide, rapoartele pleaca in hub, apoi calculatorul reporneste (BIOS-ul alege unde: Windows sau stick-ul). Legatura cade la repornire."
+    } else {
+        "oprirea de urgenta, nivelul 1 (opreste): antrenarea se incheie la punctul ei de control, lista dupa randul in curs (calea Esc dupa 6 min, \
+nivelul 2 dupa 9 min); apoi rapoartele pleaca in hub si calculatorul reporneste (BIOS-ul alege unde). Puntea ramane legata pana atunci: `stare` arata mersul."
+    }))
+}
+
+/// P6-582: the bridge's stop, in its own thread (the listener may be off).
+fn bridge_stop() {
+    crate::sched::sleep_ms(BRIDGE_AFTER_MS);
+    ACTIVE.store(0, Ordering::Release);
+    if BRIDGE_LEVEL.load(Ordering::Acquire) == 2 {
+        stop_now_end(0, "fara punct de control nou (ramane ultimul bun)");
+        return;
+    }
+    SINCE_MS.store(now_ms(), Ordering::Release);
+    STOP.store(true, Ordering::Release);
+    while stop_asked() && !FINISHING.load(Ordering::Acquire) {
+        tick();
         crate::sched::sleep_ms(1000);
     }
 }
@@ -781,6 +850,8 @@ fn test_reset_after_restart() {
     ACTIVE.store(0, Ordering::Release);
     ESC_ASKED.store(false, Ordering::Release);
     FINISHING.store(false, Ordering::Release);
+    BY_BRIDGE.store(false, Ordering::Release);
+    BRIDGE_LEVEL.store(0, Ordering::Release);
     RESTARTS.fetch_add(1, Ordering::AcqRel);
 }
 
