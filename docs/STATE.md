@@ -29,7 +29,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **2026-12-21 02:35 RO** — sesiune programată, fără Adrian. **P6-563** (C-202): puntea primește și un client cu versiunea 2025-11-25 care trimite `Mcp-Method` (găsit de laborator).
   Gazdă 27 / 27, QEMU `punte` + `punte-tine`: 2 / 2. Nimic nou pentru placă. CI-ul lui `7be2071` e verde. **K-1 TRECE** (20 dec 14:45, `os-786`): română 1,3309, cinci note din cinci.
   Rândul lui K-1, neschimbat: `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 36446 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
-- 2026-12-18 00:35 RO — **P6-534** (`0a74f25e`); **1.7 TRECE** (română 1,2666 ≤ 1,2818). 2026-12-17 22:35 RO — unite **P6-TUF-107 + P6-TUF-108** + **P6-532** (`89f16d37`, ciornele și semnătura e-mailului), **P6-533** (a douăzecea predare Navigator). Detalii: jurnal.
 - 2026-12-17 18:35 RO — **P6-530**, unită **P6-TUF-106** + **P6-531**, **P6-519 pasul 4**; CI 758 verde. Detalii: jurnal. Rândul lui 1.7:
   `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 72819 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
 - **2026-12-16 02:35 RO** — **P6-488** (`575cf331`), CI roșu 726 / 727 reparat (`println!` într-un singur apel). **`os-726` NU există** (403 la publicare,
