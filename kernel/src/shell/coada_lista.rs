@@ -254,6 +254,93 @@ fn with_model(cmd: &str, model: impl Fn() -> Result<String, String>) -> Result<S
     Ok(words.iter().map(|w| if *w == LAST_MODEL { file.as_str() } else { *w }).collect::<Vec<_>>().join(" "))
 }
 
+/// P6-580 (C-206 p. 3, Adrian 22 Dec "da"): Adrian's key for a list started through the bridge (beside the queue's switch).
+pub const BRIDGE_KEY: &str = "permite-punte-lista";
+/// A list the bridge started in this power-on and that has not ended (the `ramai` ones end without a restart).
+static BRIDGE_LIST: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// Training rows go deep; the list runs in its own thread so the bridge keeps answering `stare` / `citeste` meanwhile.
+const BRIDGE_STACK: usize = 256 * 1024;
+/// The answer leaves first (the relay passes it on to claude.ai).
+const BRIDGE_AFTER_MS: u64 = 2_000;
+
+/// P6-580: a list started through the bridge is on its way (before its first row too).
+pub fn bridge_list() -> bool {
+    BRIDGE_LIST.load(core::sync::atomic::Ordering::Acquire)
+}
+
+/// P6-580: why a list may not start through the bridge now (its rows were already accepted one by one by `auto::check_row`).
+pub fn bridge_refused(text: &str) -> Option<String> {
+    let key = format!("{}/{}", hubcmd::dir(), BRIDGE_KEY);
+    if fs::kind(&key).is_err() {
+        return Some(format!("lipseste cheia lui Adrian {}: lista nu porneste (o poti pune deoparte cu `scrie` in /disk/punte)", key));
+    }
+    if crate::revenire::confirming("/usb") {
+        return Some(String::from("versiunea noua e in primul ei minut (inca neconfirmata); incearca peste un minut"));
+    }
+    if bridge_list() || auto::unattended() || auto::list_in_loop() {
+        return Some(String::from("ruleaza deja o lista automata"));
+    }
+    if ciclu::in_progress() {
+        return Some(String::from("ruleaza un ciclu de probe; dupa capatul lui"));
+    }
+    if super::urgenta::stop_asked() {
+        return Some(String::from("o oprire de urgenta e in curs"));
+    }
+    if coada::active() {
+        return Some(String::from("coada din hub e pornita: intai `coada-opreste` (sau lista ca rand `lista` in coada, prin centru)"));
+    }
+    if fs::kind(&format!("{}/teste.txt", auto::DIR)).is_ok() {
+        return Some(format!("pe stick e deja o lista nerulata ({}/teste.txt)", auto::DIR));
+    }
+    if let Err((why, cold)) = ciclu::slots_for(boards_in(text)) {
+        return Some(format!("{}; {}", why, if cold { "trebuie o pornire rece (Adrian)" } else { "intai `reporneste`, apoi lista" }));
+    }
+    None
+}
+
+/// P6-580: puts the list on the stick as `auto/teste.txt` (exactly the checked text) and runs it in its own thread, by the
+/// same code as a list found at boot. `Ok(what happens now)`.
+pub fn start_for_bridge(text: &str, sha: &str) -> Result<String, String> {
+    if let Some(why) = bridge_refused(text) {
+        return Err(why);
+    }
+    if BRIDGE_LIST.swap(true, core::sync::atomic::Ordering::AcqRel) {
+        return Err(String::from("ruleaza deja o lista automata"));
+    }
+    let list = format!("{}/teste.txt", auto::DIR);
+    let written = fs::create_dirs(auto::DIR)
+        .and_then(|_| fs::create(&list, Kind::File))
+        .and_then(|_| fs::write(&list, 0, text.as_bytes()))
+        .and_then(|_| fs::flush(&list));
+    if let Err(e) = written {
+        let _ = fs::remove(&list);
+        BRIDGE_LIST.store(false, core::sync::atomic::Ordering::Release);
+        return Err(format!("{}: {}", list, e.message()));
+    }
+    // Read back: the list that runs is the one that was checked.
+    if fs::read_all(&list).map(|b| super::antrenare::sha256_hex(&b)).ok().as_deref() != Some(sha) {
+        let _ = fs::remove(&list);
+        BRIDGE_LIST.store(false, core::sync::atomic::Ordering::Release);
+        return Err(String::from("lista recitita de pe stick nu e aceeasi; nu porneste"));
+    }
+    crate::sched::spawn_with_stack(run_for_bridge, BRIDGE_STACK);
+    let after = if text.lines().any(|l| l.split('#').next().unwrap_or("").trim() == "ramai") {
+        "dupa ea OS-ul ramane pornit (ramai)"
+    } else {
+        "la capat calculatorul reporneste (fara `ramai` in lista)"
+    };
+    Ok(format!("lista pusa pe stick ({}) si pornita peste cateva secunde, ca o lista gasita la pornire; raportul: {}/raport-*.txt; {}. \
+Cat ruleaza, puntea merge doar cu stare, listeaza, citeste si coada-opreste.", list, auto::DIR, after))
+}
+
+fn run_for_bridge() {
+    crate::sched::sleep_ms(BRIDGE_AFTER_MS);
+    auto::say("auto: lista pornita prin punte\n");
+    auto::run_if_present(); // returns only for a list that keeps the OS on (`ramai`)
+    BRIDGE_LIST.store(false, core::sync::atomic::Ordering::Release);
+    crate::net::punte::note_from_list("lista pornita prin punte: gata, OS-ul ramane pornit");
+}
+
 /// Boot-time self test (every test build): the lines, the verdict, the state, the model's word.
 #[cfg(feature = "qemu-test")]
 pub fn self_test() {

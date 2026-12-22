@@ -26,7 +26,7 @@ PORT = 18449
 REQUEST = b"GET /punte HTTP/1.1\r\nHost: test.cyber.local\r\nUpgrade: cyber-punte/1\r\nConnection: Upgrade\r\n\r\n"
 OK = b"HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: cyber-punte/1\r\n\r\n"
 NEW, OLD = "2026-07-28", "2025-11-25"
-TOOLS = ["stare", "listeaza", "citeste", "scrie", "copiaza", "lista-verifica", "reporneste", "opreste-calculatorul"]
+TOOLS = ["stare", "listeaza", "citeste", "scrie", "copiaza", "lista-verifica", "reporneste", "opreste-calculatorul", "lista-porneste", "coada-opreste", "coada-porneste"]
 
 
 def main():
@@ -164,7 +164,7 @@ def main():
     names = [t["name"] for t in json.loads(body)["result"]["tools"]]
     check(status == 200 and names == TOOLS, f"tools/list (2026-07-28): {names}")
     hints = {t["name"]: t["annotations"]["destructiveHint"] for t in json.loads(body)["result"]["tools"]}
-    check([n for n, d in hints.items() if d] == ["reporneste", "opreste-calculatorul"], f"destructiveHint: {hints}")
+    check([n for n, d in hints.items() if d] == ["reporneste", "opreste-calculatorul", "lista-porneste"], f"destructiveHint: {hints}")
     status, body = link.http({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}, [f"MCP-Protocol-Version: {OLD}", "Mcp-Method: tools/list"])
     check(status == 200 and len(json.loads(body)["result"]["tools"]) == len(TOOLS), "tools/list (2025-11-25, cu Mcp-Method)")
     status, body = link.http(b"", method="GET")
@@ -210,6 +210,48 @@ def main():
         check(bad and t[0].endswith(why), f"reporneste {args}: {t}")
     bad, t = link.tool("reporneste", unde="windows")
     check(bad and "permite-windows-o-data" in t[0], f"reporneste in Windows fara cheia lui Adrian: {t}")
+    # P6-580 (C-206 p. 3): the queue paused and let go on; a list only as it was checked, only with Adrian's key. First a new
+    # minute, so these calls stay under the 30 a minute; the OS's `ping` at silence is answered meanwhile.
+    until = time.time() + 61
+    while (left := until - time.time()) > 0:
+        try:
+            if link.line(max(left, 0.1)) == b"ping":
+                link.conn.sendall(b"pong\n")
+        except (socket.timeout, TimeoutError):
+            pass
+    bad, t = link.tool("coada-opreste")
+    check(not bad and t[0].startswith("coada oprita prin punte"), f"coada-opreste: {t}")
+    bad, t = link.tool("stare")
+    check(not bad and "coada din hub: oprita (lipseste comutatorul lui Adrian coada-pornita); si oprita prin punte" in t[0], f"stare cu coada oprita: {t[0]!r}")
+    bad, t = link.tool("coada-porneste")
+    check(not bad and "coada tot nu merge" in t[0], f"coada-porneste fara comutatorul lui Adrian: {t}")
+    lista = "ceas 5\nramai\nhw\n"
+    bad, t = link.tool("lista-verifica", text=lista)
+    sha = t[0].split()[1]
+    check(not bad and sha == hashlib.sha256(lista.encode()).hexdigest() and "3 primite, 0 refuzate" in t[0], f"lista-verifica: {t[0]!r}")
+    bad, t = link.tool("lista-porneste", text=lista + "hw\n", sha256=sha)
+    check(bad and "lista-verifica" in t[0], f"lista-porneste cu alt text decat cel verificat: {t}")
+    bad, t = link.tool("lista-porneste", text="hw\nreboot\n", sha256=hashlib.sha256(b"hw\nreboot\n").hexdigest())
+    check(bad and "randul `reboot` e refuzat" in t[0], f"lista-porneste cu un rand refuzat: {t}")
+    bad, t = link.tool("lista-porneste", text=lista, sha256=sha)
+    check(bad and "permite-punte-lista" in t[0], f"lista-porneste fara cheia lui Adrian: {t}")
+    for _ in range(10):  # the kernel's test puts the key once it saw the refusal
+        time.sleep(2)
+        bad, t = link.tool("lista-porneste", text=lista, sha256=sha)
+        if not (bad and "permite-punte-lista" in t[0]):
+            break
+    check(not bad and "pornita peste cateva secunde" in t[0] and "ramai" in t[0], f"lista-porneste cu cheia: {t}")
+    bad, t = link.tool("lista-porneste", text=lista, sha256=sha)
+    check(bad, f"a doua lista cat merge prima: {t}")
+    end = time.time() + 40
+    while time.time() < end and "lista automata: nu ruleaza" not in (t := link.tool("stare")[1][0]):
+        time.sleep(3)
+    bad, t = link.tool("listeaza", cale="/usb/auto")
+    names = [e["nume"] for e in json.loads(t[0])["continut"]] if not bad else []
+    check(any(n.startswith("raport-") for n in names) and any(n.startswith("teste-facut-") for n in names) and "teste.txt" not in names, f"lista a rulat si s-a inchis: {names}")
+    raport = next((n for n in names if n.startswith("raport-")), "")
+    bad, t = link.tool("citeste", cale=f"/usb/auto/{raport}")
+    check(not bad and "hw" in t[1] and "ramai" in t[1], f"raportul listei: {t[1][:200] if len(t) > 1 else t!r}")
     bad, t = link.tool("scrie", cale="/disk/punte/gata.txt", text="gata")
     check(not bad, "gata.txt")
 
@@ -220,6 +262,13 @@ def main():
     check("ocupat" in t, "stare spune ca placa lucreaza")
     bad, t = link.tool("citeste", cale="/disk/raport/proba.txt")
     check(not bad, "cat lucreaza placa, citirea merge")
+    # P6-580: before the write below, which lets the kernel's test give the board back.
+    bad, t = link.tool("lista-porneste", text="hw\n", sha256=hashlib.sha256(b"hw\n").hexdigest())
+    check(bad and "placa lucreaza" in t[0], f"cat lucreaza placa, lista-porneste nu: {t}")
+    bad, t = link.tool("coada-opreste")
+    check(not bad, f"cat lucreaza placa, coada-opreste merge: {t}")
+    bad, t = link.tool("coada-porneste")
+    check(bad and "placa lucreaza" in t[0], f"cat lucreaza placa, coada-porneste nu: {t}")
     bad, t = link.tool("scrie", cale="/disk/punte/ocupat.txt", text="x")
     check(bad and "placa lucreaza" in t[0], f"cat lucreaza placa, scrierea nu: {t}")
     for name in ("reporneste", "opreste-calculatorul"):

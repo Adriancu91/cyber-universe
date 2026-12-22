@@ -16,6 +16,8 @@
 //! The OS takes the first `Q-<nr>` of the queue that has no GATA / ESUAT in its state file. A `PORNIT` without an end
 //! means the cycle was cut (a restart in the middle): that row is resumed, never started a second time from zero.
 //! Two cycle failures in a row (ESUAT, wrong rows not counted) stop the queue.
+//! P6-580 (C-206 p. 3): the bridge may pause the queue (`coada-opreste`: [`PAUSE`] beside Adrian's switch, no new row starts)
+//! and let it go on (`coada-porneste`: only that file goes). Adrian's switch and a `coada: OPRITA` line stay his.
 //! Idea: job queues of hardware test labs; our own code and format.
 use super::{auto, ciclu, coada_lista, hubcmd};
 use crate::fs::{self, Kind};
@@ -303,6 +305,64 @@ fn switch_path() -> String {
     format!("{}/coada-pornita", hubcmd::dir())
 }
 
+/// P6-580: the bridge's own pause, next to Adrian's switch; written and taken away only by [`pause`].
+pub const PAUSE: &str = "coada-oprita-prin-punte";
+
+fn pause_path() -> String {
+    format!("{}/{}", hubcmd::dir(), PAUSE)
+}
+
+/// P6-580: the queue is paused through the bridge.
+pub fn paused() -> bool {
+    fs::kind(&pause_path()).is_ok()
+}
+
+/// P6-580: the queue may start rows now (Adrian's switch on, no pause by the bridge). The hub's `coada: OPRITA` is not read here.
+pub fn active() -> bool {
+    fs::kind(&switch_path()).is_ok() && !paused()
+}
+
+/// P6-580: one line for the bridge's `stare`.
+pub fn state_text() -> String {
+    let switch = fs::kind(&switch_path()).is_ok();
+    match (switch, paused()) {
+        (true, false) => String::from("coada din hub: pornita (comutatorul lui Adrian e pus)"),
+        (true, true) => String::from("coada din hub: oprita prin punte (coada-porneste o lasa din nou)"),
+        (false, p) => format!("coada din hub: oprita (lipseste comutatorul lui Adrian coada-pornita){}", if p { "; si oprita prin punte" } else { "" }),
+    }
+}
+
+/// P6-580: `false` = no new row starts (the row in progress goes on); `true` = the bridge's pause goes. `Ok(what now)`.
+pub fn pause(on: bool) -> Result<String, String> {
+    let path = pause_path();
+    let switch = fs::kind(&switch_path()).is_ok();
+    if !on {
+        if !paused() {
+            let stamp = crate::drivers::rtc::now().map(|t| format!("{:04}-{:02}-{:02} {:02}:{:02}", t.year, t.month, t.day, t.hour, t.minute)).unwrap_or_default();
+            let text = format!("oprita prin punte {}\n", stamp);
+            fs::create_dirs(hubcmd::dir()).map_err(|e| String::from(e.message()))?;
+            let written = fs::create(&path, Kind::File).and_then(|_| fs::write(&path, 0, text.as_bytes())).and_then(|_| fs::flush(&path));
+            if let Err(e) = written {
+                return Err(format!("{}: {}", path, e.message()));
+            }
+        }
+        let running = if ciclu::in_progress() { " Randul in curs merge mai departe (oprirea lui e oprirea de urgenta)." } else { "" };
+        let before = if switch { "" } else { " (Comutatorul lui Adrian lipsea: coada era deja oprita.)" };
+        return Ok(format!("coada oprita prin punte: niciun rand nou nu porneste.{}{}", running, before));
+    }
+    if !paused() {
+        return Ok(format!("coada nu era oprita prin punte. {}", state_text()));
+    }
+    // The bridge's own marker, never another file (the bridge deletes nothing else).
+    fs::remove(&path).map_err(|e| format!("{}: {}", path, e.message()))?;
+    let _ = fs::flush(hubcmd::dir());
+    Ok(if switch {
+        String::from("coada merge din nou: ia urmatorul rand la urmatoarea runda din hub. Un rand `coada: OPRITA` din hub il ridica doar Adrian, prin centru.")
+    } else {
+        format!("oprirea prin punte s-a ridicat, dar coada tot nu merge: lipseste comutatorul lui Adrian {}", switch_path())
+    })
+}
+
 fn hhmm() -> String {
     crate::drivers::rtc::now().map(|t| format!("{:02}:{:02}", t.hour, t.minute)).unwrap_or_else(|| String::from("--:--"))
 }
@@ -466,7 +526,8 @@ fn leave(r: &Row) {
 /// One look at the queue (the `hub asculta` loop, after the hub commands). Does nothing without the switch on the stick
 /// or while a cycle is in progress. A started row restarts the machine when its version is not the one on the stick.
 pub fn round() {
-    if fs::kind(&switch_path()).is_err() || ciclu::in_progress() || super::urgenta::stop_asked() {
+    // P6-580: nor while the bridge paused it, nor while an automatic list runs (one started through the bridge, say).
+    if !active() || ciclu::in_progress() || super::urgenta::stop_asked() || auto::list_in_loop() {
         return;
     }
     if crate::revenire::confirming("/usb") {

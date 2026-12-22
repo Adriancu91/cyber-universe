@@ -3,9 +3,12 @@
 //! [`mcp`] speaks the protocol (JSON in, JSON out), [`legatura`] the form of the link to the relay. No network here: the caller (the kernel's `net/punte.rs`) has already decided who is asking. This crate
 //! decides WHAT may be asked. It reaches the machine only through [`Host`], so the same code runs against a pretend file
 //! system in the tests and against the kernel's in the OS. There is no tool that deletes, formats, changes rights or runs a
-//! command, and starting a list on the card is not here either (the plan's §4: it comes last, with Adrian's own key).
+//! command; a list reaches the card only through `lista-porneste`, with Adrian's own key (the plan's §4, P6-580).
 //! P6-578 (C-206 p. 2, Adrian 22 Dec 12:13 "da"): the machine may be restarted (into the OS, or once into Windows) or switched
 //! off, never while the card works; the host only prepares it, the kernel does it once the answer has left.
+//! P6-580 (C-206 p. 3, Adrian 22 Dec 12:09-12:13 "da"): an automatic list may be started (`lista-porneste`: exactly the text
+//! checked with `lista-verifica`, named by its SHA-256, every row accepted again, then the machine's own guards and Adrian's
+//! key) and the hub's queue paused or let go on (`coada-opreste` / `coada-porneste`). Stopping a list that runs is p. 6.
 #![no_std]
 extern crate alloc;
 
@@ -81,6 +84,12 @@ pub trait Host {
     /// P6-578: checks what only the machine knows and PREPARES the restart or the switch-off; the kernel does it after the
     /// answer has left. `Ok(what will happen)`, `Err(why not)`; nothing is prepared on an error.
     fn power(&mut self, what: Power) -> Result<String, String>;
+    /// P6-580: starts the list `text` (SHA-256 `sha`, every row already accepted by [`Host::check_row`]) after what only the
+    /// machine knows (Adrian's key, nothing else running, the queue paused). `Ok(what happens now)`, `Err(why not)`.
+    fn start_list(&mut self, text: &str, sha: &str) -> Result<String, String>;
+    /// P6-580: `false` = the queue starts no new row (the row in progress goes on); `true` = it may again (only the bridge's
+    /// own pause goes; Adrian's switch and a `coada: OPRITA` line stay his). `Ok(what the queue does now)`.
+    fn queue(&mut self, on: bool) -> Result<String, String>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,6 +102,10 @@ pub enum Call {
     CheckList { text: String },
     /// P6-578.
     Power(Power),
+    /// P6-580: `sha256` = what `lista-verifica` gave for this very text.
+    StartList { text: String, sha256: String },
+    /// P6-580: `true` = `coada-porneste`, `false` = `coada-opreste`.
+    Queue(bool),
 }
 
 impl Call {
@@ -106,17 +119,20 @@ impl Call {
             Call::CheckList { .. } => "lista-verifica",
             Call::Power(Power::Off) => "opreste-calculatorul",
             Call::Power(_) => "reporneste",
+            Call::StartList { .. } => "lista-porneste",
+            Call::Queue(true) => "coada-porneste",
+            Call::Queue(false) => "coada-opreste",
         }
     }
 
     /// Changes nothing on any disk.
     pub fn read_only(&self) -> bool {
-        !matches!(self, Call::Write { .. } | Call::Copy { .. } | Call::Power(_))
+        !matches!(self, Call::Write { .. } | Call::Copy { .. } | Call::Power(_) | Call::StartList { .. } | Call::Queue(_))
     }
 
-    /// Allowed while the card works.
+    /// Allowed while the card works. P6-580: pausing the queue only keeps a new row from starting.
     fn while_busy(&self) -> bool {
-        matches!(self, Call::Status | Call::List { .. } | Call::Read { .. })
+        matches!(self, Call::Status | Call::List { .. } | Call::Read { .. } | Call::Queue(false))
     }
 }
 
@@ -138,7 +154,7 @@ pub enum Reply {
     Stored { bytes: u64, sha256: [u8; 32] },
     /// One verdict for every row that is not empty or a comment; the hash names exactly this text.
     Checked { rows: Vec<(String, Result<(), String>)>, sha256: [u8; 32] },
-    /// P6-578: prepared; what will happen.
+    /// P6-578: prepared; what will happen. P6-580: also what a started list or the queue does now.
     Power(String),
 }
 
@@ -165,7 +181,7 @@ impl Refusal {
             Refusal::Exists => "exista deja; puntea nu scrie peste un fisier".into(),
             Refusal::TooBig => "prea mare".into(),
             Refusal::BadRequest(why) => format!("cerere gresita: {}", why),
-            Refusal::Busy => "placa lucreaza: acum merg doar stare, listeaza si citeste (repornirea si oprirea, dupa oprirea curata a rularii)".into(),
+            Refusal::Busy => "placa lucreaza: acum merg doar stare, listeaza, citeste si coada-opreste (repornirea, oprirea si o lista noua, dupa oprirea curata a rularii)".into(),
             Refusal::TooMany => format!("prea multe cereri (cel mult {} pe minut)", PER_MINUTE),
             Refusal::NoSpace => "nu e loc destul pe disc".into(),
             Refusal::Failed(why) => format!("eroare: {}", why),
@@ -223,6 +239,8 @@ fn execute(host: &mut dyn Host, call: &Call) -> Result<Reply, Refusal> {
             }
             host.power(*what).map(Reply::Power).map_err(Refusal::Refused)
         }
+        Call::StartList { text, sha256 } => start_list(host, text, sha256),
+        Call::Queue(on) => host.queue(*on).map(Reply::Power).map_err(Refusal::Refused),
     }
 }
 
@@ -403,6 +421,22 @@ fn check_list(host: &dyn Host, text: &str) -> Result<Reply, Refusal> {
     Ok(Reply::Checked { rows, sha256: Sha256::digest(text.as_bytes()) })
 }
 
+/// P6-580: only the list `lista-verifica` saw (the same SHA-256), and only when every row is still accepted.
+fn start_list(host: &mut dyn Host, text: &str, sha256: &str) -> Result<Reply, Refusal> {
+    let checked = match check_list(host, text)? {
+        Reply::Checked { rows, sha256 } => (rows, sha256),
+        _ => unreachable!(),
+    };
+    let hex = mcp::hex(&checked.1);
+    if !sha256.eq_ignore_ascii_case(&hex) {
+        return Err(Refusal::BadRequest("sha256 nu e al acestui text: verifica intai lista cu lista-verifica si da sha256-ul primit"));
+    }
+    if let Some((row, Err(why))) = checked.0.iter().find(|r| r.1.is_err()) {
+        return Err(Refusal::Refused(format!("randul `{}` e refuzat ({}); lista nu porneste", row, why)));
+    }
+    host.start_list(text, &hex).map(Reply::Power).map_err(Refusal::Refused)
+}
+
 fn journal(call: &Call, result: &Result<Reply, Refusal>) -> String {
     let what = match call {
         Call::Status | Call::CheckList { .. } => String::from("-"),
@@ -410,14 +444,19 @@ fn journal(call: &Call, result: &Result<Reply, Refusal>) -> String {
         Call::Copy { from, to } => format!("{} -> {}", shown(from), shown(to)),
         Call::Power(Power::Os) => String::from("os"),
         Call::Power(Power::Windows { minutes }) => format!("windows {} min", minutes),
-        Call::Power(Power::Off) => String::from("-"),
+        Call::Power(Power::Off) | Call::Queue(_) => String::from("-"),
+        Call::StartList { sha256, .. } => format!("sha256 {}", shown(&sha256.chars().take(16).collect::<String>())),
     };
     let end = match result {
         Ok(Reply::Status(_)) => String::from("gata"),
         Ok(Reply::List { entries, total }) => format!("gata, {} din {}", entries.len(), total),
         Ok(Reply::Read { data, .. }) => format!("gata, {} octeti", data.len()),
         Ok(Reply::Stored { bytes, .. }) => format!("gata, {} octeti", bytes),
-        Ok(Reply::Power(_)) => String::from("gata, pregatit"),
+        Ok(Reply::Power(_)) => String::from(match call {
+            Call::StartList { .. } => "gata, pornita",
+            Call::Queue(_) => "gata",
+            _ => "gata, pregatit",
+        }),
         Ok(Reply::Checked { rows, .. }) => format!("gata, {} primite, {} refuzate", rows.iter().filter(|r| r.1.is_ok()).count(), rows.iter().filter(|r| r.1.is_err()).count()),
         Err(e) => format!("REFUZAT: {}", e.text()),
     };

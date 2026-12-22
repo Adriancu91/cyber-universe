@@ -20,6 +20,10 @@ struct Mem {
     /// P6-578: what was asked of the machine, and its refusal when set.
     power: Vec<Power>,
     power_no: Option<&'static str>,
+    /// P6-580: lists started (their SHA-256), the queue's switches, the machine's refusal when set.
+    lists: Vec<String>,
+    queue: Vec<bool>,
+    list_no: Option<&'static str>,
 }
 
 const SECRETS: &[&str] = &["github.token", "claude.key", "live.cheie", "punte.cheie"];
@@ -130,6 +134,17 @@ impl Host for Mem {
         }
         self.power.push(what);
         Ok("repornesc in 3 s".into())
+    }
+    fn start_list(&mut self, _text: &str, sha: &str) -> Result<String, String> {
+        if let Some(why) = self.list_no {
+            return Err(why.into());
+        }
+        self.lists.push(sha.into());
+        Ok("lista pornita".into())
+    }
+    fn queue(&mut self, on: bool) -> Result<String, String> {
+        self.queue.push(on);
+        Ok(if on { "coada merge".into() } else { "coada oprita".into() })
     }
 }
 
@@ -381,4 +396,57 @@ fn restart_and_switch_off_wait_for_the_card() {
     assert_eq!(ask(&mut m, Call::Power(Power::Off)), Ok(Reply::Power("repornesc in 3 s".into())));
     assert_eq!(m.power, [Power::Windows { minutes: 120 }, Power::Off]);
     assert_eq!(m.changes, 0);
+}
+
+fn hex(text: &str) -> String {
+    Sha256::digest(text.as_bytes()).iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+/// P6-580 (C-206 p. 3): only the very text `lista-verifica` saw, every row accepted, never while the card works; the machine's
+/// own refusal goes back as it is.
+#[test]
+fn a_list_starts_only_as_it_was_checked() {
+    let mut m = Mem::new();
+    let list = "ceas 30\npaznic   # o proba\n";
+    let Ok(Reply::Checked { sha256, .. }) = ask(&mut m, Call::CheckList { text: list.into() }) else { panic!() };
+    let sha: String = sha256.iter().map(|b| format!("{:02x}", b)).collect();
+    assert_eq!(sha, hex(list));
+    // Another text (one character more), another hash, a hash of nothing: refused before the machine is asked.
+    for (text, h) in [(format!("{list}\n"), sha.clone()), (list.into(), hex("paznic\n")), (list.into(), String::new())] {
+        let r = ask(&mut m, Call::StartList { text, sha256: h });
+        assert!(matches!(r, Err(Refusal::BadRequest(w)) if w.contains("lista-verifica")), "{r:?}");
+    }
+    // A refused row: the whole list stays.
+    let bad = "paznic\ngpu i6 --scrie\n";
+    let (r, line) = Bridge::new().run(&mut m, &Call::StartList { text: bad.into(), sha256: hex(bad) });
+    assert_eq!(r, Err(Refusal::Refused("randul `gpu i6 --scrie` e refuzat (nu e pe lista alba); lista nu porneste".into())));
+    assert!(line.starts_with("lista-porneste \u{b7} sha256 ") && line.contains("REFUZAT"), "{line}");
+    assert_eq!(ask(&mut m, Call::StartList { text: "# nimic\n".into(), sha256: hex("# nimic\n") }), Err(Refusal::BadRequest("lista nu are niciun rand")));
+    m.busy = true;
+    assert_eq!(ask(&mut m, Call::StartList { text: list.into(), sha256: sha.clone() }), Err(Refusal::Busy));
+    m.busy = false;
+    m.list_no = Some("lipseste cheia lui Adrian");
+    assert_eq!(ask(&mut m, Call::StartList { text: list.into(), sha256: sha.clone() }), Err(Refusal::Refused("lipseste cheia lui Adrian".into())));
+    assert!(m.lists.is_empty());
+    m.list_no = None;
+    let (r, line) = Bridge::new().run(&mut m, &Call::StartList { text: list.into(), sha256: sha.to_uppercase() });
+    assert_eq!(r, Ok(Reply::Power("lista pornita".into())));
+    assert_eq!(line, format!("lista-porneste \u{b7} sha256 {} \u{b7} gata, pornita", &sha.to_uppercase()[..16]));
+    assert_eq!(m.lists, [sha]);
+    assert_eq!(m.changes, 0);
+}
+
+/// P6-580: the queue may be paused while the card works (no new row starts), let go on only when nothing runs.
+#[test]
+fn the_queue_pauses_any_time_and_goes_on_when_free() {
+    let mut m = Mem::new();
+    m.busy = true;
+    let (r, line) = Bridge::new().run(&mut m, &Call::Queue(false));
+    assert_eq!(r, Ok(Reply::Power("coada oprita".into())));
+    assert_eq!(line, "coada-opreste \u{b7} - \u{b7} gata");
+    assert_eq!(ask(&mut m, Call::Queue(true)), Err(Refusal::Busy));
+    m.busy = false;
+    assert_eq!(ask(&mut m, Call::Queue(true)), Ok(Reply::Power("coada merge".into())));
+    assert_eq!(m.queue, [false, true]);
+    assert!(!Call::Queue(false).read_only() && !Call::StartList { text: String::new(), sha256: String::new() }.read_only());
 }

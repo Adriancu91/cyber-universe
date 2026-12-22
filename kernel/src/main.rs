@@ -4616,14 +4616,24 @@ fn test_punte() {
     assert!(fs::size("/disk/raport/punte-vechi.txt") == Ok(256 * 1024 + 1) && journal().len() < 1000, "test: punte: jurnalul plin nu s-a mutat");
     wait("nicio legatura", 60, &|| p::counters().0 == 1);
     assert!(p::counters().2 == 0, "test: punte: cheile gresite nu s-au sters dupa una buna");
+    // P6-580 (C-206 p. 3): Adrian's key for a list, put once the harness was refused without it; the list runs and ends (`ramai`).
+    wait("lista-porneste fara cheie", 150, &|| journal().contains("lista-porneste \u{b7} sha256 ") && journal().contains("lipseste cheia lui Adrian /usb/hub/permite-punte-lista"));
+    fs::create_dirs("/usb/hub").expect("test: punte: /usb/hub");
+    put("/usb/hub/permite-punte-lista", b"da\n");
+    wait("lista pornita prin punte", 60, &|| journal().contains("lista pornita prin punte: gata, OS-ul ramane pornit"));
+    info!("test: punte: lista pornita prin punte a rulat");
     // The harness has written /disk/punte/gata.txt: from here a board command runs, until a write was refused because of it.
-    wait("cererile nu au ajuns", 60, &|| fs::kind("/disk/punte/gata.txt").is_ok());
+    wait("cererile nu au ajuns", 90, &|| fs::kind("/disk/punte/gata.txt").is_ok());
     sched::sleep_ms(1500);
     info!("PUNTE: captura");
     sched::sleep_ms(1500);
     {
         let _board = net::telecomanda::board_busy();
-        wait("scrierea cu placa ocupata nu a fost refuzata", 60, &|| journal().contains("placa lucreaza"));
+        wait("scrierea cu placa ocupata nu a fost refuzata", 60, &|| {
+            // P6-580: the harness's last call while the card works; the board is given back only after it.
+            let j = journal();
+            j.contains("scrie \u{b7} /disk/punte/ocupat.txt \u{b7} REFUZAT: placa lucreaza") && j.contains("opreste-calculatorul \u{b7} - \u{b7} REFUZAT: placa lucreaza")
+        });
     }
     info!("test: punte: cat lucreaza placa, scrierea e refuzata");
     wait("puntea nu s-a oprit dupa cheile gresite", 120, &|| !p::running());

@@ -81,7 +81,10 @@ Reguli:
 - [x] **P6-578** (C-206 pasul 2; „da” Adrian 22 dec 12:13) prin punte, unelte noi `reporneste` (în OS sau, cu cheia `permite-windows-o-data`, o dată în Windows) și
   `opreste-calculatorul` (ACPI S5, nou în nucleu); refuzate cât lucrează placa, în primul minut al unei versiuni noi, înainte de confirmarea gărzii și într-un ciclu de probe.
   Fapta vine după răspuns, cu rândul ei în jurnal și discurile golite. QEMU `punte`, `punte-tine`, `punte-reporneste`, `punte-opreste`: 4 / 4. Plan: `docs/plans/P6-578.md`.
-- [ ] **C-206 pașii 3, 6, 5, 4** (în ordinea asta): listele și coada prin punte (verificate cu `lista-verifica`); oprirea de urgență; citirea dosarelor, temperaturi, placa; actualizarea semnată pe Kingston.
+- [x] **P6-580** (C-206 pasul 3; „da” Adrian 22 dec 12:09–12:13) prin punte, unelte noi `lista-porneste` (exact textul verificat cu `lista-verifica`, cu SHA-256-ul lui, toate rândurile
+  PRIMIT, doar cu cheia lui Adrian `permite-punte-lista`, cu coada oprită și nimic altceva în lucru; rulează ca o listă găsită la pornire), `coada-opreste` (merge și cât lucrează placa)
+  și `coada-porneste` (ridică doar oprirea pusă prin punte). `stare` arată coada. QEMU `punte` (lista `ceas 5 / ramai / hw` pornită prin punte, rulată, închisă). Plan: `docs/plans/P6-580.md`.
+- [ ] **C-206 pașii 6, 5, 4** (în ordinea asta): oprirea de urgență (și a unei liste care rulează); citirea dosarelor, temperaturi, placa (predarea Cyber-GPU `2c9524d`); actualizarea semnată pe Kingston.
 - [x] **P6-575** (C-202, întrebarea laboratorului 22 dec 14:36) jurnalul punții `/disk/raport/punte.txt` are acum căderile (cât a stat legată), refuzurile la sunat și fiecare
   legare din nou (cât a stat nelegată); `punte stare` spune de cât e nelegată. Răspuns: după o cădere puntea sună singură din nou (5 s … cel mult 5 min), dar nu după o repornire a OS-ului.
   QEMU `punte`, `punte-tine`: 2 / 2; nimic nou pentru placă. Plan: `docs/plans/P6-575.md`.

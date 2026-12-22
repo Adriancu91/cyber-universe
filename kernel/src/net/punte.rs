@@ -15,6 +15,9 @@
 //! prepares ([`PENDING`]); once the answer has left, the link is closed, the journal gets its line, the disks are flushed and the
 //! machine restarts or switches off ([`act`]). Never while the card works (`punte/`), nor in the first minute of a new version,
 //! nor before the boot guard confirmed (a restart would end in Windows), nor during a cycle of tests.
+//!
+//! P6-580 (C-206 p. 3): `lista-porneste` (the list goes on the stick and runs in its own thread: `shell::coada_lista`, with
+//! Adrian's key `permite-punte-lista`) and `coada-opreste` / `coada-porneste` (the bridge's pause of the hub's queue).
 
 use super::telecomanda;
 use super::telecomanda_releu::{self as releu, PONG_MS, SILENCE_MS, now_ms, redial_s, span};
@@ -166,6 +169,11 @@ pub fn counters() -> (u32, u32, u32, String) {
 }
 
 /// One line in the log and in the journal on the disk.
+/// P6-580: a line in the bridge's journal from the list it started.
+pub fn note_from_list(line: &str) {
+    note(line);
+}
+
 fn note(line: &str) {
     crate::info!("punte: {}", line);
     let text = format!("{} \u{b7} {}\n", auto::now_text(), line);
@@ -454,7 +462,7 @@ impl Host for Machine {
     }
 
     fn busy(&self) -> bool {
-        telecomanda::board_running() || auto::list_in_loop() || lucrare::running_job().is_some()
+        telecomanda::board_running() || auto::list_in_loop() || crate::shell::coada_lista::bridge_list() || lucrare::running_job().is_some()
     }
 
     fn is_secret(&self, lower: &str) -> bool {
@@ -463,10 +471,12 @@ impl Host for Machine {
 
     fn status(&self) -> String {
         let mut s = telecomanda::state_line();
-        s.push_str(if auto::list_in_loop() { "\nlista automata: ruleaza" } else { "\nlista automata: nu ruleaza" });
+        s.push_str(if auto::list_in_loop() || crate::shell::coada_lista::bridge_list() { "\nlista automata: ruleaza" } else { "\nlista automata: nu ruleaza" });
         if let Some(job) = lucrare::running_job() {
             s.push_str(&format!("\nlucrare in curs: {}", job));
         }
+        s.push('\n');
+        s.push_str(&crate::shell::coada::state_text());
         for at in ["/disk", "/usb", "/usb2"] {
             if let Ok(Some((total, free))) = fs::space(at) {
                 s.push_str(&format!("\n{}: {} MiB liberi din {}", at, free >> 20, total >> 20));
@@ -554,6 +564,17 @@ Daca firmware-ul porneste intai alt disc (de ex. Windows), calculatorul ajunge a
         };
         *pending = Some(what);
         Ok(text)
+    }
+
+    fn start_list(&mut self, text: &str, sha: &str) -> Result<String, String> {
+        if PENDING.lock().is_some() {
+            return Err(String::from("o repornire / oprire e deja ceruta"));
+        }
+        crate::shell::coada_lista::start_for_bridge(text, sha)
+    }
+
+    fn queue(&mut self, on: bool) -> Result<String, String> {
+        crate::shell::coada::pause(on)
     }
 }
 

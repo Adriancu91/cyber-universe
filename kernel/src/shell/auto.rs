@@ -1182,7 +1182,7 @@ pub(crate) fn now_text() -> String {
 }
 
 /// Progress on the screen and the serial port (never into the report capture).
-pub(super) fn say(text: &str) {
+pub fn say(text: &str) {
     crate::print!("{}", text);
     crate::serial_print!("{}", text);
 }
