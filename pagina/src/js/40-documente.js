@@ -12,8 +12,12 @@ function initDocument(s, id) {
 function D(o) { const s = S(o); if (s.k !== DOCUMENT) throw new TypeError('Illegal invocation'); return s; }
 function baseUrl(doc) {
   const own = doc.fallbackBase ?? doc.url;
-  for (const id of hByTag(doc.id, 'base', HTML, true)) { const h = hAttr(id, 'href'); if (h !== null) { const u = hResolve(h, own); return u === null || /^(?:data|javascript):/.test(u) || (X.policed && baseStops(doc, u)) ? own : u; } }
-  return own;
+  // (Asked for at every `a.href`: the whole tree is looked through only when a node has come or gone.)
+  const now = X.version - X.attrs;
+  if (doc.basesAt !== now) { doc.bases = hByTag(doc.id, 'base', HTML, true); doc.basesAt = now; }
+  for (const id of doc.bases) { const h = hAttr(id, 'href'); if (h !== null) { const u = hResolve(h, own); return u === null || /^(?:data|javascript):/.test(u) || (X.policed && baseStops(doc, u)) ? own : u; } }
+  // (A copy of a document without a <base> has the address that the first one had then.)
+  return (doc.bases.length === 0 && doc.copiedBase) || own;
 }
 /** The elements that a document has as properties of its own (HTML 3.1.6): by name, some by `id` too. Like the other
  *  engines try to, we do not let them hide what a document always has (`document.forms`). */
@@ -97,7 +101,7 @@ class Document extends Node {
     let n = str(name);
     const html = (s.html ??= hIsHtml(s.id)), known = html ? tagNames.get(n) : undefined;
     if (known !== undefined) n = known; else {
-      if (!validElementName(n)) fail('InvalidCharacterError', `'${n}' is not a valid element name`);
+      if (!validElementName(n)) fail('InvalidCharacterError', `The tag name provided ('${n}') is not a valid name.`);
       if (html) { const l = lower(n); if (tagNames.size < 1000) tagNames.set(n, l); n = l; }
     }
     const is = typeof options === 'object' && options !== null && options.is !== undefined ? str(options.is) : null;
@@ -145,7 +149,6 @@ class Document extends Node {
     if (n.k === DOCUMENT) fail('NotSupportedError', 'A document cannot be adopted');
     if (n.host) fail('HierarchyRequestError', 'A shadow root cannot be adopted');
     if (n.k === ATTRIBUTE) { if (n.el) dropAttr(n.el, n.ns, n.local); n.doc = this; return node; }
-    if (n.k === FRAGMENT && n.templateHost) return node;
     adoptInto(n, s.id);
     if (X.backup.length) settleReactions();
     return node;
@@ -244,7 +247,6 @@ class Document extends Node {
   get scripts() { const s = D(this); return cached(s, 'scripts', () => collection(() => hByTag(s.id, 'script', HTML, true))); }
   get anchors() { const s = D(this); return cached(s, 'anchors', () => collection(() => hByTag(s.id, 'a', HTML, true).filter((id) => hAttr(id, 'name') !== null))); }
   get applets() { const s = D(this); return cached(s, 'applets', () => collection(() => [])); }
-  get all() { const s = D(this); return cached(s, 'all', () => collection(() => hElements(s.id))); }
   getElementsByName(name) { if (arguments.length < 1) few(1, arguments.length); const s = D(this), n = str(name); return cached(s, `name${n}`, () => liveList(() => hByAttr(s.id, 'name', n, true))); }
   get currentScript() { return D(this).currentScript ?? null; }
   get defaultView() { return seenAs(D(this).view); }
@@ -261,12 +263,11 @@ class Document extends Node {
   getSelection() { return D(this).view ? selection : null; }
   open(...a) {
     const s = D(this);
-    if (a.length > 2) return s.view ? s.view.open(...a) : fail('InvalidAccessError');
-    if (!hIsHtml(s.id)) fail('InvalidStateError', 'Only HTML documents can be opened');
-    if (!writable(s) && !s.ignoreWrites) openForWriting(s);
+    if (a.length > 2) return s.view ? S(s.view).api.openWindow(...a) : fail('InvalidAccessError');
+    if (mayOpen(s)) openForWriting(s);
     return this;
   }
-  close() { const s = D(this); if (!hIsHtml(s.id)) fail('InvalidStateError', 'Only HTML documents can be closed'); if (s.opened) closeWritten(s); }
+  close() { const s = D(this); if (!hIsHtml(s.id)) fail('InvalidStateError', 'Only HTML documents can be closed'); if (s.makes) fail('InvalidStateError', 'The parser is making an element'); if (s.opened) closeWritten(s); }
   write(...text) { writeDocument(D(this), text.map(str).join('')); }
   writeln(...text) { writeDocument(D(this), `${text.map(str).join('')}\n`); }
 }
@@ -284,24 +285,42 @@ oDefine(win, 'HTMLDocument', { value: Document, writable: true, configurable: tr
 const reading = (s) => s.view !== null && s.readyState === 'loading' && !s.opened;
 /** A script that the parser waits for is at work: what it writes goes into the page, right after it. */
 const writable = (s) => reading(s) && s.parserScript > 0;
+/** The first of the "document open steps"; false = nothing happens. */
+function mayOpen(s) {
+  if (!hIsHtml(s.id)) fail('InvalidStateError', 'Only HTML documents can be opened');
+  if (s.makes) fail('InvalidStateError', 'The parser is making an element');
+  const from = S(S(entryWindow()).api.document);
+  if (!sameOrigin(s, from)) fail('SecurityError', 'The document belongs to another site');
+  return !writable(s) && !s.ignoreWrites && !s.leaves && !s.cutShort;
+}
 function openForWriting(s) {
+  s.keepsAbove?.();
+  const from = S(S(entryWindow()).api.document);
   // The parser of the page, if it still had something to read, stops here.
   hStopDoc(s.id);
   s.feed?.drop();
   s.feed = undefined;
   if (s.view && !S(s.view).dead) {
-    const h = tabHolder(s.view);
-    if (h.going) { X.frames.delete(h.going.id); h.going.stop?.(); h.going = null; }
+    const h = tabHolder(s.view), soon = s.movesNow && !S(s.view).dead;
+    // (On its way to another page: it does not go there any more, and what it was still bringing is not wanted.)
+    if (h.going || soon) { stopLoading(s.view); if (soon) { timers.delete(s.movesNow); s.movesNow = undefined; } }
     planRefresh(s);
     // (What is written now may have a `<meta http-equiv=refresh>` of its own.)
     s.planned = false; s.refresh = undefined;
   }
   // Nobody in the old page hears anything any more.
   const deaf = (x) => { for (const l of x.listeners ?? []) l.removed = true; x.listeners = null; x.handlers = undefined; };
-  for (const id of inclusiveDescendants(s.id)) if (wrappers[id] !== undefined) deaf(S(wrappers[id]));
+  const allDeaf = (top) => { for (const id of inclusiveDescendants(top)) if (wrappers[id] !== undefined) { const x = S(wrappers[id]); deaf(x); if (x.shadow) { deaf(S(x.shadow)); allDeaf(S(x.shadow).id); } } };
+  allDeaf(s.id);
   deaf(s);
   if (s.view && !S(s.view).dead) deaf(S(s.view));
   replaceAll(null, s);
+  // It has the address of the page that writes it now.
+  if (s.view && !S(s.view).dead && S(S(s.view).api.document) === s) {
+    const url = from === s ? s.url : from.url.replace(/#.*$/s, ''), w = S(s.view);
+    if (url !== s.url) { const h = tabHolder(s.view), e = h.entry; s.cookieUrl ??= s.url; s.origin ??= originOf(s); s.url = url; s.fallbackBase = undefined; record(h, true, url, s.id, { state: e?.state ?? null, nested: null }); }
+    w.initial = false;
+  }
   s.parserScript = 0; s.held = false; s.ending = false;
   s.written = undefined;
   s.opened = s.begun = true;
@@ -309,6 +328,9 @@ function openForWriting(s) {
   hOpenDoc(s.id);
 }
 function closeWritten(s) {
+  // (The page around is not whole before what was written into its frame is.)
+  const f = s.view && !S(s.view).dead ? S(s.view).frame : null;
+  if (f && !s.keepsAbove) { const go = holdLoad(f), { ending } = S(s.view); const end = () => { s.keepsAbove = undefined; ending.delete(end); go(); }; s.keepsAbove = end; ending.add(end); }
   // A written script has not come yet: the rest of the text waits for it.
   if (s.held) { s.ending = true; return; }
   s.ending = true;
@@ -324,20 +346,35 @@ function closeWritten(s) {
 function goOnWriting(s) {
   s.held = false;
   if (!s.opened) return;
-  if (!s.ending) readWritten(s, hWrite(s.id, null, false)); else closeWritten(s);
+  if (!s.ending) readWritten(s, hWrite(s.id, null, 3)); else closeWritten(s);
 }
+/** `<template for>` (html.rs, `next_patch`): the parser has stopped at it so that the page takes out what was between the marks, or, at its
+ *  end, the marks. false = it is not one of those. */
+const contentPatch = withReactions((t) => {
+  if (t.local !== 'template') return false;
+  const [what, parent, start, end] = (hAttr(t.id, 'patch') ?? '').split(' '), last = end === '' ? null : +end, out = [];
+  if (what === 'end') { if (start !== '0') out.push(+start); if (last !== null) out.push(last); } else for (let n = hNext(+start); n !== null && n !== last; n = hNext(n)) out.push(n);
+  const home = S(wrap(+parent)), docs = new Set([docState(home), docState(t)]);
+  for (const d of docs) d.makes = (d.makes ?? 0) + 1;
+  try { for (const n of out) { const p = hParent(n); if (p !== null && (what === 'end' || p === home.id)) removeNode(S(wrap(n))); } } finally { for (const d of docs) d.makes--; }
+  // (No script has seen the change: the parser still knows where the other marks are.)
+  if (X.observing === 0 && !out.some((n) => hKind(n) === ELEMENT && ((X.framed && (/^(?:i?frame|object|embed)$/.test(hName(n)[2]) || hByTags(n, 'iframe frame object embed').length > 0)) || (X.customElementsUsed && customIn(n).length > 0)))) hSetAttr(t.id, '', '', 'patch', 'done'); else hRemoveAttr(t.id, '', 'patch');
+  return true;
+});
+const parsedNow = withReactions((r, end) => parsed(r, end));
 /** Goes on as long as the parser stops at scripts. `r` = its answer (`hWrite`); false = it cannot do this. */
-function readWritten(s, r, next = () => hWrite(s.id, null, false)) {
+function readWritten(s, r, next = () => hWrite(s.id, null, 0)) {
   if (r === null) return false;
   for (;;) {
     const stop = r.shift();
     X.version++;
-    parsed(r, stop === null);
+    parsedNow(r, stop === null);
     if (stop === null) return true;
     const x = S(wrap(stop));
+    if (contentPatch(x) || parserMakes(x)) { r = next(); if (r === null) return true; continue; }
     const how = prepareScript(x, true);
     // It runs when the script that writes is over; the parser waits for it.
-    if (how === 'block') { if (s.opened) s.held = true; hWrite(s.id, null, true); return true; }
+    if (how === 'block') { if (s.opened) s.held = true; hWrite(s.id, null, 1); return true; }
     if (how === 'now') startScript(x, true);
     r = next();
     if (r === null) return true;
@@ -348,18 +385,21 @@ function readWritten(s, r, next = () => hWrite(s.id, null, false)) {
 function writeDocument(s, text) {
   if (!hIsHtml(s.id)) fail('InvalidStateError', 'Only HTML documents can be written');
   charge(text.length >> 4);
+  if (s.makes) fail('InvalidStateError', 'The parser is making an element');
+  if (s.cutShort) return;
   if (!writable(s)) {
     // Scripts that the parser does not wait for (`async`, `defer`, modules) may not wipe it.
-    if (s.ignoreWrites) return;
-    if (!s.opened) openForWriting(s);
-    if (readWritten(s, hWrite(s.id, text, false))) return;
+    // (Those that the parser of a page opened here waits for, may write.)
+    if ((s.ignoreWrites && !(s.opened && s.parserScript > 0)) || s.leaves) return;
+    if (!s.opened) { if (!mayOpen(s)) return; openForWriting(s); }
+    if (readWritten(s, hWrite(s.id, text, 0))) return;
     s.written = (s.written ?? '') + text;
     replaceAll(null, s);
     hParseDoc(s.id, s.written);
     X.version++;
     return;
   }
-  if (readWritten(s, hWrite(s.id, text, false))) return;
+  if (readWritten(s, hWrite(s.id, text, 0))) return;
   const at = s.currentScript ? S(s.currentScript) : null;
   if (!at || hParent(at.id) === null) return;
   const parent = S(wrap(hParent(at.id)));
@@ -370,6 +410,9 @@ function writeDocument(s, text) {
   s.writePoint = last;
 }
 
+/** What a method makes belongs to the page of its document, whoever has called it from another frame. */
+const homeApi = (d) => { const w = d.view; return w && w !== win && !S(w).dead ? S(w).api : null; };
+const newDocFor = (d, html) => (homeApi(d)?.newDoc ?? newDoc)(html);
 class DOMImplementation {
   constructor() { illegal(); }
   createDocumentType(name, publicId, systemId) {
@@ -382,7 +425,7 @@ class DOMImplementation {
     if (arguments.length < 2) few(2, arguments.length);
     const n = nsArg(ns), q = strNullEmpty(name), dt = nodeOrNull(doctype);
     if (dt && dt.k !== DOCTYPE) throw new TypeError('not a DocumentType');
-    const s = S(wrap(newDoc(false)));
+    const s = S(wrap(newDocFor(S(this).doc, false)));
     s.originOf = S(this).doc;
     let el = null;
     if (q !== '') { const [a, b, c] = extract(n, q, true); el = createElementIn(s.id, a, b, c, null, true); }
@@ -392,7 +435,7 @@ class DOMImplementation {
     return s.self;
   }
   createHTMLDocument(title = undefined) {
-    const s = S(wrap(newDoc(true))), make = (n) => hCreate(s.id, ELEMENT, HTML, '', n);
+    const s = S(wrap(newDocFor(S(this).doc, true))), make = (n) => hCreate(s.id, ELEMENT, HTML, '', n);
     s.originOf = S(this).doc;
     hInsert(s.id, hCreate(s.id, DOCTYPE, 'html', '', ''), null);
     const html = make('html'), head = make('head');
@@ -423,7 +466,7 @@ class DOMParser {
     const x = str(text), t = str(type);
     const { url } = S(this).doc;
     if (t === 'text/html') return parseHtmlDocument(x, url);
-    if (!['text/xml', 'application/xml', 'application/xhtml+xml', 'image/svg+xml'].includes(t)) throw new TypeError(`'${t}' is not a supported type`);
+    if (!['text/xml', 'application/xml', 'application/xhtml+xml', 'image/svg+xml'].includes(t)) throw new TypeError(`The provided value '${t}' is not a valid enum value of type SupportedType.`);
     let s = S(wrap(newDoc(false)));
     const error = hParseDoc(s.id, x);
     if (error !== null) {
@@ -667,10 +710,10 @@ function prepareScript(s, parser, stream) {
   }
   const wrong = () => { addTimer(() => dispatch(s, s.self, makeEvent(Event, 'error')), 0, false, []); return false; };
   let url = baseUrl(doc);
-  s.byParser = parser;
+  s.byParser = parser || !!s.parserPut;
   if (src === null && ((X.policed && inlineStops(doc, s, 'script', text)) || (hAttr(s.id, 'signature') !== null && inlineUnsigned(s, text)))) return false;
   if (src !== null) {
-    if (map || src === '') return wrong();
+    if (map || asciiTrim(src) === '') return wrong();
     const u = hResolve(src, url, doc.charset);
     if (u === null) return wrong();
     url = u;

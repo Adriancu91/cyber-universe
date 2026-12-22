@@ -403,7 +403,8 @@ pub fn promise_construct(vm: &mut Vm, _t: Value, args: &[Value], nt: Option<ObjI
     let Some(nt) = nt else { return vm.type_error("Promise constructor cannot be invoked without 'new'") };
     let executor = arg(args, 0);
     if !vm.is_callable(&executor) {
-        return vm.type_error("Promise resolver is not a function");
+        let m = alloc::format!("Promise resolver {} is not a function", vm.shown(&executor));
+        return vm.type_error(&m);
     }
     let default = vm.intr.promise_proto;
     let proto = vm.proto_from_ctor(nt, default)?;

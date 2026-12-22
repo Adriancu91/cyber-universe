@@ -328,6 +328,12 @@ pub fn has(vm: &mut Vm, p: ObjId, k: &PropKey) -> Res<bool> {
 }
 
 pub fn get(vm: &mut Vm, p: ObjId, k: &PropKey, receiver: Value) -> Res<Value> {
+    if let PropKey::Str(s) = k {
+        let v = if *k == vm.k_length { vm.quick_list_length(p) } else { s.array_index().and_then(|i| vm.quick_list_item(p, i as f64)) };
+        if let Some(v) = v {
+            return Ok(v);
+        }
+    }
     enter(vm)?;
     let r = (|| {
         let (t, h) = parts(vm, p)?;
@@ -531,8 +537,8 @@ pub fn is_array(vm: &mut Vm, v: &Value) -> Res<bool> {
 
 /// ProxyCreate (10.5.14).
 fn proxy_create(vm: &mut Vm, target: &Value, handler: &Value) -> Res<ObjId> {
-    let Value::Obj(t) = target else { return vm.type_error("Cannot create proxy with a non-object as target") };
-    let Value::Obj(h) = handler else { return vm.type_error("Cannot create proxy with a non-object as handler") };
+    let Value::Obj(t) = target else { return vm.type_error("Cannot create proxy with a non-object as target or handler") };
+    let Value::Obj(h) = handler else { return vm.type_error("Cannot create proxy with a non-object as target or handler") };
     let call = vm.is_callable(target);
     let ctor = vm.is_constructor(target);
     Ok(vm.alloc(Object::new(None, Kind::Proxy { target: Some(*t), handler: Some(*h), call, ctor, away: None })))

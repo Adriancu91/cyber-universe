@@ -34,6 +34,7 @@ function defineGrammar() {
   says('opacity fill-opacity stroke-opacity stop-opacity flood-opacity shape-image-threshold', 'num pct');
   says('z-index', 'auto int');
   says('order', 'int');
+  says('aspect-ratio', 'any');
   says('orphans widows', 'int+');
   says('tab-size', 'num+ len+');
   says('flex-grow flex-shrink', 'num+');
@@ -171,6 +172,7 @@ function defineGrammar() {
   says('dominant-baseline', 'auto text-bottom alphabetic ideographic middle central mathematical hanging text-top use-script no-change reset-size text-after-edge text-before-edge');
   says('field-sizing', 'fixed content');
   says('fill stroke', 'none context-fill context-stroke color url {1,2}');
+  says('path-length', 'none len+');
   says('font-language-override', 'normal string');
   says('font-palette', 'normal light dark ident fn');
   says('font-synthesis-weight font-synthesis-style font-synthesis-small-caps', 'auto none oblique-only');
@@ -208,7 +210,7 @@ function defineGrammar() {
   says('overlay', 'none auto');
   says('page', 'auto ident');
   says('paint-order', 'normal fill stroke markers {1,3}');
-  says('position-visibility', 'always anchors-valid anchors-visible no-overflow {1,3}');
+  says('position-visibility', 'always anchors-valid anchors-visible anchor-visible no-overflow {1,3}');
   says('print-color-adjust', 'economy exact');
   says('quotes', 'auto none match-parent string {1,99}');
   says('reading-order', 'int');
@@ -228,7 +230,7 @@ function defineGrammar() {
   says('speak', 'auto never always normal none');
   says('stroke-dashoffset', 'len pct num');
   says('stroke-linecap', 'butt round square');
-  says('stroke-linejoin', 'miter miter-clip round bevel arcs fallback {1,2}');
+  says('stroke-linejoin', 'miter miter-clip round bevel arcs');
   says('stroke-miterlimit', 'num+');
   says('stroke-width', 'len+ pct+ num+');
   says('text-anchor', 'start middle end');
@@ -246,7 +248,7 @@ function defineGrammar() {
   says('text-underline-position', 'auto from-font under left right {1,2}');
   says('touch-action', 'auto none pan-x pan-y pan-left pan-right pan-up pan-down pinch-zoom double-tap-zoom manipulation {1,4}');
   says('transform-box', 'content-box border-box fill-box stroke-box view-box');
-  says('vector-effect', 'none non-scaling-stroke non-scaling-size non-rotation fixed-position viewport screen {1,4}');
+  says('vector-effect', 'none non-scaling-stroke non-scaling-size non-rotation fixed-position {1,4}');
   says('zoom', 'normal reset document auto num+ pct+');
   says('column-height', 'auto len+');
   says('stroke-dasharray', 'none len+ pct+ num+ {1,99} #');
@@ -254,19 +256,22 @@ function defineGrammar() {
   says('column-wrap', 'auto nowrap wrap');
   // Those whose values are only looked at as a whole.
   says('align-tracks justify-tracks box-shadow color-scheme content cursor dynamic-range-limit font-family font-feature-settings font-variation-settings grid-template-columns grid-template-rows initial-letter ' +
-    'mask-border mask-position object-position offset-anchor offset-position perspective-origin position-anchor position-area position-try-fallbacks position-try-order reading-flow row-rule-break scroll- ' +
-    'initial-target scroll-marker-group scroll-target-group scroll-timeline-axis scroll-timeline-name scrollbar-color text-box-edge text-shadow transform-origin view-timeline-axis view- ' +
-    'timeline-inset view-timeline-name view-transition-class view-transition-name view-transition-group -webkit-box-align -webkit-box-direction -webkit-box-flex -webkit-box-ordinal-group ' +
-    '-webkit-box-orient -webkit-box-pack -webkit-box-reflect -webkit-font-smoothing -webkit-locale -webkit-mask-box-image -webkit-mask-box-image-outset -webkit-mask-box-image-repeat -webkit-mask-box-image-slice -webkit-mask-box-image-source -webkit-mask-box-image-width -webkit-overflow-scrolling -webkit-rtl-ordering -webkit-text-combine -webkit-text- ' +
-    'orientation -webkit-text-security -webkit-touch-callout -webkit-user-drag -webkit-user-modify -webkit-app-region -moz-osx-font-smoothing -moz-appearance app-region', 'any');
+    'mask-border mask-position object-position offset-anchor offset-position perspective-origin position-anchor position-area position-try-fallbacks position-try-order reading-flow row-rule-break ' +
+    'scroll-initial-target scroll-marker-group scroll-target-group scroll-timeline-axis scroll-timeline-name scrollbar-color text-box-edge text-shadow transform-origin view-timeline-axis ' +
+    'view-timeline-inset view-timeline-name view-transition-class view-transition-name view-transition-group -webkit-box-align -webkit-box-direction -webkit-box-flex -webkit-box-ordinal-group ' +
+    '-webkit-box-orient -webkit-box-pack -webkit-box-reflect -webkit-font-smoothing -webkit-locale -webkit-mask-box-image -webkit-mask-box-image-outset -webkit-mask-box-image-repeat -webkit-mask-box-image-slice -webkit-mask-box-image-source -webkit-mask-box-image-width -webkit-rtl-ordering -webkit-text-combine ' +
+    '-webkit-text-orientation -webkit-text-security -webkit-user-drag -webkit-user-modify -webkit-app-region app-region', 'any');
 }
 if (NEW_CSS) defineGrammar();
 /** Descriptors of `@font-face`, `@page`, `@counter-style`, `@property`: known only there. */
 const DESCRIPTORS = new Set('src unicode-range font-display ascent-override descent-override line-gap-override size-adjust font-named-instance size page-orientation marks bleed margin system negative prefix suffix range pad fallback symbols additive-symbols speak-as syntax inherits initial-value base-palette override-colors navigation types result'.split(' '));
 
 const ALIASES = (CSS_.aliases ??= new Map(('word-wrap:overflow-wrap grid-gap:gap grid-row-gap:row-gap grid-column-gap:column-gap font-width:font-stretch -webkit-text-size-adjust:text-size-adjust page-break-before:break-before page-break-after:break-after page-break-inside:break-inside ' +
-  '-epub-word-break:word-break -webkit-border-radius:border-radius -moz-user-select:user-select -ms-user-select:user-select -khtml-user-select:user-select -moz-box-sizing:box-sizing -ms-transform:transform -moz-transform:transform -o-transform:transform ' +
-  '-webkit-print-color-adjust:print-color-adjust color-adjust:print-color-adjust -webkit-hyphens:hyphens -moz-tab-size:tab-size ' +
+  '-epub-word-break:word-break -webkit-border-radius:border-radius ' +
+  // (From before `margin-inline-start` and its like.)
+  ['margin', 'padding', 'border'].flatMap((b) => [['start', 'inline-start'], ['end', 'inline-end'], ['before', 'block-start'], ['after', 'block-end']].flatMap(([o, n]) => (b === 'border' ? ['', '-color', '-style', '-width'] : ['']).map((x) => `-webkit-${b}-${o}${x}:${b}-${n}${x}`))).join(' ') +
+  ' -webkit-logical-width:inline-size -webkit-logical-height:block-size -webkit-min-logical-width:min-inline-size -webkit-min-logical-height:min-block-size -webkit-max-logical-width:max-inline-size -webkit-max-logical-height:max-block-size ' +
+  '-webkit-print-color-adjust:print-color-adjust -webkit-hyphens:hyphens ' +
   ('align-content align-items align-self animation animation-delay animation-direction animation-duration animation-fill-mode animation-iteration-count animation-name animation-play-state animation-timing-function appearance backface-visibility ' +
   'background-clip background-origin background-size border-bottom-left-radius border-bottom-right-radius border-top-left-radius border-top-right-radius box-shadow box-sizing clip-path column-count column-gap column-rule ' +
   'column-rule-color column-rule-style column-rule-width column-span column-width columns filter backdrop-filter flex flex-basis flex-direction flex-flow flex-grow flex-shrink flex-wrap justify-content mask mask-clip mask-composite mask-image mask-origin mask-position ' +
@@ -275,7 +280,7 @@ const ALIASES = (CSS_.aliases ??= new Map(('word-wrap:overflow-wrap grid-gap:gap
 
 // ---- values
 
-const CSS_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i;
+const CSS_NUMBER = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?/i;
 const LENGTHS = new Set('px cm mm q in pc pt em ex ch cap ic lh rem rex rch rcap ric rlh vw vh vi vb vmin vmax svw svh svi svb svmin svmax lvw lvh lvi lvb lvmin lvmax dvw dvh dvi dvb dvmin dvmax cqw cqh cqi cqb cqmin cqmax'.split(' '));
 const MATH = /^-?(?:calc|min|max|clamp|round|mod|rem|abs|sign|sin|cos|tan|asin|acos|atan|atan2|pow|sqrt|hypot|log|exp|env|anchor|anchor-size|fit-content|calc-size|progress|sibling-index|sibling-count|if|attr|random|-webkit-calc|-moz-calc)\(/i;
 const COLOR_FN = /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark|contrast-color|device-cmyk|alpha)\(/i;
@@ -607,9 +612,10 @@ function cssParts(v) {
   end();
   return out;
 }
-const cssNumber = (n) => { const x = +n; return Object.is(x, -0) ? '0' : Math.abs(x) >= 1e21 || (x !== 0 && Math.abs(x) < 1e-6) ? n : `${+x.toFixed(6)}`; };
-const cssString = (t) => `"${t.replace(/["\\]/g, '\\$&')}"`;
-const unquoted = (t) => t.slice(1, -1).replace(/\\([^0-9a-f\n])/gi, '$1');
+const cssNumber = (n) => { const x = +n; return Object.is(x, -0) ? '0' : Math.abs(x) >= 1e21 || (x !== 0 && Math.abs(x) < 1e-6) ? n : `${Number.isInteger(x) ? x : +x.toPrecision(6)}`; };
+const cssString = (t) => `"${t.replace(/["\\]/g, '\\$&').replace(/[\x01-\x1f\x7f]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`;
+/** What is between the quotes, with what the author wrote by number (`\\f112`). */
+const unquoted = (t) => (t.includes('\\') ? t.slice(1, -1).replace(/\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\r\n\f])?|\r\n|([^]))/gi, (_, h, c) => { if (h === undefined) return c === undefined || c === '\n' || c === '\f' || c === '\r' ? '' : c; const n = parseInt(h, 16); return n === 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff) ? '\ufffd' : String.fromCodePoint(n); }) : t.slice(1, -1));
 function cssUrl(t) {
   const m = /^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^\s"'()]*))\s*\)$/is.exec(t);
   return m === null ? t : `url(${cssString((m[1] ?? m[2] ?? m[3]).replace(/\\([^0-9a-f\n])/gi, '$1'))})`;
@@ -661,9 +667,57 @@ function tidyCss(t) {
   return out.trim();
 }
 /** What one part is, written as it is read back: [type, text]. */
+/** What a `0` without a unit means in a function: "px", "deg", or (undefined) itself. */
+const ZERO_IN = new Map([...'translate translatex translatey translatez translate3d perspective blur drop-shadow inset rect xywh circle ellipse polygon minmax fit-content repeat linear-gradient radial-gradient repeating-linear-gradient repeating-radial-gradient'.split(' ').map((f) => [f, 'px']),
+  ...'rotate rotatex rotatey rotatez rotate3d skew skewx skewy hue-rotate conic-gradient repeating-conic-gradient'.split(' ').map((f) => [f, 'deg'])]);
+/** A function with its zeros written as lengths or angles ("translate(0, 0)" → "translate(0px, 0px)"). */
+function zerosIn(name, t) {
+  if (!/[( ]0[), ]/.test(t) && name !== 'drop-shadow') return t;
+  const unit = ZERO_IN.get(name), parts = unit === undefined || !t.endsWith(')') ? null : cssParts(t.slice(name.length + 1, -1));
+  if (parts === null) return t;
+  if (name === 'drop-shadow') { const x = shadowText(parts, 3, false); return x === null ? t : `${name}(${x})`; }
+  let out = '', commas = 0, place = false;
+  for (const p of parts) {
+    if (p === ',') { out += ','; commas++; place = false; continue; }
+    if (p === '/') { out += ' /'; continue; }
+    // (`at 0 0` is a place, also among angles; the numbers of `repeat` and of an axis are numbers.)
+    if (/^at$/i.test(p)) place = true;
+    const own = (name === 'repeat' && commas === 0) || (name === 'rotate3d' && commas < 3) || p !== '0';
+    out += (out === '' ? '' : ' ') + (own ? (p.endsWith(')') && p[0] !== '"' && !MATH.test(p) ? cssPart(p)[1] : p) : `0${place ? 'px' : unit}`);
+  }
+  return `${t.slice(0, name.length)}(${out})`;
+}
+/** One shadow or a list of them, the color first and `inset` last; null = not shadows. */
+function shadowText(parts, most, inset) {
+  const out = [];
+  for (const l of layersOf(parts) ?? [[]]) {
+    let color = '', inside = '';
+    const sizes = [];
+    for (const p of l) {
+      const [type, text] = cssPart(p), c = type === 'ident' || type === 'colorfn' || p[0] === '#' ? cssColor(p) : null;
+      if (c !== null) { if (color !== '' || (sizes.length > 0 && sizes.end)) return null; color = c; if (sizes.length) sizes.end = true; } else if (inset && type === 'ident' && lower(text) === 'inset') { if (inside !== '') return null; inside = 'inset'; if (sizes.length) sizes.end = true; } else if (type === 'len' || type === 'math' || text === '0') { if (sizes.end) return null; sizes.push(text === '0' ? '0px' : text); } else return null;
+    }
+    if (sizes.length < 2 || sizes.length > most || /^-/.test(sizes[2] ?? '')) return null;
+    out.push([color, ...sizes, inside].filter((x) => x !== '').join(' '));
+  }
+  return out.join(', ');
+}
+const FUNCTION_NAMES = { __proto__: null, translatex: 'translateX', translatey: 'translateY', translatez: 'translateZ', rotatex: 'rotateX', rotatey: 'rotateY', rotatez: 'rotateZ', scalex: 'scaleX', scaley: 'scaleY', scalez: 'scaleZ', skewx: 'skewX', skewy: 'skewY' };
+/** The numbers inside a function, as they are written back. */
+const numbersIn = (t) => (/\.\d/.test(t) && !/["']|url\(|\b(?:path|var|env|attr)\(/.test(t) ? t.replace(/(^|[\s(,/*+-])((?:\d*\.\d+)(?:e[+-]?\d+)?)(?=[a-z%]|[\s),/]|$)/gi, (_, a, n) => a + cssNumber(n)) : t);
+/** A gradient that goes down does not say so. */
+const shorter = (name, t) => {
+  if (name === 'counter' || name === 'counters') return t.replace(/, decimal\)$/i, ')');
+  if (!name.endsWith('gradient') || name.startsWith('-')) return t;
+  const args = layersOf(cssParts(t.slice(name.length + 1, -1)) ?? []);
+  if (args === null) return t;
+  const l = args.map((a) => a.map((p) => ((p[0] === '#' || COLOR_FN.test(p) || /^[a-z]+$/i.test(p)) && !/^(?:to|at|in|from|top|left|right|bottom|center|circle|ellipse|closest-side|farthest-side|closest-corner|farthest-corner|none)$/i.test(p) ? cssColor(p) ?? p : p)).join(' '));
+  if (name.endsWith('linear-gradient') && /^(?:180deg|to bottom)$/.test(l[0])) l.shift();
+  return `${name}(${l.join(', ')})`;
+};
 function cssPart(t) {
   const c = t[0];
-  if (c === '"' || c === "'") return ['string', c === '"' ? t : cssString(unquoted(t))];
+  if (c === '"' || c === "'") return ['string', c === '"' && !t.includes('\\') ? t : cssString(unquoted(t))];
   const n = CSS_NUMBER.exec(t);
   if (n !== null) {
     const unit = lower(t.slice(n[0].length)), v = cssNumber(n[0]);
@@ -678,7 +732,7 @@ function cssPart(t) {
   if (/^url\(/i.test(t)) return ['url', cssUrl(t)];
   if (t.endsWith(')')) {
     if (MATH.test(t)) { const x = mathText(t); return x === null ? ['wrong', t] : ['math', x]; }
-    const l = lower(t.slice(0, t.indexOf('('))), text = tidyCss(`${l}${t.slice(l.length)}`);
+    const l = lower(t.slice(0, t.indexOf('('))), name = Object.hasOwn(FUNCTION_NAMES, l) ? FUNCTION_NAMES[l] : l, text = shorter(l, numbersIn(zerosIn(l, tidyCss(`${l}${t.slice(l.length)}`)))).replace(l, name);
     return [IMAGE_FN.test(t) ? 'image' : COLOR_FN.test(t) ? 'colorfn' : 'fn', text];
   }
   return [/^-?-?[a-z_\u0080-\uffff\\][\w\u0080-\uffff\\-]*$/i.test(t) || /\\/.test(t) ? 'ident' : 'other', t];
@@ -734,7 +788,9 @@ function longhandValue(k, v) {
   if (WIDE.has(l)) return l;
   const g = grammarOf(k);
   if (POSITIONED.has(k)) return placeValue(k, l, v);
-  if (g === null || g.any) return anyValue(k, v);
+  if (k === 'box-shadow' || k === 'text-shadow') { const s = l === 'none' ? null : cssParts(v); return s === null ? (l === 'none' ? l : null) : /\b(?:var|env)\(/.test(l) ? anyValue(k, v) : shadowText(s, k === 'box-shadow' ? 4 : 3, k === 'box-shadow'); }
+  if (k === 'cursor' && /^-?[a-z-]+$/.test(l) && !CURSORS.has(l)) return null;
+  if (g === null || g.any) return k === 'aspect-ratio' ? ratioText(anyValue(k, v)) : anyValue(k, v);
   const parts = cssParts(v);
   if (parts === null || parts.length === 0) return null;
   const out = [[]];
@@ -747,19 +803,57 @@ function longhandValue(k, v) {
     if (out.at(-1).length > g.most) return null;
   }
   if (out.some((x) => x.length < g.least || WIDE.has(x[0]))) return null;
-  if (g.most > 1) for (const x of out) if (x.length > 1 && ((x.includes('none') && !/^(?:scroll-snap-align|contain-intrinsic-)/.test(k)) || x.includes('normal') || x.includes('auto') && !AUTO_IN_LIST.test(k))) return null;
+  if (g.most > 1) for (const x of out) if (x.length > 1 && ((x.includes('none') && !/^(?:scroll-snap-align|contain-intrinsic-|fill$|stroke$)/.test(k)) || x.includes('normal') || x.includes('auto') && !AUTO_IN_LIST.test(k))) return null;
   if (k === 'background-repeat' || k === 'mask-repeat') for (const x of out) { const i = ['repeat no-repeat', 'no-repeat repeat'].indexOf(x.join(' ')); if (i >= 0) x.splice(0, 2, i ? 'repeat-y' : 'repeat-x'); else if (x.length > 1 && /-[xy]/.test(x.join())) return null; }
+  if (k === 'fill' || k === 'stroke') { const x = out[0]; if (x.length === 2 && (!x[0].startsWith('url(') || x[1].startsWith('url(') || x[1].startsWith('context-'))) return null; }
+  if (k === 'contain' && out[0].length > 1) { const all = ['size', 'inline-size', 'block-size', 'layout', 'style', 'paint']; return new Set(out[0]).size < out[0].length || out[0].some((x) => !all.includes(x)) ? null : all.filter((x) => out[0].includes(x)).join(' '); }
+  if (k === 'paint-order') {
+    // (What comes last by itself is not said.)
+    const x = out[0], all = ['fill', 'stroke', 'markers'];
+    if (new Set(x).size < x.length) return null;
+    if (x[0] !== 'normal') { const full = [...x, ...all.filter((w) => !x.includes(w))]; return full[1] === all.find((w) => w !== full[0]) ? full[0] : `${full[0]} ${full[1]}`; }
+  }
+  if (SHARE.test(k) && /^[^(]*%$/.test(out[0][0])) return cssNumber(`${+(parseFloat(out[0][0]) / 100).toPrecision(12)}`);
   if (MOVING.test(k)) { const l = movingParts(k, out.map((x) => x[0])); return l === null ? null : l.join(', '); }
-  if (g.most === 2) for (const x of out) if (x[0] === x[1] && /radius$|^(?:background|mask)-(?:size|repeat)$/.test(k)) x.pop();
+  if (k.startsWith('counter-')) {
+    const l = [], or = k === 'counter-increment' ? '1' : '0', word = (x) => !/^[-+\d.]/.test(x) && (!x.endsWith(')') || x.startsWith('reversed('));
+    if (out[0][0] === 'none') return out[0].length === 1 ? 'none' : null;
+    for (const x of out[0]) { if (word(x)) { if (l.length && word(l.at(-1)) && !l.at(-1).startsWith('reversed(')) l.push(or); l.push(x); } else { if (l.length === 0 || !word(l.at(-1))) return null; l.push(x); } }
+    if (word(l.at(-1)) && !l.at(-1).startsWith('reversed(')) l.push(or);
+    return l.join(' ');
+  }
+  if (k === 'clip' && out[0][0].startsWith('rect(')) { const l = out[0][0].slice(5, -1).split(/[,\s]+/); return l.length === 4 ? `rect(${l.map((x) => (x === '0' ? '0px' : x)).join(', ')})` : null; }
+  if (k === 'd' && /^path\(\s*["']/i.test(out[0][0])) { const s = pathSteps(unquoted(out[0][0].slice(5, -1).trim())); return s.length === 0 ? null : `path("${pathText(s)}")`; }
+  if (k === 'translate') for (const x of out) for (const i of [2, 1]) if (x.length === i + 1 && x[i] === '0px') x.pop();
+  if (k === 'rotate' && out[0].length === 1 && /^[-\d.]+$/.test(out[0][0])) return null;
+  if (k === 'stroke-dasharray') return out.flat().join(', ');
+  if (k === 'background-size' || k === 'mask-size') for (const x of out) if (x.length === 1 && /^[-+.\dc]/.test(x[0]) && x[0] !== 'cover' && x[0] !== 'contain') x.push('auto');
+  if (g.most === 2) for (const x of out) if (x[0] === x[1] && /radius$|^(?:background|mask)-(?:size|repeat)$/.test(k) && (x[0] === 'auto' || !k.endsWith('-size'))) x.pop();
   return out.map((x) => x.join(' ')).join(', ');
 }
+/** "16" is the ratio 16 / 1. */
+/** (`auto || <ratio>`) */
+const RATIO = /^(?:(auto)(?:\s+(?=[\d.+])|$))?(?:\+?(\d*\.?\d+)(?:\s*\/\s*\+?(\d*\.?\d+))?(?:\s+(auto))?)?$/i;
+const ratioText = (t) => {
+  if (t === null || t.includes('(') || WIDE.has(lower(t))) return t;
+  const m = RATIO.exec(t.trim());
+  if (m === null || t.trim() === '' || (m[1] !== undefined && m[4] !== undefined)) return null;
+  const r = m[2] === undefined ? '' : `${+m[2]} / ${+(m[3] ?? 1)}`;
+  return m[1] !== undefined || m[4] !== undefined ? `auto${r && ` ${r}`}` : r;
+};
+const CURSORS = new Set('auto default none context-menu help pointer progress wait cell crosshair text vertical-text alias copy move no-drop not-allowed grab grabbing e-resize n-resize ne-resize nw-resize s-resize se-resize sw-resize w-resize ew-resize ns-resize nesw-resize nwse-resize col-resize row-resize all-scroll zoom-in zoom-out hand -webkit-grab -webkit-grabbing -webkit-zoom-in -webkit-zoom-out'.split(' '));
 /** One position: always two values, the horizontal one first. */
-const POSITIONED = new Set(['object-position', 'offset-anchor', 'offset-position', 'perspective-origin']);
+const POSITIONED = new Set(['object-position', 'offset-anchor', 'offset-position', 'perspective-origin', 'transform-origin', 'mask-position']);
 function placeValue(k, l, v) {
   if ((l === 'auto' && k.startsWith('offset-')) || (l === 'normal' && k === 'offset-position')) return l;
-  const p = cssParts(v), x = p === null || p.length === 3 ? null : readPosition(p);
+  const p = cssParts(v);
+  if (k === 'mask-position') { const x = p === null ? null : layersOf(p)?.map((q) => (q.length === 3 ? null : readPosition(q))); return !x || x.includes(null) ? null : x.map((q) => q.join(' ')).join(', '); }
+  if (k === 'transform-origin' && p !== null && p.length === 3) { const x = readPosition(p.slice(0, 2)), z = takePart({ words: new Set(['len']) }, p[2]); return x === null || z === null ? null : `${x.join(' ')} ${z}`; }
+  if (k === 'transform-origin' && p !== null && p.length > 3) return null;
+  const x = p === null || p.length === 3 ? null : readPosition(p);
   return x === null ? null : x.join(' ');
 }
+const SHARE = /opacity$|^shape-image-threshold$/;
 const AUTO_IN_LIST = /^(?:background-size|mask-size|border-image-width|contain-intrinsic-|grid-auto-|offset-rotate|hyphenate-limit-chars|text-decoration-inset)/;
 const MOVING = /^(?:transition-property|animation-name|(?:transition|animation)-timing-function)$/;
 /** The lists of transitions and animations: what their grammar does not say; null = wrong. */
@@ -807,6 +901,7 @@ function anyValue(k, v) {
   let out = '';
   for (const p of parts) {
     if (p === ',') { out += ','; continue; }
+    if (!keep && /^-(?:moz|ms|o)-[a-z-]+$/i.test(p)) return null;
     let [type, text] = p === '/' ? ['', '/'] : cssPart(p);
     if (type === 'wrong') return null;
     if ((type === 'fn' || type === 'image') && HAS_MATH.test(text)) { text = mathInside(text); if (text === null) return null; }
@@ -814,7 +909,7 @@ function anyValue(k, v) {
   }
   return out;
 }
-const ZERO_IS_LENGTH = new Set('border-spacing outline-offset text-underline-offset perspective-origin transform-origin object-position mask-position box-shadow text-shadow'.split(' '));
+const ZERO_IS_LENGTH = new Set('border-spacing outline-offset text-underline-offset perspective-origin transform-origin object-position mask-position grid-template-columns grid-template-rows'.split(' '));
 
 // ---- shorthands
 
@@ -964,6 +1059,7 @@ function defineShorthands() {
   anyOrder('text-decoration', ['text-decoration-line', 'text-decoration-thickness', 'text-decoration-style', 'text-decoration-color'], 4);
   anyOrder('text-emphasis', ['text-emphasis-color', 'text-emphasis-style'], 3, 1);
   anyOrder('columns', ['column-width', 'column-count']);
+  short('marker', ['marker-start', 'marker-mid', 'marker-end'], (l) => { const x = l.length === 1 ? longhandValue('marker-start', l[0]) : null; return x === null ? null : [x, x, x]; }, ([a, b, c]) => (a === b && b === c ? a : ''));
   short('list-style', ['list-style-position', 'list-style-image', 'list-style-type'], (l) => {
     let nones = 0, pos = null, image = null, type = null;
     for (const p of l) {
@@ -976,7 +1072,7 @@ function defineShorthands() {
     if (l.length === 0 || nones + (image !== null) + (type !== null) > 2) return null;
     if (nones) { type ??= 'none'; image ??= 'none'; }
     return [pos ?? 'outside', image ?? 'none', type ?? 'disc'];
-  }, ([p, i, t]) => [p === 'outside' ? '' : p, i === 'none' ? '' : i, t === 'disc' ? '' : t].filter(Boolean).join(' ') || 'outside');
+  }, ([p, i, t]) => [p === 'outside' ? '' : p, i === 'none' ? '' : i, t === 'disc' ? '' : t].filter(Boolean).join(' ') || 'disc');
   short('flex', ['flex-grow', 'flex-shrink', 'flex-basis'], (l) => {
     const k = lower(l[0] ?? '');
     if (l.length === 1 && k === 'none') return ['0', '0', 'auto'];
@@ -985,7 +1081,7 @@ function defineShorthands() {
       const n = cssPart(l[i])[0] === 'num' || (cssPart(l[i])[0] === 'math' && grow === null && !/px|em|%|v[wh]|rem/.test(l[i]));
       if (n && grow === null) { grow = longhandValue('flex-grow', l[i]); if (grow === null) return null; if (l[i + 1] !== undefined && cssPart(l[i + 1])[0] === 'num') { shrink = longhandValue('flex-shrink', l[++i]); if (shrink === null) return null; } } else if (basis === null && !WIDE.has(lower(l[i]))) { basis = longhandValue('flex-basis', l[i]); if (basis === null) return null; } else return null;
     }
-    return l.length ? [grow ?? '1', shrink ?? '1', basis ?? (grow === null ? 'auto' : '0px')] : null;
+    return l.length ? [grow ?? '1', shrink ?? '1', basis ?? (grow === null ? 'auto' : '0%')] : null;
   }, (v) => v.join(' '));
   for (const [n, a, b] of [['place-content', 'align-content', 'justify-content'], ['place-items', 'align-items', 'justify-items'], ['place-self', 'align-self', 'justify-self']]) {
     // (`first baseline`, `safe center` are one value.)
@@ -1081,7 +1177,7 @@ function defineShorthands() {
     for (; i < l.length; i++) {
       const p = l[i], k = lower(p);
       if (k === 'normal') continue;
-      if (longhandValue('font-size', p) !== null && !WIDE.has(k) && !(cssPart(p)[0] === 'num')) break;
+      if (longhandValue('font-size', p) !== null && !WIDE.has(k) && !(cssPart(p)[0] === 'num' && +p !== 0)) break;
       if (!v.has('font-style') && longhandValue('font-style', p) !== null && cssPart(p)[0] === 'ident') { let s = k; if (k === 'oblique' && cssPart(l[i + 1] ?? '')[0] === 'angle') s += ` ${cssPart(l[++i])[1]}`; v.set('font-style', s); } else if (!v.has('font-variant-caps') && k === 'small-caps') v.set('font-variant-caps', k);
       else if (!v.has('font-weight') && longhandValue('font-weight', p) !== null) v.set('font-weight', longhandValue('font-weight', p)); else if (!v.has('font-stretch') && cssPart(p)[0] === 'ident' && longhandValue('font-stretch', p) !== null) v.set('font-stretch', k); else return null;
     }
@@ -1115,7 +1211,8 @@ const WHOLE = new Set('grid grid-template mask offset scroll-timeline view-timel
 /** All properties: what `in` and `CSS.supports` know. */
 const KNOWN_CSS = (CSS_.known ??= new Set([...GRAMMAR.keys(), ...SHORTHANDS.keys(), ...ALIASES.keys(), 'all']));
 /** The longhands in the order of `getComputedStyle`. */
-const COMPUTED_NAMES = (CSS_.computed ??= [...GRAMMAR.keys()].filter((k) => !WHOLE.has(k)).sort((a, b) => ((a[0] === '-') !== (b[0] === '-') ? (a[0] === '-' ? 1 : -1) : a < b ? -1 : 1)));
+/** (Made when first asked for: most pages never list a computed style.) */
+const computedNamesList = () => (CSS_.computed ??= [...GRAMMAR.keys()].filter((k) => !WHOLE.has(k)).sort((a, b) => ((a[0] === '-') !== (b[0] === '-') ? (a[0] === '-' ? 1 : -1) : a < b ? -1 : 1)));
 
 /** The value of a longhand, or the values of the longhands of a shorthand (a list of pairs); null = refused. Remembered. */
 const seenValues = CSS_.seen;
@@ -1127,9 +1224,9 @@ function cssTaken(k, v) {
   // The most common ones, quickly: `12px`, `0.5`, `50%`, and simple functions with numbers.
   const c = v.charCodeAt(0);
   if ((c >= 48 && c <= 57) || c === 45) {
-    const g = grammarOf(k), m = g === null || g.any ? null : PLAIN_NUMBER.exec(v);
-    if (m !== null && g.quick(m[1], c === 45)) { if (seen.size < 1000) seen.set(v, v); return v; }
-  } else if (v.length > 12 && v.charCodeAt(v.length - 1) === 41 && GRAMMAR.get(k) === 'none fn {1,99}' && PLAIN_FUNCTIONS.test(v)) return v;
+    const g = grammarOf(k), m = g === null || g.any || k === 'rotate' || k === 'background-size' || k === 'mask-size' ? null : PLAIN_NUMBER.exec(v);
+    if (m !== null && g.quick(m[1], c === 45) && (m[1] !== '%' || !SHARE.test(k)) && (v.length < 8 || !v.includes('.') || v.replace(/\D/g, '').length < 7)) { if (seen.size < 1000) seen.set(v, v); return v; }
+  } else if (v.length > 12 && v.charCodeAt(v.length - 1) === 41 && GRAMMAR.get(k) === 'none fn {1,99}' && PLAIN_FUNCTIONS.test(v) && !(v.includes('0') && /[( ]0[,)]/.test(v))) return v;
   const out = readCssValue(k, v);
   if (seen.size >= 1000) seen.clear();
   if (v.length < 500) seen.set(v, out);
@@ -1308,7 +1405,7 @@ function supportsText(t) {
     if (e < 0 || (f === null && t[i] !== '(')) return null;
     const inside = t.slice(i + (f ? f[0].length : 1), e);
     i = e + 1; space();
-    if (f !== null) { const n = lower(f[1]); return n === 'selector' ? hQuery(S(document).id, inside.trim(), true) !== null && !/^[>+~]/.test(inside.trim()) : n === 'font-tech' || n === 'font-format' ? /^\s*(?:woff2?|truetype|opentype|features-opentype|variations|color-colrv0)\s*$/i.test(inside) : false; }
+    if (f !== null) { const n = lower(f[1]); return n === 'selector' ? hFull('selector', inside, false, true) !== null : n === 'font-tech' || n === 'font-format' ? /^\s*(?:woff2?|truetype|opentype|features-opentype|variations|color-colrv0)\s*$/i.test(inside) : false; }
     const m = /^\s*(-?-?[\w-]+)\s*:(.*)$/s.exec(inside);
     if (m !== null) return supportsValue(m[1], m[2].replace(/!\s*important\s*$/i, ''));
     const deep = supportsText(inside);

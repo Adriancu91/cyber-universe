@@ -372,6 +372,7 @@ function moreHtml(st) {
       parsed(ids, ending && stop === null);
       for (const p of places) if (p !== null && p !== stop) childrenChanged(S(wrap(p)));
       if (lost) { stopHtml(st); st.stopped = true; fail('HierarchyRequestError', 'The place where the HTML goes is no longer there'); }
+      if (stop !== null && contentPatch(S(wrap(stop)))) { if (st.stopped) break; continue; }
       if (stop === null) { if (st.text === '' && st.ending === ending) break; continue; }
       if (st.run) {
         const x = S(wrap(stop));

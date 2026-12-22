@@ -154,7 +154,9 @@ if (S(win).api.secure()) {
 }
 member(Navigator, { get globalPrivacyControl() { S(this); return hFull('privacy') === true; } });
 
-// ---- what the browser keeps about the user: names and passwords
+// ---- what the browser keeps about the user: names and passwords; `passkeyKit` = for access keys (94-acces.js)
+
+let passkeyKit = null;
 
 if (!frame?.worker && S(win).api.secure()) {
   class Credential {
@@ -221,8 +223,10 @@ if (!frame?.worker && S(win).api.secure()) {
       return promised(() => {
         S(this);
         const d = start(options);
+        if (d.identity !== undefined && passkeyKit?.identity && !d.password && ['federated', ...OTHERS].every((k) => k === 'identity' || d[k] === undefined)) return passkeyKit.identity(d);
         return ends(d.signal, (async () => {
           const mine = !!d.password || d.federated !== undefined, others = OTHERS.filter((k) => d[k] !== undefined).length;
+          if (others === 1 && !mine && d.publicKey !== undefined && passkeyKit?.get) return passkeyKit.get(d);
           if (others > 0 || !mine) fail('NotSupportedError', 'Nothing of this kind is kept here');
           own();
           const silent = d.mediation === 'silent';
@@ -241,6 +245,7 @@ if (!frame?.worker && S(win).api.secure()) {
         here();
         own();
         const s = CR(credential);
+        if (s.kind === 'public-key' || s.kind === 'identity') fail('NotSupportedError', 'Access keys are not given to be kept');
         return (async () => { await turn(); if (s.kind === 'password') hFull('password', 'keep', originText(S(document)), s.id, s.password, s.name); })();
       });
     }
@@ -251,6 +256,7 @@ if (!frame?.worker && S(win).api.secure()) {
         if (d.password !== undefined) passwordOf(d.password);
         return ends(d.signal, (async () => {
           const kinds = ['password', 'federated', ...OTHERS].filter((k) => d[k] !== undefined);
+          if (kinds.length === 1 && kinds[0] === 'publicKey' && passkeyKit?.create) return passkeyKit.create(d);
           if (kinds.length !== 1 || OTHERS.includes(kinds[0])) fail('NotSupportedError', 'Nothing of this kind can be made here');
           own();
           const c = kinds[0] === 'password' ? new PasswordCredential(d.password) : new FederatedCredential(d.federated);
@@ -259,9 +265,10 @@ if (!frame?.worker && S(win).api.secure()) {
         })());
       });
     }
-    preventSilentAccess() { return promised(() => { S(this); here(); hFull('password', 'ask', originText(S(document)), '', '', ''); return turn(); }); }
+    preventSilentAccess() { return promised(() => { S(this); here(); hFull('password', 'ask', originText(S(document)), '', '', ''); passkeyKit?.quiet?.(); return turn(); }); }
   }
   idl(CredentialsContainer);
   const credentials = brand(oCreate(CredentialsContainer.prototype), {});
   member(Navigator, { get credentials() { S(this); return credentials; } });
+  passkeyKit = { Credential, CR };
 }

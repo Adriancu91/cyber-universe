@@ -54,6 +54,7 @@ function mediaTurn(m, at = mediaAt(m)) {
   if (m.ready > 0) hMedia('now', m.s.id, m.runs, at, m.rate, silent(m) ? 0 : m.volume);
   mediaPlan(m);
   if (m.calls?.list.size) frameCalls(m);
+  tellOpen(m.s);
 }
 function addRange(l, a, b) {
   l.push([a, b]);
@@ -90,7 +91,7 @@ function mediaEnds(m) {
   marchOn(m, false);
   mediaTask(m, () => {
     tellMedia(m.s, 'timeupdate');
-    if (m.ended && !m.paused) { m.paused = true; tellMedia(m.s, 'pause'); refusePlay(takePromises(m), 'AbortError', 'It has ended'); }
+    if (m.ended && !m.paused) { m.paused = true; tellOpen(m.s); tellMedia(m.s, 'pause'); refusePlay(takePromises(m), 'AbortError', 'It has ended'); }
     tellMedia(m.s, 'ended');
   });
 }
@@ -105,6 +106,7 @@ function seekTo(m, to) {
   const land = () => {
     if (m.seek !== n || m.gen !== g) return;
     m.seeking = false;
+    tellOpen(m.s);
     m.marched = null;
     if (!m.paused && m.ready >= 3 && at < m.duration) mediaTurn(m);
     marchOn(m, true);
@@ -142,7 +144,7 @@ function mediaLoad(s) {
     const at = mediaAt(m);
     m.ready = 0;
     if (!m.paused) { m.paused = true; refusePlay(takePromises(m), 'AbortError', 'Something else is loaded'); }
-    m.seeking = false; m.ended = false; m.runs = false; m.at = 0; m.start = 0; m.from = null; m.played = []; m.marched = null;
+    m.seeking = false; m.ended = false; m.runs = false; m.at = 0; m.start = 0; m.from = null; m.played = []; m.marched = null; tellOpen(s);
     if (at !== 0) mediaEvent(m, 'timeupdate');
     if (m.duration === m.duration) m.duration = NaN;
     m.w = m.h = 0;
@@ -229,7 +231,7 @@ function bringMedia(m, url, failed, here) {
   const go = () => {
     const doc = d.view ? d : S(document);
     let ended = false;
-    const stop = bringFile({ url, mode: cors === null ? 'no-cors' : 'cors', dest: s.local, credentials: credentialsOf(s, cors), doc, origin: originText(doc), by: s.local }, (x) => {
+    const stop = bringFile({ url, mode: cors === null ? 'no-cors' : 'cors', dest: s.local, dangling: dangles((m.candidate && m.source === null && hAttr(s.id, 'src') === null ? hAttr(m.candidate.id, 'src') : hAttr(s.id, 'src')) ?? ''), credentials: credentialsOf(s, cors), doc, origin: originText(doc), by: s.local }, (x) => {
       ended = true;
       if (!here()) return;
       m.stopFetch = null;
@@ -282,7 +284,7 @@ function mediaReady(m) {
   mediaEvent(m, 'canplay');
   if (!m.paused) playingNow(m);
   mediaEvent(m, 'canplaythrough');
-  if (m.autoplaying && m.paused && hAttr(s.id, 'autoplay') !== null && mayPlay(m)) { m.paused = false; mediaEvent(m, 'play'); playingNow(m); }
+  if (m.autoplaying && m.paused && hAttr(s.id, 'autoplay') !== null && mayPlay(m)) { m.paused = false; tellOpen(s); mediaEvent(m, 'play'); playingNow(m); }
   mediaTurn(m);
 }
 /** A `MediaStream`: it has no end. */
@@ -293,6 +295,7 @@ function mediaPause(m) {
   m.autoplaying = false;
   if (m.paused) return;
   m.paused = true;
+  tellOpen(m.s);
   const l = takePromises(m);
   promiseTask(m, () => { tellMedia(m.s, 'timeupdate'); tellMedia(m.s, 'pause'); refusePlay(l, 'AbortError', 'It was stopped'); });
   mediaTurn(m);
@@ -382,6 +385,7 @@ member(HTMLMediaElement, {
     if (m.ended && m.rate > 0) seekTo(m, 0);
     if (m.paused) {
       m.paused = false;
+      tellOpen(m.s);
       mediaEvent(m, 'play');
       if (m.ready < 3) mediaEvent(m, 'waiting'); else playingNow(m);
       m.wake?.();

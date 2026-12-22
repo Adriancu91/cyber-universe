@@ -4,7 +4,6 @@
 //! around them. The browser's real layout is that of the page engine.
 
 use crate::arbore::Arbore;
-use crate::stil::Sheets;
 use crate::tree::*;
 use alloc::collections::BTreeMap;
 use alloc::rc::Rc;
@@ -34,6 +33,12 @@ pub struct Place {
     pub order: Vec<(i32, u32)>,
     pub seen: bool,
     pub touched: bool,
+    /// Width and height of the box before a `transform` bent it (the rectangles are those around the bent boxes).
+    pub unbent: Option<(f64, f64)>,
+    /// The four corners of the bent box (its rectangle is the one around them).
+    pub corners: Option<[(f64, f64); 4]>,
+    /// Margins as they came out (`auto` ones too): top, right, bottom, left.
+    pub margin: [f64; 4],
 }
 impl Place {
     pub fn around(&self) -> Rect {
@@ -106,7 +111,6 @@ enum Item {
 
 struct Work<'a> {
     t: &'a mut Arbore,
-    sheets: Rc<Sheets>,
     root: Node,
     out: Vec<(Node, Place)>,
     runs: Vec<Run>,
@@ -119,14 +123,13 @@ struct Work<'a> {
 const SPACES: &[char] = &[' ', '\t', '\n', '\r', '\x0c'];
 
 pub fn lay_out(t: &mut Arbore, doc: Node, view: (f64, f64)) -> Layout {
-    let sheets = t.all_sheets(doc);
     let mut c = t.first_child(doc);
     while let Some(x) = c.filter(|x| t.kind(*x) != Some(NodeKind::Element)) {
         c = t.next_sibling(x);
     }
     let mut l = Layout { view, extent: view, ..Layout::default() };
     let Some(html) = c else { return l };
-    let mut w = Work { t, sheets, root: html, out: Vec::new(), runs: Vec::new(), waiting: alloc::vec![Vec::new()], view, count: 0, depth: 0 };
+    let mut w = Work { t, root: html, out: Vec::new(), runs: Vec::new(), waiting: alloc::vec![Vec::new()], view, count: 0, depth: 0 };
     let first = Style { p: Rc::default(), name: "".into(), size: 16.0, line: None, ahem: false, space: 0, align: 0, seen: true, touched: true, rtl: false };
     let style = w.style(html, &first);
     if style.display() == "none" {
@@ -182,6 +185,9 @@ pub fn length(v: &str, em: f64, of: Option<f64>, view: (f64, f64)) -> Option<f64
         "em" => em,
         "rem" => 16.0,
         "ch" | "ex" => em / 2.0,
+        "cap" => em * 0.7,
+        "ic" => em / 2.0,
+        "rlh" => 16.0 * 1.15,
         "lh" => em * 1.15,
         "%" => of? / 100.0,
         "vw" | "svw" | "lvw" | "dvw" => view.0 / 100.0,
@@ -319,7 +325,7 @@ fn joined(a: f64, b: f64) -> f64 {
 
 impl Work<'_> {
     fn style(&mut self, el: Node, up: &Style) -> Style {
-        let mut p = self.t.all_props(el, &self.sheets);
+        let mut p = self.t.all_props(el);
         // (A picture that is a button has the shape of a picture.)
         let picture = self.t.local_name(el) == "input" && self.t.attr_text(el, "type").is_some_and(|t| t.eq_ignore_ascii_case("image"));
         let name: Rc<str> = if picture { "img" } else { self.t.local_name(el) }.into();
@@ -372,7 +378,14 @@ impl Work<'_> {
 
     /// The children as they are shown: shadow trees and slots count.
     fn children(&self, el: Node) -> Vec<Node> {
-        self.t.shown_children(el)
+        let mut l = self.t.shown_children(el);
+        // (The button of a list is not among its lines.)
+        if self.t.local_name(el) == "select" {
+            if let Some(i) = l.iter().position(|&x| self.t.kind(x) == Some(NodeKind::Element)).filter(|&i| self.t.local_name(l[i]) == "button") {
+                l.remove(i);
+            }
+        }
+        l
     }
 
     /// Sizes of what is not made of children: width and height of the content.
@@ -400,6 +413,10 @@ impl Work<'_> {
                     },
                     _ => (w.unwrap_or(300.0), h.unwrap_or(150.0)),
                 }
+            }
+            "video" if self.t.picture_size(el).is_some() => {
+                let (w, h) = self.t.picture_size(el).unwrap_or((300.0, 150.0));
+                (n("width").unwrap_or(w), n("height").unwrap_or(h))
             }
             "iframe" | "canvas" | "video" | "embed" => (n("width").unwrap_or(300.0), n("height").unwrap_or(150.0)),
             "object" if self.t.attr_text(el, "data").is_some() => (n("width").unwrap_or(300.0), n("height").unwrap_or(150.0)),
@@ -431,10 +448,45 @@ impl Work<'_> {
                 r.x += dx;
                 r.y += dy;
             }
+            if let Some(c) = &mut p.corners {
+                c.iter_mut().for_each(|q| *q = (q.0 + dx, q.1 + dy));
+            }
         }
         for r in &mut self.runs[run..] {
             r.at.x += dx;
             r.at.y += dy;
+        }
+    }
+
+    /// A box and all in it, bent by its `transform` (counted from its own corner): what is told is the rectangle around each
+    /// bent rectangle (as `getBoundingClientRect` wants it).
+    fn turn(&mut self, from: usize, run: usize, m: [f64; 6]) {
+        let Some((x0, y0)) = self.out.get(from).and_then(|(_, p)| p.rects.first()).map(|r| (r.x, r.y)) else { return };
+        let bend = |c: [(f64, f64); 4]| c.map(|(x, y)| {
+            let (u, v) = (x - x0, y - y0);
+            (m[0] * u + m[2] * v + m[4] + x0, m[1] * u + m[3] * v + m[5] + y0)
+        });
+        let corners = |r: &Rect| [(r.x, r.y), (r.x + r.w, r.y), (r.x + r.w, r.y + r.h), (r.x, r.y + r.h)];
+        let around = |c: &[(f64, f64); 4]| {
+            let (a, b) = (c.iter().map(|p| p.0).fold(f64::MAX, f64::min), c.iter().map(|p| p.1).fold(f64::MAX, f64::min));
+            let (e, f) = (c.iter().map(|p| p.0).fold(f64::MIN, f64::max), c.iter().map(|p| p.1).fold(f64::MIN, f64::max));
+            Rect { x: a, y: b, w: e - a, h: f - b }
+        };
+        for (_, p) in &mut self.out[from..] {
+            if p.rects.len() == 1 {
+                // (A box bent twice: its own corners are bent again, not the rectangle around them.)
+                if p.unbent.is_none() {
+                    p.unbent = Some((p.rects[0].w, p.rects[0].h));
+                }
+                let c = bend(p.corners.unwrap_or_else(|| corners(&p.rects[0])));
+                p.corners = Some(c);
+                p.rects[0] = around(&c);
+            } else {
+                p.rects.iter_mut().for_each(|r| *r = around(&bend(corners(r))));
+            }
+        }
+        for r in &mut self.runs[run..] {
+            r.at = around(&bend(corners(&r.at)));
         }
     }
 
@@ -546,8 +598,9 @@ impl Work<'_> {
         if given_w.is_none() && !fit && s.display() != "inline-block" {
             let rest = (wide - w - m[1] - m[3]).max(0.0);
             match (auto("margin-left"), auto("margin-right")) {
-                (true, true) => m[3] = rest / 2.0,
+                (true, true) => (m[3], m[1]) = (rest / 2.0, rest / 2.0),
                 (true, false) => m[3] = rest,
+                (false, true) => m[1] = rest,
                 _ => {}
             }
         }
@@ -573,7 +626,7 @@ impl Work<'_> {
         let (first, run) = (self.out.len(), self.runs.len());
         let x = at.0 + m[3];
         let y = at.1;
-        self.push(el, Place { rects: alloc::vec![Rect { x, y, w, h: 0.0 }], border: b, padding: p, up: around.up, fixed: around.fixed, scrolls, cuts, inline: false, extent: (0.0, 0.0), order, seen: s.seen, touched: s.touched });
+        self.push(el, Place { rects: alloc::vec![Rect { x, y, w, h: 0.0 }], border: b, padding: p, up: around.up, fixed: around.fixed, scrolls, cuts, inline: false, extent: (0.0, 0.0), order, seen: s.seen, touched: s.touched, unbent: None, corners: None, margin: m });
         let within = Around { up: if scrolls { Some(el) } else { around.up }, fixed: around.fixed, order: inner_order };
         if positioned {
             self.waiting.push(Vec::new());
@@ -601,6 +654,11 @@ impl Work<'_> {
             q.rects[0].h = h;
             q.extent = ((w - b[1] - b[3]).max(0.0), (h - b[0] - b[2]).max(high_in + p[0] + p[2]));
         }
+        if &*s.name == "select" && self.t.is_open(el) {
+            // The list that the page draws (`::picker(select)`), under its button, over everything.
+            let over = Around { up: None, fixed: around.fixed, order: alloc::vec![(i32::MAX, self.count)] };
+            self.inside(el, s, (x, y + h), w.max(120.0), None, &over, (false, false));
+        }
         if positioned {
             let mine = self.waiting.pop().unwrap_or_default();
             let cb = Rect { x: x + b[3], y: y + b[0], w: w - b[1] - b[3], h: h - b[0] - b[2] };
@@ -620,17 +678,36 @@ impl Work<'_> {
             let side = |k: &str, of: Option<f64>| s.get(k).and_then(|v| length(v, s.size, of, view));
             by = (side("left", Some(wide)).or_else(|| side("right", Some(wide)).map(|v| -v)).unwrap_or(0.0), side("top", high).or_else(|| side("bottom", high).map(|v| -v)).unwrap_or(0.0));
         }
-        if let Some(t) = s.get("transform") {
+        // (What is not flat, or not understood here, only moves, as before.)
+        // (`translate`, `rotate` and `scale` come before `transform`, in this order.)
+        let mut whole = String::new();
+        for (k, f) in [("translate", "translate"), ("rotate", "rotate"), ("scale", "scale")] {
+            if let Some(v) = s.get(k).filter(|v| *v != "none") {
+                let v: Vec<&str> = v.split_whitespace().collect();
+                if !(k == "rotate" && v.len() > 1) {
+                    whole.push_str(&alloc::format!("{f}({}) ", v.join(", ")));
+                }
+            }
+        }
+        if let Some(t) = s.get("transform").filter(|t| *t != "none") {
+            whole.push_str(t);
+        }
+        let turned = (!whole.is_empty()).then_some(whole.as_str()).map(|t| turned_by(t, s.get("transform-origin"), s.size, (w, h), view).unwrap_or_else(|| {
             let v = moved_by(t, s.size, (w, h), view);
-            by = (by.0 + v.0, by.1 + v.1);
+            [1.0, 0.0, 0.0, 1.0, v.0, v.1]
+        }));
+        if let Some(m) = turned.filter(|m| m[..4] == [1.0, 0.0, 0.0, 1.0]) {
+            by = (by.0 + m[4], by.1 + m[5]);
         }
         self.shift(first, run, by.0, by.1);
+        if let Some(m) = turned.filter(|m| m[..4] != [1.0, 0.0, 0.0, 1.0]) {
+            self.turn(first, run, m);
+        }
         self.depth -= 1;
         (w, h, m[0], m[2])
     }
     fn root_scrolls(&mut self) -> bool {
-        let sheets = self.sheets.clone();
-        let p = self.t.all_props(self.root, &sheets);
+        let p = self.t.all_props(self.root);
         ["overflow-x", "overflow-y"].iter().any(|k| p.get(*k).is_some_and(|v| v != "visible"))
     }
 
@@ -778,7 +855,8 @@ impl Work<'_> {
             margin = 0.0;
         }
         y += self.lines(line, s, (at.0, y), wide, around);
-        if !matches!(s.display(), "block" | "list-item") || s.scroller() || el == self.root {
+        // (The usual `::after { clear: both }` too.)
+        if floats.2 > 0.0 && (!matches!(s.display(), "block" | "list-item") || s.scroller() || el == self.root || self.t.clears_after(el)) {
             y = y.max(at.1 + floats.2);
         }
         let h = y - at.1;
@@ -998,6 +1076,9 @@ impl Work<'_> {
                             r.x += x;
                             r.y += y;
                         }
+                        if let Some(c) = &mut p.corners {
+                            c.iter_mut().for_each(|q| *q = (q.0 + x, q.1 + y));
+                        }
                     }
                     for r in &mut self.runs[*first_run..*last_run] {
                         r.at.x += x;
@@ -1156,8 +1237,11 @@ impl Work<'_> {
                         p.extent.1 = p.extent.1.max(p.inner().h);
                     }
                 }
-                for r in self.out[boxes].iter_mut().flat_map(|o| &mut o.1.rects) {
-                    r.y += dy;
+                for o in &mut self.out[boxes] {
+                    o.1.rects.iter_mut().for_each(|r| r.y += dy);
+                    if let Some(c) = &mut o.1.corners {
+                        c.iter_mut().for_each(|q| q.1 += dy);
+                    }
                 }
                 for r in &mut self.runs[runs] {
                     r.at.y += dy;
@@ -1283,6 +1367,60 @@ impl Work<'_> {
 }
 
 /// How far `translate(…)` moves a box.
+/// The flat matrix of a `transform` around its `transform-origin`, counted from the corner of the box; None = not flat
+/// or not understood.
+fn turned_by(t: &str, origin: Option<&str>, em: f64, size: (f64, f64), view: (f64, f64)) -> Option<[f64; 6]> {
+    let mul = |a: [f64; 6], b: [f64; 6]| [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+    let angle = |v: &str| -> Option<f64> {
+        let v = v.trim();
+        let i = v.find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+' | 'e'))).unwrap_or(v.len());
+        let n: f64 = v[..i].parse().ok()?;
+        Some(match &v[i..] {
+            "deg" => n.to_radians(),
+            "rad" => n,
+            "turn" => n * core::f64::consts::TAU,
+            "grad" => n * core::f64::consts::PI / 200.0,
+            "" if n == 0.0 => 0.0,
+            _ => return None,
+        })
+    };
+    let t = t.to_ascii_lowercase();
+    let mut m = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    for f in t.split(')') {
+        let Some((name, args)) = f.trim().split_once('(') else { continue };
+        let a: Vec<&str> = args.split([',']).map(str::trim).collect();
+        let at = |i: usize, of: f64| a.get(i).and_then(|v| length(v, em, Some(of), view)).unwrap_or(0.0);
+        let num = |i: usize| a.get(i).and_then(|v| if let Some(p) = v.strip_suffix('%') { p.parse::<f64>().ok().map(|x| x / 100.0) } else { v.parse::<f64>().ok() });
+        let k = match name.trim() {
+            "translate" | "translate3d" => [1.0, 0.0, 0.0, 1.0, at(0, size.0), at(1, size.1)],
+            "translatex" => [1.0, 0.0, 0.0, 1.0, at(0, size.0), 0.0],
+            "translatey" => [1.0, 0.0, 0.0, 1.0, 0.0, at(0, size.1)],
+            "translatez" => continue,
+            "scale" | "scale3d" => { let x = num(0)?; [x, 0.0, 0.0, num(1).unwrap_or(x), 0.0, 0.0] }
+            "scalex" => [num(0)?, 0.0, 0.0, 1.0, 0.0, 0.0],
+            "scaley" => [1.0, 0.0, 0.0, num(0)?, 0.0, 0.0],
+            "rotate" | "rotatez" => { let r = angle(a.first()?)?; let (s, c) = (cyber_js::numbers::sin(r), cyber_js::numbers::cos(r)); [c, s, -s, c, 0.0, 0.0] }
+            "skew" => [1.0, cyber_js::numbers::tan(angle(a.get(1).copied().unwrap_or("0"))?), cyber_js::numbers::tan(angle(a.first()?)?), 1.0, 0.0, 0.0],
+            "skewx" => [1.0, 0.0, cyber_js::numbers::tan(angle(a.first()?)?), 1.0, 0.0, 0.0],
+            "skewy" => [1.0, cyber_js::numbers::tan(angle(a.first()?)?), 0.0, 1.0, 0.0, 0.0],
+            "matrix" if a.len() == 6 => { let v: Vec<f64> = a.iter().map(|x| x.parse().ok()).collect::<Option<_>>()?; [v[0], v[1], v[2], v[3], v[4], v[5]] }
+            _ => return None,
+        };
+        m = mul(m, k);
+    }
+    // The origin: two lengths, percentages or words; the middle when nothing is said.
+    let (mut ox, mut oy) = (size.0 / 2.0, size.1 / 2.0);
+    if let Some(o) = origin {
+        let words: Vec<&str> = o.split_whitespace().collect();
+        let pick = |w: &str, of: f64| match w { "left" | "top" => Some(0.0), "center" => Some(of / 2.0), "right" | "bottom" => Some(of), _ => length(w, em, Some(of), view) };
+        let swap = words.first().is_some_and(|w| *w == "top" || *w == "bottom") || words.get(1).is_some_and(|w| *w == "left" || *w == "right");
+        let (wx, wy) = if swap { (words.get(1), words.first()) } else { (words.first(), words.get(1)) };
+        if let Some(v) = wx.and_then(|w| pick(w, size.0)) { ox = v; }
+        if let Some(v) = wy.and_then(|w| pick(w, size.1)) { oy = v; }
+    }
+    Some(mul(mul([1.0, 0.0, 0.0, 1.0, ox, oy], m), [1.0, 0.0, 0.0, 1.0, -ox, -oy]))
+}
+
 fn moved_by(t: &str, em: f64, size: (f64, f64), view: (f64, f64)) -> (f64, f64) {
     let (mut x, mut y) = (0.0, 0.0);
     let t = t.to_ascii_lowercase();

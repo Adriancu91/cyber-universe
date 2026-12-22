@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-575**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-577**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -71,6 +71,8 @@ Reguli:
   pornit de pe Kingston pachetul se ia și de pe stick. QEMU 3 / 3; candidatul `e54a1f3` picat din cauza pregătirii testului (`tools/build.sh`), reparat. **Așteaptă:** pornirea de pe stick (centrul, cu acordul lui Adrian). Plan: `docs/plans/P6-569.md`.
 - [x] **P6-568** (Adrian, 21 dec 08:30) meniul Start pe șapte categorii, cu iconițe și nume în română; merge și din taste; programele de consolă se deschid în terminal. „Despre” spune că
   celelalte procesoare pornesc la cerere. QEMU 8 / 8. **Așteaptă:** părerea lui Adrian, la prima pornire cu versiunea nouă. Plan: `docs/plans/P6-568.md`.
+- [x] **P6-576** (C-199, a treizeci și noua PREDARE Navigator, hub `f3eeb608f`; cuprinde și predările 25–38, neunite din 18 dec) `js/` și `pagina/` = codul predat,
+  la octet (doar `js/README.md` e al nostru); 81 de fișiere noi, niciunul șters. Teste proprii 54 + 188, construirea pentru nucleu, test262 48 954 / 48 974. Nelegat de `web/`. Plan: `docs/plans/P6-576.md`.
 - [x] **P6-575** (C-202, întrebarea laboratorului 22 dec 14:36) jurnalul punții `/disk/raport/punte.txt` are acum căderile (cât a stat legată), refuzurile la sunat și fiecare
   legare din nou (cât a stat nelegată); `punte stare` spune de cât e nelegată. Răspuns: după o cădere puntea sună singură din nou (5 s … cel mult 5 min), dar nu după o repornire a OS-ului.
   QEMU `punte`, `punte-tine`: 2 / 2; nimic nou pentru placă. Plan: `docs/plans/P6-575.md`.

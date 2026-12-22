@@ -16,7 +16,7 @@ function hostAround(id) {
   for (let n = id; n !== null; n = hParent(n)) {
     if (hKind(n) !== ELEMENT) continue;
     const w = hName(n)[0] === HTML ? editWord(n) : null;
-    if (w === 'false') return host;
+    if (w === 'false') return host === null ? null : S(wrap(host));
     if (w !== null) host = n;
     else if (host !== null) return S(wrap(host));
   }
@@ -63,7 +63,7 @@ const tellText = (s, text) => dispatch(s, s.self, inputEvent(TextEvent, 'textInp
 /** Runs `change` between `beforeinput` and `input`; false = the page did not want it. */
 function edited(e, inputType, data, change, { transfer = null, quiet = false, range = e.range, cancelable = true, written = data } = {}) {
   const tell = (type, can) => {
-    const ev = inputEvent(InputEvent, type, { bubbles: true, cancelable: can, composed: true, inputType, data, dataTransfer: transfer, view: inputView });
+    const ev = inputEvent(InputEvent, type, { bubbles: true, cancelable: can, composed: true, inputType, data, dataTransfer: transfer });
     if (can && range) S(ev).ranges = [frozenRange(inputType.startsWith('delete') ? range : inLetters(range))];
     const ok = dispatch(e.host, e.host.self, ev);
     S(ev).ranges = null;
@@ -79,7 +79,8 @@ function edited(e, inputType, data, change, { transfer = null, quiet = false, ra
   remember(e, inputType === 'insertText' && data !== ' ' ? inputType : '');
   change(e);
   if (e.host.undo) e.host.undo.now = e.host.self.innerHTML;
-  tell('input', false);
+  // (Ctrl+B with nothing selected says only how the next letters will look.)
+  if (!(inputType.startsWith('format') && e.range.sc === e.range.ec && e.range.so === e.range.eo)) tell('input', false);
   return true;
 }
 
@@ -90,6 +91,9 @@ const BLOCK_NAMES = new Set(('address article aside blockquote body center dd de
 const isBlock = (id) => hKind(id) === ELEMENT && hName(id)[0] === HTML && BLOCK_NAMES.has(hName(id)[2]);
 const CELLS = new Set(['td', 'th', 'caption']);
 const blockAround = (host, id) => { for (let n = id; n !== null; n = hParent(n)) if (n === host.id || isBlock(n)) return n; return host.id; };
+/** The same by how it is shown: what is put in a row or in a table of boxes is a block too, whatever its name. */
+const shownBlock = (host, id) => { for (let n = id; n !== null; n = hParent(n)) { if (n === host.id) return n; if (hKind(n) !== ELEMENT) continue; const up = hParent(n); if (/^(?:block|flex|grid|table|list-item|flow-root|table-c)/.test(displayOf(n)) || (up !== null && hKind(up) === ELEMENT && /^(?:inline-)?(?:flex|grid)$/.test(displayOf(up)))) return n; } return host.id; };
+const around = (e, id) => (e.seen ? shownBlock : blockAround)(e.host, id);
 const nameOf = (id) => (hKind(id) === ELEMENT ? hName(id)[2] : '');
 const indexOf_ = (id) => { let i = 0; for (let n = hPrev(id); n !== null; n = hPrev(n)) i++; return i; };
 const newTag = (e, name) => S(htmlElementLike(e.host.self, name));
@@ -103,7 +107,7 @@ const isLayout = (id) => isText(id) && /^[\t\n\r ]*$/.test(hData(id)) && !keepsS
 function hasContent(id) {
   if (isText(id)) return hData(id) !== '' && !isLayout(id);
   if (hKind(id) !== ELEMENT) return false;
-  if (VOID_ONES.has(nameOf(id))) return true;
+  if (VOID_ONES.has(nameOf(id)) || isIsland(id)) return true;
   return hChildren(id).some(hasContent);
 }
 /** An empty block keeps a <br>, so that it has a line. */
@@ -114,7 +118,9 @@ function leafFrom(host, id, index, back) {
   if (hKind(id) === ELEMENT) { const l = hChildren(id), c = back ? l[index - 1] : l[index]; if (c !== undefined) n = c; else n = null; if (n !== null) return endLeaf(n, back) ?? leafAfter(host, n, back); return leafAfter(host, id, back); }
   return leafAfter(host, n, back);
 }
-const isLeaf = (id) => (isText(id) ? hData(id) !== '' && !isLayout(id) : hKind(id) === ELEMENT && VOID_ONES.has(nameOf(id)));
+/** A piece in what is written that cannot be written in itself (the name of somebody, in many editors): it is one thing, like a letter. */
+const isIsland = (id) => hAttr(id, 'contenteditable') !== null && editWord(id) === 'false' && hParent(id) !== null && editHost(hParent(id)) !== null;
+const isLeaf = (id) => (isText(id) ? hData(id) !== '' && !isLayout(id) : hKind(id) === ELEMENT && (VOID_ONES.has(nameOf(id)) || isIsland(id)));
 function endLeaf(id, back) { if (isLeaf(id)) return id; const l = hChildren(id); if (back) l.reverse(); for (const c of l) { const x = endLeaf(c, back); if (x !== null) return x; } return null; }
 function leafAfter(host, id, back) {
   for (let n = id; n !== null && n !== host.id; n = hParent(n)) for (let x = back ? hPrev(n) : hNext(n); x !== null; x = back ? hPrev(x) : hNext(x)) { const l = endLeaf(x, back); if (l !== null) return l; }
@@ -249,7 +255,7 @@ function nextBit(e, back, word) {
   }
   const l = leafFrom(e.host, n, i, back);
   if (l === null) return null;
-  const here = blockAround(e.host, n), there = blockAround(e.host, l);
+  const here = around(e, n), there = around(e, l);
   if (here !== there) {
     const end = isText(l) ? [l, back ? hData(l).length : 0] : [hParent(l), indexOf_(l) + (back ? 1 : 0)];
     return back ? newRange(end[0], end[1], n, i) : newRange(n, i, end[0], end[1]);
@@ -261,15 +267,21 @@ function nextBit(e, back, word) {
   if (!back && nameOf(l) === 'br' && leafAfterInBlock(e, l) === null) { const next = leafAfter(e.host, l, false); if (next === null) return null; return newRange(n, i, isText(next) ? next : hParent(next), isText(next) ? 0 : indexOf_(next)); }
   return newRange(p, at, p, at + 1);
 }
+const WORDS = (() => {
+  const one = String.raw`(?:(?:[\p{L}\p{N}\p{M}_]|(?<=\p{L})['\u2019](?=\p{L})|(?<=\p{N})[.,](?=\p{N}))+|(?:(?!(?<=\p{L})['\u2019](?=\p{L})|(?<=\p{N})[.,](?=\p{N}))[^\p{L}\p{N}\p{M}_\s])+)`, r = (t) => new RegExp(t, 'u');
+  return { on: r(String.raw`^\s*${one}|^\s+`), back: r(String.raw`${one}\s*$|\s+$`), pre: r(String.raw`^[^\S\n]*(?:\n|${one})|^[^\S\n]+`), preBack: r(String.raw`(?<=\n|^)[^\S\n]+$|${one}[^\S\n]*$|\n$|\s+$`) };
+})();
 /** The word before (or after) a place in a text, also when it is written in several pieces (`wo<b>rld</b>`). */
 function wordBit(e, back, n, i) {
-  const block = blockAround(e.host, n), t = hData(n), list = [[n, back ? t.slice(0, i) : t.slice(i)]];
+  const block = around(e, n), t = hData(n), list = [[n, back ? t.slice(0, i) : t.slice(i)]];
   let all = list[0][1];
-  const find = () => (back ? /(?:[^ \t\n\r\f\u00a0]+[ \t\n\r\f\u00a0]*|[ \t\n\r\f\u00a0]+)$/ : /^(?:[ \t\n\r\f\u00a0]*[^ \t\n\r\f\u00a0]+|[ \t\n\r\f\u00a0]+)/).exec(all)?.[0].length ?? 1;
+  // (Letters and digits are a word, also with `'` between letters and `.` or `,` between digits; what stands between words, one after another, is a step of its own.)
+  const pre = /^(?:pre|break)/.test(whiteSpace(hParent(n))), rule = pre ? (back ? WORDS.preBack : WORDS.pre) : back ? WORDS.back : WORDS.on;
+  const find = () => rule.exec(all)?.[0].length ?? 1;
   // (As long as it reaches the end of what is known, more is looked at.)
   for (let l = n; find() >= all.length; ) {
     l = leafAfter(e.host, l, back);
-    if (l === null || !isText(l) || blockAround(e.host, l) !== block) break;
+    if (l === null || !isText(l) || around(e, l) !== block) break;
     list.push([l, hData(l)]); all = back ? hData(l) + all : all + hData(l);
   }
   let k = find(), at = [n, i];
@@ -499,7 +511,7 @@ function putHtml(e, html) {
     const at = blockAround(e.host, e.range.sc), up = hParent(at);
     for (const c of list) placeBefore(up, c, at);
     if (!hasContent_(at)) takeAway(at);
-  } else { for (const c of hChildren(here)) if (nameOf(c) === 'br' && empty && hChildCount(here) === 1) { takeAway(c); caretTo(e, here, 0); } insertIntoRange(e.range, f); }
+  } else { for (const c of hChildren(here)) if (nameOf(c) === 'br' && !hasContent_(here) && hChildCount(here) === 1) { takeAway(c); caretTo(e, here, 0); } insertIntoRange(e.range, f); }
   const last = list[list.length - 1];
   if (isText(last)) caretTo(e, last, hData(last).length); else { const l = endLeaf(last, true); if (isBlock(last) && l !== null && isText(l)) caretTo(e, l, hData(l).length); else caretTo(e, hParent(last), indexOf_(last) + 1); }
 }
@@ -510,6 +522,7 @@ function fieldCommand(d, s, name, v) {
   const put = (text, type, from = a, to = b, data = text) => {
     keepPast(s, type, data);
     s.value = s.local === 'input' ? sanitize(s, old.slice(0, from) + text + old.slice(to)) : old.slice(0, from) + text + old.slice(to);
+    fieldEdited(s, from, to - from, text.length);
     s.typed = true; s.selection = [from + text.length, from + text.length, 'none']; keptPast(s); showField(s);
     dispatch(s, self, inputEvent(InputEvent, 'input', { bubbles: true, composed: true, inputType: type, data }));
     return true;
@@ -559,16 +572,19 @@ const htmlOnly = (d) => { if (!hIsHtml(d.id)) fail('InvalidStateError', 'Only fo
 
 /** The text and the HTML of what is selected. */
 function pickedParts(d) {
-  const field = d.active && connected(d.active) && (d.active.local === 'textarea' || (d.active.local === 'input' && TEXT_TYPES.has(inputType(d.active)))) ? d.active : null;
+  const field = d.active && connected(d.active) && (d.active.local === 'textarea' || (d.active.local === 'input' && TEXT_TYPES.has(inputType(d.active)))) ? d.active : fieldPicked(d);
   if (field) { const [a, b] = selectionOf(field); return a === b || inputType(field) === 'password' ? [] : [textEntry('text/plain', field.self.value.slice(a, b))]; }
   const sel = d.self.getSelection();
   if (sel.isCollapsed) return [];
   const box = d.self.createElement('div'), r = sel.getRangeAt(0);
   let part = r.cloneContents();
+  // What cannot be selected (`user-select: none`: the numbers of the lines, beside code) is not copied either.
+  const q = R(r), top = commonAncestor(q), touched = isText(top) ? [] : hElementsAndTexts(top).filter((id) => comparePoints(hParent(id), hIndex(id), q.ec, q.eo) === -1 && comparePoints(hParent(id), hIndex(id) + 1, q.sc, q.so) === 1), copies = hElementsAndTexts(S(part).id);
+  if (touched.length === copies.length) for (let i = 0; i < touched.length; i++) if (hName(touched[i])[2] === hName(copies[i])[2] && noPicking(isText(touched[i]) ? hParent(touched[i]) : touched[i]) && (isText(touched[i]) || !hElementsAndTexts(touched[i]).some((x) => isText(x) && !noPicking(hParent(x)))) && hParent(copies[i]) !== null) takeAway(copies[i]);
   // The look around the piece goes with it.
   for (let n = commonAncestor(R(r)); n !== null && !isBlock(n); n = hParent(n)) if (hKind(n) === ELEMENT && hName(n)[0] === HTML) { const c = wrap(n).cloneNode(false); c.append(part); part = c; }
   box.append(part);
-  return [textEntry('text/plain', rangeText(R(sel.getRangeAt(0)))), textEntry('text/html', box.innerHTML)];
+  return [textEntry('text/plain', chosenText(q) ?? rangeText(q)), textEntry('text/html', box.innerHTML)];
 }
 /** The text of a range as it is seen: spaces as one, blocks and <br> on lines of their own. */
 function rangeText(r) {
@@ -612,7 +628,10 @@ function clipTarget(d) {
 /** `copy`, `cut` or `paste`, with its event. Returns whether something was done. */
 function clipAction(d, kind, plainOnly = false) {
   inputView = d.view;
-  const t = clipTarget(d), dt = S(d.view).api.transfer(kind === 'paste' ? 'ro' : 'rw', kind === 'paste' ? transferOfClip().filter((i) => !plainOnly || i.type === 'text/plain') : []), s = S(dt);
+  const t = clipTarget(d);
+  // What is hidden does not leave the field.
+  if (kind !== 'paste' && t.local === 'input' && t.ns === HTML && inputType(t) === 'password') return false;
+  const dt = S(d.view).api.transfer(kind === 'paste' ? 'ro' : 'rw', kind === 'paste' ? transferOfClip().filter((i) => !plainOnly || i.type === 'text/plain') : []), s = S(dt);
   const go = dispatch(t, t.self, inputEvent(win.ClipboardEvent, kind, { bubbles: true, cancelable: true, composed: true, clipboardData: dt }));
   const list = clipOfTransfer(s);
   if (kind === 'paste') { if (go) pasteInto(d, s.list.slice()); s.mode = 'off'; return true; }
@@ -645,6 +664,7 @@ function changeField(s, type, text, data, transfer = null) {
   if (s.typedFrom === undefined) s.typedFrom = old;
   keepPast(s, type, data);
   s.value = s.local === 'input' ? sanitize(s, old.slice(0, a) + x + old.slice(b)) : old.slice(0, a) + x + old.slice(b);
+  fieldEdited(s, a, b - a, x.length);
   s.typed = true; s.selection = [a + x.length, a + x.length, 'none']; keptPast(s); showField(s); fieldMoved(s);
   dispatch(s, s.self, inputEvent(InputEvent, 'input', { bubbles: true, composed: true, inputType: type, data, dataTransfer: transfer }));
 }
@@ -668,7 +688,15 @@ function shortcut(d, key) {
   switch (k) {
     case 'c': case 'x': clipAction(d, k === 'c' ? 'copy' : 'cut'); return true;
     case 'v': clipAction(d, 'paste', held.shiftKey); return true;
-    case 'a': inputView = d.view; command(d, 'selectall', ''); return true;
+    case 'a': {
+      inputView = d.view;
+      // (Also in a field that is only read, as an address to be copied.)
+      const f = d.active && connected(d.active) && isTextField(d.active) ? d.active : null, to = f ?? editing(d)?.host ?? S(d.self.body ?? d.self.documentElement ?? d.self);
+      if (f !== null && f.self.value === '') return true;
+      if ((f !== null ? selectionOf(f)[0] === selectionOf(f)[1] : d.self.getSelection().isCollapsed) && !dispatch(to, to.self, makeEvent(Event, 'selectstart', { bubbles: true, cancelable: true }))) return true;
+      if (f !== null) setSelection(f, 0, Infinity, 'none'); else command(d, 'selectall', '');
+      return true;
+    }
     case 'b': case 'i': case 'u': { const e = editing(d), n = { b: 'bold', i: 'italic', u: 'underline' }[k]; if (e && !onlyPlain(e.host) && !fieldOf(d)) edited(e, EDITS[n].type, null, (x) => EDITS[n].run(x)); return true; }
     case 'z': case 'y': { const f = fieldOf(d); if (f) { travelField(f, k === 'y' || held.shiftKey); return true; } const e = editing(d), n = k === 'y' || held.shiftKey ? 'redo' : 'undo'; if (e && !fieldOf(d)) { const past = e.host.undo; e.host.undo = undefined; if (edited(e, EDITS[n].type, null, (x) => { x.host.undo = past; travel(x, n === 'undo' ? 'back' : 'forward', n === 'undo' ? 'forward' : 'back'); }) === false) e.host.undo = past; } return true; }
     default: return false;
@@ -691,7 +719,10 @@ function editKey(d, key) {
   }
   if (key.startsWith('Arrow') || key === 'Home' || key === 'End') {
     const back = key === 'ArrowLeft' || key === 'ArrowUp' || key === 'Home';
-    e.sel.self_.modify(held.shiftKey ? 'extend' : 'move', back ? 'backward' : 'forward', key === 'Home' || key === 'End' ? 'lineboundary' : key === 'ArrowUp' || key === 'ArrowDown' ? 'line' : word ? 'word' : 'character');
+    // (What begins to be selected can be refused by the page.)
+    const unit = key === 'Home' || key === 'End' ? 'lineboundary' : key === 'ArrowUp' || key === 'ArrowDown' ? 'line' : word ? 'word' : 'character';
+    if (held.shiftKey && empty) { const [m, i] = stepPoint(e.host, r.sc, r.so, back, unit), on = S(wrap(hKind(r.sc) === ELEMENT ? r.sc : hParent(r.sc))); if ((m !== r.sc || i !== r.so) && !dispatch(on, on.self, makeEvent(Event, 'selectstart', { bubbles: true, cancelable: true }))) return true; }
+    e.sel.self_.modify(held.shiftKey ? 'extend' : 'move', back ? 'backward' : 'forward', unit);
     return true;
   }
   return false;
@@ -717,14 +748,41 @@ function lineStep(e, n, i, back, over) {
 }
 /** Moves one end of a point in the page: { n, i } one step further. */
 function stepPoint(top, n, i, back, unit) {
-  const e = { host: top, range: R(newRange(n, i, n, i)) };
+  const e = { host: top, range: R(newRange(n, i, n, i)), seen: true };
   if (unit === 'lineboundary' || unit === 'line') { const p = lineStep(e, n, i, back, unit === 'line'); if (p !== null) return p; }
   if (unit.endsWith('boundary')) { const b = unit === 'documentboundary' ? top.id : blockAround(top, n), l = endLeaf(b, !back); return l === null ? [b, back ? 0 : hChildCount(b)] : isText(l) ? [l, back ? 0 : hData(l).length] : [hParent(l), indexOf_(l) + (back ? 0 : 1)]; }
   if (unit === 'line' || unit === 'paragraph') { for (let l = leafFrom(top, n, i, back), b = blockAround(top, n); l !== null; l = leafAfter(top, l, back)) if (blockAround(top, l) !== b) return isText(l) ? [l, Math.min(i, hData(l).length)] : [hParent(l), indexOf_(l)]; return [n, i]; }
-  const r = nextBit(e, back, unit === 'word');
-  if (r === null) return [n, i];
-  const x = R(r);
-  return back ? [x.sc, x.so] : [x.ec, x.eo];
+  if (unit === 'word') { const r = nextBit(e, back, true), x = r && R(r); return x === null ? [n, i] : back ? [x.sc, x.so] : [x.ec, x.eo]; }
+  // Several spaces are shown as one, and none at the ends of a line: the caret does not stop between them.
+  const loose = (id) => isText(id) && !/^(?:pre|break)/.test(whiteSpace(hParent(id))), blank = /[ \t\n\r]/, here = around(e, n), was = [n, i];
+  const beside = () => { const l = leafAfter(top, n, back); return l !== null && loose(l) && around(e, l) === here ? l : null; };
+  if (loose(n)) {
+    /** Over the spaces that are next, also in the texts after this one; false = there are only spaces up to the end of the line. */
+    const over = () => {
+      for (;;) {
+        const t = hData(n);
+        if (back) { while (i > 0 && blank.test(t[i - 1])) i--; if (i > 0) return true; } else { while (i < t.length && blank.test(t[i])) i++; if (i < t.length) return true; }
+        const l = beside();
+        if (l === null) { const x = leafAfter(top, n, back); return x !== null && around(e, x) === here; }
+        const next = hData(l);
+        if (!blank.test(back ? next[next.length - 1] : next[0])) return true;
+        n = l; i = back ? next.length : 0;
+      }
+    };
+    const t = hData(n), before = (() => { if (i > 0) return t[i - 1]; const l = leafAfter(top, n, true); return l !== null && loose(l) && around(e, l) === here ? hData(l).at(-1) : ' '; })();
+    if (back) { if (blank.test(before) && over() && (n !== was[0] || i !== was[1])) return [n, i]; }
+    // (Behind a space the next ones are not seen.)
+    else if (over() && !blank.test(before)) [n, i] = was;
+    e.range = R(newRange(n, i, n, i));
+  }
+  const r = nextBit(e, back, false);
+  if (r === null) return was;
+  const x = R(r), [m, k] = back ? [x.sc, x.so] : [x.ec, x.eo];
+  // Into another line: to the first letter that is seen, or behind the last one.
+  if (loose(m) && around(e, m) !== here) { const t = hData(m); return [m, back ? t.replace(/[ \t\n\r]+$/, '').length : k === 0 ? /^[ \t\n\r]*/.exec(t)[0].length : k]; }
+  // Over the end of a line: into the text that follows, when there is one.
+  if (!isText(m)) { const l = hChildren(m)[back ? k : k - 1]; if (l !== undefined && (nameOf(l) === 'br' || isIsland(l))) { const y = leafAfter(top, l, back); if (y !== null && isText(y) && around(e, y) === here) return [y, back ? hData(y).length : 0]; } }
+  return [m, k];
 }
 selectionState.self_ = selection;
 member(Selection, {
@@ -769,18 +827,21 @@ function pickText(kind, target, x, y, count) {
   if (kind === 'down') {
     picking.from = null;
     const s = S(target), d = docState(s);
-    if (!d.view || ['input', 'textarea', 'select', 'button'].includes(s.local) || noPicking(s.id)) return;
+    if (!d.view || ['input', 'textarea', 'select', 'button'].includes(s.local) || target.closest?.('button') || noPicking(s.id)) return;
     const [dx, dy] = frameOf(d) ? frameShift(d) : [0, 0], c = caretAt(d, x - dx, y - dy), sel = d.self.getSelection(), host = editHost(s.id);
+    if (c === null && !dispatch(s, target, makeEvent(Event, 'selectstart', { bubbles: true, cancelable: true }))) return;
     if (c === null) { if (host && editHost(R(S(sel).range ?? newRange(d.id, 0, d.id, 0)).sc) !== host) sel.collapse(host.self, 0); else if (!host && S(sel).range) sel.removeAllRanges(); return; }
-    if (!dispatch(S(wrap(c[0])), wrap(c[0]), makeEvent(Event, 'selectstart', { bubbles: true, cancelable: true }))) return;
+    if (!dispatch(s, target, makeEvent(Event, 'selectstart', { bubbles: true, cancelable: true }))) return;
     const t = hData(c[0]);
     if (held.shiftKey && S(sel).range) sel.extend(wrap(c[0]), c[1]);
-    else if (count === 2) { let a = c[1], b = c[1]; const part = (k) => /[\p{L}\p{N}_]/u.test(t[k] ?? ''); while (a > 0 && part(a - 1)) a--; while (part(b)) b++; sel.setBaseAndExtent(wrap(c[0]), a, wrap(c[0]), b); } else if (count === 3) { const b = wrap(blockAround(S(d.self.body ?? d.self.documentElement), c[0])); sel.selectAllChildren(b); } else sel.collapse(wrap(c[0]), c[1]);
+    else if (count === 2) { let a = c[1], b = c[1]; const part = (k) => /[\p{L}\p{N}_]/u.test(t[k] ?? ''); while (a > 0 && part(a - 1)) a--; while (part(b)) b++; sel.setBaseAndExtent(wrap(c[0]), a, wrap(c[0]), b); S(sel).plain = true; } else if (count === 3) { const b = wrap(blockAround(S(d.self.body ?? d.self.documentElement), c[0])); sel.selectAllChildren(b); S(sel).plain = true; } else sel.collapse(wrap(c[0]), c[1]);
     picking.from = { d, node: sel.anchorNode, offset: sel.anchorOffset, dx, dy };
   } else if (kind === 'move') {
     const f = picking.from;
-    if (!f || !connected(S(f.node))) return;
-    const c = caretAt(f.d, x - f.dx, y - f.dy);
-    if (c) f.d.self.getSelection().setBaseAndExtent(f.node, Math.min(f.offset, nodeLength(S(f.node).id)), wrap(c[0]), c[1]);
+    // (What has caught the pointer, as a slider of the page, does not select text with it.)
+    if (!f || !connected(S(f.node)) || mouse.held) return;
+    const c = caretAt(f.d, x - f.dx, y - f.dy), over = hitsFrom(f.d, x - f.dx, y - f.dy)[0];
+    // (Over what cannot be selected it stays as it was.)
+    if (c && !noPicking(c[0]) && !(over && noPicking(S(over).id))) f.d.self.getSelection().setBaseAndExtent(f.node, Math.min(f.offset, nodeLength(S(f.node).id)), wrap(c[0]), c[1]);
   } else picking.from = null;
 }

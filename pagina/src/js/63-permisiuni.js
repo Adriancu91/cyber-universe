@@ -5,8 +5,8 @@
 
 /** The features known here: true = every frame has them unless somebody says no ("*"), false = only those of the same site ("self"). */
 const FEATURES = {
-  __proto__: null, autoplay: false, camera: false, 'clipboard-read': false, 'clipboard-write': false, 'display-capture': false, 'focus-without-user-activation': true, fullscreen: false, gamepad: false,
-  geolocation: false, microphone: false, 'picture-in-picture': true, 'screen-wake-lock': false, 'speaker-selection': false, 'sync-xhr': true, unload: true, 'web-share': false,
+  __proto__: null, autoplay: false, camera: false, 'clipboard-read': false, 'clipboard-write': false, 'deferred-fetch': false, 'deferred-fetch-minimal': true, 'display-capture': false, 'focus-without-user-activation': true, fullscreen: false, gamepad: false,
+  geolocation: false, 'identity-credentials-get': false, microphone: false, 'picture-in-picture': true, 'publickey-credentials-create': false, 'publickey-credentials-get': false, 'screen-wake-lock': false, 'speaker-selection': false, 'storage-access': true, 'sync-xhr': true, unload: true, 'web-share': false,
 };
 /** A dictionary of Structured Fields (RFC 8941 4.2.2), with tokens, strings, numbers and lists of them: Map name → [values, parameters]; null = broken. */
 function readDictionary(t) {

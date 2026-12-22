@@ -19,6 +19,7 @@ fn load(url: &str) -> Option<Resource> {
     let body = match url {
         "https://exemplu.ro/a.js" => "console.log('a.js', document.currentScript.src)",
         "https://exemplu.ro/cadru.html" => "<p id=p>cadru<script>parent.postMessage([1, {x: 2}], '*')</script>",
+        "https://exemplu.ro/campuri.html" => "<input name=a><input name=n autocomplete=off><textarea name=b></textarea><input type=password name=p><input type=checkbox name=c checked><select name=s><option>1<option>2</select>",
         "https://alt.ro/cadru.html" => "<script>try { parent.document } catch (e) { parent.postMessage(e.name, '*') }</script>",
         _ => return None,
     };
@@ -276,13 +277,17 @@ fn romanian_numbers_and_dates() {
             console.log(new Intl.RelativeTimeFormat('ro', { numeric: 'auto' }).format(-1, 'day'), new Intl.RelativeTimeFormat('ro').format(25, 'days'), new Intl.PluralRules('ro').select(20));
             console.log(['țap', 'zid', 'tare', 'șase', 'sare', 'ăla', 'azi', 'Ana'].sort(new Intl.Collator('ro').compare).join(), 'a10'.localeCompare('a9', 'ro', { numeric: true }));
             console.log(new Intl.ListFormat('ro').format(['unu', 'doi', 'trei']), [...new Intl.Segmenter().segment('e\\u0301👨‍👩‍👧a')].length);
+            // (A plain space before PM, as in the other browsers.)
+            console.log(new Intl.DurationFormat('ro', { style: 'long' }).format({ hours: 1, minutes: 30 }), new Intl.DurationFormat('ro', { style: 'digital' }).format({ hours: 1, minutes: 5, seconds: 9 }), new Intl.DateTimeFormat('ro', { ...z, day: 'numeric', month: 'long', year: 'numeric' }).formatRange(d, +d + 2 * 864e5));
+            console.log(new Intl.NumberFormat('ro', { style: 'unit', unit: 'kilometer-per-hour', unitDisplay: 'long' }).format(25), new Intl.DisplayNames('ro', { type: 'region' }).of('TR'), new Intl.NumberFormat('de', { style: 'currency', currency: 'EUR' }).format(1234.5));
             try { new Intl.NumberFormat('ro', { style: 'currency' }) } catch (e) { console.log(e.name) } try { Intl.getCanonicalLocales('x_y') } catch (e) { console.log(e.name) }</script>",
         );
         assert_eq!(
             lines(&mut p),
             [
-                "1.234.567,891 12,6\u{a0}% 1.01", "1.999,50\u{a0}RON -$1,999.50", "1.2M 7,00", "05.12.2026, 21:07:09", "sâmbătă, 5 decembrie 2026", "Dec 5, 2026, 9:07\u{202f}PM", "5 decembrie 5",
-                "ieri peste 25 de zile other", "Ana,azi,ăla,sare,șase,tare,țap,zid 1", "unu, doi și trei 3", "TypeError", "RangeError"
+                "1.234.567,891 12,6\u{a0}% 1.01", "1.999,50\u{a0}RON -$1,999.50", "1.2M 7,00", "05.12.2026, 21:07:09", "sâmbătă, 5 decembrie 2026", "Dec 5, 2026, 9:07 PM", "5 decembrie 5",
+                "ieri peste 25 de zile other", "Ana,azi,ăla,sare,șase,tare,țap,zid 1", "unu, doi și trei 3",
+                "1 oră și 30 de minute 1:05:09 5–7 decembrie 2026", "25 de kilometri pe oră Turcia 1.234,50\u{a0}€", "TypeError", "RangeError"
             ]
         );
     });
@@ -499,7 +504,7 @@ fn custom_elements_and_forms() {
         const x = document.querySelector('x-camp'); l.push(new FormData(f).get('oras'), x.matches(':state(nou):defined:enabled')); s.disabled = true; l.push([...new FormData(f)].length, x.matches(':disabled'));\
         x.setAttribute('a', 1); const d = document.createElement('div'); d.innerHTML = '<x-camp a=2><b></b></x-camp>'; l.push('gata'); document.body.append(d); d.remove();\
         b.click(); l.push(document.querySelector('input:checked') === b); b.focus(); l.push(b.matches(':focus'), f.matches(':focus-within')); console.log(l.join());</script>");
-    assert_eq!(lines(&mut p), ["c0,f,Iași,true,true,0,true,anull1,gata,anull2,c1,true,true,true"]);
+    assert_eq!(lines(&mut p), ["c0,f,Iași,true,true,0,true,anull1,anull2,gata,c1,true,true,true"]);
 }
 
 /// Nodes and frames that nobody needs go away; those that a script still holds stay whole.
@@ -660,7 +665,7 @@ fn integrity_is_checked() {
 fn errors_know_their_place() {
     let html = "<!doctype html>\n<script>onerror = (m, f, l, c, e) => { console.log(m, f.split('/').pop(), l, c); return true; }</script>\n<script>\nfunction a() {\n  return nimic;\n}\nsetTimeout(() => a(), 1);\nsetTimeout(() => { throw 5 }, 2);\n</script>\n<script>\n let x = ;</script><script src=e.js></script>\n<script>try { null.q } catch (e) { console.log(e.stack.split('/').pop()) }</script>";
     let l = open_slow(html, &[("e.js", "\n\nconst o = {};\no.f();")], |_| 0);
-    assert_eq!(l, ["Uncaught SyntaxError: unexpected token pagina.html 11 10", "Uncaught TypeError: f is not a function e.js 4 3", "pagina.html:12:12", "Uncaught ReferenceError: nimic is not defined pagina.html 5 3", "Uncaught 5 pagina.html 8 20"]);
+    assert_eq!(l, ["Uncaught SyntaxError: Unexpected token ';' pagina.html 11 10", "Uncaught TypeError: o.f is not a function e.js 4 3", "pagina.html:12:12", "Uncaught ReferenceError: nimic is not defined pagina.html 5 3", "Uncaught 5 pagina.html 8 20"]);
 }
 
 /// `unhandledrejection` and `rejectionhandled`; a page that stops the first one keeps the log clean.
@@ -1198,7 +1203,7 @@ fn svg_animations() {
     assert_eq!(
         lines(&mut p),
         [
-            "0.5 50 10  22.5 12.5", "1.5 100 10  67.5 37.5", "2.5 100 10 rgb(255, 0, 0) 22.5 62.5", "5 100 10  45 0", "0 0 10  0 0", "2 1 true true", "beginEvent 0", "gata",
+            "0.5 50 10 rgb(0, 0, 0) 22.5 12.5", "1.5 100 10 rgb(0, 0, 0) 67.5 37.5", "2.5 100 10 rgb(255, 0, 0) 22.5 62.5", "5 100 10 rgb(0, 0, 0) 45 0", "0 0 10 rgb(0, 0, 0) 0 0", "2 1 true true", "beginEvent 0", "gata",
             "beginEvent 0"
         ]
     );
@@ -1325,12 +1330,12 @@ fn dragging() {
     p.mouse("up", Some(b), 5.0, 50.0, 0);
     assert_eq!(
         lines(&mut p),
-        ["dragstart a none", "pointercancel a ", "dragenter b move", "dragover b move", "true", "dragover b move", "true", "drop b move", "ceva", "dragend a move"]
+        ["dragstart a none", "pointercancel b ", "dragenter b move", "dragover b move", "true", "dragover b move", "true", "drop b move", "ceva", "dragend a move"]
     );
     p.mouse("down", Some(a), 5.0, 5.0, 0);
     p.mouse("move", Some(b), 5.0, 50.0, 0);
     p.key(true, "Escape", "");
-    assert_eq!(lines(&mut p), ["dragstart a none", "pointercancel a ", "dragenter b move", "dragover b move", "true", "dragleave b none", "dragend a none"]);
+    assert_eq!(lines(&mut p), ["dragstart a none", "pointercancel b ", "dragenter b move", "dragover b move", "true", "dragleave b none", "dragend a none"]);
 }
 
 /// Several frames go by.
@@ -1930,6 +1935,84 @@ fn windows_kept_apart() {
         let (l, asked) = go(&[], &see.replace("URL", "/probat"));
         assert_eq!(l, ["/probat true nume https://exemplu.ro", "false 0 object"], "only tried out: nothing changes");
         assert_eq!(asked.iter().filter(|u| u.ends_with("/rapoarte")).count(), 2, "the navigation, then the use of the window: {asked:?}");
+    });
+}
+
+/// What was written in a form is there again when the user comes Back to a page that had to be read anew; a password is not.
+#[test]
+fn fields_come_back_with_the_page() {
+    let mut p = open("<iframe id=f src=campuri.html></iframe><script>let k = 0; const all = () => [...f.contentDocument.querySelectorAll('input, textarea, select')]; f.onload = () => { k++;\
+        if (k === 1) { const [a, n, b, p, c, s] = all(); a.value = 'unu'; n.value = 'nu'; b.value = 'doi\\nrânduri'; p.value = 'secret'; c.checked = false; s.value = '2'; f.contentWindow.location = 'cadru.html'; }\
+        else if (k === 2) setTimeout(() => history.back()); else console.log(JSON.stringify(all().map((x) => x.type === 'checkbox' ? x.checked : x.value))); }</script>");
+    assert_eq!(lines(&mut p), ["[\"unu\",\"\",\"doi\\nrânduri\",\"\",false,\"2\"]"]);
+    // The same for the page itself, kept by the host.
+    let html = "<input id=a><input id=p type=password><input id=c type=checkbox><script>addEventListener('DOMContentLoaded', () => console.log(a.value, p.value, c.checked))</script>";
+    let mut p = open(html);
+    p.run_script("a.value = 'trei'; p.value = 'secret'; c.checked = true", "t.js").unwrap();
+    let kept = p.fields_kept();
+    assert!(!kept.contains("secret"));
+    let mut tree = Arbore::new(true);
+    tree.world.now_ms = Some(now);
+    tree.open(html);
+    let mut p = Page::new(tree, Limits::default()).expect("the prelude runs");
+    p.fields_back(&kept);
+    p.load();
+    assert_eq!(lines(&mut p), ["trei  true"]);
+}
+
+/// `<selectedcontent>`: the button of a list shows what the chosen option holds.
+#[test]
+fn what_the_button_of_a_list_shows() {
+    let mut p = open("<form id=f><select id=s><button><selectedcontent></selectedcontent></button><option value=ro><b>RO</b> lei<script>console.log('o dată')</script></option><option value=eu><b>EU</b> euro</option></select></form>\
+        <script>const c = document.querySelector('selectedcontent'), out = [], see = () => out.push(c.innerHTML); see(); s.value = 'eu'; see(); s.options[1].querySelector('b').textContent = 'X'; see(); f.reset(); see();\
+        const o = document.createElement('option'); o.selected = true; o.innerHTML = '<i>nou</i>'; s.append(o); see(); o.remove(); see(); queueMicrotask(() => { see(); s.multiple = true; see(); console.log(out.join(' | ')); console.log(s.length, c.constructor.name) });</script>");
+    assert_eq!(lines(&mut p), ["o dată", "<b>RO</b> lei | <b>EU</b> euro | <b>EU</b> euro | <b>RO</b> lei | <i>nou</i> | <i>nou</i> | <b>RO</b> lei | <option value=\"ro\"><b>RO</b> lei</option><option value=\"eu\"><b>X</b> euro</option>", "2 HTMLSelectedContentElement"]);
+}
+
+/// A list drawn by the page (`appearance: base-select`): the mouse and the keys.
+#[test]
+fn a_list_drawn_by_the_page() {
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        tree.world.styled = true;
+        tree.world.laid = true;
+        tree.open(
+            "<!doctype html><style>select, ::picker(select) { appearance: base-select }</style><select id=s><option>unu<option id=b>doi<option disabled>trei<option id=d>patru</select><p>\
+             <script>const say = (w) => console.log(w, s.matches(':open'), s.value, document.activeElement.value ?? '-'); s.oninput = () => say('input'); s.onchange = () => say('change')</script>",
+        );
+        let mut p = Page::new(tree, Limits { max_steps: 50_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        let (s, b) = (by_id(&p, "s"), by_id(&p, "b"));
+        let press = |p: &mut Page<Arbore>, n: Node| {
+            let at = p.page_mut().rects(n)[0];
+            for k in ["move", "down", "up"] {
+                p.mouse(k, Some(n), at.x + 2.0, at.y + 2.0, 0);
+            }
+        };
+        let key = |p: &mut Page<Arbore>, k: &str| {
+            p.key(true, k, k);
+            p.key(false, k, k);
+        };
+        press(&mut p, s);
+        p.run_script("say('deschis')", "t.js").unwrap();
+        press(&mut p, b);
+        p.run_script("say('ales')", "t.js").unwrap();
+        for k in ["ArrowDown", "ArrowDown"] {
+            key(&mut p, k);
+        }
+        p.run_script("say('sageti')", "t.js").unwrap();
+        key(&mut p, "Escape");
+        p.run_script("say('escape')", "t.js").unwrap();
+        for k in ["Enter", "End", "Enter"] {
+            key(&mut p, k);
+        }
+        p.run_script("say('enter')", "t.js").unwrap();
+        assert_eq!(
+            lines(&mut p),
+            ["deschis true unu unu", "input false doi doi", "change false doi doi", "ales false doi doi", "sageti true doi patru", "escape false doi doi", "input false patru patru", "change false patru patru", "enter false patru patru"]
+        );
     });
 }
 
@@ -2536,7 +2619,8 @@ fn leaving_is_told_to_all() {
         let _ = p.run_script("lucru = false", "");
         assert!(p.may_leave());
         p.leave();
-        assert_eq!(lines(&mut p), ["cadru plecat", "pagehide", "ascuns", "unload"]);
+        // (The page first, then the frames in it: HTML, "unload a document and its descendants".)
+        assert_eq!(lines(&mut p), ["pagehide", "ascuns", "unload", "cadru plecat"]);
     });
 }
 
@@ -2714,5 +2798,1042 @@ fn a_field_that_selects_itself() {
         // (All of it was selected already, and the page asks for the same again.)
         p.run_script("a.select(); a.blur()", "t").unwrap();
         assert_eq!(go(&mut p), "unu doi 0 7 none");
+    });
+}
+
+/// The page as it is read to somebody who does not see it.
+#[test]
+fn the_page_read_aloud() {
+    run(|| {
+        let mut p = styled(
+            "<body><h1>Magazin</h1><nav aria-label=Meniu><ul><li><a href=/a>Acasă</a><li><a href=/b><img alt=Coș></a></ul></nav>\
+             <div hidden>ascuns</div><div aria-hidden=true>nespus</div>\
+             <form aria-labelledby=t><h2 id=t>Comandă</h2><label>Nume <input id=n required value=Ana></label><label><input type=checkbox id=c checked> Cu <b>factură</b></label>\
+             <label for=r>Parola</label><input id=r type=password value=secret aria-describedby=d><p id=d>Cel puțin 8 semne</p>\
+             <select id=s aria-label=Oraș><option>Iași<option selected>Cluj</select><button disabled>Trimite</button></form>\
+             <details><summary>Mai mult</summary><p>înăuntru</p></details><div id=m role=status></div><div id=e></div>",
+        );
+        let l = p.heard(None, true);
+        let show = |h: &cyber_pagina::Heard, keys: &[&str]| {
+            let mut t = format!("{} „{}”", h.role, h.name);
+            if !h.description.is_empty() {
+                t += &format!(" ({})", h.description);
+            }
+            for (k, v) in h.states.iter().filter(|s| keys.contains(&s.0.as_str())) {
+                t += &format!(" {k}={v}");
+            }
+            t
+        };
+        let keys = ["level", "checked", "value", "required", "protected", "expanded", "disabled", "posinset", "setsize", "haspopup"];
+        let all: Vec<String> = l.iter().map(|h| show(h, &keys)).collect();
+        assert_eq!(
+            all,
+            ["document „”", "heading „Magazin” level=1", "text „Magazin”", "navigation „Meniu”", "list „”", "listitem „” level=1 posinset=1 setsize=2", "link „Acasă”", "text „Acasă”", "listitem „” level=1 posinset=2 setsize=2", "link „Coș”", "image „Coș”",
+             "form „Comandă”", "heading „Comandă” level=2", "text „Comandă”", "html-label „”", "text „Nume”", "textbox „Nume” required=true value=Ana", "checkbox „Cu factură” checked=true",
+             "html-label „”", "text „Parola”", "textbox „Parola” (Cel puțin 8 semne) protected=true", "paragraph „”", "text „Cel puțin 8 semne”", "combobox „Oraș” expanded=false value=Cluj haspopup=listbox",
+             "option „Iași” posinset=1 setsize=2", "option „Cluj” posinset=2 setsize=2", "button „Trimite” disabled=true", "group „”", "html-summary „Mai mult” expanded=false", "text „Mai mult”", "status „”"]
+        );
+        // One alone, and what is around it.
+        let n = by_id(&p, "n");
+        let one = p.heard(Some(n), false);
+        assert_eq!((one.len(), one[0].name.as_str()), (1, "Nume"));
+        assert_eq!(p.heard(one[0].parent, false)[0].role, "html-label");
+        // What changes by itself is said once.
+        assert_eq!(p.news(), []);
+        p.run_script("m.textContent = 'Salvat'; e.innerHTML = '<p role=alert>Parola e greșită</p>'; document.ariaNotify('Un mesaj nou', { priority: 'high' })", "t").unwrap();
+        let l = p.news();
+        assert_eq!(l.iter().map(|x| (x.0.as_str(), x.1)).collect::<Vec<_>>(), [("Un mesaj nou", true), ("Salvat", false), ("Parola e greșită", true)]);
+        assert_eq!(p.news(), []);
+    });
+}
+
+/// What the body of an answer says comes in a task of its own; a frame with `Origin-Agent-Cluster` opens; three commands are three steps back.
+#[test]
+fn answers_frames_and_steps_back() {
+    run(|| {
+        let mut p = open(
+            "<textarea id=t>abc</textarea><details><summary>s</summary><p id=q>x</p></details><script>\
+             (async () => { const r = new Response('a'); const l = []; const a = r.text().then(() => l.push('text')); for (let i = 0; i < 20; i++) await 0; l.push('alte'); await a; console.log(l.join());\
+             t.focus(); for (const x of ['1', '2', '**3**']) { t.setSelectionRange(0, 0); document.execCommand('insertText', false, x); } document.execCommand('undo'); console.log(t.value); document.execCommand('undo'); console.log(t.value);\
+             const a1 = document.createElement('a'); a1.href = 'x'; const u = a1.href; const b = document.createElement('base'); b.href = 'https://alt.ro/y/'; document.head.append(b); console.log(a1.href); b.remove(); console.log(a1.href === u) })()</script>",
+        );
+        assert_eq!(lines(&mut p), ["alte,text", "21abc", "1abc", "https://alt.ro/y/x", "true"]);
+    });
+}
+
+/// `Cross-Origin-Embedder-Policy`: nothing of other sites comes in unasked; the page hears of it, the site too.
+#[test]
+fn only_what_has_asked_to_come_in() {
+    run(|| {
+        let at = |own: &[(&str, &str)], html: &str| {
+            open_net(own, html, |r: &Request| {
+                Some(match r.url.as_str() {
+                    "https://alt.ro/liber" => (vec![("Cross-Origin-Resource-Policy", "cross-origin")], "da"),
+                    // (A style sheet: ORB lets it come without CORS, an HTML page not.)
+                    "https://alt.ro/tacut" => (vec![("Content-Type", "text/css")], "p {}"),
+                    "https://alt.ro/cadru" | "https://exemplu.ro/cadru" => (vec![("Content-Type", "text/html")], "<p>da"),
+                    "https://exemplu.ro/bun" => (vec![("Content-Type", "text/html"), ("Cross-Origin-Embedder-Policy", "require-corp")], "<script>fetch('https://alt.ro/tacut', { mode: 'no-cors' }).catch(() => top.postMessage('in cadru nu', '*'))</script>"),
+                    "https://exemplu.ro/rapoarte" => (vec![], ""),
+                    _ => return None,
+                })
+            })
+        };
+        let ask = "<script>new ReportingObserver((l) => { for (const r of l) console.log(JSON.stringify(r.body), structuredClone(r).type) }).observe(); const g = (u, o) => fetch(u, { mode: 'no-cors', ...o }).then((r) => r.type, (e) => e.name);\
+                   (async () => { console.log(crossOriginEmbedderPolicy, await g('https://alt.ro/liber'), await g('https://alt.ro/tacut'), await g('/rapoarte')) })()</script>";
+        assert_eq!(at(&[], ask).0, ["unsafe-none opaque opaque basic"]);
+        let (l, asked) = at(&[("Cross-Origin-Embedder-Policy", "require-corp; report-to=\"r\""), ("Reporting-Endpoints", "r=\"/rapoarte\"")], ask);
+        assert_eq!(l, ["{\"blockedURL\":\"https://alt.ro/tacut\",\"destination\":\"\",\"disposition\":\"enforce\",\"type\":\"corp\"} coep", "require-corp opaque TypeError basic"]);
+        assert!(asked.iter().any(|u| u == "POST /rapoarte"), "{asked:?}");
+        assert_eq!(at(&[("Cross-Origin-Embedder-Policy-Report-Only", "require-corp")], ask).0[1], "unsafe-none opaque opaque basic", "only tried out");
+        // `credentialless`: it comes, but without cookies.
+        assert_eq!(at(&[("Cross-Origin-Embedder-Policy", "credentialless")], ask).0[0], "credentialless opaque opaque basic");
+        // Frames: those that are as careful as the page; one made from a text is like the page that made it.
+        let frames = "<iframe src=/bun></iframe><iframe src=/cadru></iframe><iframe src=https://alt.ro/cadru></iframe><iframe srcdoc='<script>console.log(crossOriginEmbedderPolicy)</script>'></iframe>\
+                      <script>onmessage = (e) => console.log(e.data); onload = () => console.log([...document.querySelectorAll('iframe')].map((f) => f.contentDocument !== null).join())</script>";
+        let mut l = at(&[("Cross-Origin-Embedder-Policy", "require-corp")], frames).0;
+        l.retain(|x| !x.contains(": the page "));
+        l.sort();
+        assert_eq!(l, ["in cadru nu", "require-corp", "true,false,false,true"]);
+    });
+}
+
+/// Advertisements are written into empty frames, with scripts that come from outside and write on their own; `document.open` gives the
+/// frame the address of the page that writes; a page that is made of text stops what was on its way.
+#[test]
+fn written_into_a_frame() {
+    run(|| {
+        let (l, _) = open_net(
+            &[],
+            "<iframe id=f></iframe><script>var order = [], d = f.contentDocument; console.log(d.compatMode, d.URL);\
+             d.write('<script src=/reclama.js></scr' + 'ipt><b>dupa</b>'); d.close(); order.push(1); console.log(d.URL);\
+             onload = () => { console.log(order.join(), d.body.innerHTML); const x = new f.contentWindow.XMLHttpRequest(); x.open('GET', '/nimic'); x.onabort = () => console.log('oprit'); x.send();\
+               f.contentWindow.location.href = '/alta'; d.open(); console.log(d.childNodes.length, d.compatMode); d.write('<p>nou'); d.close(); setTimeout(() => console.log(f.contentDocument === d, d.body.innerHTML), 50) }</script>\
+             <script>document.write('<script>order.push(0); document.write(\"<script src=/doi.js></scr\" + \"ipt><i></i>\"); console.log(document.querySelectorAll(\"i\").length)</scr' + 'ipt><i></i>')</script>",
+            |r| {
+                Some(match r.url.as_str() {
+                    "https://exemplu.ro/reclama.js" => (vec![], "parent.order.push(2); document.write('<scr' + 'ipt>parent.order.push(3)</scr' + 'ipt><u>x</u>'); parent.order.push(4)"),
+                    "https://exemplu.ro/doi.js" => (vec![], "console.log('doi', document.querySelectorAll('i').length)"),
+                    _ => return None,
+                })
+            },
+        );
+        assert_eq!(l, ["BackCompat about:blank", "https://exemplu.ro/pagina.html", "0", "doi 0", "1,0,2,3,4 <u>x</u><b>dupa</b>", "0 CSS1Compat", "oprit", "true <p>nou</p>"]);
+    });
+}
+
+/// What is written in an `on…` attribute sees the names of the page, not ours; `registerProtocolHandler` sends links to a page.
+#[test]
+fn names_in_handlers_and_links_of_other_kinds() {
+    run(|| {
+        let (l, asked) = open_net(
+            &[],
+            "<iframe name=c></iframe><script>var element = 'al paginii', form = 1</script><b id=b onclick='console.log(element, form, id, title === \"\")'></b><a id=a href='mailto:ana@exemplu.ro?subject=a b' target=c>scrie</a>\
+             <script>b.click(); const no = (...x) => { try { navigator.registerProtocolHandler(...x) } catch (e) { console.log(e.name) } }; no('http', '/%s'); no('mailto', '/x'); no('mailto', 'https://alt.ro/%s'); no('web+', '/%s');\
+             a.onclick = () => navigator.registerProtocolHandler('mailto', '/scrie?la=%s')</script>",
+            |r| r.url.contains("/scrie").then(|| (vec![("Content-Type", "text/html")], "da")),
+        );
+        assert_eq!(l, ["al paginii 1 b true", "SecurityError", "SyntaxError", "SecurityError", "SecurityError"]);
+        assert!(asked.is_empty());
+    });
+}
+
+/// An access key ("passkey") from its making to its use: what the site gets can be checked with the public key; the private one stays
+/// with the page engine. Without its word, pages do not see any of this. And `window.crypto` is there in frames too.
+#[test]
+fn entering_with_an_access_key() {
+    run(|| {
+        let open = |on: bool, chosen: Option<cyber_pagina::Chosen>, keys: Vec<(String, String)>, html: &str| {
+            let mut tree = Arbore::new(true);
+            tree.world.url = "https://cont.exemplu.ro/intra".into();
+            tree.world.now_ms = Some(now);
+            tree.world.passkeys = on;
+            tree.world.chosen = chosen;
+            tree.world.keys = keys;
+            tree.open(html);
+            let mut p = Page::new(tree, Limits { max_steps: 50_000_000, ..Limits::default() }).expect("the prelude runs");
+            p.load();
+            p
+        };
+        let mut p = open(false, None, Vec::new(), "<iframe srcdoc='<script>console.log(typeof window.crypto.subtle)</script>'></iframe><script>console.log(typeof PublicKeyCredential)</script>");
+        assert_eq!(lines(&mut p), ["undefined", "object"]);
+        let yes = Some(cyber_pagina::Chosen { which: 0, verified: true });
+        let make = "<script>const u8 = (b) => new Uint8Array(b), no = (e) => console.log(e.name), make = (rp, n) => navigator.credentials.create({ publicKey: { challenge: u8([1, 2]), rp: { name: 'Exemplu', ...rp }, user: { id: u8([7, n]), name: 'ana' + n, displayName: 'Ana' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }], authenticatorSelection: { residentKey: 'required' } } });\
+            (async () => { const c = await make({ id: 'exemplu.ro' }, 1).catch(no); if (!c) return; console.log(c.type, c.authenticatorAttachment, u8(c.rawId).length, new TextDecoder().decode(c.response.clientDataJSON));\
+              await make({ id: 'alt.ro' }, 2).catch(no); await make({ id: 'ro' }, 2).catch(no);\
+              const a = await navigator.credentials.get({ publicKey: { challenge: u8([9]), rpId: 'exemplu.ro', userVerification: 'required' } }), r = a.response, d = u8(r.signature), num = (i) => { const n = d[i + 1], b = d.slice(i + 2, i + 2 + n), o = u8(32); const t = b.slice(Math.max(0, n - 32)); o.set(t, 32 - t.length); return [o, i + 2 + n]; }, [x, i] = num(2), [y] = num(i);\
+              const key = await crypto.subtle.importKey('spki', c.response.getPublicKey(), { name: 'ECDSA', namedCurve: 'P-256' }, true, ['verify']), hash = u8(await crypto.subtle.digest('SHA-256', r.clientDataJSON));\
+              console.log(a.id === c.id, u8(r.userHandle).join(), u8(r.authenticatorData)[32], await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, u8([...x, ...y]), u8([...u8(r.authenticatorData), ...hash]))) })()</script>";
+        let mut p = open(true, yes, Vec::new(), make);
+        let l = lines(&mut p);
+        assert_eq!(l, [
+            "new key exemplu.ro: ana1 (Ana)",
+            "public-key platform 32 {\"type\":\"webauthn.create\",\"challenge\":\"AQI\",\"origin\":\"https://cont.exemplu.ro\",\"crossOrigin\":false}",
+            "SecurityError",
+            "SecurityError",
+            "key exemplu.ro: ana1 (Ana)",
+            "true 7,1 5 true",
+        ]);
+        let keys = p.page_mut().world.keys.clone();
+        assert_eq!(keys.len(), 1);
+        // The user says no; another site has nothing here, and he is told so.
+        let mut p = open(true, None, keys.clone(), make);
+        assert_eq!(lines(&mut p), ["new key exemplu.ro: ana1 (Ana)", "NotAllowedError"]);
+        let mut p = open(true, yes, keys, "<script>navigator.credentials.get({ publicKey: { challenge: new Uint8Array(1) } }).catch((e) => console.log(e.name))</script>");
+        p.page_mut().world.lines.retain(|l| !l.is_empty());
+        assert_eq!(lines(&mut p)[0], "key cont.exemplu.ro: ");
+    });
+}
+
+/// What the browser gives to a page in a frame is made of that page's own classes: libraries ask `instanceof` before they trust it.
+#[test]
+fn a_frame_gets_things_of_its_own() {
+    run(|| {
+        let inside = "<b id=b>x</b><script>const t = (f) => { try { f() } catch (e) { return e instanceof TypeError || e instanceof DOMException } };\
+             b.onclick = (e) => console.log('click', e instanceof MouseEvent, e.constructor === PointerEvent); b.click();\
+             console.log('erori', t(() => Object.getOwnPropertyDescriptor(Element.prototype, 'id').get.call({})), t(() => new URL('x')), t(() => document.querySelector('[')));\
+             const s = document.createElement('script'); s.src = '/nu.js'; s.onerror = (e) => console.log('script', e instanceof Event); document.body.append(s);\
+             crypto.subtle.digest('SHA-256', new Uint8Array(1)).then((x) => console.log('suma', x instanceof ArrayBuffer, typeof window.crypto.randomUUID()));\
+             onload = (e) => console.log('load', e instanceof Event)</script>";
+        let html = format!("<iframe src=/cadru></iframe><script>{}</script>", "addEventListener('load', () => document.querySelector('iframe').contentDocument.querySelector('b').click())");
+        let inside: &'static str = Box::leak(inside.to_string().into_boxed_str());
+        let (l, _) = open_net(&[], &html, |r| r.url.ends_with("/cadru").then(|| (vec![("Content-Type", "text/html")], inside)));
+        let mut l: Vec<_> = l.into_iter().filter(|x| !x.contains("nu.js")).collect();
+        l.sort();
+        assert_eq!(l, ["click true true", "click true true", "erori true true true", "load true", "script true", "suma true string"]);
+    });
+}
+
+/// A frame of another site keeps its things apart for each page around it, has no cookies in a browser that refuses them, and may ask
+/// for what is its own (`document.requestStorageAccess`).
+#[test]
+fn what_frames_of_other_sites_keep() {
+    fn files(url: &str) -> Option<Resource> {
+        let body = "<script>const say = (...x) => parent.postMessage(x.join(), '*'); addEventListener('message', async (e) => { if (e.data !== 'cere') return;\
+              localStorage.setItem('a', 1);\
+              const before = document.cookie + '|' + await document.hasStorageAccess();\
+              const h = await document.requestStorageAccess({ all: true }).catch((e) => say(before, e.name));\
+              if (!h) return;\
+              h.localStorage.setItem('b', 2);\
+              say(before, document.cookie, await document.hasStorageAccess(), localStorage.length, localStorage.a, h.localStorage.length, h.localStorage.b, h.localStorage.a); });</script>";
+        (url == "https://alt.ro/cadru").then(|| Resource { url: String::new(), content_type: "text/html".into(), body: body.into() })
+    }
+    run(|| {
+        let try_it = |apart: bool, answer: u8| {
+            let mut tree = Arbore::new(true);
+            tree.world.url = "https://exemplu.ro/".into();
+            tree.world.now_ms = Some(now);
+            tree.world.load = Some(files);
+            tree.world.apart = apart;
+            tree.world.permissions.insert("storage-access".into(), answer);
+            tree.set_cookie("https://alt.ro/", "cont=ana; Secure; SameSite=None");
+            tree.open("<iframe src=https://alt.ro/cadru></iframe><script>onmessage = (e) => console.log(e.data); onload = () => frames[0].postMessage('cere', '*')</script>");
+            let mut p = Page::new(tree, Limits { max_steps: 50_000_000, ..Limits::default() }).expect("the prelude runs");
+            p.load();
+            lines(&mut p).join(" ")
+        };
+        assert_eq!(try_it(true, 2), "|false,cont=ana,true,1,1,1,2,");
+        assert_eq!(try_it(true, 0), "|false,NotAllowedError");
+        assert_eq!(try_it(false, 2), "cont=ana|true,cont=ana,true,1,1,1,2,");
+    });
+}
+
+/// "Continue with …" through the browser's own window: the provider does not learn for whom he is asked until the user has chosen, the
+/// page learns nothing until then either; a page engine that does not want it has pages without it.
+#[test]
+fn entering_with_an_account_kept_elsewhere() {
+    run(|| {
+        let open = |on: bool, answer: cyber_pagina::AccountAnswer| {
+            let mut tree = Arbore::new(true);
+            tree.world.url = "https://exemplu.ro/".into();
+            tree.world.now_ms = Some(now);
+            tree.world.accounts = on;
+            tree.world.all = true;
+            tree.open("<script>console.log(typeof IdentityCredential, typeof navigator.login);\
+                navigator.credentials.get({ identity: { context: 'continue', providers: [{ configURL: 'https://conturi.alt.ro/date.json', clientId: '77', nonce: 'x' }] } })\
+                  .then((c) => console.log(c.type, c.token, c.isAutoSelected, c.configURL), (e) => console.log(e.name))</script>");
+            let mut p = Page::new(tree, Limits { max_steps: 50_000_000, ..Limits::default() }).expect("the prelude runs");
+            p.load();
+            let (mut log, mut asked) = (Vec::new(), Vec::new());
+            for _ in 0..20 {
+                log.extend(lines(&mut p));
+                p.page_mut().world.lines.clear();
+                let now: Vec<Request> = p.page_mut().world.requests.drain(..).collect();
+                if now.is_empty() {
+                    if p.page().world.account_windows.len() != 1 {
+                        break;
+                    }
+                    assert!(p.account_answer(answer) == ());
+                    continue;
+                }
+                for r in now {
+                    let has = |k: &str| r.headers.iter().find(|h| h.0.eq_ignore_ascii_case(k)).map_or("-", |h| h.1.as_str()).to_string();
+                    asked.push(format!("{} {} cookies:{} Origin:{} Referer:{} {} {}", r.method, r.url, r.cookies, has("origin"), has("referer"), has("sec-fetch-site"), r.body.as_deref().map_or(String::new(), |b| String::from_utf8_lossy(b).into())));
+                    let body = match r.url.as_str() {
+                        "https://alt.ro/.well-known/web-identity" => r#"{"provider_urls":["https://conturi.alt.ro/date.json"]}"#,
+                        "https://conturi.alt.ro/date.json" => r#"{"accounts_endpoint":"/conturi","id_assertion_endpoint":"/dovada","login_url":"/intra","branding":{"name":"Alt"}}"#,
+                        "https://conturi.alt.ro/conturi" => r#"{"accounts":[{"id":"5","name":"Ana","email":"ana@alt.ro"}]}"#,
+                        _ => r#"{"token":"dovada-ei"}"#,
+                    };
+                    let headers = [("Content-Type", "application/json"), ("Access-Control-Allow-Origin", "https://exemplu.ro"), ("Access-Control-Allow-Credentials", "true")];
+                    p.response(r.id, Ok(Response { status: 200, status_text: "OK".into(), headers: headers.iter().map(|h| (h.0.into(), h.1.into())).collect(), body: body.into() }));
+                }
+            }
+            (log, asked, p.page().world.account_windows.clone())
+        };
+        use cyber_pagina::AccountAnswer::{No, This};
+        assert_eq!(open(false, No).0, ["undefined undefined", "NotSupportedError"]);
+        let (log, asked, windows) = open(true, This(0));
+        assert_eq!(log, ["function object", "identity dovada-ei false https://conturi.alt.ro/date.json"]);
+        assert_eq!(asked, [
+            "GET https://alt.ro/.well-known/web-identity cookies:false Origin:- Referer:- cross-site ",
+            "GET https://conturi.alt.ro/date.json cookies:false Origin:- Referer:- cross-site ",
+            "GET https://conturi.alt.ro/conturi cookies:true Origin:- Referer:- cross-site ",
+            "POST https://conturi.alt.ro/dovada cookies:true Origin:https://exemplu.ro Referer:- cross-site client_id=77&nonce=x&account_id=5&disclosure_text_shown=true&is_auto_selected=false&mode=passive&fields=name%2Cemail%2Cpicture&disclosure_shown_for=name%2Cemail%2Cpicture",
+        ]);
+        assert_eq!(windows.len(), 2);
+        assert!(windows[0].starts_with("Choose { site: \"exemplu.ro\", around: \"\", context: \"continue\", accounts: [Account { name: \"Ana\", email: \"ana@alt.ro\"") && windows[1] == "None", "{windows:?}");
+        let (log, asked, _) = open(true, No);
+        assert_eq!((log[1].as_str(), asked.len()), ("NetworkError", 3));
+    });
+}
+
+/// Enter in a field of a form that stands in a frame (many sites put their sign-in there) sends the form, and the page in the frame gets bytes of its own.
+#[test]
+fn enter_in_a_frame() {
+    run(|| {
+        let inside = "<form onsubmit='return false'><input id=a><button id=b>Intra</button></form><script>onsubmit = (e) => parent.say('trimis', e.submitter.id, e instanceof SubmitEvent);\
+            a.focus(); new Blob(['x']).arrayBuffer().then((x) => parent.say('octeti', x instanceof ArrayBuffer));\
+            const r = new XMLHttpRequest(); r.open('GET', URL.createObjectURL(new Blob(['x']))); r.responseType = 'arraybuffer'; r.onload = () => parent.say('xhr', r.response instanceof ArrayBuffer); r.send();</script>";
+        let mut p = open(&format!("<script>say = (...x) => console.log(x.join(' '))</script><iframe srcdoc=\"{}\"></iframe>", inside.replace('"', "&quot;")));
+        let mut l = lines(&mut p);
+        p.page_mut().world.lines.clear();
+        p.key(true, "Enter", "Enter");
+        p.key(false, "Enter", "Enter");
+        l.extend(lines(&mut p));
+        l.sort();
+        assert_eq!(l, ["octeti true", "trimis b true", "xhr true"]);
+    });
+}
+
+/// Small things that every big browser has; pages count on them without asking (found with real libraries, session 31).
+#[test]
+fn what_every_browser_has() {
+    run(|| {
+        let mut p = open(r#"<map id=m><area></map><svg id=s><g id=g></g></svg><div id=x style="width:10px"></div><script>
+            const t = (f) => { try { console.log(String(f())); } catch (e) { console.log(e.name); } };
+            t(() => fetch.toString()); t(() => /native code/.test(HTMLElement) && /native code/.test(document.createElement));
+            t(() => { const c = getComputedStyle(x); return [c.perspective, c.translate, c.zIndex, c.maxWidth, c.borderTopWidth, c.willChange]; });
+            t(() => { x.style.aspectRatio = '16/9'; x.style.opacity = '50%'; x.style.paintOrder = 'fill stroke'; return x.style.cssText; });
+            t(() => { x.style.aspectRatio = 'mare'; let n = 0; for (const k in x.style) if (k === 'color' || k === 'webkitTransform') n++; return [x.style.aspectRatio, n]; });
+            t(() => document.all ? 'vechi' : [typeof document.all, document.all == null, document.all.length > 5, document.all('x') === x, document.all.x === x, Object(document.all) === document.all]);
+            t(() => { const o = {}; Error.captureStackTrace(o); return typeof o.stack; }); t(() => Error.captureStackTrace(1));
+            t(() => { x.part.add('a', 'b'); return x.getAttribute('part') + m.areas.length; });
+            t(() => [g.nearestViewportElement === s, s.zoomAndPan, navigator.getGamepads().length, String(external), new WheelEvent('wheel', { deltaY: 100 }).wheelDelta]);
+            t(() => { CSS.registerProperty({ name: '--a', syntax: '<length>', inherits: false, initialValue: '3px' }); const c = getComputedStyle(x), l = [c.getPropertyValue('--a')]; x.style.setProperty('--a', '2em'); l.push(c.getPropertyValue('--a')); x.style.setProperty('--a', 'red'); l.push(c.getPropertyValue('--a')); return l; });
+            t(() => CSS.registerProperty({ name: '--a', syntax: '*', inherits: true })); t(() => CSS.registerProperty({ name: '--b', syntax: '<mare>', inherits: true, initialValue: '1' }));
+            navigator.mediaDevices.getUserMedia({ audio: true }).catch((e) => { console.log(e.name); return navigator.requestMediaKeySystemAccess('com.x', [{}]); }).catch((e) => console.log(e.name));
+            addEventListener('keydown', (e) => console.log(e.key, e.keyCode));
+        </script>"#);
+        let l = lines(&mut p);
+        assert_eq!(l, ["function fetch() { [native code] }", "true", "none,none,auto,none,0px,auto", "width: 10px; aspect-ratio: 16 / 9; opacity: 0.5; paint-order: fill;", "16 / 9,2",
+            "undefined,true,true,true,true,true", "string", "TypeError", "a b1", "true,2,4,[object External],100", "3px,32px,3px", "InvalidModificationError", "SyntaxError", "NotFoundError", "NotSupportedError"]);
+        p.page_mut().world.lines.clear();
+        for (key, code) in [("(", ""), ("{", ""), ("(", "Digit9"), ("a", "KeyA"), ("ș", "Semicolon"), ("5", "Numpad5"), ("ArrowDown", "ArrowDown")] {
+            p.key(true, key, code);
+        }
+        assert_eq!(lines(&mut p), ["( 57", "{ 219", "( 57", "a 65", "ș 186", "5 101", "ArrowDown 40"]);
+    });
+}
+
+/// `document.all` of a page that is gone does not stay behind, and the new one is as hidden as the first.
+#[test]
+fn many_documents_with_all() {
+    run(|| {
+        let mut p = open("<script>let bad = 0; for (let i = 0; i < 300; i++) { const d = new DOMParser().parseFromString('<p id=a>x', 'text/html'); if (d.all || typeof d.all !== 'undefined' || d.all.a.textContent !== 'x') bad++; if (!{} || typeof [] !== 'object') bad++; } console.log(bad);</script>");
+        assert_eq!(lines(&mut p), ["0"]);
+    });
+}
+
+fn press_at(p: &mut Page<Arbore>, keys: &[(&str, &str)]) {
+    for (key, code) in keys {
+        p.key(true, key, code);
+        p.key(false, key, code);
+    }
+}
+
+/// What a user does, found by comparing every event with Chromium (`tools/gesturi/`, session 32).
+#[test]
+fn gestures_as_everywhere() {
+    run(|| {
+        let mut p = open(r#"<form id=f><input id=a><input id=b value="doi"></form><form id=g><input id=c></form><label id=l for=b>nume</label><input id=s type=password value=secret>
+            <button id=o disabled><i id=i>x</i></button><select id=m multiple><option>1<option>2<option>3</select><input id=n type=number value=1><input id=r readonly value=link><script>
+            for (const x of document.forms) x.onsubmit = () => { console.log('trimis', x.id); return false; };
+            s.oncopy = () => console.log('copiat'); o.onclick = o.onmousedown = () => console.log('apasat'); i.onclick = () => console.log('copilul');
+            b.onselect = () => console.log('ales', b.selectionStart, b.selectionEnd); n.onbeforeinput = (e) => console.log(e.inputType, e.data);
+            m.onchange = () => console.log([...m.selectedOptions].map((x) => x.text).join('+')); a.focus();</script>"#);
+        // Two fields and no button: Enter sends nothing; one field: it does. Tab selects what is there.
+        press_at(&mut p, &[("Enter", "Enter"), ("Tab", "Tab")]);
+        let (c, l, s, i, m, n, r) = (by_id(&p, "c"), by_id(&p, "l"), by_id(&p, "s"), by_id(&p, "i"), by_id(&p, "m"), by_id(&p, "n"), by_id(&p, "r"));
+        let click = |p: &mut Page<Arbore>, el| for what in ["move", "down", "up"] {
+            p.mouse(what, Some(el), 5.0, 5.0, 0);
+        };
+        click(&mut p, c);
+        press_at(&mut p, &[("Enter", "Enter")]);
+        assert_eq!(lines(&mut p), ["trimis g", "ales 0 3"]);
+        // A press on the name of a field gives it the keys.
+        click(&mut p, l);
+        press_at(&mut p, &[("End", "End"), ("x", "KeyX")]);
+        p.page_mut().world.lines.clear();
+        // What is hidden is not copied; nothing happens on a disabled button, but what is in it hears.
+        click(&mut p, s);
+        p.key(true, "Control", "ControlLeft");
+        press_at(&mut p, &[("a", "KeyA"), ("c", "KeyC")]);
+        p.key(false, "Control", "ControlLeft");
+        click(&mut p, i);
+        assert_eq!(lines(&mut p), ["copilul"]);
+        // Lines of a list, with Shift; the arrows of a number say what they will write.
+        click(&mut p, m);
+        press_at(&mut p, &[("Home", "Home"), ("ArrowDown", "ArrowDown")]);
+        p.key(true, "Shift", "ShiftLeft");
+        press_at(&mut p, &[("ArrowDown", "ArrowDown")]);
+        p.key(false, "Shift", "ShiftLeft");
+        click(&mut p, n);
+        press_at(&mut p, &[("ArrowUp", "ArrowUp")]);
+        assert_eq!(lines(&mut p).iter().filter(|l| !l.is_empty()).map(String::as_str).collect::<Vec<_>>(), ["1", "2", "2+3", "insertText 2"]);
+        // Ctrl+A in a field that is only read.
+        click(&mut p, r);
+        p.key(true, "Control", "ControlLeft");
+        press_at(&mut p, &[("a", "KeyA")]);
+        p.key(false, "Control", "ControlLeft");
+        assert!(matches!(p.selected(), Some(Selected { field: true, start: (_, 0), end: (_, 4), .. })));
+    });
+}
+
+/// Keys: which of two, held down, the keys without letters; deleting at the beginning of a field.
+#[test]
+fn keys_say_everything() {
+    run(|| {
+        let mut p = open("<input id=a value='unu doi'><script>a.focus(); addEventListener('keydown', (e) => console.log(e.key, e.keyCode, e.location, e.repeat)); addEventListener('input', () => console.log(a.value));</script>");
+        for (key, code) in [("F5", "F5"), ("Shift", "ShiftRight"), ("1", "Numpad1"), ("CapsLock", "CapsLock"), ("Insert", "Insert")] {
+            p.key(true, key, code);
+            p.key(false, key, code);
+        }
+        p.key(true, "x", "KeyX");
+        p.key(true, "x", "KeyX");
+        p.key(false, "x", "KeyX");
+        assert_eq!(lines(&mut p), ["F5 116 0 false", "Shift 16 2 false", "1 97 3 false", "1unu doi", "CapsLock 20 0 false", "Insert 45 0 false", "x 88 0 false", "1xunu doi", "x 88 0 true", "1xxunu doi"]);
+        press_at(&mut p, &[("Home", "Home")]);
+        p.key(true, "Control", "ControlLeft");
+        press_at(&mut p, &[("Backspace", "Backspace")]);
+        p.key(false, "Control", "ControlLeft");
+        press_at(&mut p, &[("y", "KeyY")]);
+        assert_eq!(lines(&mut p).last().unwrap(), "y1xxunu doi");
+    });
+}
+
+/// The focus of the window itself, and Tab that goes out of the page and comes back.
+#[test]
+fn focus_of_the_window() {
+    run(|| {
+        let mut p = open("<input id=a><input id=b><script>for (const t of ['focus', 'blur']) { addEventListener(t, (e) => console.log(t, e.target === window ? 'fereastra' : e.target.id, document.hasFocus()), true); } a.focus();</script>");
+        p.window_has_keys(false);
+        p.window_has_keys(true);
+        assert_eq!(lines(&mut p), ["focus a true", "blur a false", "blur fereastra false", "focus fereastra true", "focus a true"]);
+        p.page_mut().world.lines.clear();
+        p.page_mut().world.edge = true;
+        press_at(&mut p, &[("Tab", "Tab"), ("Tab", "Tab")]);
+        p.focus_comes(true);
+        let l = lines(&mut p);
+        assert_eq!(l, ["blur a true", "focus b true", "blur b true", "blur fereastra false", "focus fereastra true", "focus b true"]);
+    });
+}
+
+/// Dates and hours written with the keys, in the order of the user's language.
+#[test]
+fn dates_are_written() {
+    run(|| {
+        let mut p = open("<input id=a type=date><input id=t type=time value=23:59><script>onchange = (e) => console.log(e.target.value || '-', e.target.validity.badInput); a.focus();</script>");
+        let (a, t) = (by_id(&p, "a"), by_id(&p, "t"));
+        assert_eq!(p.date_shown(a), Some(("zz.ll.aaaa".into(), 0, 2)));
+        for d in "1412".chars() {
+            let d = d.to_string();
+            press_at(&mut p, &[(&d, &format!("Digit{d}"))]);
+        }
+        assert_eq!(p.date_shown(a), Some(("14.12.aaaa".into(), 6, 10)));
+        for d in "2026".chars() {
+            let d = d.to_string();
+            press_at(&mut p, &[(&d, &format!("Digit{d}"))]);
+        }
+        press_at(&mut p, &[("ArrowLeft", "ArrowLeft"), ("ArrowUp", "ArrowUp"), ("Backspace", "Backspace")]);
+        assert_eq!(lines(&mut p), ["0002-12-14 false", "0020-12-14 false", "0202-12-14 false", "2026-12-14 false", "2026-01-14 false", "- true"]);
+        // Through the year and the little calendar, to the next field.
+        press_at(&mut p, &[("Tab", "Tab"), ("Tab", "Tab"), ("Tab", "Tab"), ("ArrowUp", "ArrowUp")]);
+        assert_eq!(lines(&mut p), ["00:59 false"]);
+        assert_eq!(p.date_shown(t), Some(("00:59".into(), 0, 2)));
+    });
+}
+
+/// `startViewTransition` changes the page and keeps its promises in order; a text is read aloud by the voices of the page engine.
+#[test]
+fn transitions_and_voices() {
+    run(|| {
+        let mut p = open("<p id=x>1</p><button id=b>citește</button><script>
+            const l = (n) => (v) => console.log(n, v?.name ?? ''), t = document.startViewTransition(async () => { x.textContent = '2'; });
+            console.log(x.textContent, document.activeViewTransition === t);
+            t.updateCallbackDone.then(l('schimbat')); t.ready.then(l('gata')); t.finished.then(() => {
+              console.log(x.textContent, document.activeViewTransition);
+              const a = document.startViewTransition(() => {}), b = document.startViewTransition({ update() {}, types: ['in'] });
+              a.ready.catch(l('oprit')); b.ready.then(() => console.log([...b.types].join()));
+            });
+            b.onclick = () => { const u = new SpeechSynthesisUtterance('Bună ziua'); u.lang = 'ro'; for (const k of ['start', 'end', 'error']) u['on' + k] = (e) => console.log(k, e.error ?? ''); speechSynthesis.speak(u); };
+        </script>");
+        assert_eq!(lines(&mut p), ["1 true", "schimbat ", "gata ", "2 null", "oprit AbortError", "in"].map(String::from));
+        let b = by_id(&p, "b");
+        p.mouse("down", Some(b), 5.0, 5.0, 0);
+        p.mouse("up", Some(b), 5.0, 5.0, 0);
+        p.page_mut().world.lines.clear();
+        assert!(p.page().world.said.is_empty());
+        assert_eq!(lines(&mut p), ["error synthesis-unavailable"]);
+        p.page_mut().world.voices = vec![cyber_pagina::Voice { uri: "ana".into(), name: "Ana".into(), lang: "ro-RO".into() }];
+        p.mouse("down", Some(b), 5.0, 5.0, 0);
+        p.mouse("up", Some(b), 5.0, 5.0, 0);
+        let (id, text) = p.page_mut().world.said.pop().unwrap();
+        assert_eq!(text, "Bună ziua");
+        p.said(id, "start", 0, 0);
+        p.said(id, "end", 0, 0);
+        assert_eq!(lines(&mut p), ["start ", "end "]);
+    });
+}
+
+/// What errors say: libraries decide by these texts whether to try again, or to load the page anew (`tools/scene/liste/erori.html`, session 32).
+#[test]
+fn errors_say_the_usual() {
+    run(|| {
+        let mut p = open("<p id=p></p><script>
+            const t = (f) => { try { f(); } catch (e) { console.log(`${e.name}: ${e.message}`); } };
+            t(() => p.removeChild(document.body)); t(() => p.append2()); t(() => new URL('x')); t(() => document.querySelector('[')); t(() => p.classList.add('a b')); t(() => p.setAttribute('a'));
+            t(() => JSON.parse('<html>')); t(() => undefined.x); t(() => { const { a } = null; });
+            fetch('http://altul.ro:1/x').catch((e) => console.log(e.message)); import('https://exemplu.ro/nu.js').catch((e) => console.log(e.message)); import('react').catch((e) => console.log(e.message));
+            const c = new AbortController(); c.abort(); console.log(c.signal.reason.message);
+        </script>");
+        let waiting: Vec<u32> = p.page_mut().world.requests.drain(..).map(|r| r.id).collect();
+        for id in waiting {
+            p.response(id, Err("nothing there".into()));
+        }
+        let mut l = lines(&mut p);
+        let later = l.split_off(10);
+        assert_eq!(l, ["NotFoundError: Failed to execute 'removeChild' on 'Node': The node to be removed is not a child of this node.", "TypeError: p.append2 is not a function", "TypeError: Failed to construct 'URL': Invalid URL",
+            "SyntaxError: Failed to execute 'querySelector' on 'Document': '[' is not a valid selector.", "InvalidCharacterError: Failed to execute 'add' on 'DOMTokenList': The token provided ('a b') contains HTML space characters, which are not valid in tokens.",
+            "TypeError: Failed to execute 'setAttribute' on 'Element': 2 arguments required, but only 1 present.", "SyntaxError: Unexpected token '<', \"<html>\" is not valid JSON", "TypeError: Cannot read properties of undefined (reading 'x')",
+            "TypeError: Cannot destructure property 'a' of 'null' as it is null.", "signal is aborted without reason"]);
+        for text in ["Failed to fetch", "Failed to fetch dynamically imported module: https://exemplu.ro/nu.js", "Failed to resolve module specifier 'react'"] {
+            assert!(later.iter().any(|x| x == text), "{text}: {later:?}");
+        }
+    });
+}
+
+/// Selectors: what is wrong is said to be wrong, what is right is written back as the standard writes it; a host seen from inside its tree; what lies over the page.
+#[test]
+fn selectors_are_whole() {
+    run(|| {
+        let mut p = open("<style id=s></style><main id=m><dialog id=d><button id=b>x</button></dialog><video id=v></video><h2 id=h>t</h2><div id=c class='card-mare' lang=ro-RO></div></main><script>
+            const back = (t) => { try { s.sheet.insertRule(t + '{}'); const r = s.sheet.cssRules[0].selectorText; s.sheet.deleteRule(0); return r; } catch (e) { return e.name; } };
+            console.log(['DIV>.a~#b', '*|*:not( *|* )', '[a=b  I]', ':nth-child( -1N + 3 of .x,.y )', ':is(.a, 12,)', 'a:BEFORE', '::slotted(b):hover', ':state()', '::part(a b):focus', '|a [|b]', ':host(:is(.a .b))', ':not(.a, :nu)', ':heading(1, +2)', '.foo-*'].map(back).join(' | '));
+            console.log(['a::before', ':is(12)', ':nth-child(n-+1)', '::-webkit-nu', ':has(:has(a))', ':-moz-x'].map((t) => CSS.supports(`selector(${t})`)).join());
+            console.log(m.matches(':has(:heading(2)):not(:has(h3))'), v.matches(':paused:not(:playing)'), c.matches('.card-*:lang(ro)'), c.matches(':lang(en)'));
+            c.attachShadow({ mode: 'open' }).innerHTML = '<b id=i>y</b>';
+            const i = c.shadowRoot.getElementById('i'); const q = (t) => c.shadowRoot.querySelector(t) === i; console.log(q(':host > b'), q(':host(.card-mare) b'), q(':host(.alt) b'), q(':not(div) > b'), q(':host:has(#i) > b'));
+            d.showModal(); b.focus(); console.log(d.matches(':focus-within'), m.matches(':focus-within'));
+            m.append(b); console.log(document.activeElement === document.body);
+        </script>");
+        let l = lines(&mut p);
+        assert_eq!(l, ["div > .a ~ #b | :not(*) | [a=\"b\" i] | :nth-child(-n+3 of .x, .y) | :is(.a, 12, ) | a::before | SyntaxError | SyntaxError | ::part(a b):focus | |a [b] | :host(:is(.a .b)) | SyntaxError | :heading(1, 2) | .foo-*",
+            "true,false,false,false,false,false", "true true true false", "true true false false true", "true false", "true"]);
+    });
+}
+
+/// The mouse over a picture with a map, over a page that changes; what hears `:active`; Tab after the focused element is gone; a pen.
+#[test]
+fn pointers_know_where_they_are() {
+    run(|| {
+        let mut p = open("<button id=a>1</button><button id=b>2</button><button id=c>3</button><input id=r type=range><script>
+            b.onpointerdown = (e) => console.log(b.matches(':active'), e.pointerType, e.pressure, e.tiltX);
+            b.onclick = () => { b.remove(); console.log(document.activeElement === document.body); };
+            c.onfocus = () => console.log('c', c.matches(':focus-visible'));
+        </script>");
+        let b = by_id(&p, "b");
+        p.pen(Some((0.75, 30.0, 0.0)));
+        p.mouse("down", Some(b), 5.0, 5.0, 0);
+        p.mouse("up", Some(b), 5.0, 5.0, 0);
+        p.pen(None);
+        p.key(true, "Tab", "Tab");
+        assert_eq!(lines(&mut p), ["true pen 0.75 30", "true", "c true"]);
+    });
+}
+
+/// Words one by one, as the other browsers count them; what is selected, as text; rows of boxes are lines of their own.
+#[test]
+fn words_and_what_is_chosen() {
+    run(|| {
+        let mut p = open("<p id=p>foo.bar 5,09 don't 12:20, (x)</p><ul id=u><li>unu <li><p>doi</p><li>trei</ul><table id=t><tr><td>a<td>b<tr><td>c</table><script>
+            const s = getSelection(), t = p.firstChild, stops = (dir, from) => { s.collapse(t, from); const l = []; for (let i = 0; i < 20; i++) { const a = s.focusOffset; s.modify('move', dir, 'word'); if (s.focusNode !== t || s.focusOffset === a) break; l.push(s.focusOffset); } return l.join(); };
+            console.log(stops('forward', 0)); console.log(stops('backward', t.length));
+            s.selectAllChildren(u); console.log(JSON.stringify(s.toString())); s.selectAllChildren(document.getElementById('t')); console.log(JSON.stringify(s.toString()));
+        </script>");
+        assert_eq!(lines(&mut p), ["3,4,7,12,18,21,22,24,25,27,28,29", "28,27,26,24,22,21,19,13,8,4,3,0", "\"unu\\ndoi\\n\\ntrei\"", "\"a\\tb\\nc\""]);
+    });
+}
+
+/// What is under the mouse in a drawing: the shape, its line, what cuts it, what is turned; and where the mouse is in the units of the drawing.
+#[test]
+fn shapes_under_the_mouse() {
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "http://exemplu.ro/".into();
+        tree.world.now_ms = Some(now);
+        tree.world.styled = true;
+        tree.world.laid = true;
+        tree.open("<style>body { margin: 0 } svg { display: block } .css { r: 10px }</style><svg id=s width=200 height=200 viewBox='0 0 100 100'><defs><clipPath id=k><rect width=5 height=100></rect></clipPath><g id=two><rect x=80 y=80 width=10 height=10></rect></g></defs>
+            <rect id=line x=10 y=10 width=20 height=20 fill=none stroke=red stroke-width=4></rect><g transform='rotate(90)'><rect id=turned x=10 y=-60 width=10 height=20></rect></g>
+            <circle id=round class=css cx=80 cy=20 r=1></circle><rect id=cut x=0 y=70 width=40 height=10 clip-path='url(#k)'></rect><use id=u href='#two'></use><rect id=off x=50 y=50 width=10 height=10 pointer-events=none></rect></svg>
+            <script>const at = (x, y) => document.elementFromPoint(x, y).id;
+            console.log(at(20, 40), at(40, 40), at(100, 30), at(160, 25), at(145, 25), at(5, 150), at(40, 150), at(170, 170), at(110, 110));
+            const p = s.createSVGPoint(); p.x = 50; p.y = 30; const q = p.matrixTransform(s.getScreenCTM().inverse()); console.log(q.x, q.y, s.createSVGMatrix().translate(3, 4).multiply(s.createSVGMatrix().scale(2)).e);
+            s.onmousemove = (e) => console.log(e.target.id); line.setAttribute('x', 12);</script>");
+        let mut p = Page::new(tree, Limits { max_steps: 20_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        let s = by_id(&p, "s");
+        p.mouse("move", Some(s), 24.0, 40.0, 0);
+        p.mouse("move", Some(s), 100.0, 30.0, 0);
+        assert_eq!(lines(&mut p), ["line s turned round s cut s u s", "25 15 3", "line", "turned"]);
+    });
+}
+
+/// No name is given twice to a function of the prelude: the second would silently take the place of the first.
+#[test]
+fn every_function_has_its_name() {
+    let list = include_str!("../src/bridge.rs");
+    let list = &list[list.find("const PRELUDE").unwrap()..];
+    let mut text = String::from("function all() {");
+    for f in list[..list.find("];").unwrap()].split("include_str!(\"").skip(1) {
+        text.push_str(&std::fs::read_to_string(format!("src/{}", &f[..f.find('"').unwrap()])).unwrap());
+        text.push('\n');
+    }
+    text.push('}');
+    let run = move || {
+        use cyber_js::ast::Stmt;
+        fn look(body: &[Stmt], twice: &mut Vec<String>) {
+            let mut seen = std::collections::HashSet::new();
+            for s in body {
+                match s {
+                    Stmt::Function(f) => {
+                        if !seen.insert(f.name.clone()) {
+                            twice.extend(f.name.clone());
+                        }
+                        look(&f.body, twice);
+                    }
+                    Stmt::Block(b) => look(b, twice),
+                    _ => {}
+                }
+            }
+        }
+        let Ok(program) = cyber_js::parser::parse_program(text.as_str(), false, 100_000) else { panic!("the prelude is not read") };
+        let mut twice = Vec::new();
+        look(&program.body, &mut twice);
+        assert!(twice.is_empty(), "{twice:?}");
+    };
+    std::thread::Builder::new().stack_size(512 << 20).spawn(run).unwrap().join().unwrap();
+}
+
+/// `focusgroup`: the arrows go through the group, Tab sees it as one stop and comes back where it was.
+#[test]
+fn groups_of_buttons() {
+    run(|| {
+        let mut p = open("<button id=a>a</button><div focusgroup='toolbar wrap'><button id=b>b</button><button id=c>c</button><span focusgroup=none><button id=n>n</button></span><button id=d>d</button></div>
+            <table focusgroup='grid rowflow'><tr><td id=t1 tabindex=0><td id=t2 tabindex=0><tr><td id=t3 tabindex=0><td id=t4 tabindex=0></table><script>
+            for (const x of document.querySelectorAll('[id]')) x.onfocus = () => console.log(x.id); a.focus();</script>");
+        press_at(&mut p, &[("Tab", "Tab"), ("ArrowRight", "ArrowRight"), ("ArrowRight", "ArrowRight"), ("ArrowRight", "ArrowRight"), ("ArrowLeft", "ArrowLeft"), ("ArrowLeft", "ArrowLeft"), ("Tab", "Tab"), ("Tab", "Tab"), ("Tab", "Tab")]);
+        assert_eq!(lines(&mut p).join(" "), "a b c d b d c n d t1");
+        press_at(&mut p, &[("ArrowRight", "ArrowRight"), ("ArrowRight", "ArrowRight"), ("ArrowDown", "ArrowDown"), ("ArrowUp", "ArrowUp")]);
+        assert_eq!(lines(&mut p).join(" "), "t2 t3 t1");
+    });
+}
+
+/// An animation that follows the scrolling of a box: from a style sheet and from a script; nothing runs while nobody scrolls.
+#[test]
+fn animations_along_the_scroll() {
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "http://exemplu.ro/".into();
+        tree.world.now_ms = Some(now);
+        tree.world.styled = true;
+        tree.world.laid = true;
+        tree.open("<style>@keyframes k { from { z-index: 0 } to { z-index: 100 } } #s { overflow: auto; width: 100px; height: 100px } #s > div { height: 50px } #t { animation: k linear both; animation-timeline: view() } #u { animation: k linear both; animation-timeline: scroll() }</style>
+            <div id=s><div></div><div id=u></div><div id=t></div><div id=v></div><div></div><div></div><div></div><div></div></div><script>
+            const z = (e) => getComputedStyle(e).zIndex, a = v.animate({ zIndex: [0, 10] }, { timeline: new ScrollTimeline({ source: s }), fill: 'both' });
+            const say = () => console.log(s.scrollTop, z(t), z(u), z(v), String(a.currentTime)); say();
+            (async () => { for (const y of [75, 300]) { s.scrollTop = y; await new Promise((r) => setTimeout(r, 50)); say(); } console.log(CSS.supports('animation-timeline: scroll()'), a.playState, new ViewTimeline({ subject: t }).startOffset.toString()); })();</script>");
+        let mut p = Page::new(tree, Limits { max_steps: 20_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["0 0 0 auto null", "75 50 25 3 25%", "300 100 100 10 100%", "true finished 0px"]);
+        for _ in 0..50 {
+            if p.next_timer().is_none() {
+                return;
+            }
+            pass(20);
+            p.run_timer();
+        }
+        panic!("something still runs");
+    });
+}
+
+/// The corners of a turned box (`getBoxQuads`), points carried from one box to another, pseudo-elements as objects.
+#[test]
+fn corners_of_boxes() {
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "http://exemplu.ro/".into();
+        tree.world.now_ms = Some(now);
+        tree.world.styled = true;
+        tree.world.laid = true;
+        tree.open("<style>body { margin: 0 } #a { position: absolute; left: 10px; top: 20px; width: 100px; height: 50px; transform: rotate(90deg) } #b { position: absolute; left: 200px; top: 0; width: 40px; height: 40px; border: 5px solid; margin: 3px }</style>
+            <div id=a></div><div id=b></div><script>
+            const r = (v) => Math.round(v * 1000) / 1000, q = (x) => [x.p1, x.p2, x.p3, x.p4].map((p) => `${r(p.x)},${r(p.y)}`).join(' ');
+            console.log(a.offsetWidth, a.getBoundingClientRect().width, q(a.getBoxQuads()[0]));
+            console.log(q(b.getBoxQuads({ box: 'margin' })[0]), q(b.getBoxQuads({ box: 'content', relativeTo: b })[0]));
+            const p = b.convertPointFromNode({ x: 0, y: 0 }, a), back = a.convertPointFromNode(p, b);
+            console.log(r(p.x), r(p.y), r(back.x), r(back.y));
+            const before = b.pseudo('::BEFORE');
+            console.log(before === b.pseudo('::before'), before.type, before.parent === b, before.pseudo('::marker').selectorText, b.pseudo('::first-line'), before.getBoxQuads().length);
+            const vt = document.documentElement.pseudo('::view-transition-new(x)');
+            console.log(vt.parent.parent.selectorText, vt.parent.parent.parent.type, 'pseudoTarget' in new MouseEvent('click'));
+            try { b.convertPointFromNode({ x: 0, y: 0 }, document.createElement('div')); } catch (e) { console.log(e.name); }
+            const c = document.createElement('div'), d = c.appendChild(document.createElement('div'));
+            c.style.cssText = 'position: absolute; top: 100px; left: 7px'; d.style.cssText = 'margin-top: 9px; height: 5px'; document.body.append(c);
+            const was = [d.offsetTop, d.offsetLeft, c.offsetTop]; c.style.transform = 'translate(40px, 30px) rotate(10deg)'; d.style.translate = '3px 4px';
+            console.log(was.join(), [d.offsetTop, d.offsetLeft, c.offsetTop].join(), Math.round(d.getBoundingClientRect().top) !== was[0] + 100);</script>");
+        let mut p = Page::new(tree, Limits { max_steps: 20_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), [
+            "100 50 85,-5 85,95 35,95 35,-5",
+            "200,0 256,0 256,56 200,56 5,5 45,5 45,45 5,45",
+            "-118 -8 0 0",
+            "true ::before true ::marker null 0",
+            "::view-transition-group(x) ::view-transition true",
+            "NotFoundError",
+            "9,0,100 9,0,100 true",
+        ]);
+    });
+}
+
+/// A clock that goes on by itself, a little at every look: loops that wait for a moment end.
+fn ticking() -> f64 {
+    pass_a_little();
+    now()
+}
+fn pass_a_little() {
+    TICKS.with(|t| {
+        t.set(t.get() + 1);
+        if t.get() % 10 == 0 {
+            pass(1);
+        }
+    });
+}
+thread_local!(static TICKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
+
+/// What took long (`long-animation-frame`, `longtask`): which script, called by whom, written where. And after a `ResizeObserver` the
+/// promise jobs still wait for the end of the script.
+#[test]
+fn what_takes_long() {
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "http://exemplu.ro/".into();
+        tree.world.now_ms = Some(ticking);
+        tree.world.styled = true;
+        tree.world.laid = true;
+        tree.open("<body><p id=a style='width: 10px'>x</p><script>
+const busy = (ms) => { const to = performance.now() + ms; while (performance.now() < to); };
+let seen = 0;
+new PerformanceObserver((l) => { for (const e of l.getEntries()) {
+  if (e.entryType === 'longtask') { console.log('task', e.name, e.attribution[0].containerType, e.duration >= 80); continue; }
+  console.log('frame', e.duration >= 80, e.renderStart > 0, e.blockingDuration > 25, e.scripts.map((s) => [s.invokerType, s.invoker, s.sourceFunctionName, s.sourceLine, s.windowAttribution, s.window === window].join(' ')).join());
+} }).observe({ entryTypes: ['longtask', 'long-animation-frame'] });
+setTimeout(function heavy() { busy(90); }, 200);
+setTimeout(() => requestAnimationFrame(function drawn() { a.style.width = '20px'; busy(90); }), 1000);
+setTimeout(() => {
+  new ResizeObserver((l, o) => { o.disconnect(); setTimeout(() => {
+    const out = [];
+    a.onclick = () => { Promise.resolve().then(() => out.push('job')); a.dispatchEvent(new Event('x')); out.push('after'); };
+    a.click(); out.push('end'); setTimeout(() => console.log(out.join()));
+  }, 50); }).observe(a);
+}, 2000);
+</script>");
+        let mut p = Page::new(tree, Limits { max_steps: 200_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        p.painted(true);
+        for _ in 0..3000 {
+            pass(4);
+            p.run_timer();
+        }
+        let mut l = lines(&mut p);
+        l.sort();
+        assert_eq!(l, [
+            "after,end,job",
+            "frame true false true user-callback TimerHandler:setTimeout heavy 8 self true",
+            "frame true true true user-callback FrameRequestCallback drawn 9 self true",
+            "task self window true",
+            "task self window true",
+        ]);
+    });
+}
+
+/// What is selected: without what cannot be selected, over pieces that cannot be written in, across shadow trees, in a field that has lost
+/// the focus.
+#[test]
+fn chosen_around_corners() {
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "http://exemplu.ro/".into();
+        tree.world.now_ms = Some(now);
+        tree.world.styled = true;
+        tree.world.laid = true;
+        tree.open("<body><div id=c><span style='user-select: none'>1 <b>x</b></span>cod</div><div id=h contenteditable>ab<span contenteditable=false>Ana</span>cd  <i> ef</i></div><div contenteditable id=o><div contenteditable=false><div id=n contenteditable>in</div></div></div><input id=f value='un text'><button id=b>b</button><div id=g></div><p id=p>dupa</p><script>
+            const s = getSelection(), at = () => `${s.focusNode.data ?? s.focusNode.id} ${s.focusOffset}`, step = (d, n) => { const l = []; while (n--) { s.modify('move', d, 'character'); l.push(at()); } return l.join(', '); };
+            s.selectAllChildren(c); console.log(`${s}`);
+            s.collapse(h.firstChild, 2); console.log(document.activeElement.id, step('forward', 3), '|', step('backward', 2));
+            s.collapse(h.childNodes[2], 2); console.log(step('forward', 2), '|', step('backward', 2));
+            s.collapse(n.firstChild, 1); console.log(document.activeElement.id);
+            f.select(); console.log(document.activeElement.id, `${s}`); b.focus(); console.log(document.activeElement.id, `${s}`); s.removeAllRanges(); console.log(`${s}` === '');
+            const r = g.attachShadow({ mode: 'open' }); r.innerHTML = '<p>umbra</p>'; const t = r.firstChild.firstChild;
+            s.setBaseAndExtent(p.firstChild, 2, t, 1); let q = s.getComposedRanges({ shadowRoots: [r] })[0];
+            console.log(s.isCollapsed, s.direction, q.startContainer === t, q.startOffset, q.endContainer === p.firstChild, q.endOffset);
+            g.remove(); q = s.getComposedRanges({ shadowRoots: [r] })[0]; console.log(q.startContainer === document.body, s.rangeCount);</script>");
+        let mut p = Page::new(tree, Limits { max_steps: 20_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), [
+            "cod",
+            "h cd   0, cd   1, cd   2 | cd   1, cd   0",
+            "cd   3,  ef 2 |  ef 1, cd   2",
+            "n",
+            "f un text",
+            "b un text",
+            "true",
+            "true backward true 1 true 2",
+            "true 1",
+        ]);
+    });
+}
+
+/// What is asked for: the poster of a film made by a script; not an address that has swallowed a piece of the page, nor one with a name and
+/// a password; whose cookies go is said.
+#[test]
+fn what_is_asked_for() {
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/".into();
+        tree.world.now_ms = Some(now);
+        tree.world.all = true;
+        tree.open("<body><script>
+            const v = document.createElement('video'); v.setAttribute('poster', '/afis.png'); document.body.append(v);
+            for (const u of ['/a.png?x=\\n<b', '/b.png?<', 'https://ana:parola@alt.ro/c.png', 'https://alt.ro/d.png']) { const i = new Image(); i.onerror = () => console.log('nu', u.slice(1, 6)); i.src = u; }
+            fetch('/e\\n?<').catch(() => console.log('nu e'));
+            const r = new Response('x', { headers: [['Content-Type', 'text/html'], ['Content-Type', 'text/plain']] }); r.blob().then((b) => console.log(b.type));
+        </script>");
+        let mut p = Page::new(tree, Limits { max_steps: 20_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        let mut l = lines(&mut p);
+        l.sort();
+        assert_eq!(l, ["nu a.png", "nu e", "nu ttps:", "text/plain"]);
+        let mut asked: Vec<String> = p.page().world.requests.iter().map(|r| format!("{} {}", r.url, r.headers.iter().find(|h| h.0 == "Sec-Fetch-Storage-Access").map_or("-", |h| &h.1))).collect();
+        asked.sort();
+        assert_eq!(asked, ["https://alt.ro/d.png active", "https://exemplu.ro/afis.png -", "https://exemplu.ro/b.png?%3C -"]);
+    });
+}
+
+/// A script that runs for too long is stopped, and nothing else: its own `catch` and `finally` do not keep it alive, the other
+/// listeners hear the event, promise jobs still wait for the end of the script that made them.
+#[test]
+fn a_script_that_never_ends() {
+    run(|| {
+        let mut p = open(
+            "<p id=p></p><script>addEventListener('error', (e) => console.log('eroare', e.message));\
+            p.addEventListener('x', () => { try { for (;;); } catch { console.log('nu') } finally { console.log('nici asta') } });\
+            p.addEventListener('x', () => console.log('al doilea'));\
+            p.dispatchEvent(new Event('x')); Promise.resolve().then(() => console.log('promisiune')); console.log('mai departe', event);</script>\
+            <script>Promise.resolve().then(() => console.log('p2')); p.dispatchEvent(new Event('y')); p.addEventListener('y', () => 0); p.dispatchEvent(new Event('y')); console.log('s2')</script>\
+            <script>setTimeout(() => { for (;;); }); setTimeout(() => { Promise.resolve().then(() => console.log('p3')); p.dispatchEvent(new Event('y')); console.log('t3') }, 5);\
+            async function f() { for (;;); } setTimeout(() => { f().then(0, (e) => console.log('respinsa', e.message)); console.log('t4') }, 9);</script>",
+        );
+        assert_eq!(lines(&mut p), ["eroare Uncaught Error: the script ran for too long", "Uncaught Error: the script ran for too long", "al doilea", "mai departe undefined", "promisiune", "s2", "p2",
+            "eroare Uncaught Error: the script ran for too long", "Uncaught Error: the script ran for too long", "t3", "p3", "t4", "respinsa the script ran for too long"]);
+        // The second time in one task everything stops; the next task finds the page as it was.
+        let mut p = open(
+            "<p id=p></p><script>p.addEventListener('x', () => { for (;;); }); p.addEventListener('x', () => { for (;;); }); p.addEventListener('x', () => console.log('nu'));\
+            p.addEventListener('y', () => 0); setTimeout(() => { Promise.resolve().then(() => console.log('p')); p.dispatchEvent(new Event('y')); console.log('t', event) }); p.dispatchEvent(new Event('x'));</script>",
+        );
+        let l = lines(&mut p);
+        assert_eq!(l[l.len() - 2..], ["t undefined", "p"], "{l:?}");
+    });
+}
+
+/// A script of the browser's window is a script like the others: the promise jobs wait for its end.
+#[test]
+fn a_script_of_the_window_is_one() {
+    run(|| {
+        let mut p = open("<p id=p></p>");
+        p.run_script("p.addEventListener('x', () => console.log('x')); Promise.resolve().then(() => console.log('p')); p.dispatchEvent(new Event('x')); console.log('s')", "").unwrap();
+        assert_eq!(lines(&mut p), ["x", "s", "p"]);
+    });
+}
+
+/// `<template for>`: its content goes to the place marked before, while it is still being read, and the marks go away at its end.
+#[test]
+fn content_that_comes_later_finds_its_place() {
+    run(|| {
+        let mut p = open(
+            r#"<div id=a><?start name="p"?><b>asteapta</b><?end?></div><p id=b>1 <?marker name="q"?> 3</p><svg><?marker name="s"?></svg>
+            <template for=p><i>gata<script>console.log(a.querySelector('b') === null, document.querySelector('template') === null)</script></i></template>
+            <script>console.log(a.childNodes.length, a.firstChild.localName)</script><template for=q>2</template><template for=nimic>x</template><template for=s>y</template>
+            <script>console.log(b.textContent, b.childNodes.length, document.querySelectorAll('template').length)</script>
+            <script>const d = document.createElement('div'); d.innerHTML = '<u><?start name="z"?>vechi</u><template for=z>nou</template>'; console.log(d.innerHTML)</script>"#,
+        );
+        assert_eq!(lines(&mut p), ["true true", "1 i", "1 2 3 2 2", "<u>nou</u>"]);
+    });
+}
+
+/// The attributes written in a processing instruction; the numbers of the frames belong to the window, and so does its prototype.
+#[test]
+fn instructions_and_the_window_itself() {
+    run(|| {
+        let mut p = open(
+            r#"<iframe name=n></iframe><script>const x = document.createProcessingInstruction('t', 'a="1" b="&lt;"');
+            x.setAttribute('c', '"'); x.removeAttribute('a'); console.log(x.data, x.getAttribute('b'), x.getAttributeNames().join()); x.data = 'a=1'; console.log(x.hasAttributes());
+            const no = (f) => { try { f(); return false } catch (e) { return e.name } };
+            console.log(no(() => { 'use strict'; Object.defineProperty(window, 0, { value: 1 }) }), no(() => Object.setPrototypeOf(window, {})), no(() => Object.preventExtensions(window)), delete window[0], delete window[1], window[0] === frames.n);
+            const f = window[0]; document.querySelector('iframe').remove(); console.log(f.parent, f.top, 0 in window)</script>"#,
+        );
+        assert_eq!(lines(&mut p), [r#"b="&lt;" c="&quot;" < b,c"#, "false", "TypeError TypeError TypeError false true true", "null null false"]);
+    });
+}
+
+/// `list[i]` and `list.length` answer at once, and still see every change of the tree and what scripts put in front of them.
+#[test]
+fn lists_read_in_a_loop() {
+    run(|| {
+        let mut p = open(
+            "<ul id=u><li>a<li>b</ul><script>const live = u.children, all = u.querySelectorAll('li'), t = (l) => { let s = l.length + ':'; for (let i = 0; i < l.length; i++) s += l[i].textContent; return s + l[9] };\
+            console.log(t(live), t(all)); u.append(document.createElement('li')); u.lastChild.textContent = 'c'; console.log(t(live), t(all)); u.firstChild.remove(); console.log(t(live), t(all));\
+            Object.defineProperty(all, 'length', { value: 1 }); console.log(t(all)); Object.defineProperty(HTMLCollection.prototype, 'length', { get() { return 0 } }); console.log(live.length)</script>",
+        );
+        assert_eq!(lines(&mut p), ["2:abundefined 2:abundefined", "3:abcundefined 2:abundefined", "2:bcundefined 2:abundefined", "1:aundefined", "0"]);
+    });
+}
+
+/// A custom element that is defined before the parser comes to it: its class runs first, then its attributes come, then it goes into the
+/// page, then what is inside it. One whose class fails is an unknown element; what the class returns takes the place of the element.
+#[test]
+fn custom_elements_made_by_the_parser() {
+    run(|| {
+        let mut p = open(
+            r#"<script>class A extends HTMLElement { static observedAttributes = ['x']; constructor() { super(); console.log('made', this.attributes.length, this.parentNode, document.querySelectorAll('b').length) }
+            attributeChangedCallback(n, a, b) { console.log(n, a, b, this.isConnected) } connectedCallback() { console.log('in', this.childNodes.length, this.getAttribute('y')) } }
+            customElements.define('a-a', A); customElements.define('a-b', class extends HTMLElement { constructor() { super(); this.append('x') } });
+            customElements.define('a-p', class extends HTMLParagraphElement { connectedCallback() { console.log('p', this.childNodes.length) } }, { extends: 'p' });</script>
+            <b></b><a-a x=1 y=2>text<i>i</i></a-a><b></b><a-b>z</a-b><p is=a-p>q</p>
+            <script>const e = document.querySelector('a-a'), f = document.querySelector('a-b'); console.log(e.textContent, e.nextSibling.localName, f instanceof HTMLUnknownElement, f.textContent);
+            document.write('<a-a>w</a-a>'); console.log(document.body.lastChild.textContent)</script>"#,
+        );
+        assert_eq!(lines(&mut p), ["made 0 null 1", "x null 1 false", "in 0 2", "Uncaught NotSupportedError: The new element is not empty", "p 0", "texti b true z", "made 0 null 2", "in 0 null", "w"]);
+    });
+}
+
+/// `history.back()` twice goes two steps back; what the page does meanwhile does not change where it goes; the place in the page and
+/// `scrollRestoration` belong to each entry; too many changes are not done.
+#[test]
+fn history_steps_one_after_another() {
+    run(|| {
+        let mut p = open(
+            r##"<script>onload = () => setTimeout(async () => { const wait = () => new Promise((r) => addEventListener('popstate', r, { once: true }));
+            for (const h of ['#1', '#2', '#3']) history.pushState(h, '', h); history.scrollRestoration = 'manual';
+            history.back(); history.back(); await wait(); console.log(location.hash, history.scrollRestoration); await wait(); console.log(location.hash);
+            history.forward(); location.hash = '#nou'; await new Promise((r) => setTimeout(r, 5)); console.log(location.hash, history.length);
+            let n = 0; for (let i = 0; i < 300; i++) { history.replaceState(i, ''); if (history.state === i) n++ } console.log(n < 201) }, 0)</script>"##,
+        );
+        assert_eq!(lines(&mut p), ["#2 auto", "#1", "#nou 3", "the page goes somewhere too often: what is more than 200 times in 10 seconds is not done", "true"]);
+    });
+}
+
+/// `<a name>` is a place to go to; `window.stop()` ends the reading of the page, without `load`.
+#[test]
+fn places_and_stops() {
+    run(|| {
+        let mut p = open("<a name='loc'>x</a><script>location.hash = '#loc'; console.log(document.querySelector(':target').name)</script>");
+        assert_eq!(lines(&mut p), ["loc"]);
+        let mut p = open(
+            "<script>onload = () => console.log('load'); document.onreadystatechange = () => console.log(document.readyState); addEventListener('DOMContentLoaded', () => console.log('dcl'))</script>\
+            <script>stop(); setTimeout(() => console.log(document.querySelector('u')), 5)</script><u>x</u>",
+        );
+        assert_eq!(lines(&mut p), ["interactive", "complete", "null"]);
+    });
+}
+
+/// A range on the text of a field moves with the edits, forgets the field when it leaves the page, and says where it is.
+#[test]
+fn ranges_on_field_text() {
+    run(|| {
+        let mut p = open(
+            "<input id=i value=ABCDE><textarea id=t>Hello\nWorld</textarea><script>
+            const i = document.getElementById('i'), r = i.createValueRange(1, 4);
+            i.setRangeText('Q', 0, 0); console.log(r.startOffset, r.endOffset, r instanceof AbstractRange, r instanceof Range, r.startContainer);
+            i.value = i.value; console.log(r.startOffset, r.endOffset);
+            i.value = 'xy'; console.log(r.startOffset, r.endOffset, r.collapsed);
+            const t = document.getElementById('t'), a = t.createValueRange(3, 8), b = t.createValueRange(9, 9);
+            console.log(a.getClientRects().length, b.getClientRects().length, b.getBoundingClientRect().width);
+            try { t.createValueRange(0, 99) } catch (e) { console.log(e.name) }
+            try { document.createElement('input').createValueRange.call(document.body, 0, 0) } catch (e) { console.log(e.name) }
+            i.type = 'checkbox'; try { i.createValueRange(0, 0) } catch (e) { console.log(e.name) }
+            t.remove(); console.log(a.startOffset, a.endOffset); a.disconnect();</script>",
+        );
+        // (This tree is not laid out: no boxes; WPT `dom/ranges/tentative` checks them with the layout.)
+        assert_eq!(lines(&mut p), ["2 5 true false undefined", "2 5", "0 0 true", "0 0 0", "IndexSizeError", "TypeError", "NotSupportedError", "0 0"]);
+    });
+}
+
+/// `<template shadowrootadoptedstylesheets>` (CSS modules named through the import map) and the wheel: its transaction and the box it scrolls.
+#[test]
+fn declared_sheets_and_the_wheel() {
+    run(|| {
+        let mut p = open("<script type=importmap>{ \"imports\": { \"blue\": \"data:text/css,b { color: blue }\" } }</script>\
+            <div id=h><template shadowrootmode=open shadowrootserializable shadowrootadoptedstylesheets='blue blue nowhere'><b>x</b></template></div>\
+            <script>const r = document.getElementById('h').shadowRoot; console.log(r.adoptedStyleSheets.length, r.adoptedStyleSheets[0].cssRules[0].cssText);\
+            console.log(document.getElementById('h').getHTML({ serializableShadowRoots: true }).includes('shadowrootadoptedstylesheets=\"blue blue nowhere\"'), document.createElement('template').shadowRootAdoptedStyleSheets === '');\
+            const c = document.getElementById('h').cloneNode(true); console.log(c.shadowRoot === null);\
+            const e1 = new Event('a'), e2 = new Event('b'); console.log(Math.round(e1.timeStamp * 1000) % 5, Math.round(e2.timeStamp * 1000) % 5);</script>");
+        assert_eq!(lines(&mut p), ["1 b { color: blue; }", "true true", "true", "0 0"]);
+        // (Nothing is laid out here: the wheel only goes to its target, and nothing breaks.)
+        let h = by_id(&p, "h");
+        assert!(p.wheel(Some(h), 5.0, 5.0, 0.0, 30.0));
+        p.wheel_scroll(Some(h), 0.0, 30.0);
+        p.wheel_scroll(None, 0.0, -30.0);
+        assert!(lines(&mut p).is_empty());
+    });
+}
+
+/// ORB: without CORS, a page of another site gets scripts, sheets and pictures, never its data.
+#[test]
+fn opaque_answers_that_are_blocked() {
+    run(|| {
+        let (l, _) = open_net(&[], "<script>const g = (u) => fetch(u, { mode: 'no-cors' }).then((r) => r.type, (e) => e.name);\
+            (async () => { console.log(await g('https://alt.ro/date.json'), await g('https://alt.ro/s.js'), await g('https://alt.ro/text'), await g('https://alt.ro/pdf'), await g('https://alt.ro/lipsa')) })()</script>", |r: &Request| {
+            Some(match r.url.as_str() {
+                "https://alt.ro/date.json" => (vec![("Content-Type", "application/json")], "{\"a\": 1}"),
+                "https://alt.ro/s.js" => (vec![("Content-Type", "application/json")], "var a = 1; a++;"),
+                "https://alt.ro/text" => (vec![("Content-Type", "text/plain")], "hello, world!"),
+                "https://alt.ro/pdf" => (vec![("Content-Type", "application/pdf")], "%PDF-1.4"),
+                "https://alt.ro/lipsa" => (vec![], "{}"),
+                _ => return None,
+            })
+        });
+        assert_eq!(l, ["TypeError opaque TypeError TypeError opaque"]);
     });
 }

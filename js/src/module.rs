@@ -449,7 +449,8 @@ fn fetch_one(vm: &mut Vm, specifier: &str, referrer: &str, json: u8) -> Res<usiz
                 return Ok(vm.modules.len() - 1);
             }
         }
-        let e = vm.make_error("TypeError", &alloc::format!("Cannot find module '{specifier}'"));
+        let m = if specifier.starts_with(['.', '/']) || specifier.contains(':') { alloc::format!("Failed to fetch dynamically imported module: {specifier}") } else { alloc::format!("Failed to resolve module specifier '{specifier}'") };
+        let e = vm.make_error("TypeError", &m);
         return Err(e);
     };
     if let Some(k) = vm.modules.iter().position(|m| m.realm == vm.cur_realm && m.rec.name == resolved && m.rec.json == json) {
@@ -1165,7 +1166,7 @@ pub fn wants(vm: &mut Vm, m: usize) -> Vec<(String, u8)> {
         match resolve(vm, &r.specifier, &referrer) {
             Some(url) => out.push((url, r.json)),
             None => {
-                let e = vm.make_error("TypeError", &alloc::format!("'{}' is not the name of a module", r.specifier));
+                let e = vm.make_error("TypeError", &alloc::format!("Failed to resolve module specifier \"{}\". Relative references must start with either \"/\", \"./\", or \"../\".", r.specifier));
                 let x = &mut vm.modules[m];
                 (x.broken, x.fetched, x.status, x.error) = (true, true, 4, e);
                 return Vec::new();
@@ -1317,7 +1318,7 @@ pub fn import_arrived(vm: &mut Vm, id: u32, ok: bool) -> Res<()> {
     vm.switch_realm(x.realm);
     let base = vm.roots.len();
     vm.roots.push(Value::Obj(x.promise));
-    let r = if ok { import_now(vm, &x.specifier, &x.referrer, x.json, x.phase) } else { vm.type_error(&alloc::format!("The module '{}' could not be loaded", x.specifier)) };
+    let r = if ok { import_now(vm, &x.specifier, &x.referrer, x.json, x.phase) } else { vm.type_error(&alloc::format!("Failed to fetch dynamically imported module: {}", x.specifier)) };
     let r = go_on_import(vm, x.promise, x.phase, r);
     vm.roots.truncate(base);
     vm.switch_realm(saved);

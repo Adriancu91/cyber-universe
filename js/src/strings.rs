@@ -447,7 +447,7 @@ pub fn replace_all(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> 
             }
             let f = vm.to_string(&flags)?;
             if !f.units().contains(&(b'g' as u16)) {
-                return vm.type_error("replaceAll must be called with a global RegExp");
+                return vm.type_error("String.prototype.replaceAll called with a non-global RegExp argument");
             }
         }
         let sym = vm.wk.replace;
@@ -573,7 +573,7 @@ pub fn match_all(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Re
         }
         let f = vm.to_string(&flags)?;
         if !f.units().contains(&(b'g' as u16)) {
-            return vm.type_error("matchAll must be called with a global RegExp");
+            return vm.type_error("String.prototype.matchAll called with a non-global RegExp argument");
         }
     }
     let sym = vm.wk.match_all;

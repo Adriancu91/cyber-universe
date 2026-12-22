@@ -1,0 +1,7 @@
+<script>
+const out=[];const seen=new Set();
+const names=Object.getOwnPropertyNames(globalThis).filter(k=>/^[A-Z]/.test(k));
+for(const n of names){let C;try{C=globalThis[n]}catch{continue} if(typeof C!=='function'&&typeof C!=='object'||!C)continue; out.push(n); for(const k of Reflect.ownKeys(C)) if(typeof k==='string'&&!/^(length|name|prototype|arguments|caller)$/.test(k)&&!(k[0]==='$'))out.push(n+'.'+k); const p=C.prototype; if(p)for(const k of Reflect.ownKeys(p))if(k!=='constructor')out.push(n+'#'+(typeof k==='symbol'?String(k):k));}
+for(const k of Object.getOwnPropertyNames(globalThis))if(!/^[A-Z]/.test(k))out.push('window.'+k);
+for(const k of out.sort())console.log(k);
+</script>

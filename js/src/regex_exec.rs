@@ -33,6 +33,27 @@ enum I {
     Match,
 }
 
+const FOLDS: usize = crate::casefold_table::CASE_FOLD.len();
+/// Inverse of the simple case folding (fold, code point), sorted, for case-insensitive classes: one for all the expressions, made
+/// when the engine is compiled.
+#[allow(long_running_const_eval)]
+static INV: [(u32, u32); FOLDS] = {
+    let mut t = [(0, 0); FOLDS];
+    let mut i = 0;
+    // (Almost sorted already: each one goes back to its place.)
+    while i < FOLDS {
+        let (a, b) = crate::casefold_table::CASE_FOLD[i];
+        let mut j = i;
+        while j > 0 && (t[j - 1].0 > b || (t[j - 1].0 == b && t[j - 1].1 > a)) {
+            t[j] = t[j - 1];
+            j -= 1;
+        }
+        t[j] = (b, a);
+        i += 1;
+    }
+    t
+};
+
 pub struct Prog {
     code: Vec<I>,
     classes: Vec<Class>,
@@ -41,8 +62,6 @@ pub struct Prog {
     ncounters: u32,
     unicode: bool,
     vmode: bool,
-    /// Inverse of the simple case folding (fold, code point), sorted, for case-insensitive classes.
-    inv: Vec<(u32, u32)>,
 }
 
 #[derive(Debug)]
@@ -502,9 +521,7 @@ pub fn compile(p: &Pattern, flags: &str) -> Result<Prog, CompileError> {
     c.node(&p.root, &cx)?;
     c.emit(I::Save(1));
     c.emit(I::Match);
-    let mut inv: Vec<(u32, u32)> = crate::casefold_table::CASE_FOLD.iter().map(|&(a, b)| (b, a)).collect();
-    inv.sort_unstable();
-    Ok(Prog { code: c.code, classes: c.classes, backrefs: c.backrefs, ncap: p.group_count, ncounters: c.counters, unicode, vmode: flags.contains('v'), inv })
+    Ok(Prog { code: c.code, classes: c.classes, backrefs: c.backrefs, ncap: p.group_count, ncounters: c.counters, unicode, vmode: flags.contains('v') })
 }
 
 enum Bt {
@@ -563,8 +580,8 @@ impl M<'_> {
         }
         let f = simple_fold(c);
         let mut cands: Vec<u32> = vec![f];
-        let lo = self.p.inv.partition_point(|p| p.0 < f);
-        cands.extend(self.p.inv[lo..].iter().take_while(|p| p.0 == f).map(|p| p.1));
+        let lo = INV.partition_point(|p| p.0 < f);
+        cands.extend(INV[lo..].iter().take_while(|p| p.0 == f).map(|p| p.1));
         if self.p.vmode {
             return folded_items(cl, &cands) != cl.negated;
         }

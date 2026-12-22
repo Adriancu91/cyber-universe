@@ -275,11 +275,6 @@ impl P<'_> {
         }
         Some(v)
     }
-    fn skip_spaces(&mut self) {
-        while self.peek() == Some(b' ') {
-            self.i += 1;
-        }
-    }
     fn word(&mut self) -> &[u8] {
         let st = self.i;
         while self.peek().is_some_and(|c| c.is_ascii_alphabetic()) {
@@ -392,86 +387,243 @@ fn parse_iso(vm: &mut Vm, s: &str) -> Option<f64> {
     Some(time_clip(t))
 }
 
-/// The formats this engine writes (toString, toUTCString) and close relatives.
-fn parse_legacy(vm: &mut Vm, s: &str) -> f64 {
+/// What `toString` and `toUTCString` write, exactly (21.4.3.2 asks that it is read back): `Mon Dec 14 2026 10:00:00
+/// GMT+0200 (EET)`, its first half alone, or `Mon, 14 Dec 2026 10:00:00 GMT`.
+fn parse_written(vm: &mut Vm, s: &str) -> Option<f64> {
     let mut p = P { s: s.as_bytes(), i: 0 };
-    p.skip_spaces();
-    // optional weekday
-    let w = p.word();
-    let mut month: Option<usize> = None;
-    let lw = |w: &[u8]| -> Option<usize> { MONTHS.iter().position(|m| m.as_bytes().eq_ignore_ascii_case(w.get(..3).unwrap_or(w)) && w.len() >= 3) };
-    if !w.is_empty() && !DAYS.iter().any(|d| d.as_bytes().eq_ignore_ascii_case(w.get(..3).unwrap_or(w))) {
-        month = lw(w);
-        if month.is_none() {
-            return f64::NAN;
-        }
+    let named = |list: &[&str], w: &[u8]| list.iter().position(|m| m.as_bytes() == w);
+    named(&DAYS, p.word())?;
+    let utc_form = p.eat(b',');
+    p.eat(b' ').then_some(())?;
+    let mut dayn = 0.0;
+    if utc_form {
+        dayn = p.digits(2)?;
+        p.eat(b' ').then_some(())?;
     }
-    p.eat(b',');
-    p.skip_spaces();
-    let dayn;
-    if month.is_none() {
-        // "Mon DD YYYY" or "DD Mon YYYY"
-        if p.peek().is_some_and(|c| c.is_ascii_digit()) {
-            dayn = p.number();
-            p.skip_spaces();
-            let w = p.word();
-            month = lw(w);
-        } else {
-            let w = p.word();
-            month = lw(w);
-            p.skip_spaces();
-            dayn = p.number();
-        }
-    } else {
-        dayn = p.number();
+    let month = named(&MONTHS, p.word())?;
+    p.eat(b' ').then_some(())?;
+    if !utc_form {
+        dayn = p.digits(2)?;
+        p.eat(b' ').then_some(())?;
     }
-    let (Some(month), Some(dayn)) = (month, dayn) else { return f64::NAN };
-    p.skip_spaces();
     let neg = p.eat(b'-');
-    let Some(mut year) = p.number() else { return f64::NAN };
+    let st = p.i;
+    let mut year = p.number()?;
+    if p.i - st < 4 {
+        return None;
+    }
     if neg {
         year = -year;
     }
-    p.skip_spaces();
-    let (mut h, mut mi, mut sec) = (0.0, 0.0, 0.0);
-    if p.peek().is_some_and(|c| c.is_ascii_digit()) {
-        h = p.number().unwrap_or(0.0);
-        if !p.eat(b':') {
-            return f64::NAN;
+    let (mut time, mut off) = (0.0, None);
+    if p.eat(b' ') {
+        let h = p.digits(2)?;
+        p.eat(b':').then_some(())?;
+        let mi = p.digits(2)?;
+        p.eat(b':').then_some(())?;
+        let sec = p.digits(2)?;
+        if h > 23.0 || mi > 59.0 || sec > 59.0 || !p.eat(b' ') || p.word() != b"GMT" {
+            return None;
         }
-        mi = p.number().unwrap_or(0.0);
-        if p.eat(b':') {
-            sec = p.number().unwrap_or(0.0);
-        }
-    }
-    p.skip_spaces();
-    let mut off: Option<f64> = None;
-    let w = p.word();
-    if w.eq_ignore_ascii_case(b"GMT") || w.eq_ignore_ascii_case(b"UTC") || w.eq_ignore_ascii_case(b"Z") {
+        time = make_time(h, mi, sec, 0.0);
         off = Some(0.0);
-        if matches!(p.peek(), Some(b'+') | Some(b'-')) {
+        if !utc_form {
             let neg = p.peek() == Some(b'-');
-            p.i += 1;
-            let Some(hhmm) = p.digits(4) else { return f64::NAN };
-            let o = (floor(hhmm / 100.0) * 60.0 + modulo(hhmm, 100.0)) * MS_PER_MINUTE;
+            (p.eat(b'-') || p.eat(b'+')).then_some(())?;
+            let o = (p.digits(2)? * 60.0 + p.digits(2)?) * MS_PER_MINUTE;
             off = Some(if neg { -o } else { o });
+            if p.eat(b' ') && !(p.eat(b'(') && s.ends_with(')')) {
+                return None;
+            }
+            p.i = if s.ends_with(')') { s.len() } else { p.i };
         }
-    } else if !w.is_empty() {
-        return f64::NAN;
     }
-    let t = make_date(make_day(year, month as f64, dayn), make_time(h, mi, sec, 0.0));
-    let t = match off {
+    if p.i != s.len() || !(1.0..=31.0).contains(&dayn) {
+        return None;
+    }
+    let t = make_date(make_day(year, month as f64, dayn), time);
+    Some(time_clip(match off {
         Some(o) => t - o,
         None => utc(vm, t),
+    }))
+}
+
+/// Every other way of writing a date that pages count on ("Dec 14, 2026", "12/14/2026, 11:05 PM", "2026-12-14 10:00:00").
+/// The standard leaves them to the engine; these are the rules that the big browsers share, found by asking one of them
+/// about many dates: up to three numbers and maybe the name of a month, a time with colons, AM / PM, a zone.
+fn parse_loose(vm: &mut Vm, s: &str) -> f64 {
+    const ZONES: [(&str, f64); 11] = [("UT", 0.0), ("UTC", 0.0), ("GMT", 0.0), ("Z", 0.0), ("EST", -5.0), ("EDT", -4.0), ("CST", -6.0), ("CDT", -5.0), ("MST", -7.0), ("MDT", -6.0), ("PST", -8.0)];
+    let c: alloc::vec::Vec<char> = s.chars().collect();
+    let at = |i: usize| c.get(i).copied().unwrap_or('\0');
+    let (mut i, mut seen_number) = (0, false);
+    let (mut days, mut month): (alloc::vec::Vec<f64>, Option<usize>) = (alloc::vec::Vec::new(), None);
+    // (Hours, minutes, seconds; `open`: a colon or a dot has promised one more.)
+    let (mut time, mut open): (alloc::vec::Vec<f64>, bool) = (alloc::vec::Vec::new(), false);
+    let (mut half, mut zone, mut sign, mut away): (Option<f64>, Option<f64>, f64, Option<f64>) = (None, None, 0.0, None);
+    // The day written as in the standard, and nothing else yet: only then may a `T` follow.
+    let mut dash = c.len() >= 11 && c[..10].iter().enumerate().all(|(k, x)| if k == 4 || k == 7 { *x == '-' } else { x.is_ascii_digit() }) && matches!(c[10], 'T' | 't');
+    // After it only what the standard has, with a zone that may lack its colon.
+    let mut strict = false;
+    while i < c.len() {
+        let x = c[i];
+        if x.is_ascii_digit() {
+            let st = i;
+            let mut n = 0.0_f64;
+            while at(i).is_ascii_digit() {
+                n = (n * 10.0 + (c[i] as u32 - 48) as f64).min(1e9);
+                i += 1;
+            }
+            let len = i - st;
+            seen_number = true;
+            if sign != 0.0 && away.is_none() && (len > 4 || (strict && len < 2)) {
+                return f64::NAN;
+            }
+            if sign != 0.0 && away.is_none() {
+                // An offset: +2, +02, +0200, +02:30.
+                if at(i) == ':' {
+                    i += 1;
+                    let st = i;
+                    let mut m = 0.0_f64;
+                    while at(i).is_ascii_digit() {
+                        m = (m * 10.0 + (c[i] as u32 - 48) as f64).min(1e9);
+                        i += 1;
+                    }
+                    if i == st {
+                        return f64::NAN;
+                    }
+                    away = Some(n * 60.0 + m);
+                } else {
+                    away = Some(if len > 2 { floor(n / 100.0) * 60.0 + modulo(n, 100.0) } else { n * 60.0 });
+                }
+                continue;
+            }
+            if at(i) == ':' && time.len() < 3 && (time.is_empty() || open) {
+                i += 1;
+                time.push(n);
+                open = true;
+            } else if at(i) == '.' && open && time.len() == 2 {
+                // Seconds, then their thousandths.
+                i += 1;
+                time.push(n);
+                open = false;
+                let (mut ms, mut scale) = (0.0, 100.0);
+                if !at(i).is_ascii_digit() {
+                    return f64::NAN;
+                }
+                while at(i).is_ascii_digit() {
+                    ms += floor(scale) * (c[i] as u32 - 48) as f64;
+                    scale /= 10.0;
+                    i += 1;
+                }
+                time.push(ms);
+            } else if open && n < if time.len() == 3 { 1000.0 } else { 60.0 } {
+                time.push(n);
+                open = false;
+            } else {
+                open = false;
+                if days.len() == 3 {
+                    return f64::NAN;
+                }
+                days.push(n);
+                if matches!(at(i), '-' | '/' | '.') {
+                    i += 1;
+                }
+            }
+        } else if x.is_alphabetic() {
+            let st = i;
+            while at(i).is_alphabetic() {
+                i += 1;
+            }
+            let w: String = c[st..i].iter().flat_map(|c| c.to_uppercase()).collect();
+            if dash && w == "T" && days.len() == 3 && time.is_empty() {
+                (dash, strict) = (false, true);
+                if !(at(i).is_ascii_digit() && at(i + 1).is_ascii_digit() && at(i + 2) == ':') {
+                    return f64::NAN;
+                }
+            } else if strict && w != "Z" {
+                return f64::NAN;
+            } else if (w == "AM" || w == "PM") && !time.is_empty() {
+                half = Some(if w == "PM" { 12.0 } else { 0.0 });
+            } else if let Some(m) = MONTHS.iter().position(|m| w.len() >= 3 && w.is_char_boundary(3) && m.eq_ignore_ascii_case(&w[..3])) {
+                month = Some(m);
+                if at(i) == '-' {
+                    i += 1;
+                }
+            } else if let Some(z) = ZONES.iter().find(|z| z.0 == w).map(|z| z.1).or((w == "PDT").then_some(-7.0)).filter(|_| seen_number) {
+                zone = Some(z * 60.0);
+            } else if seen_number {
+                return f64::NAN;
+            }
+        } else if matches!(x, '+' | '-') && (zone == Some(0.0) || !time.is_empty()) {
+            i += 1;
+            if !at(i).is_ascii_digit() {
+                return f64::NAN;
+            }
+            sign = if x == '-' { -1.0 } else { 1.0 };
+            away = None;
+        } else if x == '(' {
+            let mut deep = 0;
+            while i < c.len() {
+                deep += match c[i] { '(' => 1, ')' => -1, _ => 0 };
+                i += 1;
+                if deep == 0 {
+                    break;
+                }
+            }
+        } else if seen_number && (matches!(x, '+' | '-' | ')') || (!x.is_ascii() && !x.is_whitespace()) || (strict && x == ' ')) {
+            return f64::NAN;
+        } else {
+            i += 1;
+        }
+    }
+    if sign != 0.0 {
+        zone = Some(zone.unwrap_or(0.0) + sign * away.unwrap_or(0.0));
+    }
+    // Which number is which.
+    if days.is_empty() {
+        return f64::NAN;
+    }
+    let is_day = |n: f64| (1.0..=31.0).contains(&n);
+    let first = days.len();
+    while days.len() < 3 {
+        days.push(1.0);
+    }
+    let (year, m, dayn) = match month {
+        Some(m) => {
+            let (d, y) = (days[0], days[1]);
+            if first == 1 && !is_day(d) { (d, m as f64 + 1.0, 1.0) } else if is_day(d) { (y, m as f64 + 1.0, d) } else { (d, m as f64 + 1.0, y) }
+        }
+        None if !is_day(days[0]) => (days[0], days[1], days[2]),
+        None => (days[2], days[0], days[1]),
     };
-    time_clip(t)
+    if !(1.0..=12.0).contains(&m) || !is_day(dayn) {
+        return f64::NAN;
+    }
+    let year = if year < 50.0 { year + 2000.0 } else if year < 100.0 { year + 1900.0 } else { year };
+    while time.len() < 4 {
+        time.push(0.0);
+    }
+    if let Some(h) = half {
+        if time[0] > 12.0 {
+            return f64::NAN;
+        }
+        time[0] = modulo(time[0], 12.0) + h;
+    }
+    if time[1] > 59.0 || time[2] > 59.0 || time[0] > 24.0 || (time[0] == 24.0 && time[1] + time[2] + time[3] > 0.0) {
+        return f64::NAN;
+    }
+    let t = make_date(make_day(year, m - 1.0, dayn), make_time(time[0], time[1], time[2], time[3]));
+    time_clip(match zone {
+        Some(z) => t - z * MS_PER_MINUTE,
+        None => utc(vm, t),
+    })
 }
 
 pub fn parse_date(vm: &mut Vm, s: &str) -> f64 {
     let s = s.trim();
-    match parse_iso(vm, s) {
+    match parse_iso(vm, s).or_else(|| parse_written(vm, s)) {
         Some(t) => t,
-        None => parse_legacy(vm, s),
+        None => parse_loose(vm, s),
     }
 }
 

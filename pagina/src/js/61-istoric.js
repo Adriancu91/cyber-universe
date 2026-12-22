@@ -25,20 +25,51 @@ function cutForward(t) {
 }
 /** A holder shows something new: a step of its own, or in the place of its entry of now. */
 function record(s, replace, url, doc, more) {
-  const t = tabOfHolder(s);
+  const t = tabOfHolder(s), aim = t.was !== undefined && !replace ? t.at : undefined;
+  // (While a page of the history is on its way, the new entry comes after the one that is seen; what lies after it is forgotten.)
+  if (aim !== undefined) { if (aim > t.was) { eachHolder(t, (x) => { if (x.going?.entry && !x.going.reload) dropGoing(x); }); forgetTravel(t); } else t.at = t.was; }
   if (!replace) { cutForward(t); t.at++; }
-  const e = newEntry(replace ? s.entry.step : t.at, url, doc, more); if (replace) e.key = s.entry.key; const i = replace ? s.hist.indexOf(s.entry) : -1;
+  const e = newEntry(replace ? s.entry.step : t.at, url, doc, more); if (replace) e.key = s.entry.key; if (s.entry.doc === doc) e.restoration = s.entry.restoration; const i = replace ? s.hist.indexOf(s.entry) : -1;
   if (i >= 0) s.hist[i] = e; else s.hist.push(e);
   s.entry = e;
+  if (aim !== undefined && t.was !== undefined) { t.was = t.at; t.at = aim; }
   if (t.tab) return e;
   // The page engine's buttons count the steps of the frames too.
   if (!replace) hHistoryChanged(0, S(S(t.frame).api.document).url); else if (s === t) hHistoryChanged(1, url);
   return e;
 }
+/** The step that is `d` steps away from step `from`; undefined = there is none in this tab (here). */
+const stepFrom = (t, from, d) => { const steps = stepsOf(t); return steps[steps.findLastIndex((x) => x <= from) + d]; };
 /** Back, Forward; false = there is nothing there in this tab (here). */
 function moveBy(t, d) {
-  const steps = stepsOf(t), i = steps.findLastIndex((x) => x <= t.at), step = steps[i + d];
-  if (step === undefined || d === 0) return false;
+  const step = d === 0 ? undefined : stepFrom(t, t.at, d);
+  if (step === undefined) return false;
+  moveTo(t, step);
+  return true;
+}
+/** The pages that were on their way because of the history do not come any more: the step of now is again the one that is seen. */
+function forgetTravel(t) {
+  if (t.was === undefined) return;
+  let any = false;
+  eachHolder(t, (s) => { if (s.going?.entry && !s.going.reload) any = true; });
+  if (any) return;
+  const steps = stepsOf(t), d = steps.indexOf(t.was) - steps.indexOf(t.at);
+  t.at = t.was;
+  t.was = undefined;
+  if (!t.tab && d !== 0) hHistoryChanged(2, S(S(t.frame).api.document).url, d);
+}
+/** What a holder was waiting for is not wanted any more. */
+function dropGoing(s) { if (s.going) { X.frames.delete(s.going.id); s.going.stop?.(); s.going = null; } }
+/** Would that step bring pages into the frames, while the page around them stays? */
+function bringsPages(t, step) {
+  const other = (s) => { const e = entryAtStep(s.hist, step); return e !== null && e.doc !== S(S(s.frame).api.document).id; };
+  let any = false;
+  if (!other(t)) eachHolder(t, (s) => { if (other(s)) any = true; });
+  return any;
+}
+/** The tab goes to a step of its history. */
+function moveTo(t, step) {
+  settleTravel(t);
   // The pages that use `navigation` hear of it first; only the first of them can stop it.
   const turns = new Map(), before = [];
   let stopped = false;
@@ -49,12 +80,19 @@ function moveBy(t, d) {
     if (r.how === 'stop') { stopped = true; return; }
     if (r.t) { r.t.place = S(w).api.placeNow(); turns.set(s, r.t); if (r.before) before.push([nav, r]); }
   });
-  if (stopped) return true;
+  if (stopped) return;
   const go = () => {
+  const steps = stepsOf(t), d = steps.indexOf(step) - steps.findLastIndex((x) => x <= t.at);
+  const was = t.was ?? t.at;
+  t.was = undefined;
   t.at = step;
   const visit = (s) => {
     const e = entryAtStep(s.hist, step), w = s.frame;
+    // (Back and then Forward, before the first page has come: nothing has to come.)
+    if (e === s.entry && s.going?.entry && !s.going.reload) dropGoing(s);
     if (e !== null && e !== s.entry) {
+      // A page that was on its way here is not wanted any more.
+      dropGoing(s);
       if (e.doc !== S(S(w).api.document).id) { goEntry(s, e); return; }
       const before = s.entry;
       s.entry = e;
@@ -64,11 +102,19 @@ function moveBy(t, d) {
     if (!S(w).dead) for (const c of heldFrames(s)) visit(c);
   };
   visit(t);
-  if (!t.tab) hHistoryChanged(2, S(S(t.frame).api.document).url, d);
+  if (!t.tab && d !== 0) hHistoryChanged(2, S(S(t.frame).api.document).url, d);
+  // (Until the pages come, the step that is seen is still the one of before.)
+  if (t.at === step) { t.was = was; settleTravel(t); }
   };
-  if (before.length) { const [[nav, r]] = before; nav.whenAll(r.before, () => { if (!r.t.over) go(); }, (x) => { if (!r.t.over) nav.giveUp(x); }); return true; }
+  if (before.length) { const [[nav, r]] = before; nav.whenAll(r.before, () => { if (!r.t.over) go(); }, (x) => { if (!r.t.over) nav.giveUp(x); }); return; }
   go();
-  return true;
+}
+/** Has everything come that the history had asked for? */
+function settleTravel(t) {
+  if (t.was === undefined) return;
+  let any = false;
+  eachHolder(t, (s) => { if (s.going?.entry && !s.going.reload) any = true; });
+  if (!any) t.was = undefined;
 }
 /** Shows again a page that was left. */
 function goEntry(s, e) {
@@ -179,5 +225,6 @@ function comeBack(w) {
     if (!s.dead) dispatch(S(d), d, s.api.event('Event', 'resume', {}));
     if (!s.dead) dispatch(S(d), d, s.api.event('Event', 'visibilitychange', { bubbles: true }));
     if (!s.dead) dispatch(s, x, s.api.event('PageTransitionEvent', 'pageshow', { bubbles: true, cancelable: true, persisted: true }), d);
+    if (!s.dead && s.listeners?.some((l) => l.type === 'pagereveal')) { S(d).revealed = false; s.api.revealed(); }
   }
 }

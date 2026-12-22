@@ -292,10 +292,10 @@ pub fn js_pow(base: f64, e: f64) -> f64 {
         if floor(e) != e {
             return f64::NAN;
         }
-        let r = pow(-base, e);
+        let r = crate::exact::pow(-base, e);
         return if odd_int { -r } else { r };
     }
-    pow(base, e)
+    crate::exact::pow(base, e)
 }
 
 /// The f64 methods `core` does not have without a maths library.

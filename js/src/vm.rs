@@ -121,6 +121,8 @@ pub struct Keys {
     pub input: PropKey,
     pub groups: PropKey,
     pub last_index: PropKey,
+    /// The names in a property descriptor.
+    pub desc: [PropKey; 6],
 }
 
 /// A class element kept on the class constructor ([[Fields]], [[PrivateMethods]], static elements).
@@ -301,7 +303,7 @@ pub struct Intrinsics {
 /// The per-realm part of the VM (9.3 Realms) for realms not running now; the running realm's state lives in
 /// the `Vm` fields themselves (`intr`, `global`, …) and is swapped in and out by `switch_realm`.
 pub struct RealmState {
-    pub intr: Intrinsics,
+    pub intr: alloc::boxed::Box<Intrinsics>,
     pub global: ObjId,
     pub outer: ObjId,
     pub global_env: EnvId,
@@ -346,7 +348,7 @@ pub struct Vm {
     pub guards: BTreeMap<ObjId, Option<ObjId>>,
     pub global_env: EnvId,
     pub global_lex: GlobalLex,
-    pub intr: Intrinsics,
+    pub intr: alloc::boxed::Box<Intrinsics>,
     pub wk: WellKnown,
     pub frames: Vec<Frame>,
     pub host: Box<dyn Host>,
@@ -380,14 +382,14 @@ pub struct Vm {
     /// The host's time zone, once asked for: None inside = it has no name the engine knows.
     pub local_zone: Option<Option<crate::temporal::Tz>>,
     /// Compiled regular expressions used lately.
-    pub regexps: Vec<crate::regexp_builtins::ReData>,
+    pub regexps: Vec<Option<crate::regexp_builtins::ReData>>,
     /// See `key`.
     names: core::cell::RefCell<Vec<Option<((usize, usize), PropKey)>>>,
     /// Operand stacks and argument lists of finished frames, to be used again.
     spare: Vec<Vec<Value>>,
-    /// Annex B.3.6: the test262 host's object with an [[IsHTMLDDA]] slot (falsy, typeof "undefined",
-    /// loosely equal to null / undefined).
-    pub htmldda: Option<ObjId>,
+    /// Annex B.3.6: the objects with an [[IsHTMLDDA]] slot (falsy, typeof "undefined", == null): `document.all` of every
+    /// page, and the one of the test262 host.
+    pub htmldda: Vec<ObjId>,
     /// Host objects and host functions already given to JavaScript: (host id, is function) -> object.
     pub host_objects: BTreeMap<(u64, bool), ObjId>,
     /// The job queue (promise reactions, thenable resolution), run by the host with `Engine::run_jobs`.
@@ -426,6 +428,14 @@ pub struct Vm {
     pub in_jobs: bool,
     /// The last exception handed to the host (`Engine::take_thrown`).
     pub last_thrown: Option<Value>,
+    /// The script of the page used up its steps and is being stopped with this error, which no `catch` or `finally` of a page sees
+    /// (`out_of_steps`). Until the next task.
+    pub stopping: Option<ObjId>,
+    /// For the lists of the prelude: the object that counts the changes, the array of the nodes by number (`lists`).
+    pub lists: Option<(ObjId, ObjId)>,
+    list_names: [JsStr; 8],
+    /// What `typeof` gives, made once.
+    type_names: [JsStr; 8],
     /// The legacy RegExp static values (input, lastMatch, lastParen, leftContext, rightContext, $1-$9);
     /// `Empty` = invalidated by a match of a subclass instance.
     pub regexp_statics: crate::regexp_builtins::Statics,
@@ -506,7 +516,7 @@ impl Vm {
             guards: BTreeMap::new(),
             global_env: EnvId(0),
             global_lex: GlobalLex::default(),
-            intr: Intrinsics::default(),
+            intr: Default::default(),
             wk,
             frames: Vec::new(),
             host,
@@ -537,6 +547,7 @@ impl Vm {
                 input: PropKey::from_str("input"),
                 groups: PropKey::from_str("groups"),
                 last_index: PropKey::from_str("lastIndex"),
+                desc: ["enumerable", "configurable", "value", "writable", "get", "set"].map(PropKey::from_str),
             },
             chars: (0..256).map(|u| JsStr::from_units(vec![u])).collect(),
             names: Default::default(),
@@ -544,7 +555,7 @@ impl Vm {
             local_zone: None,
             regexps: Vec::new(),
             spare: Vec::new(),
-            htmldda: None,
+            htmldda: Vec::new(),
             host_objects: BTreeMap::new(),
             jobs: alloc::collections::VecDeque::new(),
             modules: Vec::new(),
@@ -563,6 +574,10 @@ impl Vm {
             last_throw: None,
             script_name: alloc::string::String::new(),
             last_thrown: None,
+            stopping: None,
+            lists: None,
+            type_names: ["undefined", "object", "boolean", "number", "string", "symbol", "bigint", "function"].map(JsStr::from_str),
+            list_names: ["items", "ids", "compute", "version", "tree", "attrs", "type", "capture"].map(JsStr::from_str),
             in_jobs: false,
             prelude: None,
             regexp_statics: Default::default(),
@@ -711,10 +726,10 @@ impl Vm {
     /// A new realm (the last of `realms`); `test262` adds the `$262` object to its global.
     pub fn create_realm_inner(&mut self, test262: bool) -> ObjId {
         if self.realms.is_empty() {
-            self.realms.push(RealmState { intr: Intrinsics::default(), global: self.global, outer: self.outer, global_env: self.global_env, global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() });
+            self.realms.push(RealmState { intr: Default::default(), global: self.global, outer: self.outer, global_env: self.global_env, global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() });
         }
         let genv = self.alloc_env(None, 0, NO_SCOPE);
-        let st = RealmState { intr: Intrinsics::default(), global: self.global, outer: self.outer, global_env: genv, global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() };
+        let st = RealmState { intr: Default::default(), global: self.global, outer: self.outer, global_env: genv, global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() };
         let id = match self.free_realms.pop() {
             Some(k) => {
                 self.realms[k as usize] = st;
@@ -727,7 +742,6 @@ impl Vm {
         };
         self.last_realm = id;
         let saved = self.cur_realm;
-        let dda = self.htmldda;
         self.switch_realm(id);
         crate::builtins::setup(self);
         if test262 {
@@ -735,7 +749,6 @@ impl Vm {
         }
         let g = self.global;
         self.outer = g;
-        self.htmldda = dda;
         self.switch_realm(saved);
         g
     }
@@ -751,10 +764,14 @@ impl Vm {
     /// Runs the prelude in the running realm and calls its function with `args`.
     pub fn call_prelude(&mut self, args: &[Value]) -> Res<Value> {
         let Some(code) = self.prelude.clone() else { return self.type_error("no prelude") };
-        match self.run_script(code) {
+        // (The collector has to wait: only we hold the arguments, and the host is not yet holding what it is given.)
+        self.native_depth += 1;
+        let r = match self.run_script(code) {
             Ok(f) => self.call(&f, Value::Undefined, args),
             Err(_) => Err(self.last_thrown.take().unwrap_or(Value::Undefined)),
-        }
+        };
+        self.native_depth -= 1;
+        r
     }
 
     pub fn alloc_env(&mut self, parent: Option<EnvId>, n: u32, scope: Option<Rc<ScopeInfo>>) -> EnvId {
@@ -898,7 +915,7 @@ impl Vm {
     pub fn charge(&mut self) -> Res<()> {
         self.steps += 1;
         if self.steps > self.limits.max_steps {
-            return self.fatal(JsError::StepBudget);
+            return self.out_of_steps();
         }
         if self.fatal.is_some() {
             return Err(Value::Empty);
@@ -983,13 +1000,226 @@ impl Vm {
         if out.is_empty() { None } else { Some(out.into()) }
     }
 
-    /// The name written in the source where the running call is (for messages).
+    /// What is called, as it is written in the source (for messages): `a.b.c`, `a[0]`, `f(...).g`.
+    #[cold]
+    #[inline(never)]
     fn callee_name(&self) -> Option<String> {
         let f = self.frames.last()?;
         f.code.src.name.get()?;
         let at = f.code.place(f.pc.saturating_sub(1)) as usize;
-        let name: String = f.code.src.chars.get(at..)?.iter().take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '$')).take(60).collect();
-        (!name.is_empty()).then_some(name)
+        written(&f.code.src.chars, at)
+    }
+
+    /// What is made by the running `new`.
+    #[cold]
+    #[inline(never)]
+    fn made_name(&self) -> Option<String> {
+        let f = self.frames.last()?;
+        f.code.src.name.get()?;
+        let at = f.code.place(f.pc.saturating_sub(1)) as usize;
+        let mut l = f.code.src.chars.get(at..)?.iter().copied().take(300).peekable();
+        if f.code.src.chars.get(at..at + 3)? == ['n', 'e', 'w'] {
+            l.nth(2);
+        }
+        let name: String = l.skip_while(|c| c.is_whitespace()).take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '$' | '.' | '#')).collect();
+        (!name.is_empty() && !name.starts_with('.')).then_some(name)
+    }
+
+    /// A value in a message, without running any code of the page: `5`, `x`, `#<Map>`, `[object Array]`.
+    #[cold]
+    #[inline(never)]
+    pub fn shown(&self, v: &Value) -> String {
+        match v {
+            Value::Undefined | Value::Empty => "undefined".into(),
+            Value::Null => "null".into(),
+            Value::Bool(b) => (if *b { "true" } else { "false" }).into(),
+            Value::Num(n) => number_to_string(*n),
+            Value::Str(s) => s.to_rust(),
+            Value::BigInt(_) => "bigint".into(),
+            Value::Sym(_) => "Symbol()".into(),
+            Value::Obj(o) => match &self.obj(*o).kind {
+                Kind::Array(..) => "[object Array]".into(),
+                Kind::Function(c) => alloc::format!("function {}", c.template.name.to_rust()),
+                _ => alloc::format!("#<{}>", self.maker_name(*o)),
+            },
+        }
+    }
+
+    /// The name of the class that has made an object, as far as it can be read without running code.
+    #[cold]
+    #[inline(never)]
+    pub fn maker_name(&self, o: ObjId) -> String {
+        let (ctor, name) = (PropKey::from_str("constructor"), PropKey::from_str("name"));
+        let data = |o: ObjId, k: &PropKey| self.obj(o).props.get(k).and_then(|p| if let Slot::Data(v) = &p.slot { Some(v.clone()) } else { None });
+        let mut at = Some(o);
+        for _ in 0..50 {
+            let Some(x) = at else { break };
+            if let Some(Value::Obj(c)) = data(x, &ctor) {
+                return match (&self.obj(c).kind, data(c, &name)) {
+                    (_, Some(Value::Str(s))) if s.len() > 0 => s.to_rust(),
+                    (Kind::Function(c), _) if c.template.name.len() > 0 => c.template.name.to_rust(),
+                    _ => "Object".into(),
+                };
+            }
+            at = self.obj(x).proto;
+        }
+        "Object".into()
+    }
+
+    /// Like `shown`, with the kind of value before it: `number 5`, `string "x"`.
+    #[cold]
+    #[inline(never)]
+    pub fn shown_with_kind(&self, v: &Value) -> String {
+        match v {
+            Value::Undefined | Value::Empty => "undefined".into(),
+            Value::Str(s) => alloc::format!("string \"{}\"", s.to_rust()),
+            Value::Obj(_) => self.shown(v),
+            _ => alloc::format!("{} {}", self.type_of(v), self.shown(v)),
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub fn not_a_function<T>(&mut self, v: &Value) -> Res<T> {
+        let m = alloc::format!("{} is not a function", self.shown_with_kind(v));
+        self.type_error(&m)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn key_text(&self, k: &PropKey) -> String {
+        match k {
+            PropKey::Str(s) => s.to_rust(),
+            PropKey::Sym(s) => alloc::format!("Symbol({})", self.symbols.get(s.0 as usize).and_then(|x| x.description.as_ref()).map(|d| d.to_rust()).unwrap_or_default()),
+        }
+    }
+
+    /// `undefined[k]`, `null[k] = …`.
+    #[cold]
+    #[inline(never)]
+    fn no_base<T>(&mut self, base: &Value, k: &Value, write: bool) -> Res<T> {
+        let what = if matches!(base, Value::Null) { "null" } else { "undefined" };
+        let key = match k {
+            Value::Obj(_) => self.shown(k),
+            _ => self.to_property_key(k).map(|k| self.key_text(&k)).unwrap_or_default(),
+        };
+        let m = if write { alloc::format!("Cannot set properties of {what} (setting '{key}')") } else { alloc::format!("Cannot read properties of {what} (reading '{key}')") };
+        self.type_error(&m)
+    }
+
+    // (Errors are rare: what words them stays out of the way of what runs all the time.)
+
+    #[cold]
+    #[inline(never)]
+    fn nothing_read<T>(&mut self, v: &Value, k: &PropKey) -> Res<T> {
+        if matches!(k, PropKey::Sym(s) if *s == self.wk.iterator) {
+            let m = alloc::format!("{} is not iterable (cannot read property Symbol(Symbol.iterator))", self.shown(v));
+            return self.type_error(&m);
+        }
+        let key = self.key_text(k);
+        let what = if matches!(v, Value::Null) { "null" } else { "undefined" };
+        self.type_error(&alloc::format!("Cannot read properties of {what} (reading '{key}')"))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn not_iterable<T>(&mut self, v: &Value) -> Res<T> {
+        let what = if matches!(v, Value::Obj(_)) { "object".into() } else { self.shown_with_kind(v) };
+        self.type_error(&alloc::format!("{what} is not iterable (cannot read property Symbol(Symbol.iterator))"))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn not_deleted<T>(&mut self, o: &Value, k: &PropKey) -> Res<T> {
+        let m = alloc::format!("Cannot delete property '{}' of {}", self.key_text(k), self.shown(o));
+        self.type_error(&m)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn nothing_to_take<T>(&mut self) -> Res<T> {
+        let what = if matches!(self.peek(0), Value::Null) { "null" } else { "undefined" };
+        // (The first name that is taken out of it.)
+        let name = self.frames.last().and_then(|f| {
+            let ops = f.code.ops.get(f.pc..(f.pc + 4).min(f.code.ops.len()))?;
+            ops.iter().find_map(|o| if let Op::Const(c) = o { f.code.consts.get(*c as usize).cloned() } else { None })
+        });
+        let m = match name {
+            Some(Value::Str(n)) => alloc::format!("Cannot destructure property '{}' of '{what}' as it is {what}.", n.to_rust()),
+            _ => alloc::format!("Cannot destructure '{what}' as it is {what}."),
+        };
+        self.type_error(&m)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn not_in<T>(&mut self, a: &Value, b: &Value) -> Res<T> {
+        let k = self.to_property_key(a)?;
+        let m = alloc::format!("Cannot use 'in' operator to search for '{}' in {}", self.key_text(&k), self.shown(b));
+        self.type_error(&m)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn bad_parent<T>(&mut self, h: &Value) -> Res<T> {
+        let m = alloc::format!("Class extends value {} is not a constructor or null", self.shown(h));
+        self.type_error(&m)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn not_made<T>(&mut self, callee: &Value) -> Res<T> {
+        let name = self.made_name().unwrap_or_else(|| self.shown_with_kind(callee));
+        self.type_error(&alloc::format!("{name} is not a constructor"))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn not_called<T>(&mut self, callee: &Value) -> Res<T> {
+        let name = self.callee_name().unwrap_or_else(|| self.shown_with_kind(callee));
+        self.type_error(&alloc::format!("{name} is not a function"))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn not_defined<T>(&mut self, o: ObjId, k: &PropKey) -> Res<T> {
+        let name = self.key_text(k);
+        let m = if matches!(self.get_own_prop(o, k), Ok(Some(_))) { alloc::format!("Cannot redefine property: {name}") } else { alloc::format!("Cannot define property {name}, object is not extensible") };
+        self.type_error(&m)
+    }
+
+    /// Why a property could not be written.
+    #[cold]
+    #[inline(never)]
+    fn not_written<T>(&mut self, base: &Value, k: &PropKey) -> Res<T> {
+        let key = self.key_text(k);
+        let mut at = if let Value::Obj(o) = base { Some(*o) } else { None };
+        let (first, mut found) = (at, None);
+        for _ in 0..1000 {
+            let Some(x) = at else { break };
+            if let Some(p) = self.obj(x).props.get(k) {
+                found = Some(matches!(p.slot, Slot::Accessor { .. }));
+                break;
+            }
+            // (The elements of a list are not among its properties.)
+            if Some(x) == first && matches!(self.obj(x).kind, Kind::Array(..)) && matches!(self.get_own_prop(x, k), Ok(Some(_))) {
+                found = Some(false);
+                break;
+            }
+            at = self.obj(x).proto;
+        }
+        let what = match base {
+            Value::Obj(o) if matches!(self.obj(*o).kind, Kind::Array(..)) => "[object Array]".into(),
+            Value::Obj(_) => self.shown(base),
+            _ => alloc::format!("{} '{}'", self.type_of(base), self.shown(base)),
+        };
+        let m = match found {
+            Some(true) => alloc::format!("Cannot set property {key} of {what} which has only a getter"),
+            Some(false) => alloc::format!("Cannot assign to read only property '{key}' of object '{what}'"),
+            None if first.is_some() => alloc::format!("Cannot add property {key}, object is not extensible"),
+            None => alloc::format!("Cannot create property '{key}' on {what}"),
+        };
+        self.type_error(&m)
     }
 
     /// A SyntaxError in the text `source` of the file `name`.
@@ -1051,7 +1281,7 @@ impl Vm {
         };
         for p in trace.iter().flat_map(|t| t.iter()) {
             let (line, col) = p.src.line_col(p.pos);
-            let file = p.src.name.get().map_or("", |n| &**n);
+            let file = p.src.shown_name().unwrap_or("");
             let name = p.name.to_rust();
             out.push_str(&if name.is_empty() { alloc::format!("\n    at {file}:{line}:{col}") } else { alloc::format!("\n    at {name} ({file}:{line}:{col})") });
         }
@@ -1072,6 +1302,22 @@ impl Vm {
             self.fatal = Some(e);
         }
         Err(Value::Empty)
+    }
+
+    /// The step budget is used up. In a page (there is a prelude) the script is stopped by an error that its own handlers never
+    /// see, while those of the prelude do: the browser's side of the call ends in order, with a tenth of the budget more. The
+    /// second time in one task, and without a prelude, everything stops.
+    #[cold]
+    pub fn out_of_steps<T>(&mut self) -> Res<T> {
+        if self.prelude.is_none() || self.stopping.is_some() || self.fatal.is_some() {
+            return self.fatal(JsError::StepBudget);
+        }
+        self.steps = self.limits.max_steps - self.limits.max_steps / 10;
+        let e = self.make_error("Error", "the script ran for too long");
+        if let Value::Obj(o) = e {
+            self.stopping = Some(o);
+        }
+        Err(e)
     }
 
     // ------------------------------------------------------------------ type conversion (7.1)
@@ -1219,17 +1465,22 @@ impl Vm {
         crate::proxy::is_array(self, v)
     }
 
+    #[inline]
+    pub fn undetectable(&self, o: ObjId) -> bool {
+        !self.htmldda.is_empty() && self.htmldda.contains(&o)
+    }
+
     /// ToBoolean, with the [[IsHTMLDDA]] object being falsy (B.3.6.1).
     pub fn to_boolean(&self, v: &Value) -> bool {
         match v {
-            Value::Obj(o) if Some(*o) == self.htmldda => false,
+            Value::Obj(o) if self.undetectable(*o) => false,
             _ => v.truthy(),
         }
     }
 
     pub fn type_of(&self, v: &Value) -> &'static str {
         match v {
-            Value::Obj(o) if Some(*o) == self.htmldda => "undefined",
+            Value::Obj(o) if self.undetectable(*o) => "undefined",
             Value::Undefined | Value::Empty => "undefined",
             Value::Null => "object",
             Value::Bool(_) => "boolean",
@@ -1272,6 +1523,9 @@ impl Vm {
         if Some(o) == self.intr.object_proto {
             return Ok(self.obj(o).proto == p); // %Object.prototype% is an immutable prototype exotic object
         }
+        if self.obj(o).fixed != 0 && !self.prelude_works() {
+            return Ok(self.obj(o).proto == p);
+        }
         Ok(self.set_prototype_of(o, p))
     }
 
@@ -1287,6 +1541,9 @@ impl Vm {
     pub fn prevent_ext(&mut self, o: ObjId) -> Res<bool> {
         if crate::proxy::is_proxy(self, o) {
             return crate::proxy::prevent_extensions(self, o);
+        }
+        if self.obj(o).fixed != 0 {
+            return Ok(false);
         }
         Ok(self.prevent_extensions(o))
     }
@@ -1311,6 +1568,11 @@ impl Vm {
             }
         }
         Ok(own)
+    }
+
+    /// Is the innermost function at work one of the host's prelude, not of a page?
+    fn prelude_works(&self) -> bool {
+        self.frames.last().is_none_or(|f| f.code.src.name.get().is_none())
     }
 
     /// OrdinarySetPrototypeOf (10.1.2.1); a proxy in the new chain ends the cycle check.
@@ -1397,6 +1659,9 @@ impl Vm {
         }
         if crate::module::is_namespace(self, o) {
             return crate::module::ns_define(self, o, k, d);
+        }
+        if self.obj(o).fixed == 2 && k.array_index().is_some() && !self.prelude_works() {
+            return Ok(false);
         }
         if let Some(v) = crate::typed::view_of(self, o) {
             if let Some(i) = crate::typed::canonical_numeric(&k) {
@@ -1524,6 +1789,72 @@ impl Vm {
                 }
             }
             Kind::TypedArray(v) => Some(crate::typed::ta_get(self, v, if n == 0.0 { 0.0 } else { n })),
+            Kind::Proxy { .. } => self.quick_list_item(o, n),
+            _ => None,
+        }
+    }
+
+    /// The lists of the host's prelude (`vm::lists`): the array behind one of them, when it is up to date, and whether it has the numbers of
+    /// the nodes instead of the nodes. Asking the proxy's traps for each `list[i]` of a loop costs ten times more.
+    fn list_behind(&self, p: ObjId) -> Option<(ObjId, bool)> {
+        let (clock, _) = self.lists?;
+        let o = self.obj(p);
+        let Kind::Proxy { target: Some(_), handler: Some(h), away: None, .. } = &o.kind else { return None };
+        if self.obj(*h).fixed != 3 {
+            return None;
+        }
+        let Some((BRAND, Slot::Data(Value::Obj(s)))) = o.private.first() else { return None };
+        let state = &self.obj(*s).props;
+        let [items, ids, compute, version, tree, attrs, ..] = &self.list_names;
+        let read = |props: &crate::object::PropMap, k: &JsStr| match props.find_str(k) {
+            Some(Prop { slot: Slot::Data(v), .. }) => Some(v.clone()),
+            _ => None,
+        };
+        if matches!(read(state, compute), None | Some(Value::Undefined)) {
+            let Some(Value::Obj(a)) = read(state, items) else { return None };
+            return Some((a, false));
+        }
+        let now = &self.obj(clock).props;
+        let Some(Value::Num(mut at)) = read(now, version) else { return None };
+        if matches!(read(state, tree), Some(Value::Bool(true))) {
+            let Some(Value::Num(n)) = read(now, attrs) else { return None };
+            at -= n;
+        }
+        match (read(state, version), read(state, ids)) {
+            (Some(Value::Num(seen)), Some(Value::Obj(a))) if seen == at => Some((a, true)),
+            _ => None,
+        }
+    }
+
+    /// `list[n]`; `None` = the traps have to say.
+    pub fn quick_list_item(&self, p: ObjId, n: f64) -> Option<Value> {
+        let (a, ids) = self.list_behind(p)?;
+        let entry = |a: ObjId, n: f64| match &self.obj(a).kind {
+            Kind::Array(e) if n >= 0.0 && n.fract() == 0.0 => e.get(n as usize).filter(|v| matches!(v, Value::Obj(_) | Value::Num(_))).cloned(),
+            _ => None,
+        };
+        match entry(a, n)? {
+            Value::Num(id) if ids => entry(self.lists?.1, id).filter(|v| matches!(v, Value::Obj(_))),
+            v @ Value::Obj(_) if !ids => Some(v),
+            _ => None,
+        }
+    }
+
+    /// `list.length`, as long as no script has put another one in front of it.
+    pub fn quick_list_length(&self, p: ObjId) -> Option<Value> {
+        let (a, _) = self.list_behind(p)?;
+        let Kind::Proxy { target: Some(t), .. } = &self.obj(p).kind else { return None };
+        let PropKey::Str(k) = &self.k_length else { return None };
+        let t = self.obj(*t);
+        if t.props.find_str(k).is_some() {
+            return None;
+        }
+        match self.obj(t.proto?).props.find_str(k) {
+            Some(Prop { slot: Slot::Accessor { get: Some(g), .. }, .. }) if self.obj(*g).fixed == 4 => {}
+            _ => return None,
+        }
+        match &self.obj(a).kind {
+            Kind::Array(e) => Some(Value::Num(e.len() as f64)),
             _ => None,
         }
     }
@@ -1793,8 +2124,8 @@ impl Vm {
     }
 
     pub fn define_or_throw(&mut self, o: ObjId, k: PropKey, d: Desc) -> Res<()> {
-        if !self.define_own_property(o, k, d)? {
-            return self.type_error("Cannot define property");
+        if !self.define_own_property(o, k.clone(), d)? {
+            return self.not_defined(o, &k);
         }
         Ok(())
     }
@@ -1921,12 +2252,7 @@ impl Vm {
                 }
             }
             Value::Undefined | Value::Null | Value::Empty => {
-                let key = match k {
-                    PropKey::Str(s) => s.to_rust(),
-                    PropKey::Sym(_) => "symbol".into(),
-                };
-                let what = if matches!(v, Value::Null) { "null" } else { "undefined" };
-                self.type_error(&alloc::format!("Cannot read properties of {what} (reading '{key}')"))
+                self.nothing_read(v, k)
             }
             _ => {
                 let proto = match v {
@@ -2016,20 +2342,14 @@ impl Vm {
     pub fn put(&mut self, base: &Value, k: PropKey, v: Value, strict: bool) -> Res<()> {
         let ok = match base {
             Value::Obj(o) => self.set(*o, k.clone(), v, base.clone())?,
-            Value::Undefined | Value::Null | Value::Empty => {
-                return self.type_error("Cannot set properties of undefined or null");
-            }
+            Value::Undefined | Value::Null | Value::Empty => return self.no_base(base, &k.to_value(), true),
             _ => {
                 let proto = self.to_object(base)?;
                 self.set(proto, k.clone(), v, base.clone())?
             }
         };
         if !ok && strict {
-            let name = match &k {
-                PropKey::Str(s) => s.to_rust(),
-                PropKey::Sym(_) => "symbol".into(),
-            };
-            return self.type_error(&alloc::format!("Cannot assign to read only property '{name}'"));
+            return self.not_written(base, &k);
         }
         Ok(())
     }
@@ -2040,6 +2360,9 @@ impl Vm {
         }
         if crate::module::is_namespace(self, o) {
             return crate::module::ns_delete(self, o, k);
+        }
+        if self.obj(o).fixed == 2 && k.array_index().is_some() && !self.prelude_works() {
+            return Ok(self.get_own_property(o, k).is_none());
         }
         if let Some(i) = k.array_index() {
             if let Some(Object { kind: Kind::Array(e), .. }) = self.obj_mut(o) {
@@ -2249,30 +2572,30 @@ impl Vm {
         let o = self.alloc(Object::new(p, Kind::Function(Box::new(Closure { template: t.clone(), env, home: None, ctor, fields: Vec::new(), is_class_ctor: false, field_key: Value::Undefined }))));
         if let Some(obj) = self.obj_mut(o) {
             obj.props.reserve(2 + 2 * sloppy as usize + (ctor == CtorKind::Base || t.is_generator) as usize);
-            obj.props.insert(kl, Prop::data(Value::Num(t.length as f64), false, false, true));
-            obj.props.insert(kn, Prop::data(Value::Str(t.name.clone()), false, false, true));
+            obj.props.insert_new(kl, Prop::data(Value::Num(t.length as f64), false, false, true));
+            obj.props.insert_new(kn, Prop::data(Value::Str(t.name.clone()), false, false, true));
             // Sloppy plain functions: own `arguments` / `caller` set to null (an extension 17.1 allows), so
             // reading them never reaches the throwing accessors of %Function.prototype%.
             if sloppy {
-                obj.props.insert(ka, Prop::data(Value::Null, false, false, false));
-                obj.props.insert(kc, Prop::data(Value::Undefined, false, false, false));
+                obj.props.insert_new(ka, Prop::data(Value::Null, false, false, false));
+                obj.props.insert_new(kc, Prop::data(Value::Undefined, false, false, false));
             }
         }
         if t.is_generator {
             let gp = if t.is_async { self.intr.async_generator_proto } else { self.intr.generator_proto };
             let proto = self.new_object(gp);
             if let Some(obj) = self.obj_mut(o) {
-                obj.props.insert(kp.clone(), Prop::data(Value::Obj(proto), true, false, false));
+                obj.props.insert_new(kp.clone(), Prop::data(Value::Obj(proto), true, false, false));
             }
         }
         if ctor == CtorKind::Base {
             let proto = self.plain_object();
             let kctor = self.keys.constructor.clone();
             if let Some(po) = self.obj_mut(proto) {
-                po.props.insert(kctor, Prop::data(Value::Obj(o), true, false, true));
+                po.props.insert_new(kctor, Prop::data(Value::Obj(o), true, false, true));
             }
             if let Some(obj) = self.obj_mut(o) {
-                obj.props.insert(kp.clone(), Prop::data(Value::Obj(proto), true, false, false));
+                obj.props.insert_new(kp.clone(), Prop::data(Value::Obj(proto), true, false, false));
             }
         }
         o
@@ -2283,14 +2606,19 @@ impl Vm {
         let saved = self.cur_realm;
         let r = self.fn_realm(f);
         self.switch_realm(r);
-        let e = self.make_error("TypeError", "Class constructor cannot be invoked without 'new'");
+        let name = match &self.obj(f).kind {
+            Kind::Function(c) => c.template.name.to_rust(),
+            _ => String::new(),
+        };
+        let m = alloc::format!("Class constructor {name} cannot be invoked without 'new'");
+        let e = self.make_error("TypeError", &m);
         self.switch_realm(saved);
         e
     }
 
     /// Call(F, thisValue, args).
     pub fn call(&mut self, f: &Value, this: Value, args: &[Value]) -> Res<Value> {
-        let Value::Obj(fo) = f else { return self.type_error("not a function") };
+        let Value::Obj(fo) = f else { return self.not_a_function(f) };
         let fo = *fo;
         enum K {
             Closure,
@@ -2316,7 +2644,7 @@ impl Vm {
                 self.native_depth += 1;
                 let saved = self.current_native.replace(fo);
                 let realm = self.cur_realm;
-                let fr = self.fn_realm(fo);
+                let fr = if homeless(nf) { realm } else { self.fn_realm(fo) };
                 self.switch_realm(fr);
                 let r = nf(self, this, args, None);
                 self.switch_realm(realm);
@@ -2529,6 +2857,10 @@ impl Vm {
         if let Some(f) = self.fatal.take() {
             return f;
         }
+        if matches!(e, Value::Obj(o) if Some(o) == self.stopping) {
+            self.last_thrown = Some(e);
+            return JsError::StepBudget;
+        }
         let (name, message) = match &e {
             Value::Obj(o) => {
                 let o = *o;
@@ -2583,7 +2915,7 @@ impl Vm {
     pub fn loose_equals(&mut self, a: &Value, b: &Value) -> Res<bool> {
         Ok(match (a, b) {
             (Value::Undefined | Value::Null, Value::Undefined | Value::Null) => true,
-            (Value::Undefined | Value::Null, Value::Obj(o)) | (Value::Obj(o), Value::Undefined | Value::Null) if Some(*o) == self.htmldda => true,
+            (Value::Undefined | Value::Null, Value::Obj(o)) | (Value::Obj(o), Value::Undefined | Value::Null) if self.undetectable(*o) => true,
             (Value::Num(_), Value::Str(s)) => self.strict_equals(a, &Value::Num(string_to_number(s.units()))),
             (Value::Str(s), Value::Num(_)) => self.strict_equals(&Value::Num(string_to_number(s.units())), b),
             (Value::BigInt(x), Value::Str(s)) | (Value::Str(s), Value::BigInt(x)) => {
@@ -2639,7 +2971,9 @@ impl Vm {
             Ge => Value::Bool(self.less_than(&a, &b, true)? == Some(false)),
             InstanceOf => Value::Bool(self.instance_of(&a, &b)?),
             In => {
-                let Value::Obj(o) = b else { return self.type_error("Cannot use 'in' operator to search for a key in a non-object") };
+                let Value::Obj(o) = b else {
+                    return self.not_in(&a, &b);
+                };
                 let k = self.to_property_key(&a)?;
                 Value::Bool(self.has_property(o, &k)?)
             }
@@ -2822,7 +3156,7 @@ impl Vm {
     pub fn get_iterator(&mut self, v: &Value) -> Res<(Value, Value)> {
         let m = self.get_v(v, &PropKey::Sym(self.wk.iterator))?;
         if !self.is_callable(&m) {
-            return self.type_error("object is not iterable");
+            return self.not_iterable(v);
         }
         let it = self.call(&m, v.clone(), &[])?;
         if !matches!(it, Value::Obj(_)) {
@@ -2875,8 +3209,8 @@ impl Vm {
         let o = self.plain_object();
         let (kv, kd) = (self.keys.value.clone(), self.keys.done.clone());
         if let Some(obj) = self.obj_mut(o) {
-            obj.props.insert(kv, Prop::data(v, true, true, true));
-            obj.props.insert(kd, Prop::data(Value::Bool(done), true, true, true));
+            obj.props.insert_new(kv, Prop::data(v, true, true, true));
+            obj.props.insert_new(kd, Prop::data(Value::Bool(done), true, true, true));
         }
         Value::Obj(o)
     }
@@ -3158,8 +3492,13 @@ impl Vm {
                     }
                     // Unwind to the nearest handler at or above `depth`.
                     let mut handled = false;
+                    let stopped = self.stopping.is_some() && matches!(exc, Value::Obj(o) if Some(o) == self.stopping);
                     while self.frames.len() > depth {
                         let Some(f) = self.frames.last_mut() else { break };
+                        // (A script that is being stopped has no say in it; the prelude has.)
+                        if stopped && f.code.src.name.get().is_some() {
+                            f.handlers.clear();
+                        }
                         if let Some(h) = f.handlers.pop() {
                             f.stack.truncate(h.stack);
                             f.stack.push(exc.clone());
@@ -3220,6 +3559,7 @@ impl Vm {
         let Some(Frame { code, pc, stack, env, .. }) = self.frames.last_mut() else { return };
         let (string_proto, k_length, chars) = (self.intr.string_proto, &self.k_length, &self.chars);
         let (envs, objects, lex, global) = (&mut self.envs, &mut self.objects, &mut self.global_lex, self.global);
+        let (free_envs, allocs, odd, type_names) = (&mut self.free_envs, &mut self.allocs_since_gc, &self.htmldda, &self.type_names);
         let mut n = 0;
         // The environment `hops` outwards.
         fn outer(envs: &[Option<Env>], e: EnvId, hops: u32) -> Option<usize> {
@@ -3260,10 +3600,12 @@ impl Vm {
             }
         }
         // Plain truth values; None for objects (one of them may be falsy for the host).
-        fn truth(v: Option<&Value>) -> Option<bool> {
-            match v {
-                None | Some(Value::Obj(_)) => None,
-                Some(v) => Some(v.truthy()),
+        // (`document.all` is false.)
+        #[inline(always)]
+        fn truth(v: Option<&Value>, odd: &[ObjId]) -> Option<bool> {
+            match v? {
+                Value::Obj(o) => Some(odd.is_empty() || !odd.contains(o)),
+                v => Some(v.truthy()),
             }
         }
         while n < left {
@@ -3271,6 +3613,7 @@ impl Vm {
             match *op {
                 Op::Num(x) => stack.push(Value::Num(x)),
                 Op::Undef => stack.push(Value::Undefined),
+                Op::Empty => stack.push(Value::Empty),
                 Op::True => stack.push(Value::Bool(true)),
                 Op::False => stack.push(Value::Bool(false)),
                 Op::Null => stack.push(Value::Null),
@@ -3522,7 +3865,7 @@ impl Vm {
                 }
                 Op::Nop => {}
                 Op::Unary(crate::ast::UnaryOp::Not) => {
-                    let Some(b) = truth(stack.last()) else { break };
+                    let Some(b) = truth(stack.last(), odd) else { break };
                     if let Some(top) = stack.last_mut() {
                         *top = Value::Bool(!b);
                     }
@@ -3653,7 +3996,7 @@ impl Vm {
                     continue;
                 }
                 Op::JumpIfFalse(t) | Op::JumpIfTrue(t) => {
-                    let Some(b) = truth(stack.last()) else { break };
+                    let Some(b) = truth(stack.last(), odd) else { break };
                     stack.pop();
                     if b == matches!(op, Op::JumpIfTrue(_)) {
                         *pc = t as usize;
@@ -3662,13 +4005,83 @@ impl Vm {
                     }
                 }
                 Op::JumpIfFalseKeep(t) | Op::JumpIfTrueKeep(t) => {
-                    let Some(b) = truth(stack.last()) else { break };
+                    let Some(b) = truth(stack.last(), odd) else { break };
                     if b == matches!(op, Op::JumpIfTrueKeep(_)) {
                         *pc = t as usize;
                         n += 1;
                         continue;
                     }
                     stack.pop();
+                }
+                Op::JumpIfNullishUndef(t) => {
+                    let Some(top) = stack.last_mut() else { break };
+                    if top.is_nullish() {
+                        *top = Value::Undefined;
+                        *pc = t as usize;
+                        n += 1;
+                        continue;
+                    }
+                }
+                Op::JumpIfNotNullishKeep(t) => {
+                    let Some(top) = stack.last() else { break };
+                    if !top.is_nullish() {
+                        *pc = t as usize;
+                        n += 1;
+                        continue;
+                    }
+                    stack.pop();
+                }
+                Op::RequireObjectCoercible => {
+                    if stack.last().is_none_or(|v| v.is_nullish()) {
+                        break;
+                    }
+                }
+                Op::TypeOf => {
+                    let Some(top) = stack.last_mut() else { break };
+                    let i = match top {
+                        Value::Undefined | Value::Empty => 0,
+                        Value::Null => 1,
+                        Value::Bool(_) => 2,
+                        Value::Num(_) => 3,
+                        Value::Str(_) => 4,
+                        Value::Sym(_) => 5,
+                        Value::BigInt(_) => 6,
+                        Value::Obj(o) if odd.contains(o) => 0,
+                        Value::Obj(o) => match objects.get(o.0 as usize) {
+                            Some(Some(x)) => if x.is_callable() { 7 } else { 1 },
+                            _ => break,
+                        },
+                    };
+                    *top = Value::Str(type_names[i].clone());
+                }
+                // A block with its own names, when an environment given back before can be used again.
+                Op::PushEnv(i) => {
+                    let Some(&at) = free_envs.last() else { break };
+                    let Some(Some(e)) = envs.get_mut(at as usize) else { break };
+                    let scope = code.scopes.get(i as usize).cloned();
+                    e.slots.resize(scope.as_ref().map_or(0, |s| s.nslots) as usize, Value::Undefined);
+                    e.parent = Some(*env);
+                    e.scope = scope;
+                    e.free = false;
+                    free_envs.pop();
+                    *allocs += 1;
+                    *env = EnvId(at);
+                }
+                Op::FreeEnv => {
+                    let Some(Some(e)) = envs.get_mut(env.0 as usize) else { break };
+                    if e.free || e.parent.is_none() {
+                        break;
+                    }
+                    e.slots.clear();
+                    e.scope = None;
+                    e.with_obj = None;
+                    e.extra.clear();
+                    e.free = true;
+                    free_envs.push(env.0);
+                    *allocs = allocs.saturating_sub(1);
+                    if let Some(p) = e.parent.take() {
+                        *env = p;
+                    }
                 }
                 // `state(x)` of the host's prelude, by far its most frequent call.
                 Op::Call(1) => {
@@ -3693,7 +4106,7 @@ impl Vm {
         loop {
             self.steps += 1;
             if self.steps > self.limits.max_steps {
-                return self.fatal(JsError::StepBudget);
+                return self.out_of_steps();
             }
             if self.fatal.is_some() {
                 return Err(Value::Empty);
@@ -4678,7 +5091,7 @@ impl Vm {
                     }
                 }
                 if o.is_nullish() {
-                    return self.type_error("Cannot read properties of undefined or null");
+                    return self.no_base(&o.clone(), &kv, false);
                 }
                 let k = self.to_property_key(&kv)?;
                 let v = self.get_v(&o, &k)?;
@@ -4688,7 +5101,7 @@ impl Vm {
                 let kv = self.pop();
                 let o = self.peek(0);
                 if o.is_nullish() {
-                    return self.type_error("Cannot read properties of undefined or null");
+                    return self.no_base(&o.clone(), &kv, false);
                 }
                 if let (Value::Obj(oo), Value::Num(n)) = (&o, &kv) {
                     if let Some(v) = self.fast_get_elem(*oo, *n) {
@@ -4713,7 +5126,7 @@ impl Vm {
                     }
                 }
                 if o.is_nullish() {
-                    return self.type_error("Cannot set properties of undefined or null");
+                    return self.no_base(&o, &kv, true);
                 }
                 let k = self.to_property_key(&kv)?;
                 self.put(&o, k, v.clone(), strict)?;
@@ -4725,7 +5138,7 @@ impl Vm {
                 let k = PropKey::Str(self.kname(name));
                 let r = self.delete(oo, &k)?;
                 if !r && strict {
-                    return self.type_error("Cannot delete property");
+                    return self.not_deleted(&o, &k);
                 }
                 self.push(Value::Bool(r));
             }
@@ -4736,7 +5149,7 @@ impl Vm {
                 let k = self.to_property_key(&kv)?;
                 let r = self.delete(oo, &k)?;
                 if !r && strict {
-                    return self.type_error("Cannot delete property");
+                    return self.not_deleted(&o, &k);
                 }
                 self.push(Value::Bool(r));
             }
@@ -5105,7 +5518,7 @@ impl Vm {
             Op::This { hops } => {
                 let v = self.get_slot(hops, 0);
                 if matches!(v, Value::Empty) {
-                    return self.throw("ReferenceError", "Must call super constructor in derived class before accessing 'this'");
+                    return self.throw("ReferenceError", "Must call super constructor in derived class before accessing 'this' or returning from derived constructor");
                 }
                 self.push(v);
             }
@@ -5291,7 +5704,7 @@ impl Vm {
             }
             Op::RequireObjectCoercible => {
                 if self.peek(0).is_nullish() {
-                    return self.type_error("Cannot destructure undefined or null");
+                    return self.nothing_to_take();
                 }
             }
             Op::RegExpLit(b, f) => {
@@ -5467,7 +5880,7 @@ impl Vm {
                     (None, _) => Value::Undefined,
                 };
                 if slot == 0 && matches!(v, Value::Empty) {
-                    return self.throw("ReferenceError", "Must call super constructor in derived class before accessing 'this'");
+                    return self.throw("ReferenceError", "Must call super constructor in derived class before accessing 'this' or returning from derived constructor");
                 }
                 self.push(v);
             }
@@ -5899,6 +6312,8 @@ impl Vm {
         };
         prog.text.called(&self.running_name());
         prog.text.tag.set(self.running_tag());
+        prog.text.evaluated.set(true);
+        prog.text.find_source_url();
         let global = flags & 2 != 0 && !prog.strict;
         let code = match crate::compiler::Compiler::new().compile_eval(&prog, global, flags & 64 != 0) {
             Ok(c) => c,
@@ -5957,6 +6372,8 @@ impl Vm {
         };
         prog.text.called(&self.running_name());
         prog.text.tag.set(self.running_tag());
+        prog.text.evaluated.set(true);
+        prog.text.find_source_url();
         let global = !prog.strict;
         let code = match crate::compiler::Compiler::new().compile_eval(&prog, global, false) {
             Ok(c) => c,
@@ -5983,6 +6400,8 @@ impl Vm {
         };
         prog.text.called(&self.running_name());
         prog.text.tag.set(self.running_tag());
+        prog.text.evaluated.set(true);
+        prog.text.find_source_url();
         self.run_program(&prog)
     }
 
@@ -6214,7 +6633,7 @@ impl Vm {
             Some(Value::Null) => (None, self.intr.function_proto),
             Some(h) => {
                 if !self.is_constructor(&h) {
-                    return self.type_error("Class extends value is not a constructor or null");
+                    return self.bad_parent(&h);
                 }
                 let Value::Obj(ho) = h else { return self.type_error("Class extends value is not a constructor or null") };
                 let pp = self.get(ho, &self.keys.prototype.clone())?;
@@ -6801,7 +7220,7 @@ impl Vm {
         let fo = *fo;
         let Some(Some(Object { kind: Kind::Native { f: nf, .. }, .. })) = self.objects.get(fo.0 as usize) else { return Ok(false) };
         let nf = *nf;
-        if self.native_depth > 400 || self.frames.len() as u32 >= self.limits.max_call_depth || (!self.realms.is_empty() && self.fn_realms.get(fo.0 as usize).copied().unwrap_or(0) as u32 != self.cur_realm) {
+        if self.native_depth > 400 || self.frames.len() as u32 >= self.limits.max_call_depth || (!self.realms.is_empty() && self.fn_realms.get(fo.0 as usize).copied().unwrap_or(0) as u32 != self.cur_realm && !homeless(nf)) {
             return Ok(false);
         }
         let mut args = self.spare.pop().unwrap_or_default();
@@ -6904,8 +7323,7 @@ impl Vm {
             }
         }
         if !self.is_callable(&callee) {
-            let name = self.callee_name().unwrap_or_else(|| self.type_of(&callee).into());
-            return self.type_error(&alloc::format!("{name} is not a function"));
+            return self.not_called(&callee);
         }
         let r = self.call(&callee, this, &args)?;
         self.give_back(args);
@@ -6915,7 +7333,7 @@ impl Vm {
 
     fn new_value(&mut self, callee: Value, args: Vec<Value>) -> Res<()> {
         if !self.is_constructor(&callee) {
-            return self.type_error("not a constructor");
+            return self.not_made(&callee);
         }
         if let Value::Obj(fo) = &callee {
             if let Kind::Function(_) = &self.obj(*fo).kind {
@@ -6942,9 +7360,6 @@ impl Vm {
         let mut envs: Vec<EnvId> = Vec::new();
         vals.push(Value::Obj(self.global));
         vals.push(Value::Obj(self.outer));
-        if let Some(d) = self.htmldda {
-            vals.push(Value::Obj(d));
-        }
         envs.push(self.global_env);
         for (v, _) in self.global_lex.values() {
             vals.push(v.clone());
@@ -6954,6 +7369,7 @@ impl Vm {
         }
         vals.extend(self.roots.iter().cloned());
         vals.extend(self.last_thrown.iter().cloned());
+        vals.extend(self.stopping.map(Value::Obj));
         self.wasm.roots(&mut vals);
         vals.extend(self.imports.iter().filter(|x| !self.released.contains(&x.realm)).map(|x| x.promise()));
         vals.extend(self.sheet_maker.map(Value::Obj));
@@ -7179,6 +7595,8 @@ impl Vm {
         self.released_now = 0;
         self.mark(&mut []);
         self.forget_weak(&|vm, v| !vm.lives(v));
+        let objects = &self.objects;
+        self.htmldda.retain(|o| objects.get(o.0 as usize).is_some_and(|x| x.as_ref().is_some_and(|x| x.mark)));
         // Released realms of which nothing was reached.
         for r in core::mem::take(&mut self.released) {
             if self.realm_alive(r) {
@@ -7188,7 +7606,7 @@ impl Vm {
             if let Some(st) = self.realms.get_mut(r as usize) {
                 self.sites.remove(&st.global);
                 self.guards.remove(&st.global);
-                *st = RealmState { intr: Intrinsics::default(), global: ObjId(u32::MAX), outer: ObjId(u32::MAX), global_env: EnvId(u32::MAX), global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() };
+                *st = RealmState { intr: Default::default(), global: ObjId(u32::MAX), outer: ObjId(u32::MAX), global_env: EnvId(u32::MAX), global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() };
                 self.free_realms.push(r);
                 for m in self.modules.iter_mut().filter(|m| m.realm == r) {
                     m.clear();
@@ -7359,6 +7777,55 @@ pub fn here(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Valu
     Ok(Value::str(&vm.running_name()))
 }
 
+/// `place(function)` of the prelude: where a function of the page is written (a bound one: what it calls), as [its name, address, place in the
+/// text in UTF-16 units, line, column, made from text by a script?, the name that the text gives itself with `//# sourceURL=`];
+/// undefined = it is not of the page. `place(error)`: where that was made. `place()`: where the script at work is now.
+pub fn place(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let (name, src, pos) = match args.first() {
+        // (An error: where it was made.)
+        Some(Value::Obj(e)) if matches!(vm.obj(*e).kind, Kind::Error(_)) => match &vm.obj(*e).kind {
+            Kind::Error(Some(t)) if !t.is_empty() => (t[0].name.clone(), t[0].src.clone(), t[0].pos),
+            _ => return Ok(Value::Undefined),
+        },
+        Some(Value::Obj(f)) => {
+            let mut cur = *f;
+            let mut left = 10_000;
+            loop {
+                match &vm.obj(cur).kind {
+                    Kind::Bound { target, .. } if left > 0 => cur = *target,
+                    Kind::Function(c) => break (c.template.name.clone(), c.template.ast.text.clone(), c.template.ast.start as u32),
+                    _ => return Ok(Value::Undefined),
+                }
+                left -= 1;
+            }
+        }
+        _ => match vm.trace_here(1).as_ref().and_then(|t| t.first()) {
+            Some(p) => (p.name.clone(), p.src.clone(), p.pos),
+            None => return Ok(Value::Undefined),
+        },
+    };
+    let Some(address) = src.name.get().cloned() else { return Ok(Value::Undefined) };
+    let (line, col) = src.line_col(pos);
+    let units: usize = src.chars.iter().take(pos as usize).map(|c| c.len_utf16()).sum();
+    // (The last such line counts.)
+    let mut own = String::new();
+    let mark: Vec<char> = "sourceURL=".chars().collect();
+    let mut i = src.chars.len();
+    let mut lines = 0;
+    while i > 0 && lines < 20 {
+        i -= 1;
+        if src.chars[i] == '\n' {
+            lines += 1;
+        }
+        if src.chars[i] == 's' && src.chars[i..].starts_with(&mark) && i >= 4 && matches!(src.chars[i - 4..i], ['/', '/', '#' | '@', ' ' | '\t']) {
+            own = src.chars[i + mark.len()..].iter().take_while(|c| !c.is_whitespace()).take(2000).collect();
+            break;
+        }
+    }
+    let list = alloc::vec![Value::Str(name), Value::str(&address), Value::Num(units as f64), Value::Num(line as f64), Value::Num(col as f64), Value::Bool(src.evaluated.get()), Value::str(&own)];
+    Ok(Value::Obj(vm.new_array(list)))
+}
+
 /// `tag()` of the prelude: the tag of the script at work (`Engine::set_script_tag`). `tag(true)`: from now on code made
 /// from text has none; `tag(false)`: as before.
 pub fn tag(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
@@ -7366,6 +7833,99 @@ pub fn tag(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Val
         vm.tagless = *b;
     }
     Ok(Value::Num(vm.running_tag() as f64))
+}
+
+/// The expression that ends with the name at `at` in a source: `a.b.c`, `a[0]`, `f(...).g` (what is called by a running call).
+#[cold]
+#[inline(never)]
+fn written(src: &[char], at: usize) -> Option<String> {
+    let word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '#');
+    let name: String = src.get(at..)?.iter().take_while(|c| word(**c)).take(100).collect();
+    if name.is_empty() {
+        return None;
+    }
+    let mut parts = Vec::from([name.clone()]);
+    let mut i = at;
+    let back = |mut i: usize| {
+        while i > 0 && src[i - 1].is_whitespace() {
+            i -= 1;
+        }
+        i
+    };
+    i = back(i);
+    if i > 0 && src[i - 1] == '[' {
+        // `a[0]`, `a[i]`: the rest of what is between the brackets.
+        let inner: String = src[at..].iter().take_while(|c| **c != ']').take(40).collect();
+        parts = Vec::from([alloc::format!("[{}]", inner.trim())]);
+        i = back(i - 1);
+    } else if i > 0 && src[i - 1] == '.' && !(i > 1 && src[i - 2] == '.') {
+        parts.insert(0, ".".into());
+        i -= 1;
+        if i > 0 && src[i - 1] == '?' {
+            i -= 1;
+            parts[0] = "?.".into();
+        }
+    } else {
+        return Some(name);
+    }
+    // What is before it, backwards.
+    for _ in 0..40 {
+        i = back(i);
+        let c = *src.get(i.checked_sub(1)?)?;
+        if c == ')' || c == ']' {
+            let open = if c == ')' { '(' } else { '[' };
+            let (mut depth, mut j) = (0, i);
+            loop {
+                j = j.checked_sub(1)?;
+                if i - j > 2000 {
+                    return Some(name);
+                }
+                if src[j] == c {
+                    depth += 1;
+                } else if src[j] == open {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+            }
+            let inner: String = src[j + 1..i - 1].iter().collect();
+            let k = back(j);
+            let called = k > 0 && (word(src[k - 1]) || matches!(src[k - 1], ')' | ']'));
+            if !called {
+                // (A group or a list made here has no name.)
+                parts.insert(0, "(intermediate value)".into());
+                break;
+            }
+            parts.insert(0, if c == ')' { "(...)".into() } else if inner.len() < 40 { alloc::format!("[{inner}]") } else { "[...]".into() });
+            i = j;
+            continue;
+        }
+        if !word(c) {
+            parts.insert(0, "(intermediate value)".into());
+            break;
+        }
+        let end = i;
+        while i > 0 && word(src[i - 1]) {
+            i -= 1;
+        }
+        let w: String = src[i..end].iter().collect();
+        parts.insert(0, w);
+        i = back(i);
+        if i > 0 && src[i - 1] == '.' && !(i > 1 && src[i - 2] == '.') {
+            i -= 1;
+            if i > 0 && src[i - 1] == '?' {
+                i -= 1;
+                parts.insert(0, "?.".into());
+            } else {
+                parts.insert(0, ".".into());
+            }
+            continue;
+        }
+        break;
+    }
+    let out: String = parts.concat();
+    Some(if out.chars().count() > 200 { name } else { out })
 }
 
 /// `where(value)` of the prelude, for what was just thrown: "address line column", or undefined.
@@ -7382,7 +7942,7 @@ pub fn where_thrown(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -
     Ok(match trace.as_ref().and_then(|t| t.first()) {
         Some(p) => {
             let (line, col) = p.src.line_col(p.pos);
-            Value::str(&alloc::format!("{line} {col} {}", p.src.name.get().map_or("", |n| &**n)))
+            Value::str(&alloc::format!("{line} {col} {}", p.src.shown_name().unwrap_or("")))
         }
         None => Value::Undefined,
     })
@@ -7425,6 +7985,13 @@ fn sees_through(f: NativeFn) -> bool {
         || is(crate::wasm::call_export)
 }
 
+/// Tools of the host's own script that all realms share, and the functions of the host: they run in the realm that calls them, so
+/// their errors, lists and buffers are of that realm.
+fn homeless(f: NativeFn) -> bool {
+    let is = |g: NativeFn| core::ptr::fn_addr_eq(f, g);
+    is(state) || is(branded) || is(brand) || is(tail) || is(host_function_call)
+}
+
 /// `script(text, global)`: runs a Script in the realm of that global object (`importScripts`).
 pub fn nested_script(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let src = vm.to_string(args.first().unwrap_or(&Value::Undefined))?;
@@ -7435,6 +8002,12 @@ pub fn nested_script(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) 
     let r = run_text(vm, Value::Undefined, &[Value::Str(src), args.get(2).cloned().unwrap_or(Value::str("")), args.get(3).cloned().unwrap_or(Value::Num(1.0)), args.get(4).cloned().unwrap_or(Value::Undefined)], None);
     vm.switch_realm(saved);
     r
+}
+
+/// `parses(text)` of the prelude: does the text parse as a Script, early errors included? Nothing of it runs.
+pub fn parses(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let src = vm.to_string(args.first().unwrap_or(&Value::Undefined))?;
+    Ok(Value::Bool(crate::parser::parse_program(src.units(), false, vm.limits.max_nesting).is_ok()))
 }
 
 /// `enumerable(class)`: what Web IDL wants of the members of an interface, on the class and on its prototype.
@@ -7504,6 +8077,14 @@ pub fn branded(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res
     Ok(Value::Bool(matches!(args.first(), Some(Value::Obj(o)) if matches!(vm.obj(*o).private.first(), Some((BRAND, _))))))
 }
 
+/// `undetectable(object)`: gives it the [[IsHTMLDDA]] slot.
+pub fn make_undetectable(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if let Some(Value::Obj(o)) = args.first() {
+        vm.htmldda.push(*o);
+    }
+    Ok(Value::Undefined)
+}
+
 /// `charge(n)`: work that the host did at once for a script counts as `n` steps of it.
 pub fn charge_many(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     if let Some(Value::Num(n)) = args.first() {
@@ -7513,8 +8094,8 @@ pub fn charge_many(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) ->
     Ok(Value::Undefined)
 }
 
-/// `waiting(list, path, key)`: the places in `path` (an index of `list`, or an object) whose object has, in the property
-/// `key` of its hidden state, an array that is not empty.
+/// `waiting(list, path, key, type, other)`: the places in `path` (an index of `list`, or an object) whose object has, in the property `key` of
+/// its hidden state, listeners { type, capture } of this type or of the `other` one: 4 × place + 1 (some that capture) + 2 (some that do not).
 pub fn waiting(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let array = |o: Option<ObjId>| match o.map(|o| &vm.obj(o).kind) {
         Some(Kind::Array(v)) => v.as_slice(),
@@ -7522,6 +8103,8 @@ pub fn waiting(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res
     };
     let (list, path) = (array(args.first().and_then(slot_obj)), array(args.get(1).and_then(slot_obj)));
     let Some(Value::Str(key)) = args.get(2) else { return vm.type_error("not a name") };
+    let (Some(Value::Str(kind)), other) = (args.get(3), args.get(4)) else { return vm.type_error("not a type") };
+    let (k_type, k_capture) = (&vm.list_names[6], &vm.list_names[7]);
     let mut out = Vec::new();
     for (i, x) in path.iter().enumerate() {
         let o = match x {
@@ -7530,8 +8113,20 @@ pub fn waiting(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res
         };
         let Some((BRAND, Slot::Data(Value::Obj(s)))) = o.and_then(|o| vm.obj(o).private.first()) else { continue };
         if let Some(Prop { slot: Slot::Data(Value::Obj(l)), .. }) = vm.obj(*s).props.find_str(key) {
-            if matches!(&vm.obj(*l).kind, Kind::Array(v) if !v.is_empty()) {
-                out.push(Value::Num(i as f64));
+            let Kind::Array(v) = &vm.obj(*l).kind else { continue };
+            let mut found = 0;
+            for l in v.iter().filter_map(slot_obj) {
+                let props = &vm.obj(l).props;
+                let fits = match props.find_str(k_type) {
+                    Some(Prop { slot: Slot::Data(Value::Str(t)), .. }) => t == kind || matches!(other, Some(Value::Str(o)) if t == o),
+                    _ => false,
+                };
+                if fits {
+                    found |= if matches!(props.find_str(k_capture), Some(Prop { slot: Slot::Data(Value::Bool(true)), .. })) { 1 } else { 2 };
+                }
+            }
+            if found != 0 {
+                out.push(Value::Num((i * 4 + found) as f64));
             }
         }
     }
@@ -7602,6 +8197,52 @@ pub fn caller(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<
     let found = if args.first().is_some_and(Value::truthy) { vm.frames.iter().find(named) } else { vm.frames.iter().rev().find(named) };
     let Some(r) = found.map(|f| f.realm) else { return Ok(Value::Undefined) };
     Ok(Value::Obj(if r == vm.cur_realm { vm.global } else { vm.realms.get(r as usize).map_or(vm.global, |x| x.global) }))
+}
+
+/// `entered()` of the prelude: which of its functions the page has called, as [function, this, with `new`?]; undefined = none (a task of the browser).
+pub fn entered(vm: &mut Vm, _t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let mut found = None;
+    let mut page = false;
+    for f in vm.frames.iter().rev() {
+        if f.code.src.name.get().is_some() {
+            page = true;
+            break;
+        }
+        if let Some(func) = f.func {
+            found = Some((func, f.fn_env, f.is_construct));
+        }
+    }
+    let (true, Some((func, env, made))) = (page, found) else { return Ok(Value::Undefined) };
+    let this = vm.env(env).and_then(|e| e.slots.first().cloned()).unwrap_or(Value::Undefined);
+    let this = if matches!(this, Value::Empty) { Value::Undefined } else { this };
+    Ok(Value::Obj(vm.new_array(alloc::vec![Value::Obj(func), this, Value::Bool(made)])))
+}
+
+/// `fix(object, how)` of the prelude: see `Object::fixed`.
+pub fn fix(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if let (Some(Value::Obj(o)), Some(Value::Num(n))) = (args.first(), args.get(1)) {
+        if let Some(x) = vm.obj_mut(*o) {
+            x.fixed = *n as u8;
+        }
+    }
+    Ok(Value::Undefined)
+}
+
+/// `lists(handler, clock, nodes)` of the prelude: proxies with this handler are lists whose state is { items } or { ids, compute, version, tree },
+/// up to date when `version` is that of `clock`. `lists(function)`: this is the getter of their `length`.
+pub fn lists(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    if let [Value::Obj(h), rest @ ..] = args {
+        let how = if let [Value::Obj(clock), Value::Obj(nodes), ..] = rest {
+            vm.lists = Some((*clock, *nodes));
+            3
+        } else {
+            4
+        };
+        if let Some(x) = vm.obj_mut(*h) {
+            x.fixed = how;
+        }
+    }
+    Ok(Value::Undefined)
 }
 
 /// `site(global, number)` of the prelude: realms with different numbers see only the narrow side of each other.

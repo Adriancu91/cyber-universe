@@ -6,7 +6,7 @@ lazy('Navigation NavigationHistoryEntry NavigationDestination NavigationTransiti
 
 const nav = { listeners: null, self: null, /* Entry of the history → its object: */ objs: new Map(), /* The event at work, with what it waits for: */ ongoing: null, /* What `navigate()` and `reload()` have asked: */ upcoming: null, /* The same for `traverseTo`, by key: */ travel: new Map(), transition: null };
 const stored = (v) => structuredClone(v, true), idOf = (e) => (e.id ??= uuid()), keyOf = (e) => (e.key ??= uuid());
-const alive = () => !S(win).dead && !S(win).unloaded && tabHolder(win)?.frame === win;
+const alive = () => !S(win).dead && !S(win).gone && tabHolder(win)?.frame === win;
 /** "Has entries and events disabled". */
 const disabled = () => !alive() || !!S(win).initial || originOf(S(document)).startsWith('null:');
 const originOfEntry = (e) => (e.doc === S(document).id ? originText(S(document)) : e.origin ?? originOfUrl(e.url));
@@ -329,12 +329,8 @@ function travel(key, info) {
     if (e === undefined) { lost('InvalidStateError', 'The entry is gone'); return; }
     if (e === tabHolder(win).entry) { nav.travel.delete(key); const o = objOf(e); m.committed.resolve(o); m.finished.resolve(o); return; }
     // (The nearest of the steps that show it.)
-    const all = steps.filter((x) => entryAtStep(hist, x) === e), step = all[0] > t.at ? all[0] : all[all.length - 1], { sandbox } = S(document);
-    if (sandbox && !sandbox.has('allow-top-navigation')) {
-      let out = false;
-      eachHolder(t, (s) => { const x = entryAtStep(s.hist, step); if (x !== null && x !== s.entry) { let w = s.frame; while (w !== win && S(w).frame) w = docState(S(w).frame).view; if (w !== win) out = true; } });
-      if (out) { lost('SecurityError', 'This frame may not take the page around it somewhere else'); return; }
-    }
+    const all = steps.filter((x) => entryAtStep(hist, x) === e), step = all[0] > t.at ? all[0] : all[all.length - 1];
+    if (movesOthers(t, step)) { lost('SecurityError', 'This frame may not take the page around it somewhere else'); return; }
     moveBy(t, steps.indexOf(step) - steps.findLastIndex((x) => x <= t.at));
     if (alive() && nav.travel.get(key) === m && tabHolder(win).going === null && tabHolder(win).entry !== e) lost('AbortError', 'The navigation was stopped');
   }, 0, false, []);
@@ -345,6 +341,8 @@ idl(Navigation);
 nav.self = brand(oCreate(Navigation.prototype), nav);
 oDefine(win, 'navigation', { ...oGetDesc({ get navigation() { return nav.self; }, set navigation(v) { oDefine(win, 'navigation', { value: v, writable: true, enumerable: true, configurable: true }); } }, 'navigation'), enumerable: true, configurable: true });
 Object.assign(nav, { begin, goingTo, entered, prune, giveUp, whenAll, objOf });
+/** What a page on its way out is told of where it goes (`pageswap`). */
+nav.leavesFor = ({ url, entry, type }) => brand(oCreate(NavigationActivation.prototype), { from: current(), entry: objOf(entry ?? { url, doc: -1, origin: originOfUrl(url) }), type });
 S(win).nav = nav;
 S(win).ending.add(() => giveUp());
 X.navUsed = true;
@@ -357,7 +355,7 @@ const sourceFor = (how, d) => (how?.source && reaches(docState(S(how.source)), d
 function fieldsFor(how) { if (!how?.fields) return null; const f = new FormData(); for (const [k, v] of how.fields) f.append(k, v); return f; }
 /** Where the page is scrolled to now, to be found again at Back. */
 const placeNow = () => (S(win).dead ? null : hScroll(pageKey()));
-function backToPlace(p) { if (p && laidOut() && S(history).restoration !== 'manual') scrollBox(pageKey(), p[0], p[1]); }
+function backToPlace(p) { if (p && laidOut() && tabHolder(win).entry.restoration !== 'manual') scrollBox(pageKey(), p[0], p[1]); }
 /** The address, if the page may take it without being loaded again ("can have its URL rewritten"), else null. */
 function mayRewrite(doc, u) {
   const p = hUrlParse(u, null), q = hUrlParse(doc.url, null);

@@ -17,8 +17,9 @@ const workerAllowed = (url) => url.startsWith('data:') || ((url.startsWith('blob
 
 /** Asks bridge.rs for the script of a worker. `job` = { url, type, name, kind, ready(window), failed() }. */
 function startWorker(job) {
-  if (!workerAllowed(job.url)) { addTimer(() => job.failed(), 0, false, []); return; }
-  if (X.policed && !/^https?:/.test(job.url) && policyStops(S(document), { dest: job.kind === 'shared' ? 'sharedworker' : 'worker' }, hUrlParse(job.url, null) ?? [], job.url)) { addTimer(() => job.failed(), 0, false, []); return; }
+  // (The empty one of a worklet is ours, not the page's: no policy speaks of it.)
+  if (!job.ours && !workerAllowed(job.url)) { addTimer(() => job.failed(), 0, false, []); return; }
+  if (!job.ours && X.policed && !/^https?:/.test(job.url) && policyStops(S(document), { dest: job.kind === 'shared' ? 'sharedworker' : 'worker' }, hUrlParse(job.url, null) ?? [], job.url)) { addTimer(() => job.failed(), 0, false, []); return; }
   if (job.url.startsWith('blob:')) job.blob = blobHere(job.url) !== undefined;
   job.owner = win;
   if (ALL && /^https?:/.test(job.url)) {
@@ -28,7 +29,9 @@ function startWorker(job) {
       job.next = x.times?.r.next;
       job.file = x.error === undefined && x.status >= 200 && x.status <= 299 ? [x.url, typeOf(x.headers)?.essence ?? 'unknown/unknown', utf8Text(x.bytes)] : [job.url, '', null];
       job.policy = x.error === undefined ? headerPolicy(headerOf(x.headers, 'referrer-policy')) : '';
-      if (x.error === undefined) { job.csp = policiesFrom(x.headers, x.url); job.endpoints = endpointsIn(x.headers, x.url); }
+      if (x.error === undefined) { job.csp = policiesFrom(x.headers, x.url); job.endpoints = endpointsIn(x.headers, x.url); job.coep = win.isSecureContext ? embedderPolicy(x.headers, x.url) : undefined; }
+      // (A worker of this page alone has to be as careful as the page.)
+      if (job.file[2] !== null && job.kind === 'dedicated' && !embedsWell(S(document), job.coep, x.times?.url ?? x.url, 'worker initialization')) job.file = [job.url, '', null];
       (X.workers ??= []).push(job);
       hWorker();
       go();
@@ -97,9 +100,14 @@ S(win).api.openWorker = (j, url) => {
   const d = S(S(w).api.document);
   d.policy = j.policy;
   S(w).credentials = j.credentials;
+  S(w).farSite = j.own || j.kind === 'service' ? '' : farSite();
+  if (j.own) { S(w).part = ownSite(); S(w).given = true; }
+  if (j.kind === 'dedicated' && S(win).ownBlobs) S(w).ownBlobs = true;
+  // (Cookies given back to a frame go for its worker too, if it was made after; not for a shared one.)
+  if (j.kind === 'dedicated' && S(document).hasAccess) d.hasAccess = true;
   if (/^https?:/.test(j.url)) d.endpoints = j.endpoints;
-  else { d.endpoints = S(document).endpoints; j.csp = copyPolicies(j.url.startsWith('blob:') ? blobAt(j.url)?.by ?? S(document) : S(document)); }
-  setPolicies(d, j.csp);
+  else { const by = j.url.startsWith('blob:') ? blobAt(j.url)?.by ?? S(document) : S(document); d.endpoints = S(document).endpoints; j.csp = copyPolicies(by); j.coep = by.coep; }
+  setPolicies(d, j.csp); d.coep = j.coep;
   if (X.services && j.kind !== 'service') { (X.workerWindows ??= new Set()).add(w); S(w).ending.add(() => X.workerWindows.delete(w)); S(w).api.controlledBy(j.service_, address.startsWith('blob:') ? win : null); if (j.next) S(w).client.id = j.next; }
   return w;
 };
@@ -157,6 +165,7 @@ function stopWorker(s) {
 handlerAccessors(Worker.prototype, ['message', 'messageerror', 'error']);
 idl(Worker);
 
+const ownSite = () => siteText(originOf(S(document)));
 class SharedWorker extends EventTarget {
   constructor(scriptURL, options = undefined) {
     if (arguments.length < 1) few(1, arguments.length);
@@ -166,13 +175,13 @@ class SharedWorker extends EventTarget {
     S(inside).other = S(port); S(port).other = S(inside);
     Object.assign(s, { port, self });
     const failed = () => dispatch(s, self, makeEvent(Event, 'error', { cancelable: true }));
-    if (!workerAllowed(o.url)) { addTimer(failed, 0, false, []); return; }
-    const key = `${partitionOf(S(document))} ${originOf(S(document))} ${o.url} ${o.name}`, all = (X.shared ??= new Map());
+    if (!workerAllowed(o.url) || (S(win).asOwn && o.url.startsWith('blob:') && X.blobParts?.get(o.url.split('#')[0]) !== ownSite())) { addTimer(failed, 0, false, []); return; }
+    const own = S(win).asOwn, key = `${own ? ownSite() : partitionOf(S(document))} ${own ? originOf(S(document)) : storeKey()} ${o.url} ${o.name}`, all = (X.shared ??= new Map());
     let x = all.get(key);
     if (x && (x.type !== o.type || x.asked !== o.asked || x.lasting !== o.lasting)) { addTimer(failed, 0, false, []); return; }
     if (!x) {
       all.set(key, (x = { ...o, w: null, owners: new Set(), waiting: [] }));
-      const job = { ...o, kind: 'shared', stopped: false, report: (message) => hLog(message), failed() { all.delete(key); for (const c of x.waiting.splice(0)) c.failed(); }, ready(w) { x.w = w; S(w).gone = () => all.delete(key); for (const c of x.waiting.splice(0)) c.connect(w); } };
+      const job = { ...o, kind: 'shared', own, stopped: false, report: (message) => hLog(message), failed() { all.delete(key); for (const c of x.waiting.splice(0)) c.failed(); }, ready(w) { x.w = w; S(w).gone = () => all.delete(key); for (const c of x.waiting.splice(0)) c.connect(w); } };
       x.job = job;
       startWorker(job);
     }
@@ -210,9 +219,9 @@ if (frame?.worker) {
   const keep = new Set([...nativeNames, ...(`AbortController AbortSignal Blob BroadcastChannel ByteLengthQueuingStrategy CloseEvent CompressionStream CountQueuingStrategy Crypto CryptoKey CustomEvent DOMException DOMMatrix DOMMatrixReadOnly DOMPoint DOMPointReadOnly DOMQuad
     DOMRect DOMRectReadOnly CanvasGradient CanvasPattern ImageBitmap ImageBitmapRenderingContext ImageData OffscreenCanvas OffscreenCanvasRenderingContext2D Path2D TextMetrics createImageBitmap DOMStringList DecompressionStream ErrorEvent Event EventSource EventTarget File FileList FileReader FormData Headers IDBCursor IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBKeyRange IDBObjectStore IDBOpenDBRequest IDBRecord IDBRequest
     IDBTransaction IDBVersionChangeEvent Lock LockManager MessageChannel MessageEvent MessagePort Origin Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming PerformanceServerTiming PerformanceResourceTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent
-    Cache CacheStorage caches ServiceWorker ServiceWorkerRegistration ServiceWorkerContainer NavigationPreloadManager QuotaExceededError SecurityPolicyViolationEvent ReportingObserver Report ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader Request Response Scheduler SubtleCrypto TrustedHTML TrustedScript TrustedScriptURL TrustedTypePolicy TrustedTypePolicyFactory trustedTypes TextDecoder TextDecoderStream TextEncoder TextEncoderStream
+    Cache CacheStorage caches ServiceWorker ServiceWorkerRegistration ServiceWorkerContainer NavigationPreloadManager QuotaExceededError SecurityPolicyViolationEvent ReportingObserver ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader Request Response Scheduler SubtleCrypto TrustedHTML TrustedScript TrustedScriptURL TrustedTypePolicy TrustedTypePolicyFactory trustedTypes TextDecoder TextDecoderStream TextEncoder TextEncoderStream
     TransformStream TransformStreamDefaultController URL URLPattern URLSearchParams WebSocket WorkerGlobalScope WorkerLocation WorkerNavigator WritableStream WritableStreamDefaultController WritableStreamDefaultWriter XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Worker
-    atob btoa clearInterval clearTimeout console crossOriginIsolated StorageManager Notification TaskController TaskSignal TaskPriorityChangeEvent crypto fetch indexedDB isSecureContext origin performance queueMicrotask reportError scheduler self setInterval setTimeout structuredClone Intl`).split(/\s+/), Scope.name]);
+    atob btoa clearInterval clearTimeout console crossOriginIsolated crossOriginEmbedderPolicy StorageManager Notification TaskController TaskSignal TaskPriorityChangeEvent crypto fetch indexedDB isSecureContext origin performance queueMicrotask reportError scheduler self setInterval setTimeout structuredClone Intl`).split(/\s+/), Scope.name]);
   if (service) { for (const k of ['ExtendableEvent', 'InstallEvent', 'FetchEvent', 'ExtendableMessageEvent', 'Client', 'WindowClient', 'Clients', 'clients', 'registration', 'serviceWorker', 'skipWaiting', 'cookieStore', 'CookieStore', 'CookieChangeEvent', 'NotificationEvent']) keep.add(k); for (const k of ['XMLHttpRequest', 'XMLHttpRequestEventTarget', 'XMLHttpRequestUpload', 'Worker']) keep.delete(k); s.whole = true; }
   if (dedicated) for (const k of ['requestAnimationFrame', 'cancelAnimationFrame']) keep.add(k);
   for (const k of oNames(win)) if (!keep.has(k)) delete win[k];

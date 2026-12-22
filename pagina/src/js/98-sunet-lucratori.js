@@ -22,10 +22,10 @@ class Worklet {
     if (S(win).dead) fail('InvalidStateError', 'The page is gone');
     const u = hUrlParse(t, baseUrl(S(document)));
     if (u === null) fail('SyntaxError', `'${t}' is not a valid address`);
-    const w = await open(s), r = await S(w).api.bringModule(u[HREF]);
+    const w = await open(s), r = await S(w).api.bringModule(u[HREF], d.credentials === undefined ? 'same-origin' : str(d.credentials));
     if (r === undefined) return;
     // Errors of the script itself go out as they are; a file that does not come is an AbortError.
-    if (r.own) throw r.error;
+    if (r.own) throw r.name === 'SyntaxError' ? new win.SyntaxError(r.error.message) : r.name === 'TypeError' ? new win.TypeError(r.error.message) : r.error;
     fail('AbortError', `'${u[HREF]}' could not be loaded`);
   }
 }
@@ -37,7 +37,7 @@ const newWorklet = (ctx) => brand(oCreate(AudioWorklet.prototype), { audioWorkle
 function open(s) {
   return (s.opening ??= new Promise((ok, no) => {
     const url = win.URL.createObjectURL(new win.Blob([''], { type: 'text/javascript' })), c = s.ctx;
-    const job = { url, type: 'module', name: '', credentials: 'same-origin', kind: 'dedicated', stopped: false, report: (m) => hLog(m), failed() { no(new DOMException('The worklet cannot be made', 'AbortError')); },
+    const job = { ours: true, url, type: 'module', name: '', credentials: 'same-origin', kind: 'dedicated', stopped: false, report: (m) => hLog(m), failed() { no(new DOMException('The worklet cannot be made', 'AbortError')); },
       ready(w) { s.w = w; s.channel ??= new win.MessageChannel(); S(w).api.becomeWorklet({ id: c.cid, rate: c.rate, quantum: c.quantum, m: cloneMessage(s.channel.port2, [s.channel.port2]) }); S(win).ending.add(() => killWindow(w)); (S(win).worklets ??= new Set()).add(w); ok(w); } };
     startWorker(job);
   }));
@@ -101,8 +101,21 @@ return { newWorklet, runWorklet };
 
 // ---- inside
 
-S(win).api.bringModule = (url) => runText(`import(${JSON.stringify(url)})`).then(() => undefined, (error) => ({ own: !(branded(error) || /load|fetch/i.test(`${error?.message}`)) || error instanceof SyntaxError, error }));
+/** An error that the module throws while it runs is only reported: the module is there (HTML 11.2, "addModule"). */
+S(win).api.bringModule = (url, credentials) => {
+  S(win).credentials = credentials;
+  const was = X.compiling;
+  X.compiling = true;
+  let p;
+  try { p = runText(`import(${JSON.stringify(url)})`); } finally { X.compiling = was; }
+  return p.then(() => undefined, (error) => {
+    const linked = error instanceof SyntaxError || /^Failed to resolve module specifier/.test(`${error?.message}`), missing = !linked && (branded(error) || /load|fetch/i.test(`${error?.message}`));
+    if (!missing && !linked) { hLog(`error: ${error}`); return undefined; }
+    return { own: !missing, error, name: error?.name };
+  });
+};
 S(win).api.becomeWorklet = ({ id, rate, quantum, m }) => {
+  S(win).worklet = true;
   const shared = receiveMessage(m).data;
   const processors = new Map();
   let port = null;

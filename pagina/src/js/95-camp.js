@@ -2,7 +2,7 @@
 // lines, Ctrl+Z takes back. Links opened behind (Ctrl, the middle button). What the page engine asks: was the key used, what is selected.
 
 const isTextField = (s) => s.k === ELEMENT && s.ns === HTML && (s.local === 'textarea' || (s.local === 'input' && TEXT_TYPES.has(inputType(s)))) && !isDisabled(s);
-const fieldText = (s) => { const t = s.raw ?? s.self.value; return s.local === 'input' && inputType(s) === 'password' ? '\u2022'.repeat(t.length) : t; };
+const fieldText = (s) => { if (isWhen(s)) return whenShown(s)[0]; const t = s.raw ?? s.self.value; return s.local === 'input' && inputType(s) === 'password' ? '\u2022'.repeat(t.length) : t; };
 const fieldFont = (id) => { const v = (p, or) => { const x = hStyle(id, p); return x === null || x === '' ? or : x; }; return `${v('font-style', 'normal')} ${v('font-weight', '400')} ${v('font-size', '16px')} ${v('font-family', 'sans-serif')}`; };
 /** Before which letter is this place of the window? The page engine knows (`Pagina::field_hit`); else it is measured. */
 function letterAt(s, x, y) {
@@ -32,7 +32,7 @@ function wordAround(t, i) {
   while (b < t.length && inWord(t[b])) b++;
   return [a, b];
 }
-const pickSpan = (s, fixed, to) => setSelection(s, Math.min(fixed, to), Math.max(fixed, to), to < fixed ? 'backward' : fixed === to ? 'none' : 'forward');
+const pickSpan = (s, fixed, to) => setSelection(s, Math.min(fixed, to), Math.max(fixed, to), to < fixed ? 'backward' : fixed === to ? 'none' : 'forward', true);
 /** The mouse over a field (`pickText`). True = it was for it. */
 function pickField(kind, target, x, y, count) {
   if (kind === 'up') {
@@ -51,6 +51,7 @@ function pickField(kind, target, x, y, count) {
   picking.field = undefined;
   const s = S(target);
   if (s.k === ELEMENT && s.ns === HTML && s.local === 'input' && inputType(s) === 'range' && !isDisabled(s)) { picking.slide = s; valueChosen(s, slideTo(s, x, y), false); return true; }
+  if (isWhen(s)) { whenPressed(s, x, y); return true; }
   if (!isTextField(s)) return false;
   const i = letterAt(s, x, y), t = fieldText(s);
   if (count === 2) { const [a, b] = wordAround(t, i); setSelection(s, a, b, 'forward'); return true; }
@@ -69,7 +70,7 @@ const pressedInside = (s, x, y) => { const [a, b] = selectionOf(s); if (a === b)
 /** The value at this place of the window. The button that is held is as wide as the box is high, at most 16 (as ours are drawn). */
 function slideTo(s, x, y) {
   const d = docState(s), [dx, dy] = frameOf(d) ? frameShift(d) : [0, 0], [bx, by, w, h] = innerBox(s, 'padding'), k = numericOf(s), low = lowest(s, k), high = Math.max(low, highest(s, k));
-  const upright = h > w, long = upright ? h : w, thumb = Math.min(16, upright ? w : h), at = upright ? by + h - (y - dy) : hStyle(s.id, 'direction') === 'rtl' ? bx + w - (x - dx) : x - dx - bx;
+  const turned = /^(?:vertical|sideways)/.test(hStyle(s.id, 'writing-mode') ?? ''), upright = turned || h > w, long = upright ? h : w, thumb = Math.min(16, upright ? w : h), at = turned && hStyle(s.id, 'direction') !== 'rtl' ? y - dy - by : upright ? by + h - (y - dy) : hStyle(s.id, 'direction') === 'rtl' ? bx + w - (x - dx) : x - dx - bx;
   return k.write(low + Math.min(1, Math.max(0, (at - thumb / 2) / Math.max(1, long - thumb))) * (high - low));
 }
 
@@ -94,7 +95,7 @@ function caretGoes(s, key) {
       else if (stop === n) to = n; else { const end = t.indexOf('\n', stop + 1); to = Math.min(stop + 1 + goal, end < 0 ? n : end); }
     }
   }
-  if (held.shiftKey) pickSpan(s, dir === 'backward' ? b : a, to); else if (a !== b && !word && (key === 'ArrowLeft' || key === 'ArrowRight')) setSelection(s, back ? a : b, back ? a : b, 'none'); else setSelection(s, to, to, 'none');
+  if (held.shiftKey) pickSpan(s, dir === 'backward' ? b : a, to); else if (a !== b && !word && (key === 'ArrowLeft' || key === 'ArrowRight')) setSelection(s, back ? a : b, back ? a : b, 'none', true); else setSelection(s, to, to, 'none', true);
   s.goal = goal === undefined ? undefined : [to, goal];
 }
 
@@ -104,11 +105,12 @@ function keepPast(s, kind, data) {
   const p = (s.past ??= { back: [], on: [], kind: '', at: 0, now: null }), now = hNow(), v = s.raw ?? s.self.value;
   // A script has written something else: what was before is not ours to give back.
   if (p.now !== null && p.now !== v) p.back.length = 0;
-  const word = kind === 'insertText' && data !== ' ' ? 'letters' : '';
-  if (!(word !== '' && p.kind === word && p.now === v && now - p.at < 2000)) { p.back.push([v, selectionOf(s).slice()]); if (p.back.length > 200) p.back.shift(); }
+  // (Letters typed one after the other go back together; what a script puts in by a command goes back by itself.)
+  const [from, to] = selectionOf(s), word = kind === 'insertText' && data !== ' ' && from === to && typeof data === 'string' && data.length === letters(data, 0, false) ? 'letters' : '';
+  if (!(word !== '' && p.kind === word && p.now === v && p.end === from && now - p.at < 2000)) { p.back.push([v, selectionOf(s).slice()]); if (p.back.length > 200) p.back.shift(); }
   p.on.length = 0; p.kind = word; p.at = now;
 }
-const keptPast = (s) => { if (s.past) s.past.now = s.raw ?? s.self.value; };
+const keptPast = (s) => { if (s.past) { s.past.now = s.raw ?? s.self.value; s.past.end = selectionOf(s)[0]; } };
 /** Ctrl+Z, Ctrl+Y in a field. True = something was taken back. */
 function travelField(s, again) {
   const p = s.past, v = s.raw ?? s.self.value;
@@ -155,7 +157,8 @@ function keyTaken(key) {
   if (!s || !connected(s) || s.ns !== HTML || isDisabled(s)) return false;
   if (key === 'Enter') return hasActivation(s) || s.local === 'input';
   if (key === ' ') return ['button', 'summary', 'select', 'input'].includes(s.local);
-  if (s.local === 'select') return key.length === 1 || key === 'ArrowUp' || key === 'ArrowDown';
+  if (isWhen(s)) return key.length === 1 || key === 'Backspace' || key === 'Delete' || key === 'F4' || key.startsWith('Arrow');
+  if (s.local === 'select') return key === 'Home' || key === 'End' || key.length === 1 || key === 'ArrowUp' || key === 'ArrowDown';
   return s.local === 'input' && ((key.startsWith('Arrow') && ['radio', 'range', 'number'].includes(inputType(s))) || (inputType(s) === 'range' && SLIDES.has(key)));
 }
 /** What is selected: [in a field?, node, place, node, place, from its end?, written in?]; null = nothing. */

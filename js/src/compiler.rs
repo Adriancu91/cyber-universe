@@ -465,6 +465,35 @@ struct CScope {
     is_with: bool,
     info: u32,
     next_slot: u32,
+    /// Where each name is in `bindings`, once there are many; `indexed` = how many of them it knows.
+    index: crate::hashindex::HashIndex,
+    indexed: usize,
+}
+
+impl CScope {
+    /// The first binding with this name that is not hidden.
+    fn find(&self, name: &str, hash: u32) -> Option<usize> {
+        let same = |i: usize| self.bindings.get(i).is_some_and(|b| b.kind != BKind::Hidden && b.name == name);
+        if self.indexed == self.bindings.len() && self.indexed > 0 {
+            return self.index.find(hash, same);
+        }
+        (0..self.bindings.len()).find(|i| same(*i))
+    }
+
+    /// After a binding was added.
+    fn added(&mut self) {
+        if self.bindings.len() < 12 {
+            return;
+        }
+        for i in self.indexed..self.bindings.len() {
+            let (name, hidden) = (self.bindings[i].name.as_str(), self.bindings[i].kind == BKind::Hidden);
+            let h = crate::hashindex::name_hash(name);
+            if !hidden && self.index.find(h, |k| self.bindings[k].name == name).is_none() {
+                self.index.insert(h, i);
+            }
+        }
+        self.indexed = self.bindings.len();
+    }
 }
 
 #[derive(Clone)]
@@ -492,6 +521,8 @@ struct FnState {
     infos: Vec<ScopeInfo>,
     ops: Vec<Op>,
     consts: Vec<Value>,
+    /// Where the names are in `consts`.
+    names_at: crate::hashindex::HashIndex,
     funcs: Vec<Rc<FuncTemplate>>,
     templates: Vec<Rc<TemplateLit>>,
     ctrl: Vec<Ctrl>,
@@ -536,7 +567,7 @@ pub struct CompileError(pub String);
 pub struct Compiler {
     fns: Vec<FnState>,
     /// The names of the compilation, one string each.
-    strings: alloc::collections::BTreeMap<String, JsStr>,
+    strings: (Vec<(String, JsStr)>, crate::hashindex::HashIndex),
     /// Pending jumps of optional chains: (function depth, op index).
     chain: Vec<(usize, usize)>,
     /// Set just before compiling a named function expression: its name gets a binding inside it.
@@ -568,6 +599,7 @@ impl FnState {
             infos: Vec::new(),
             ops: Vec::new(),
             consts: Vec::new(),
+            names_at: Default::default(),
             funcs: Vec::new(),
             templates: Vec::new(),
             ctrl: Vec::new(),
@@ -1275,21 +1307,23 @@ impl Compiler {
 
     fn name(&mut self, s: &str) -> u32 {
         // One string per name in the whole compilation: equal names are then mostly the same pointer.
-        let x = match self.strings.get(s) {
-            Some(x) => x.clone(),
+        let h = crate::hashindex::name_hash(s);
+        let x = match self.strings.1.find(h, |i| self.strings.0.get(i).is_some_and(|x| x.0 == s)).and_then(|i| self.strings.0.get(i)) {
+            Some(x) => x.1.clone(),
             None => {
                 let x = JsStr::from_str(s);
                 x.hash();
-                self.strings.insert(s.into(), x.clone());
+                self.strings.1.insert(h, self.strings.0.len());
+                self.strings.0.push((s.into(), x.clone()));
                 x
             }
         };
         let f = self.f();
-        for (i, c) in f.consts.iter().enumerate() {
-            if matches!(c, Value::Str(y) if y.ptr_eq(&x)) {
-                return i as u32;
-            }
+        let h = x.hash();
+        if let Some(i) = f.names_at.find(h, |i| matches!(f.consts.get(i), Some(Value::Str(y)) if y.ptr_eq(&x))) {
+            return i as u32;
         }
+        f.names_at.insert(h, f.consts.len());
         f.consts.push(Value::Str(x));
         (f.consts.len() - 1) as u32
     }
@@ -1303,7 +1337,7 @@ impl Compiler {
         let var_scope = first && !f.global && !f.is_eval;
         f.infos.push(ScopeInfo { names: Vec::new(), nslots: 0, has_this, var_scope });
         let info = (f.infos.len() - 1) as u32;
-        f.scopes.push(CScope { bindings: Vec::new(), has_env, is_with, info, next_slot: 0 });
+        f.scopes.push(CScope { bindings: Vec::new(), has_env, is_with, info, next_slot: 0, index: Default::default(), indexed: 0 });
     }
 
     fn pop_scope(&mut self) {
@@ -1347,7 +1381,7 @@ impl Compiler {
         let n = f.scopes.len();
         let Some(sc) = f.scopes.get_mut(n.saturating_sub(1)) else { return 0 };
         if kind != BKind::Hidden {
-            if let Some(b) = sc.bindings.iter_mut().find(|b| b.name == name && b.kind != BKind::Hidden) {
+            if let Some(b) = sc.find(name, crate::hashindex::name_hash(name)).and_then(|i| sc.bindings.get_mut(i)) {
                 if kind != BKind::Var && kind != BKind::Param {
                     b.kind = kind;
                 }
@@ -1357,6 +1391,7 @@ impl Compiler {
         let slot = sc.next_slot;
         sc.next_slot += 1;
         sc.bindings.push(Binding { name: name.to_string(), slot, kind });
+        sc.added();
         slot
     }
 
@@ -1367,6 +1402,7 @@ impl Compiler {
         let slot = sc.next_slot;
         sc.next_slot += 1;
         sc.bindings.push(Binding { name: String::new(), slot, kind: BKind::Hidden });
+        sc.added();
         slot
     }
 
@@ -1387,6 +1423,7 @@ impl Compiler {
 
     /// Resolves a name: Some((hops, slot, kind)) for a static binding, None for a dynamic lookup.
     fn resolve(&mut self, name: &str) -> Option<(u32, u32, BKind)> {
+        let hash = crate::hashindex::name_hash(name);
         let mut hops = 0u32;
         let nf = self.fns.len();
         for fi in (0..nf).rev() {
@@ -1395,7 +1432,7 @@ impl Compiler {
                 if sc.is_with {
                     return None;
                 }
-                if let Some(b) = sc.bindings.iter().find(|b| b.name == name && b.kind != BKind::Hidden) {
+                if let Some(b) = sc.find(name, hash).and_then(|i| sc.bindings.get(i)) {
                     return Some((hops, b.slot, b.kind));
                 }
                 if sc.has_env {
@@ -1841,7 +1878,10 @@ impl Compiler {
                         let slot = sc.next_slot;
                         sc.next_slot += 1;
                         sc.bindings.retain(|b| b.name != *n);
+                        sc.index.clear();
+                        sc.indexed = 0;
                         sc.bindings.push(Binding { name: n.clone(), slot, kind: BKind::Param });
+                        sc.added();
                     }
                 }
             }
@@ -2316,6 +2356,7 @@ impl Compiler {
                 let slot = sc.next_slot;
                 sc.next_slot += 1;
                 sc.bindings.push(Binding { name: name.to_string(), slot, kind: BKind::Var });
+                sc.added();
                 slot
             }
         };

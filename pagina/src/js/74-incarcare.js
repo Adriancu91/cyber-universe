@@ -26,11 +26,19 @@ function relation(o, urls) {
 }
 /** Whose cookies go (cookies.rs, `From`): 0 = those of the same site, 1 = a link followed from another site, 3 = a form sent by one, 2 = any other request of another site. */
 function cookieSide(r, urls) {
+  const side = cookieSide_(r, urls);
+  // A browser that keeps cookies from the frames and files of other sites (4 = none go): only who has asked for them (Storage Access API) gets those of its own origin.
+  if (side !== 2 || r.own || hFull('thirdparty') !== false) return side;
+  if (r.activated || (r.doc?.view && S(r.doc.view).given)) return 2;
+  const bare = (o) => (r.socket ? o?.replace(/:\d*$/, '') : o), to = originOfUrl(urls[urls.length - 1]), was = r.mode === 'navigate' ? r.keeps : r.doc?.hasAccess && urls.every((u) => sameSiteOrigins(originOf(r.doc), originOfUrl(u))) ? originOf(r.doc) : undefined;
+  return bare(was) === bare(to) ? 2 : 4;
+}
+function cookieSide_(r, urls) {
   if (r.side !== undefined) return r.side;
   const far = (o) => !o.startsWith('file:') && urls.some((u) => !sameSiteOrigins(o, originOfUrl(u))), d = r.doc;
   if (d === null) return 0;
   if (r.top) return !far(originOf(d)) ? 0 : r.method === 'GET' || r.method === 'HEAD' ? 1 : 3;
-  if (far(originOf(d))) return 2;
+  if (far(originOf(d)) || (d.view && S(d.view).worker && (S(d.view).farSite || S(d.view).given))) return 2;
   // All the pages around count too.
   for (let w = (r.inside ?? d).view; w; ) {
     if (far(originOf(S(S(w).api.document)))) return 2;
@@ -38,6 +46,11 @@ function cookieSide(r, urls) {
     w = f ? docState(f).view : null;
   }
   return 0;
+}
+/** A frame that has asked for its cookies keeps them when it, or a frame of its site, goes to another page of the same origin; that origin. */
+function keptAccess(s, by) {
+  const was = s.tab || !s.frame || S(s.frame).dead ? null : S(S(s.frame).api.document);
+  return was?.hasAccess && sameSiteOrigins(originOf(was), originOf(by)) ? originOf(was) : undefined;
 }
 /** Whose answers the browser may remember for a document: the site of the whole page, and that of the frame. */
 function partitionOf(d) {
@@ -89,7 +102,7 @@ function referrerText(from, policy, p) {
 const trustworthy = (u) => /^(?:https|wss|file|data|blob):|^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|[^/:]*\.localhost)(?:[:/]|$)/.test(u);
 
 /** The headers that say where a request comes from. `o` = the origin it has now ('null' after some redirects). */
-function contextHeaders(sent, r, { p, urls, origin, method, cors, policy }) {
+function contextHeaders(sent, r, { p, urls, origin, method, cors, policy, cred = false }) {
   const same = p[ORIGIN] === origin;
   if (cors) sent.push(['Origin', origin]);
   else if (method !== 'GET' && method !== 'HEAD') {
@@ -100,7 +113,16 @@ function contextHeaders(sent, r, { p, urls, origin, method, cors, policy }) {
   const ref = referrerText(r.referrer === undefined || r.referrer === 'about:client' ? (r.doc ? referrerUrl(r.doc) : '') : r.referrer, policy, p);
   if (ref !== null) sent.push(['Referer', ref]);
   fetchMetadata(sent, r, urls);
+  // Do the cookies of the other site go with it? `inactive` = the user has allowed it, but nobody has asked (Storage Access Headers).
+  const access = cred && trustworthy(p[HREF]) ? accessOf(r, method, urls) : null;
+  if (access !== null) { sent.push(['Sec-Fetch-Storage-Access', access]); if (access === 'inactive' && headerOf(sent, 'origin') === null) sent.push(['Origin', origin]); }
   return ref;
+}
+function accessOf(r, method, urls) {
+  if (r.top || !r.doc || relation(originOf(r.doc), urls) !== 'cross-site') return null;
+  if (cookieSide({ ...r, method }, urls) !== 4) return 'active';
+  const u = originOfUrl(urls[urls.length - 1]);
+  return hFull('permission', `${u}`, 'storage-access') === 'granted' ? 'inactive' : 'none';
 }
 function fetchMetadata(sent, r, urls) {
   const u = urls[urls.length - 1];
@@ -118,7 +140,9 @@ function mixed(r, url) {
 /** `Cross-Origin-Resource-Policy` of an answer that the page could not read: may it be used at all? */
 function resourceAllowed(headers, o, url) {
   const v = headerOf(headers, 'cross-origin-resource-policy');
-  if (v === null) return true;
+  return v === null || resourceFits(v, o, url);
+}
+function resourceFits(v, o, url) {
   const t = originOfUrl(url);
   if (v === 'same-origin') return t === o;
   if (v === 'same-site') { const x = siteParts(o), y = siteParts(t); return t === o || (x !== null && y !== null && hSite(x[2]) === hSite(y[2]) && (x[1] === 'https' || y[1] !== 'https')); }
@@ -137,7 +161,158 @@ function bringFile(r, done) {
     else done({ ...a, bytes: a.bytes ?? new Uint8Array(0) });
   });
 }
-/** May this answer be shown inside the pages around it (`frame-ancestors`, else `X-Frame-Options`)? */
+// ---- the policy a page asks of a frame (CSP Embedded Enforcement, W3C draft): `<iframe csp>`, `Sec-Required-CSP`
+
+/** A policy that may be asked of a frame ("serialized-policy" with known kinds of directives, no reports), or null. */
+function askablePolicy(t) {
+  if (t === null || t.length > 4096 || /[^\t -~]/.test(t) || t.includes(',')) return null;
+  let any = false;
+  for (const part of t.split(';')) {
+    const w = asciiTrim(part);
+    if (w === '') continue;
+    const name = lower(w.split(/[\t ]+/)[0]);
+    if (!/^[a-z0-9-]+$/.test(name) || name === 'report-uri' || name === 'report-to') return null;
+    any = true;
+  }
+  return any ? asciiTrim(t) : null;
+}
+/** A host-source split: [scheme or '', host, port or '', path or ''], or null. */
+function hostSource(w) {
+  const m = /^(?:([a-z][a-z0-9+.-]*):\/\/)?(\*|(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::(\d+|\*))?(\/[^?#]*)?$/i.exec(w);
+  return m ? [lower(m[1] ?? ''), lower(m[2]), m[3] ?? '', m[4] ?? ''] : null;
+}
+const DEFAULT_PORTS = { http: '80', https: '443', ws: '80', wss: '443', ftp: '21' };
+const portOf = (port, scheme) => (port === '' ? DEFAULT_PORTS[scheme || 'http'] ?? '' : port);
+/** May a thing of scheme `x` be let in by a rule that names scheme `y` ('' = http and https)? */
+const schemeIn = (x, y) => y === '' ? x === '' || x === 'http' || x === 'https' : x === y || (y === 'http' && (x === '' || x === 'https')) || (y === 'ws' && x === 'wss');
+const hostIn = (x, y) => (y === '*' ? true : y.startsWith('*.') ? x.endsWith(y.slice(1)) : x === y);
+const isKeyword = (w) => w.startsWith("'");
+const SCHEME_ONLY = /^([a-z][a-z0-9+.-]*):$/;
+const unsafeScheme = (s) => s === 'data' || s === 'blob' || s === 'filesystem';
+/** Does the expression `w` let in only what the expression `v` lets in too? */
+function expressionWithin(w, v) {
+  if (w === v) return true;
+  if (isKeyword(w) || isKeyword(v)) return false;
+  const sw = SCHEME_ONLY.exec(w)?.[1], sv = SCHEME_ONLY.exec(v)?.[1];
+  if (v === '*') return w !== '*' && !(sw !== undefined && unsafeScheme(sw));
+  if (w === '*') return false;
+  if (sv !== undefined) { const s = sw ?? hostSource(w)?.[0]; return s !== undefined && s !== '' && schemeIn(s, sv); }
+  if (sw !== undefined) return false;
+  const x = hostSource(w), y = hostSource(v);
+  if (!x || !y || !schemeIn(x[0], y[0]) || !hostIn(x[1], y[1])) return false;
+  if (y[2] !== '*' && (x[2] === '*' || portOf(x[2], x[0]) !== portOf(y[2], y[0] || x[0]))) {
+    // (Both the usual ports of their schemes: http://a:80 and https://a:443.)
+    if (!(portOf(x[2], x[0]) === DEFAULT_PORTS[x[0] || 'http'] && portOf(y[2], y[0] || x[0]) === DEFAULT_PORTS[y[0] || 'http'])) return false;
+  }
+  if (y[3] !== '' && y[3] !== '/' && (y[3].endsWith('/') ? !x[3].startsWith(y[3]) : x[3] !== y[3])) return false;
+  return true;
+}
+/** What two expressions both let in, as one expression, or null. */
+function bothExpression(a, b) {
+  if (a === b) return a;
+  if (a === '*') return b === '*' || !(SCHEME_ONLY.test(b) && unsafeScheme(b.slice(0, -1))) ? b : null;
+  if (b === '*') return bothExpression(b, a);
+  if (expressionWithin(a, b)) return a;
+  if (expressionWithin(b, a)) return b;
+  const x = hostSource(a), y = hostSource(b);
+  if (!x || !y) return null;
+  const s = x[0] === y[0] ? x[0] : schemeIn(x[0], y[0]) ? x[0] : schemeIn(y[0], x[0]) ? y[0] : null;
+  const h = hostIn(x[1], y[1]) ? x[1] : hostIn(y[1], x[1]) ? y[1] : null;
+  const port = x[2] === '*' ? y[2] : y[2] === '*' || x[2] === y[2] ? x[2] : portOf(x[2], x[0]) === portOf(y[2], y[0]) ? x[2] || y[2] : null;
+  const path = x[3] === '' || x[3] === '/' ? y[3] : y[3] === '' || y[3] === '/' ? x[3] : x[3].endsWith('/') && y[3].startsWith(x[3]) ? y[3] : y[3].endsWith('/') && x[3].startsWith(y[3]) ? x[3] : x[3] === y[3] ? x[3] : null;
+  if (s === null || h === null || port === null || path === null) return null;
+  return `${s ? s + '://' : ''}${h}${port ? ':' + port : ''}${path}`;
+}
+const MARK = /^'(?:nonce|sha256|sha384|sha512)-/;
+/** The words of a directive as they count: 'self' as the origin, 'none' as nothing, what has no effect taken out. */
+function effectiveWords(words, k, self) {
+  let l = words.map((w) => (lower(w) === "'self'" ? self : /^'(?:nonce|sha\d+)-/i.test(w) ? w : lower(w))).filter((w) => w !== "'report-sample'" && w !== null);
+  if (l.length === 1 && l[0] === "'none'") return [];
+  l = l.filter((w) => w !== "'none'");
+  if (l.some((w) => MARK.test(w))) l = l.filter((w) => w !== "'unsafe-inline'");
+  const script = k === 'default-src' || k.startsWith('script-src') || k === 'worker-src';
+  if (!script) l = l.filter((w) => w !== "'strict-dynamic'");
+  else if (l.includes("'strict-dynamic'")) l = l.filter((w) => isKeyword(w) && w !== "'unsafe-inline'" && w !== "'self'");
+  return l;
+}
+/** What two lists both let in. */
+function bothLists(a, b) {
+  const out = [];
+  for (const w of a) {
+    if (isKeyword(w)) { if (b.includes(w)) out.push(w); continue; }
+    for (const v of b) { if (isKeyword(v)) continue; const c = bothExpression(w, v); if (c !== null && !out.includes(c)) out.push(c); }
+  }
+  return out;
+}
+/** Is a list `wa` (effective words) at least as strict as `wb` (effective words)? */
+function listWithin(wa, wb) {
+  if (wa.length === 0) return true;
+  if (wb.length === 0) return false;
+  // ('unsafe-inline' does not count next to a nonce or a hash.)
+  const marks = (l) => l.some((w) => MARK.test(w)), inline = (l) => l.includes("'unsafe-inline'") && !marks(l);
+  if (inline(wa) && !inline(wb)) return false;
+  return wa.every((w) => {
+    if (w === "'unsafe-inline'") return marks(wa) || inline(wb);
+    if (/^'nonce-/.test(w)) return wb.some((v) => /^'nonce-/.test(v));
+    if (isKeyword(w)) return wb.includes(w);
+    if (w === '*' && wb.includes('http:') && wb.includes('ws:')) return true;
+    return wb.some((v) => !isKeyword(v) && expressionWithin(w, v));
+  });
+}
+/** The directives that the comparison knows; others in the policy asked for are not looked at. */
+const KNOWN_DIRECTIVES = new Set([...Object.keys(FALLBACKS), 'default-src', 'script-src', 'style-src', 'child-src']);
+/** Are the policies `list` (parsed, all kept) together at least as strict as the policy `b` (text), directive by directive? `self` = the
+ * origin of the frame's answer. */
+function policiesWithin(list, b, self = null) {
+  const [pb] = parsePolicies(b, false, '');
+  if (!pb) return true;
+  return Object.entries(pb.dirs).every(([k, words]) => {
+    if (k === 'require-trusted-types-for') return list.some((pa) => (pa.dirs[k] ?? []).some((w) => lower(w) === "'script'"));
+    if (k === 'trusted-types') {
+      // Names are kept as written; the frame may allow only names that are asked for.
+      const names = (l) => l.filter((w) => w !== "'none'"), asked = names(words);
+      const given = list.filter((pa) => pa.dirs[k] !== undefined).map((pa) => names(pa.dirs[k]));
+      if (given.length === 0) return false;
+      const both = given.reduce((a, l) => (a.includes('*') ? l : l.includes('*') ? a : a.filter((w) => l.includes(w))));
+      return asked.includes('*') ? !both.includes("'allow-duplicates'") || asked.includes("'allow-duplicates'") : both.every((w) => asked.includes(w));
+    }
+    if (!KNOWN_DIRECTIVES.has(k)) return true;
+    let eff = null;
+    for (const pa of list) {
+      const f = (FALLBACKS[k] ?? [k]).find((n) => pa.dirs[n] !== undefined);
+      if (f === undefined) continue;
+      const l = effectiveWords(pa.dirs[f], k, self);
+      eff = eff === null ? l : bothLists(eff, l);
+    }
+    return eff !== null && listWithin(eff, effectiveWords(words, k, self));
+  });
+}
+const policyWithin = (a, b) => policiesWithin(parsePolicies(a, false, ''), b);
+/** The answer for a frame that asked for a policy: null = it is not shown; else the answer, with the policy kept by the page in it
+ * when the server took it as it is (`Allow-CSP-From`). */
+function embeddedAnswer(x, s) {
+  const p = s.sentCsp;
+  if (!p) return x;
+  const from = headerOf(x.headers, 'allow-csp-from'), around = originOf(docState(s));
+  const t = from === null ? '' : asciiTrim(from);
+  if (t === '*' || (t !== '' && (t === around || originOfUrl(t) === around))) return { ...x, headers: [...x.headers, ['Content-Security-Policy', p]] };
+  return policiesWithin(policiesFrom(x.headers, x.url).filter((q) => !q.report), p, originOfUrl(x.url)) ? x : null;
+}
+/** The policy a frame element asks of what it shows: its own, unless the frame around asks for something stricter. */
+function requiredOf(s) {
+  if (s.local !== 'iframe' || s.ns !== HTML) return null;
+  const own = askablePolicy(hAttr(s.id, 'csp')), d = docState(s), around = d.view ? S(d.view).frame?.sentCsp ?? null : null;
+  if (around === null) return own;
+  return own !== null && policyWithin(own, around) ? own : around;
+}
+/** The headers of the request for a frame, with the policy it asks for. */
+function requiredHeader(s, headers) {
+  const p = s.tab ? null : requiredOf(s);
+  s.sentCsp = p;
+  return p === null ? headers : [...headers, ['Sec-Required-CSP', p]];
+}
+
+/** May this answer be shown inside the pages around it (`frame-ancestors`, what the page around wants, `X-Frame-Options`)? */
 function frameAllowed(a, s) {
   const self = originOfUrl(a.url), around = [];
   for (let d = docState(s); d; d = d.view && S(d.view).frame ? docState(S(d.view).frame) : null) around.push(originOf(d));
@@ -150,7 +325,9 @@ function frameAllowed(a, s) {
     if (!p.report) good = false;
     lateReports(a, p, 'frame-ancestors', s);
   }
-  if (any) return good;
+  if (any && !good) return false;
+  if (!embedsWell(docState(s), embedderPolicy(a.headers, a.url), a.times?.url ?? a.url, 'navigation')) return false;
+  if (any) return true;
   const x = new Set((headerOf(a.headers, 'x-frame-options') ?? '').split(',').map((v) => lower(v.trim())).filter((v) => v !== ''));
   if (x.size > 1 && (x.has('deny') || x.has('sameorigin') || x.has('allowall'))) return false;
   if (x.has('deny')) return false;
@@ -177,15 +354,20 @@ if (!frame) hOn('bring', (id, kind, url, a, b, el, tag, by) => {
       hop: s.tab ? (x, u, ref) => partAtAnswer(s, f, x, u, ref) : undefined,
       inner: true, redirect: 'follow', credentials: 'include',
       cache: f.reload ? 'no-cache' : 'default',
-      url, mode: 'navigate', dest: s.tab ? 'document' : s.local, method: f.method, headers: f.type ? [['Content-Type', f.type]] : [], bytes: f.bytes, doc: f.by, top: !!s.tab, inside: s.tab ? undefined : docState(s),
+      url, mode: 'navigate', dest: s.tab ? 'document' : s.local, method: f.method, headers: requiredHeader(s, f.type ? [['Content-Type', f.type]] : []), bytes: f.bytes, doc: f.by, top: !!s.tab, inside: s.tab ? undefined : docState(s), keeps: f.keeps = keptAccess(s, f.by),
       referrerPolicy: f.policy, user: f.user, origin: originText(f.by), form: f.form, reload: f.reload, box: f.box,
     }, (x) => {
       // (No content, or a file to keep: the old page stays.)
-      const { feed } = x;
+      let { feed } = x;
       if (notShown(x)) { X.frames.delete(a); if (s.going === f) s.going = null; feed?.drop(); give(false); return; }
       if (x.error === undefined && !s.tab && !frameAllowed(x, s)) x = { error: 'the page does not let itself be shown in a frame' };
+      if (x.error === undefined && !s.tab && s.sentCsp) {
+        const y = embeddedAnswer(x, s);
+        // (Not shown: an empty page of no site, which the page around cannot read.)
+        if (y === null) { hLog(`${url}: the frame does not take the policy asked of it (csp)`); feed?.drop(); feed = undefined; x = { ...x, url: 'data:text/html,', headers: [['Content-Type', 'text/html']], feed: undefined, bytes: new Uint8Array(0) }; } else x = y;
+      }
       if (x.error !== undefined) feed?.drop();
-      if (x.error === undefined) f.answer = { headers: x.headers, referrer: x.referrer, status: x.status, times: x.times, service: x.service, next: x.times.r.next }; else hLog(`${url}: ${x.error}`);
+      if (x.error === undefined) f.answer = { crossed: x.crossed, headers: x.headers, referrer: x.referrer, status: x.status, times: x.times, service: x.service, next: x.times.r.next }; else hLog(`${url}: ${x.error}`);
       const up = s.tab ? null : docState(s), of = x.error === undefined ? typeOf(x.headers)?.essence ?? 'text/html' : '';
       const or = !of.startsWith('text/') || XML_TYPE.test(of) ? '' : up && originOfUrl(x.url) === originOf(up) && !up.charset.startsWith('UTF-16') ? up.charset : of === 'text/html' ? '' : 'windows-1252';
       if (x.error !== undefined) { give(false); return; }
@@ -214,6 +396,8 @@ if (!frame) hOn('bring', (id, kind, url, a, b, el, tag, by) => {
   if (kind === 'module') Object.assign(r, { module: true, wants: (s && url === docResolve(scriptSource(s) ?? '', r.doc) ? r.wants : '') || (outer === null && hExpectedHash(r.doc.view, url)) || '', mode: 'cors', dest: b === 1 ? 'json' : b === 5 ? 'style' : b === 2 ? 'text' : 'script', credentials: cors !== null && lower(cors) === 'use-credentials' ? 'include' : 'same-origin' });
   else Object.assign(r, { mode: cors === null ? 'no-cors' : 'cors', dest: 'script', credentials: credentialsOf(s, cors) });
   r.blocking = s !== null && isBlocking(s, docState(s));
+  // (For ORB: how to read a script of another site that does not say its encoding.)
+  if (s !== null && kind !== 'module') r.hint = hAttr(s.id, 'charset');
   // (Workers have no style sheets.)
   if (b === 5 && outer !== null) { give(false); return; }
   // A module that another one imports: that one asks for it, with the policy with which it came.
@@ -234,6 +418,8 @@ if (!frame) hOn('bring', (id, kind, url, a, b, el, tag, by) => {
   }
   // (An `import()` later in a worker.)
   else if (kind === 'module' && S(a).credentials !== undefined) r.credentials = S(a).credentials;
+  // (What a worklet imports is asked for by the page that made it, under its policy.)
+  if (kind === 'module' && S(a).worklet) Object.assign(r, { doc: S(S(S(a).parent).api.document), dest: r.dest === 'script' ? 'audioworklet' : r.dest });
   r.origin = originText(r.doc);
   bringFile(r, (x) => {
     const type = x.error === undefined ? typeOf(x.headers)?.essence ?? '' : '';
@@ -242,7 +428,9 @@ if (!frame) hOn('bring', (id, kind, url, a, b, el, tag, by) => {
     if (x.error === undefined && kind === 'module' && type === '' && b !== 2) x = { error: 'a module without a type' };
     if (keep && x.error === undefined) keep(x);
     if (kind === 'module' && x.error === undefined) { const p = headerPolicy(headerOf(x.headers, 'referrer-policy')) || r.referrerPolicy; if (p) (X.modulePolicies ??= new Map()).set(x.url, p); }
-    give(x.error === undefined, x, kind !== 'module' && s ? hEncoding(lower((hAttr(s.id, 'charset') ?? '').trim())) ?? r.doc.charset : '');
+    // (The encoding named by the answer comes before that of the element: HTML, "fetch a classic script".)
+    const named = x.error === undefined ? typeOf(x.headers)?.params.get('charset') : undefined;
+    give(x.error === undefined, x, kind !== 'module' && s ? (named ? hEncoding(lower(named.trim())) : null) ?? hEncoding(lower((hAttr(s.id, 'charset') ?? '').trim())) ?? r.doc.charset : '');
   });
 });
 
@@ -295,14 +483,15 @@ if (!frame) hOn('painted', (content) => {
   const d = S(document);
   if (!d.view || S(d.view).dead) return;
   for (const w of [...X.windows]) if (!S(w).dead && (w === d.view || S(S(w).api.document).readyState !== 'loading' || S(S(w).api.document).self.body !== null)) S(w).api.painted(content);
+  X.slow.shown();
 });
 
 /** What the policy wants to know of the element that asks for a file. */
-const scriptFacts = (s) => ({ wants: s.wanted ?? hAttr(s.id, 'integrity') ?? '', ...(X.policed ? { nonce: nonceOf(s), integrity: hAttr(s.id, 'integrity') ?? '', byParser: !!s.byParser } : {}) });
+const scriptFacts = (s) => ({ wants: s.wanted ?? hAttr(s.id, 'integrity') ?? '', ...(X.policed ? { nonce: nonceable(s) ? nonceOf(s) : '', integrity: hAttr(s.id, 'integrity') ?? '', byParser: !!s.byParser } : {}) });
 /** A script or a module at an address that does not go over the network (`data:`, `blob:`). */
 if (!frame) hOn('mayBring', (kind, url, a, b, el, tag) => {
   if (!X.policed || kind === 'frame') return true;
-  const outer = el === true ? S(a).worker : null, s = el === null || el === undefined || el === true ? null : S(wrap(el)), d = outer !== null ? S(S(S(a).parent).api.document) : kind === 'module' ? S(S(a).api.document) : docState(s);
+  const outer = el === true ? S(a).worker : null, s = el === null || el === undefined || el === true ? null : S(wrap(el)), d = outer !== null ? S(S(S(a).parent).api.document) : kind === 'module' ? S(S(a).worklet ? S(S(a).parent).api.document : S(a).api.document) : docState(s);
   return !policyStops(d, { dest: outer !== null && b === 0 ? (outer === 'shared' ? 'sharedworker' : 'worker') : kind !== 'module' ? 'script' : b === 1 ? 'json' : b === 5 ? 'style' : b === 2 ? 'text' : 'script', ...(s ? scriptFacts(s) : X.facts[tag] ?? {}) }, hUrlParse(url, null) ?? [], url);
 });
 /** What `import()` in a script takes from it ("descendant script fetch options"): a number in `X.facts`, 0 = nothing. */
@@ -330,12 +519,12 @@ function scriptNow(url, cache = 'default') {
     const sent = [['Accept', '*/*']];
     const ref = contextHeaders(sent, r, { p, urls, origin: originText(d), method: 'GET', cors: false, policy });
     r.referrer = ref ?? '';
-    const a = hRequestNow('GET', url.replace(/#.*$/s, ''), sent.map(([k, v]) => `${k}: ${v}`).join('\n'), null, true, cookieSide(r, urls), cache, partitionOf(d));
+    const a = hRequestNow('GET', url.replace(/#.*$/s, ''), sent.map(([k, v]) => `${k}: ${v}`).join('\n'), null, cookiesGo(d, p[ORIGIN] === originText(d)), cookieSide(r, urls), cache, partitionOf(d));
     if (a === null) return null;
     const headers = headerList(a[2]), to = REDIRECTS.has(a[0]) ? placeIn(headers) : null;
     if (to !== null) { const n = hUrlParse(to, url); if (n === null) return null; url = n[HREF]; policy = headerPolicy(headerOf(headers, 'referrer-policy')) || policy; continue; }
     const m = typeOf(headers);
-    if (a[0] < 200 || a[0] > 299 || !SCRIPT_TYPES.has(m?.essence) || (p[ORIGIN] !== originText(d) && !resourceAllowed(headers, originOf(d), url))) return null;
+    if (a[0] < 200 || a[0] > 299 || !SCRIPT_TYPES.has(m?.essence) || (p[ORIGIN] !== originText(d) && !mayUse(d, originOf(d), headers, url, { first: urls[0], dest: 'script' }))) return null;
     return { url, text: textOf(new Uint8Array(a[3]), hEncoding(lower(m.params.get('charset') ?? '')) ?? 'UTF-8') };
   }
   return null;
@@ -432,7 +621,7 @@ if (!frame) hOn('ahead', (id, items) => {
         const src = tag === 'script' ? a('src') : a('href') ?? a('xlink:href'), type = a('type'), t = type === null ? (a('language') ? `text/${lower(a('language'))}` : '') : lower(asciiTrim(type)), module = t === 'module';
         if (!src || !allows(d, 'allow-scripts') || (!module && (!JS_TYPES.has(t) || (a('nomodule') !== null && tag === 'script')))) break;
         const url = hResolve(src, base, d.charset);
-        if (url !== null) ask({ ...common, url, dest: 'script', by: 'script', blocking: head && (hTokens(lower(a('blocking') ?? '')).includes('render') || (!module && a('async') === null && a('defer') === null)), ...(module ? { mode: 'cors', credentials: cors !== null && lower(cors) === 'use-credentials' ? 'include' : 'same-origin' } : { mode: cors === null ? 'no-cors' : 'cors', credentials: credentialsOf(null, cors) }) });
+        if (url !== null) ask({ ...common, url, dest: 'script', by: 'script', blocking: head && (hTokens(lower(a('blocking') ?? '')).includes('render') || (!module && a('async') === null && a('defer') === null)), ...(module ? { mode: 'cors', credentials: cors !== null && lower(cors) === 'use-credentials' ? 'include' : 'same-origin' } : { mode: cors === null ? 'no-cors' : 'cors', credentials: credentialsOf(null, cors), hint: a('charset') }) });
         break;
       }
       case 'link': {
@@ -464,20 +653,29 @@ function preloadLink(s, d) {
   if (s.asked === k) return;
   s.asked = k;
   if (X.policed) r.nonce = nonceOf(s);
-  const e = askEarly(r), done = (x) => { if (s.asked === k) tell(earlyFine(r, x)); };
+  const e = askEarly(r), done = (x) => {
+    if (s.asked !== k) return;
+    const ok = earlyFine(r, x);
+    // A CSS module is made now: a declarative shadow root may name it (`shadowrootadoptedstylesheets`).
+    if (ok && r.module && r.dest === 'style' && d.view && !S(d.view).dead) S(d.view).api.earlySheet(utf8Text(x.bytes ?? new Uint8Array(0)), r.url);
+    tell(ok);
+  };
   if (e.x) addTimer(() => done(e.x), 0, false, []); else e.waiting.push(done);
 }
+/** The address of an `<image>` has changed: it is brought when the script is done with it, even for one that is not in the page. */
+function pictureSoon(s) { if (s.pictureWaits) return; s.pictureWaits = true; microtask(() => { if (!s.pictureWaits) return; s.pictureWaits = false; otherPicture(s); }); }
 /** A picture that is not an `<img>`: the poster of a film, a button, one in an SVG. */
 function otherPicture(s) {
   const src = s.local === 'video' ? hAttr(s.id, 'poster') : s.local === 'input' ? (inputType(s) === 'image' ? hAttr(s.id, 'src') : null) : s.ns === SVG ? svgAttr(s, 'href') : null, d = docState(s);
+  s.pictureWaits = false;
   s.pictureStop?.();
   s.pictureStop = undefined;
   if (s.local === 'input') s.picture = undefined;
   if (!src || !d.view || S(d.view).dead) return;
-  const url = docResolve(src, d), cors = hAttr(s.id, 'crossorigin'), tell = (ok) => { if (s.local !== 'video') dispatch(s, s.self, makeEvent(Event, ok ? 'load' : 'error')); };
+  const url = docResolve(src, d), cors = hAttr(s.id, 'crossorigin'), policy = s.ns === SVG ? lower(hAttr(s.id, 'referrerpolicy') ?? '') : '', tell = (ok) => { if (s.local !== 'video') dispatch(s, s.self, makeEvent(Event, ok ? 'load' : 'error')); };
   if (url === null) { addTimer(() => tell(false), 0, false, []); return; }
   const go = holdLoad(s);
-  const stop = bringFile({ url, mode: cors === null ? 'no-cors' : 'cors', dest: 'image', credentials: credentialsOf(s, cors), doc: d, origin: originText(d), by: s.local }, (x) => {
+  const stop = bringFile({ url, mode: cors === null ? 'no-cors' : 'cors', dest: 'image', credentials: credentialsOf(s, cors), doc: d, origin: originText(d), by: s.local, ...(REFERRER_POLICIES.has(policy) ? { referrerPolicy: policy } : {}) }, (x) => {
     s.pictureStop = undefined;
     const size = x.error === undefined && !NULL_BODY.has(x.status) ? hShowImage(s.id, x.url, typeOf(x.headers)?.essence ?? '', x.bytes.slice().buffer) : null;
     if (s.local === 'input') s.picture = size === null ? undefined : { w: size[0], h: size[1] };
@@ -557,7 +755,16 @@ const sheetDecode = (b, label, or = 'UTF-8') => {
 /** The images of nodes just made from text or by copying: they are brought even if they are not in the page. */
 function filesIn(id) { for (const x of [...(hKind(id) === ELEMENT && ['img', 'audio', 'video'].includes(hName(id)[2]) ? [id] : []), ...hByTags(id, 'img audio video')]) fileArrived(S(wrap(x))); }
 /** The parser or a script has put an element with a file of its own into the page. */
-function fileArrived(s, byParser = false) { if (s.local === 'link') linkChanged(s, byParser); else if (s.local === 'img') { if (!s.image) imageChanged(s); } else { if (s.local === 'video' || s.local === 'input' || s.local === 'image') otherPicture(s); if (MEDIA_NAMES.has(s.local)) mediaCame(s); } }
+function fileArrived(s, byParser = false) { if (s.local === 'link') linkChanged(s, byParser); else if (s.local === 'img') { if (!s.image) imageChanged(s); } else { if (s.local === 'video' || s.local === 'input' || (s.local === 'image' && !s.pictureWaits && !s.pictureStop && !s.image)) otherPicture(s); if (MEDIA_NAMES.has(s.local)) mediaCame(s); } }
+/** `Origin-Agent-Cluster: ?1`: this origin wants to be apart from the others of its site (`document.domain` does nothing). The first page of an
+ *  origin decides for all of them, as long as the tab lives (with those it has opened). */
+function ownCluster(d, w, header, secure) {
+  // (A tab opened without a way back to this one decides for itself.)
+  const origin = `${(w && S(w) && tabOf(w)?.group) ?? 0} ${originText(d)}`, asked = secure && /^\s*\?1\s*(?:;|$)/.test(header ?? ''), known = (X.clusters ??= new Map());
+  if (origin.endsWith(' null')) return false;
+  if (!known.has(origin)) known.set(origin, asked);
+  return known.get(origin);
+}
 /** The headers of the page itself. */
 function pageHeaders() {
   const s = S(document);
@@ -565,10 +772,11 @@ function pageHeaders() {
   s.charset = hPageEncoding();
   s.noStore = /(?:^|,)\s*no-store\s*(?:,|$)/i.test(headerOf(headers, 'cache-control') ?? '');
   s.policy = headerPolicy(headerOf(headers, 'referrer-policy')); s.modified = headerOf(headers, 'last-modified'); s.refresh = headerOf(headers, 'refresh');
-  s.keyed = /^\s*\?1\s*(?:;|$)/.test(headerOf(headers, 'origin-agent-cluster') ?? '') && /^https:/.test(s.url);
+  s.keyed = ownCluster(s, win, headerOf(headers, 'origin-agent-cluster'), win.isSecureContext);
   s.endpoints = endpointsIn(headers, s.url);
+  heardLogin(headers, s.url, null);
   s.sumRules = sumRulesIn(headers);
-  s.coop = openerPolicy(headers, s.url);
+  s.coop = openerPolicy(headers, s.url); s.coep = embedderPolicy(headers, s.url);
   const list = policiesFrom(headers, s.url);
   s.cspBox = undefined;
   for (const p of list) if (p.dirs.sandbox && !p.report) s.cspBox = boxWith(s.cspBox, p.dirs.sandbox);

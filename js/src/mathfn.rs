@@ -1,176 +1,16 @@
 //! The rest of the Math object (ECMA-262 21.3.2): the special values of each function from the standard,
-//! the values themselves from the elementary functions in `math.rs` (series, range reduction).
+//! the values themselves from `exact.rs`, with the last digit right.
 
-use crate::math;
+use crate::exact;
 use crate::object::*;
 use crate::value::*;
 use crate::vm::{Res, Vm};
 use alloc::vec::Vec;
 
-const LN2: f64 = core::f64::consts::LN_2;
-const LN10: f64 = core::f64::consts::LN_10;
 const PI: f64 = core::f64::consts::PI;
 
 fn arg(args: &[Value], i: usize) -> Value {
     args.get(i).cloned().unwrap_or(Value::Undefined)
-}
-
-pub fn expm1(x: f64) -> f64 {
-    if x == 0.0 || x.is_nan() {
-        return x;
-    }
-    if x.abs() < 0.5 {
-        let (mut term, mut sum) = (x, x);
-        for n in 2..40 {
-            term *= x / n as f64;
-            sum += term;
-            if term.abs() < 1e-18 * sum.abs() {
-                break;
-            }
-        }
-        return sum;
-    }
-    math::exp(x) - 1.0
-}
-
-pub fn log1p(x: f64) -> f64 {
-    if x == 0.0 || x.is_nan() {
-        return x;
-    }
-    if x == -1.0 {
-        return f64::NEG_INFINITY;
-    }
-    if x < -1.0 {
-        return f64::NAN;
-    }
-    if x.is_infinite() {
-        return x;
-    }
-    let u = 1.0 + x;
-    if u == 1.0 {
-        return x;
-    }
-    math::ln(u) * x / (u - 1.0)
-}
-
-fn log2(x: f64) -> f64 {
-    if x > 0.0 && x.is_finite() {
-        let bits = x.to_bits();
-        if bits & ((1u64 << 52) - 1) == 0 && (bits >> 52) != 0 {
-            return ((bits >> 52) as i64 - 1023) as f64;
-        }
-    }
-    math::ln(x) / LN2
-}
-
-fn log10(x: f64) -> f64 {
-    let r = math::ln(x) / LN10;
-    if r.is_finite() {
-        let k = math::round(r);
-        if (k - r).abs() < 1e-9 && k.abs() <= 22.0 && math::pow(10.0, k) == x {
-            return k;
-        }
-    }
-    r
-}
-
-fn cbrt(x: f64) -> f64 {
-    if x == 0.0 || !x.is_finite() {
-        return x;
-    }
-    let a = x.abs();
-    let mut r = math::exp(math::ln(a) / 3.0);
-    for _ in 0..3 {
-        r -= (r * r * r - a) / (3.0 * r * r);
-    }
-    let rr = math::round(r);
-    if rr * rr * rr == a {
-        r = rr;
-    }
-    if x < 0.0 { -r } else { r }
-}
-
-fn sinh(x: f64) -> f64 {
-    if x == 0.0 || !x.is_finite() {
-        return x;
-    }
-    if x.abs() < 1.0 {
-        let e = expm1(x);
-        return (e - (-e / (e + 1.0))) / 2.0;
-    }
-    let e = math::exp(x.abs() - LN2);
-    let r = e - 0.25 / e;
-    if x < 0.0 { -r } else { r }
-}
-
-fn cosh(x: f64) -> f64 {
-    if x.is_nan() {
-        return x;
-    }
-    if x.is_infinite() {
-        return f64::INFINITY;
-    }
-    if x == 0.0 {
-        return 1.0;
-    }
-    let e = math::exp(x.abs() - LN2);
-    e + 0.25 / e
-}
-
-fn tanh(x: f64) -> f64 {
-    if x == 0.0 || x.is_nan() {
-        return x;
-    }
-    if x > 22.0 {
-        return 1.0;
-    }
-    if x < -22.0 {
-        return -1.0;
-    }
-    let e = expm1(2.0 * x);
-    e / (e + 2.0)
-}
-
-fn asinh(x: f64) -> f64 {
-    if x == 0.0 || !x.is_finite() {
-        return x;
-    }
-    let a = x.abs();
-    let r = if a > 1e8 { math::ln(a) + LN2 } else { log1p(a + a * a / (1.0 + math::sqrt(1.0 + a * a))) };
-    if x < 0.0 { -r } else { r }
-}
-
-fn acosh(x: f64) -> f64 {
-    if x.is_nan() || x < 1.0 {
-        return f64::NAN;
-    }
-    if x == 1.0 {
-        return 0.0;
-    }
-    if x.is_infinite() {
-        return x;
-    }
-    if x > 1e8 {
-        return math::ln(x) + LN2;
-    }
-    let t = x - 1.0;
-    log1p(t + math::sqrt(2.0 * t + t * t))
-}
-
-fn atanh(x: f64) -> f64 {
-    if x == 0.0 || x.is_nan() {
-        return x;
-    }
-    if x.abs() > 1.0 {
-        return f64::NAN;
-    }
-    if x == 1.0 {
-        return f64::INFINITY;
-    }
-    if x == -1.0 {
-        return f64::NEG_INFINITY;
-    }
-    0.5 * log1p(2.0 * x / (1.0 - x))
 }
 
 /// Math.atan2 (21.3.2.8), with the sign rules for zeros and infinities.
@@ -204,37 +44,7 @@ pub fn atan2(y: f64, x: f64) -> f64 {
     if x == 0.0 {
         return sgn(PI / 2.0);
     }
-    let r = math::atan(y / x);
-    if x > 0.0 {
-        r
-    } else if y > 0.0 {
-        r + PI
-    } else {
-        r - PI
-    }
-}
-
-fn hypot(vals: &[f64]) -> f64 {
-    if vals.iter().any(|v| v.is_infinite()) {
-        return f64::INFINITY;
-    }
-    if vals.iter().any(|v| v.is_nan()) {
-        return f64::NAN;
-    }
-    let m = vals.iter().fold(0.0f64, |a, v| if v.abs() > a { v.abs() } else { a });
-    if m == 0.0 {
-        return 0.0;
-    }
-    // Scaled sum of squares with compensation.
-    let (mut sum, mut comp) = (0.0f64, 0.0f64);
-    for v in vals {
-        let s = v / m;
-        let y = s * s - comp;
-        let t = sum + y;
-        comp = (t - sum) - y;
-        sum = t;
-    }
-    math::sqrt(sum) * m
+    exact::atan2(y, x)
 }
 
 fn num(vm: &mut Vm, args: &[Value]) -> Res<f64> {
@@ -251,26 +61,26 @@ macro_rules! unary {
     };
 }
 
-unary!(m_acos, |x| if x == 1.0 { 0.0 } else { math::acos(x) });
-unary!(m_acosh, acosh);
-unary!(m_asin, |x| if x == 0.0 { x } else { math::asin(x) });
-unary!(m_asinh, asinh);
-unary!(m_atan, |x| if x == 0.0 { x } else { math::atan(x) });
-unary!(m_atanh, atanh);
-unary!(m_cbrt, cbrt);
-unary!(m_cos, |x| if x == 0.0 { 1.0 } else { math::cos(x) });
-unary!(m_cosh, cosh);
-unary!(m_exp, |x| if x == f64::NEG_INFINITY { 0.0 } else { math::exp(x) });
-unary!(m_expm1, |x| if x == f64::NEG_INFINITY { -1.0 } else if x == f64::INFINITY { x } else { expm1(x) });
+unary!(m_acos, |x| if x == 1.0 { 0.0 } else { exact::acos(x) });
+unary!(m_acosh, exact::acosh);
+unary!(m_asin, |x| if x == 0.0 { x } else { exact::asin(x) });
+unary!(m_asinh, |x| if x == 0.0 { x } else { exact::asinh(x) });
+unary!(m_atan, |x| if x == 0.0 { x } else { exact::atan(x) });
+unary!(m_atanh, |x| if x == 0.0 { x } else { exact::atanh(x) });
+unary!(m_cbrt, exact::cbrt);
+unary!(m_cos, |x| if x == 0.0 { 1.0 } else { exact::cos(x) });
+unary!(m_cosh, exact::cosh);
+unary!(m_exp, |x| if x == f64::NEG_INFINITY { 0.0 } else { exact::exp(x) });
+unary!(m_expm1, |x| if x == f64::NEG_INFINITY { -1.0 } else if x == f64::INFINITY { x } else if x == 0.0 { x } else { exact::expm1(x) });
 unary!(m_fround, |x| x as f32 as f64);
-unary!(m_log, math::ln);
-unary!(m_log1p, log1p);
-unary!(m_log10, log10);
-unary!(m_log2, log2);
-unary!(m_sin, |x| if x == 0.0 { x } else { math::sin(x) });
-unary!(m_sinh, sinh);
-unary!(m_tan, |x| if x == 0.0 { x } else { math::tan(x) });
-unary!(m_tanh, tanh);
+unary!(m_log, exact::ln);
+unary!(m_log1p, |x| if x == 0.0 { x } else { exact::log1p(x) });
+unary!(m_log10, exact::log10);
+unary!(m_log2, exact::log2);
+unary!(m_sin, |x| if x == 0.0 { x } else { exact::sin(x) });
+unary!(m_sinh, |x| if x == 0.0 { x } else { exact::sinh(x) });
+unary!(m_tan, |x| if x == 0.0 { x } else { exact::tan(x) });
+unary!(m_tanh, |x| if x == 0.0 { x } else { exact::tanh(x) });
 
 pub fn m_atan2(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     let y = vm.to_number(&arg(args, 0))?;
@@ -294,7 +104,7 @@ pub fn m_hypot(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res
     for a in args {
         v.push(vm.to_number(a)?);
     }
-    Ok(Value::Num(hypot(&v)))
+    Ok(Value::Num(exact::hypot(&v)))
 }
 
 /// Math.sumPrecise (proposal tested by test262): the exactly rounded sum of an iterable of Numbers.

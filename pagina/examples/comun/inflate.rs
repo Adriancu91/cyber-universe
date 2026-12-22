@@ -135,6 +135,16 @@ pub fn unpack(kind: &str, data: &[u8]) -> Option<Vec<u8>> {
         }
         return Some(out).filter(|_| good && u.ended());
     }
+    if kind == "zstd" {
+        let mut u = cyber_pagina::zstd::Unzstd::new();
+        let (mut out, mut good) = u.add(data);
+        while good && u.more && out.len() < 64 << 20 {
+            let (more, g) = u.add(&[]);
+            out.extend(more);
+            good = g;
+        }
+        return Some(out).filter(|_| good && u.ended());
+    }
     if kind == "deflate" {
         let zlib = data.len() > 2 && data[0] & 15 == 8 && u16::from_be_bytes([data[0], data[1]]) % 31 == 0;
         return inflate(if zlib { &data[2..] } else { data }).map(|x| x.0);

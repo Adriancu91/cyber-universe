@@ -3,7 +3,7 @@
 use crate::cookies;
 use crate::html;
 use crate::asezare::{self, Layout};
-use crate::stil::{Sheets, Styles};
+use crate::stil::Styles;
 use crate::tree::*;
 use crate::url::Url;
 use crate::xml;
@@ -69,6 +69,11 @@ pub struct World {
     /// `Some` = scripts and frames are not loaded at once: what was asked waits here (the test answers with `Page::loaded`).
     pub loads: Option<Vec<(u32, String)>>,
     pub lines: Vec<String>,
+    /// The voices that there are, and what was asked to be read (number, text; 0 = "cancel", "pause" …).
+    pub voices: Vec<crate::Voice>,
+    pub said: Vec<(u32, String)>,
+    /// Is there something around the page where Tab can go?
+    pub edge: bool,
     /// The element that has the whole screen; is the mouse caught?
     pub full: Option<Node>,
     pub caught: bool,
@@ -78,6 +83,15 @@ pub struct World {
     pub answers: alloc::collections::VecDeque<String>,
     pub asked: Vec<String>,
     pub touch: bool,
+    /// The access keys (`Pagina::passkeys`): are there any, those kept (id, text), what the user answers.
+    pub passkeys: bool,
+    /// `Pagina::accounts`, and the windows that were shown, as text.
+    pub accounts: bool,
+    pub account_windows: Vec<String>,
+    /// `Pagina::third_party_cookies` says no.
+    pub apart: bool,
+    pub keys: Vec<(String, String)>,
+    pub chosen: Option<Chosen>,
     /// `Pagina::pixel_ratio`; 0 = 1.
     pub ratio: f64,
     /// Sites may have service workers.
@@ -150,6 +164,8 @@ pub struct Arbore {
     items: Vec<Rc<Item>>,
     /// Places of forgotten nodes.
     free: Vec<Node>,
+    /// The names of the custom elements defined in each document, for its parser.
+    customs: BTreeMap<Node, alloc::collections::BTreeSet<String>>,
     empty: Rc<str>,
     html_ns: Rc<str>,
     /// Documents being read.
@@ -161,12 +177,17 @@ pub struct Arbore {
     log: Option<Vec<Node>>,
     parsed: Vec<Node>,
     fields: Vec<(Node, Node)>,
+    /// Scripts whose tag had an attribute twice.
+    doubled: Vec<Node>,
     /// An XML page is read at once: the nodes that come after the script it has stopped at.
     later: Vec<Node>,
-    /// Line of the script that a parser has stopped at.
+    /// Line of the script that a parser has stopped at, and its column.
     line: u32,
+    column: u32,
     random: u64,
     styles: Styles,
+    /// The root of each shadow tree → its element (also while `styles` is at work).
+    homes: BTreeMap<Node, Node>,
     /// Counts the changes; the layouts made, with the count they are good for.
     version: u64,
     layouts: BTreeMap<Node, (u64, Rc<Layout>)>,
@@ -194,7 +215,7 @@ impl Arbore {
 
     /// A page with an empty document (node 0).
     pub fn new(html: bool) -> Self {
-        let mut a = Arbore { items: Vec::new(), free: Vec::new(), empty: "".into(), html_ns: HTML_NS.into(), parsers: Vec::new(), xml: Vec::new(), scripts: Vec::new(), log: None, parsed: Vec::new(), fields: Vec::new(), later: Vec::new(), line: 1, random: 0x9E37_79B9_7F4A_7C15, styles: Styles::default(), version: 0, layouts: BTreeMap::new(), moments: BTreeMap::new(), frames: Vec::new(), sizes: BTreeMap::new(), densities: BTreeMap::new(), world: World::default() };
+        let mut a = Arbore { items: Vec::new(), free: Vec::new(), customs: BTreeMap::new(), empty: "".into(), html_ns: HTML_NS.into(), parsers: Vec::new(), xml: Vec::new(), scripts: Vec::new(), log: None, parsed: Vec::new(), fields: Vec::new(), doubled: Vec::new(), later: Vec::new(), line: 1, column: 1, random: 0x9E37_79B9_7F4A_7C15, styles: Styles::default(), homes: BTreeMap::new(), version: 0, layouts: BTreeMap::new(), moments: BTreeMap::new(), frames: Vec::new(), sizes: BTreeMap::new(), densities: BTreeMap::new(), world: World::default() };
         a.new_document(html);
         a
     }
@@ -248,12 +269,19 @@ impl Arbore {
 
     // ---- what `asezare.rs` asks
 
-    pub(crate) fn all_sheets(&mut self, _doc: Node) -> Rc<Sheets> {
-        Rc::default()
-    }
-    pub(crate) fn all_props(&mut self, el: Node, sheets: &Sheets) -> BTreeMap<String, String> {
+    /// Is there an `::after` that goes below the floats?
+    pub(crate) fn clears_after(&mut self, el: Node) -> bool {
         let mut s = core::mem::take(&mut self.styles);
-        let p = s.props(self, el, sheets);
+        let ask = |s: &mut Styles, k: &str| s.pseudo(self, el, "::after", k);
+        let found = ask(&mut s, "clear").is_some_and(|v| v != "none") && ask(&mut s, "content").is_some_and(|v| v != "none" && v != "normal");
+        self.styles = s;
+        found
+    }
+    pub(crate) fn all_props(&mut self, el: Node) -> BTreeMap<String, String> {
+        let mut s = core::mem::take(&mut self.styles);
+        s.keep(self, el, self.version);
+        let p = s.props(self, el);
+        s.fresh = false;
         self.styles = s;
         p
     }
@@ -286,6 +314,10 @@ impl Arbore {
         self.sizes.get(&el).copied()
     }
     /// The children as they are shown: the shadow tree in place of them, what stands in a slot.
+    /// A list drawn by the page itself, open now.
+    pub(crate) fn is_open(&self, el: Node) -> bool {
+        self.marks(el).split(' ').any(|x| x == "open")
+    }
     pub(crate) fn shown_children(&self, el: Node) -> Vec<Node> {
         let list = |n: Node| {
             let (mut out, mut c) = (Vec::new(), self.first_child(n));
@@ -319,6 +351,7 @@ impl Arbore {
         (a.items, a.styles) = (self.items.clone(), self.styles.clone());
         (a.world.view, a.world.window) = (self.world.view, self.world.window);
         a.world.styled = true;
+        a.styles.anew();
         a.styles.still = true;
         a.styles.animated.clear();
         Box::new(a)
@@ -438,14 +471,17 @@ impl Arbore {
     }
     /// Sizes as they came out ("used values").
     fn used(&mut self, el: Node, property: &str) -> Option<String> {
-        if !matches!(property, "width" | "height") && !property.starts_with("border-") && !property.starts_with("padding-") && !matches!(property, "overflow-x" | "overflow-y" | "overflow") {
+        if !matches!(property, "width" | "height" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left") && !property.starts_with("border-") && !property.starts_with("padding-") && !matches!(property, "overflow-x" | "overflow-y" | "overflow") {
+            return None;
+        }
+        // (`auto` margins: what they came to.)
+        if property.starts_with("margin-") && self.all_props(el).get(property).is_none_or(|v| v != "auto") {
             return None;
         }
         let doc = self.owner_document(el);
-        let sheets = Sheets::default();
         if property.starts_with("overflow") {
-            let p = self.all_props(el, &sheets);
-            return Some(p.get(property).cloned().unwrap_or_else(|| "visible".into()));
+            let p = self.all_props(el);
+            return Some(p.get(property).cloned().unwrap_or_else(|| crate::stil::initial(self, el, property).unwrap_or_else(|| "visible".into())));
         }
         let l = self.layout(doc)?;
         let p = l.places.get(&el)?;
@@ -458,12 +494,16 @@ impl Arbore {
         if let Some(i) = ["top", "right", "bottom", "left"].iter().position(|s| property.strip_prefix("padding-") == Some(s)) {
             return Some(px(p.padding[i]));
         }
+        if let Some(i) = ["top", "right", "bottom", "left"].iter().position(|s| property.strip_prefix("margin-") == Some(s)) {
+            return if p.inline { None } else { Some(px(p.margin[i])) };
+        }
         if p.inline || !matches!(property, "width" | "height") {
             return None;
         }
-        let whole = self.all_props(el, &sheets).get("box-sizing").is_some_and(|v| v == "border-box");
+        let whole = self.all_props(el).get("box-sizing").is_some_and(|v| v == "border-box");
         let edge = |a: usize, b: usize| if whole { 0.0 } else { p.border[a] + p.border[b] + p.padding[a] + p.padding[b] };
-        Some(px(if property == "width" { r.w - edge(1, 3) } else { r.h - edge(0, 2) }))
+        let (w, h) = p.unbent.unwrap_or((r.w, r.h));
+        Some(px(if property == "width" { w - edge(1, 3) } else { h - edge(0, 2) }))
     }
 
     fn push(&mut self, kind: NodeKind, doc: Node) -> (Node, &mut Item) {
@@ -557,6 +597,10 @@ impl Pagina for Arbore {
             let empty = self.empty.clone();
             if let Some(i) = self.at_mut(x) {
                 *i = Item { kind: NodeKind::Comment, doc: 0, parent: None, first: None, last: None, prev: None, next: None, ns: empty.clone(), prefix: empty.clone(), local: empty, data: String::new(), system_id: String::new(), attrs: Vec::new(), content: None, shadow: None, marks: String::new(), checked: None, html: false, quirks: false };
+                if let Some(r) = self.styles.hosts.remove(&x) {
+                    self.styles.roots.remove(&r);
+                    self.homes.remove(&r);
+                }
                 self.free.push(x);
             }
         }
@@ -615,6 +659,34 @@ impl Pagina for Arbore {
     fn share(&mut self, _title: &str, _text: &str, _url: &str, _files: u32) -> bool {
         true
     }
+    fn third_party_cookies(&self) -> bool {
+        !self.world.apart
+    }
+    fn accounts(&self) -> bool {
+        self.world.accounts
+    }
+    fn ask_account(&mut self, what: AccountWindow<'_>) {
+        self.world.account_windows.push(format!("{what:?}"));
+    }
+    fn passkeys(&self) -> bool {
+        self.world.passkeys
+    }
+    fn kept_passkeys(&mut self) -> Vec<String> {
+        self.world.keys.iter().map(|k| k.1.clone()).collect()
+    }
+    fn keep_passkey(&mut self, id: &str, key: Option<&str>) {
+        self.world.keys.retain(|k| k.0 != id);
+        if let Some(t) = key {
+            self.world.keys.push((id.to_string(), t.to_string()));
+        }
+    }
+    fn ask_passkey(&mut self, make: bool, site: &str, names: &[(&str, &str)]) -> Option<Chosen> {
+        self.world.lines.push(alloc::format!("{} {site}: {}", if make { "new key" } else { "key" }, names.iter().map(|n| alloc::format!("{} ({})", n.0, n.1)).collect::<Vec<_>>().join(", ")));
+        self.world.chosen
+    }
+    fn handles(&mut self, on: bool, _scheme: &str, _url: &str, _origin: &str) -> bool {
+        on
+    }
     fn has_touch(&self) -> bool {
         self.world.touch
     }
@@ -630,6 +702,19 @@ impl Pagina for Arbore {
     }
     fn small_window(&mut self, el: Option<Node>, width: f64, height: f64) -> Option<(f64, f64)> {
         el.map(|_| (width / 2.0, height / 2.0))
+    }
+    fn voices(&self) -> Vec<crate::Voice> {
+        self.world.voices.clone()
+    }
+    fn say(&mut self, id: u32, what: &crate::Saying<'_>) -> bool {
+        self.world.said.push((id, String::from(what.text)));
+        true
+    }
+    fn hush(&mut self, what: &str) {
+        self.world.said.push((0, String::from(what)));
+    }
+    fn focus_leaves(&mut self, _back: bool) -> bool {
+        self.world.edge
     }
     fn open_picker(&mut self, el: Node, what: Picker<'_>) -> bool {
         self.world.asked.push(format!("{el} {what:?}"));
@@ -961,6 +1046,9 @@ impl Pagina for Arbore {
         let doc = self.owner_document(el);
         let n = self.push(NodeKind::Fragment, doc).0;
         self.at_mut(el)?.shadow = Some(n);
+        self.styles.hosts.insert(el, n);
+        self.styles.roots.insert(n, el);
+        self.homes.insert(n, el);
         Some(n)
     }
 
@@ -970,6 +1058,7 @@ impl Pagina for Arbore {
         let mut p = html::fragment(self, html, context, frag);
         while let ParserStop::Script(_) = p.run(self) {}
         self.fields.append(&mut p.fields());
+        self.doubled.append(&mut p.doubled());
         frag
     }
 
@@ -978,6 +1067,7 @@ impl Pagina for Arbore {
             let mut p = html::Parser::new(text, doc, None).without_scripts();
             while let ParserStop::Script(_) = p.run(self) {}
             self.fields.append(&mut p.fields());
+        self.doubled.append(&mut p.doubled());
             Ok(())
         } else {
             xml::parse_into(self, doc, text)
@@ -987,7 +1077,11 @@ impl Pagina for Arbore {
     fn open_document(&mut self, doc: Node, text: &str) {
         self.parsers.retain(|x| x.0 != doc);
         if self.is_html_document(doc) {
-            self.parsers.push((doc, html::Parser::new(text, doc, None)));
+            let mut p = html::Parser::new(text, doc, None);
+            for name in self.customs.get(&doc).into_iter().flatten() {
+                p.watch(name);
+            }
+            self.parsers.push((doc, p));
         } else {
             self.xml.push((doc, text.to_string()));
         }
@@ -1008,12 +1102,29 @@ impl Pagina for Arbore {
         }
     }
 
+    fn parser_watch(&mut self, doc: Node, name: &str) {
+        self.customs.entry(doc).or_default().insert(name.to_string());
+        if let Some((_, p)) = self.parsers.iter_mut().find(|x| x.0 == doc) {
+            p.watch(name);
+        }
+    }
+
+    fn parser_made(&mut self, doc: Node, el: Node, instead: Node) {
+        if let Some((_, p)) = self.parsers.iter_mut().find(|x| x.0 == doc) {
+            p.made(el, instead);
+        }
+    }
+
     fn parser_rest(&self, doc: Node) -> Option<String> {
         Some(self.parsers.iter().find(|x| x.0 == doc)?.1.rest().iter().collect())
     }
 
     fn parser_fields(&mut self) -> Vec<(Node, Node)> {
         core::mem::take(&mut self.fields)
+    }
+
+    fn parser_doubled(&mut self) -> Vec<Node> {
+        core::mem::take(&mut self.doubled)
     }
 
     fn parser_inserted(&mut self) -> Vec<Node> {
@@ -1054,6 +1165,7 @@ impl Pagina for Arbore {
         if let Some(i) = self.scripts.iter().rposition(|x| x.0 == doc) {
             let s = self.scripts.remove(i).1;
             self.line = 1;
+            self.column = 1;
             if let Some(k) = self.parsed.iter().position(|n| *n == s) {
                 self.later = self.parsed.split_off(k + 1);
             }
@@ -1063,8 +1175,11 @@ impl Pagina for Arbore {
         let (_, mut p) = self.parsers.remove(i);
         self.log = Some(Vec::new());
         let stop = p.run(self);
+        self.parsed.append(&mut p.merged());
         self.line = p.script_line();
+        self.column = p.script_column();
         self.fields.append(&mut p.fields());
+        self.doubled.append(&mut p.doubled());
         self.parsed.extend(self.log.take().unwrap_or_default());
         if stop != ParserStop::End {
             self.parsers.push((doc, p));
@@ -1089,13 +1204,24 @@ impl Pagina for Arbore {
             self.styles.forbidden.push(el);
         }
     }
+    fn host_of(&self, root: Node) -> Option<Node> {
+        self.homes.get(&root).copied()
+    }
+    fn pointed(&mut self, state: &Rc<crate::selectors::Focused>) {
+        self.styles.pointed = state.clone();
+        if self.styles.lively {
+            self.version += 1;
+        }
+    }
     fn pseudo_style(&mut self, el: Node, pseudo: &str, property: &str) -> Option<String> {
         if !self.world.styled {
             return None;
         }
         self.size_up(el);
         let mut styles = core::mem::take(&mut self.styles);
+        styles.keep(self, el, self.version);
         let v = styles.pseudo(self, el, pseudo, property);
+        styles.fresh = false;
         self.styles = styles;
         v
     }
@@ -1104,14 +1230,17 @@ impl Pagina for Arbore {
             return None;
         }
         self.size_up(el);
-        let own = self.styles.animated.get(&el).is_some_and(|l| l.iter().any(|d| d.0 == property));
+        // (What an animation says as it is; but a size that is no length is worked out.)
+        let own = self.styles.animated.get(&el).is_some_and(|l| l.iter().any(|d| d.0 == property && (!matches!(property, "width" | "height") || (d.1.ends_with("px") && !d.1.contains('(')))));
         if self.world.laid && !own {
             if let Some(v) = self.used(el, property) {
                 return Some(v);
             }
         }
         let mut s = core::mem::take(&mut self.styles);
+        s.keep(self, el, self.version);
         let v = s.computed(self, el, property);
+        s.fresh = false;
         self.styles = s;
         v
     }
@@ -1203,12 +1332,18 @@ impl Pagina for Arbore {
         self.line
     }
 
+    fn script_column(&self, _script: Node) -> u32 {
+        self.column
+    }
+
     fn parser_write(&mut self, doc: Node, what: Written<'_>) -> Option<ParserStop> {
         let i = self.parsers.iter().position(|x| x.0 == doc)?;
         let (_, mut p) = self.parsers.remove(i);
         self.log = Some(Vec::new());
         let stop = p.write(self, what);
+        self.parsed.append(&mut p.merged());
         self.fields.append(&mut p.fields());
+        self.doubled.append(&mut p.doubled());
         self.parsed.extend(self.log.take().unwrap_or_default());
         self.parsers.push((doc, p));
         Some(stop)

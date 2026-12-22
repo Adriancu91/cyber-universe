@@ -21,7 +21,7 @@ const insetsOf = (s, what, tail = '') => SIDES.map((x) => pxOfStyle(s, `${what}-
 function rectsOf(s) {
   styleMoves(docState(s));
   const r = hRects(s.id);
-  if (r.length !== 0 || s.ns !== SVG || !connected(s)) return r;
+  if (r.length !== 0 || s.ns !== SVG || !connected(s) || svgHidden(s)) return r;
   let b = null, m = null;
   try { b = s.self.getBBox?.(); m = s.self.getScreenCTM?.(); } catch { /* (it is not drawn) */ }
   if (!b || !m) return r;
@@ -30,10 +30,18 @@ function rectsOf(s) {
   const x0 = Math.min(...x), y0 = Math.min(...y);
   return [x0, y0, Math.max(...x) - x0, Math.max(...y) - y0];
 }
+/** [w, h] of the border box as laid out, before any `transform` around it bends it (`offsetWidth`, `clientWidth`). */
+function unbentSize(s, b = boxOf(s)) {
+  if (b[2] === 0 && b[3] === 0) return [0, 0];
+  if (s.ns !== HTML || inLine(s) || bentBy(s) === null) return [b[2], b[3]];
+  const p = geoPlaceOf(s);
+  return p?.bent ? p.size : [b[2], b[3]];
+}
 const boxOf = (s) => { const r = connected(s) ? rectsOf(s) : []; if (r.length === 0) return [0, 0, 0, 0]; let [x, y, w, h] = r; for (let i = 4; i < r.length; i += 4) { const a = Math.min(x, r[i]), b = Math.min(y, r[i + 1]); w = Math.max(x + w, r[i] + r[i + 2]) - a; h = Math.max(y + h, r[i + 1] + r[i + 3]) - b; x = a; y = b; } return [x, y, w, h]; };
 /** [x, y, w, h] without the borders (`what` = 'border') or without paddings too ('padding'). */
 function innerBox(s, what) {
-  let [x, y, w, h] = boxOf(s);
+  const box = boxOf(s);
+  let [x, y] = box, [w, h] = unbentSize(s, box);
   for (const [k, tail] of [['border', '-width'], ['padding', '']]) {
     const [t, r, b, l] = insetsOf(s, k, tail);
     x += l; y += t; w = Math.max(0, w - l - r); h = Math.max(0, h - t - b);
@@ -115,6 +123,34 @@ function scrollKey(s) {
   return s.id;
 }
 function scrolledBy(s, i) { const k = scrollKey(s); return k === undefined || (k === s.id && laidOut() && hRects(s.id).length === 0) ? 0 : hScroll(k)[i]; }
+
+// ---- scrolling by the user: the wheel
+
+/** Can `s` (an element; the root for the window) still move by (dx, dy) on an axis that the user may scroll? */
+function canMoveBy(s, dx, dy, win_) {
+  const free = (k) => win_ || /auto|scroll|overlay/.test(hStyle(s.id, k) ?? '');
+  const room = (i, d) => { if (d === 0) return false; const at = scrolledBy(s, i), most = scrollSizeOf(s, i) - clientSize(s, i); return d > 0 ? at < most - 0.5 : at > 0.5; };
+  return (free('overflow-x') && room(0, dx)) || (free('overflow-y') && room(1, dy));
+}
+/** The default action of a wheel turned over `s` (state) by (dx, dy) pixels: the nearest box around it, in the flat tree,
+ *  that the user may scroll and that can still move that way takes it; else the window, else the page around the frame
+ *  (CSSOM View, "scroll chaining"). For a page engine that does not choose itself. */
+function wheelScroll(s, dx, dy) {
+  // (A target that has left the page: its window.)
+  let x = s.k !== DOCUMENT && !connected(s) ? rootState_(docState(s)) : s;
+  for (let n = 0; x && n < 4096; n++) {
+    const d = docState(x);
+    if (!alive_(d)) return;
+    if (x.k === ELEMENT && !isWindow(x) && scrollsInside(x) && canMoveBy(x, dx, dy, false)) { scrollTo_(x.id, { left: dx, top: dy, behavior: 'instant' }, true, () => null); return; }
+    const p = x.k !== DOCUMENT && hParent(x.id) !== null || x.host ? eventParentNode(wrap(x.id)) : null;
+    if (p !== null && p !== undefined && S(p).k !== DOCUMENT) { x = S(p); continue; }
+    // The window of this page, then the frame in the page around it.
+    const root = rootState_(d);
+    if (root !== null && canMoveBy(root, dx, dy, true)) { scrollTo_(S(d.view).api.pageKey(), { left: dx, top: dy, behavior: 'instant' }, true, () => null); return; }
+    // (The element of the frame, as a state.)
+    x = S(d.view).frame ?? null;
+  }
+}
 
 // ---- scrolling by scripts
 
@@ -224,21 +260,25 @@ function offsetParentOf(s) {
 }
 function offsetOf(s, i) {
   styleMoves(docState(s));
-  const r = hRects(s.id), d = docState(s);
+  const d = docState(s), r = hRects(s.id).slice(0, 4);
   if (r.length === 0 || s === bodyState(d)) return 0;
+  // (Where the layout put it: a `transform` does not move it here.)
+  const laid = laidAt(s);
+  if (laid !== null) { r[0] = laid[0]; r[1] = laid[1]; }
   const p = offsetParentOf(s), page = () => hScroll(alive_(d) ? S(d.view).api.pageKey() : null)[i];
   if (p === null) return Math.round(hStyle(s.id, 'position') === 'fixed' ? r[i] : r[i] + page());
   // (From a `body` that stands where it should, it is counted from the page.)
   if (p === bodyState(d) && ['', 'static'].includes(hStyle(p.id, 'position') ?? '')) return Math.round(r[i] + page());
-  const q = hRects(p.id);
+  const q = hRects(p.id).slice(0, 4), laidUp = q.length === 0 ? null : laidAt(p);
+  if (laidUp !== null) { q[0] = laidUp[0]; q[1] = laidUp[1]; }
   return Math.round(r[i] - (q[i] ?? 0) - (inLine(p) ? 0 : pxOfStyle(p, i === 0 ? 'border-left-width' : 'border-top-width')) + (scrollsInside(p) ? hScroll(p.id)[i] : 0));
 }
 member(HTMLElement, {
   get offsetParent() { return offsetParentOf(E(this))?.self ?? null; },
   get offsetTop() { return offsetOf(E(this), 1); },
   get offsetLeft() { return offsetOf(E(this), 0); },
-  get offsetWidth() { return Math.round(boxOf(E(this))[2]); },
-  get offsetHeight() { return Math.round(boxOf(E(this))[3]); },
+  get offsetWidth() { return Math.round(unbentSize(E(this))[0]); },
+  get offsetHeight() { return Math.round(unbentSize(E(this))[1]); },
   scrollParent() {
     const s = E(this), d = docState(s), root = rootState(s);
     if (!connected(s) || hRects(s.id).length === 0 || s === rootState_(d) || (s === bodyState(d) && hQuirks(d.id))) return null;
@@ -255,25 +295,34 @@ member(HTMLElement, {
     return position === 'fixed' ? null : d.self.scrollingElement;
   },
 });
-member(G.HTMLImageElement, { get x() { const s = E(this); return Math.round((hRects(s.id)[0] ?? 0) + hScroll(pageKey())[0]); }, get y() { const s = E(this); return Math.round((hRects(s.id)[1] ?? 0) + hScroll(pageKey())[1]); } });
+member(G.HTMLImageElement, { get x() { const s = E(this); return Math.round((laidAt(s)?.[0] ?? hRects(s.id)[0] ?? 0) + hScroll(pageKey())[0]); }, get y() { const s = E(this); return Math.round((laidAt(s)?.[1] ?? hRects(s.id)[1] ?? 0) + hScroll(pageKey())[1]); } });
 member(Document, { get scrollingElement() { const d = D(this); if (!hQuirks(d.id)) return this.documentElement; const b = bodyState(d), root = rootState_(d); return b === null || (laidOut() && scrollable(b) && root !== null && scrollable(root)) ? null : b.self; } });
 
 // ---- rectangles of a range
 
+/** (The letters of an SVG text are where the drawing puts them.) */
+function lettersRects(id, from, to) {
+  const l = hTextRects(id, from, to), up = hParent(id);
+  if (l.length > 0 || up === null || hKind(up) !== ELEMENT || hName(up)[0] !== SVG || !IN_TEXT.has(hName(up)[2])) return l;
+  const e = S(wrap(up)), m = ctmOf(e, true);
+  let b = null;
+  for (const c of lettersOf(e)) if (c.node === id && c.at >= from && (c.at < to || from === to) && !c.gone && !c.low) { b = boxUnion(b, boxAround(cellOf(c, m))); if (from === to) return [b[0], b[1], 0, b[3] - b[1]]; }
+  return b === null ? l : [b[0], b[1], b[2] - b[0], b[3] - b[1]];
+}
 /** The rectangles of what a range holds: whole elements by their boxes, texts by their letters. */
 function rangeRects(r) {
   const out = [], take = (l) => { for (let i = 0; i < l.length; i += 4) out.push([l[i], l[i + 1], l[i + 2], l[i + 3]]); };
   if (!hContains(hOwner(r.sc), r.sc)) return out;
-  if (r.sc === r.ec && isText(r.sc)) { take(hTextRects(r.sc, r.so, r.eo)); return out; }
+  if (r.sc === r.ec && isText(r.sc)) { take(lettersRects(r.sc, r.so, r.eo)); return out; }
   if (r.sc === r.ec && r.so === r.eo) return out;
   const root = commonAncestor(r), over = new Set();
   for (let n = r.sc; n !== null; n = nextNode(n, root)) {
     const text = isText(n);
-    if (n === r.sc && text) take(hTextRects(n, r.so, hData(n).length));
-    else if (n === r.ec && text) take(hTextRects(n, 0, r.eo));
+    if (n === r.sc && text) take(lettersRects(n, r.so, hData(n).length));
+    else if (n === r.ec && text) take(lettersRects(n, 0, r.eo));
     else if (contained(r, n)) {
       const p = hParent(n);
-      if (text) { if (!over.has(p)) take(hTextRects(n, 0, hData(n).length)); } else if (hKind(n) === ELEMENT && !over.has(p)) take(hRects(n));
+      if (text) { if (!over.has(p)) take(lettersRects(n, 0, hData(n).length)); } else if (hKind(n) === ELEMENT && !over.has(p)) take(hName(n)[0] === SVG ? rectsOf(S(wrap(n))) : hRects(n));
       if (!text && (over.has(p) || hKind(n) === ELEMENT)) over.add(n);
     }
     if (n === r.ec && (n !== root || text)) break;
@@ -294,21 +343,26 @@ member(Range, {
 // ---- the observers: looked at after the callbacks of `requestAnimationFrame`, when the page is drawn
 
 const layoutWatchers = new Set();
-let layoutTimer = 0;
+let layoutTimer = 0, lookDue = 0;
 /** The next look comes with the frame that is drawn next. */
-function lookSoon() {
+function lookSoon(when) {
   if (layoutWatchers.size === 0 || S(win).dead) return;
-  const now = hNow(), at = Math.round((Math.floor(now / 16) + 1) * 16) + 0.5, old = timers.get(layoutTimer);
+  const now = hNow(), at = when ?? Math.round((Math.floor(now / 16) + 1) * 16) + 0.5, old = timers.get(layoutTimer);
   if (old && old.at <= at) return;
   timers.delete(layoutTimer);
   const id = addTimer(lookAtLayout, at - now, false, []), t = timers.get(id);
   layoutTimer = id;
+  lookDue = at;
   if (t) { t.at = at; planTimer(at, t); }
 }
 function watchLayout(s) { layoutWatchers.add(s); lookSoon(); }
 let lookedAt = -1;
 function lookAtLayout() {
   layoutTimer = 0;
+  const began = hNow();
+  // (Late: the callbacks of the frame, late too, go first.)
+  if (began - lookDue > 4) for (const t of timers.values()) if (t.frame && t.at <= began && t.at > lookDue && !S(t.win).dead) { lookSoon(t.at + 0.5); return; }
+  if (X.slow.look === 0) X.slow.look = began;
   let changed = X.version !== lookedAt;
   // The sizes first: what their listeners change is looked at again, always deeper in the page.
   let depth = -1, left = false;
@@ -322,8 +376,7 @@ function lookAtLayout() {
       if (entries.length === 0) continue;
       changed = true;
       next = Math.min(next, least);
-      try { rApply(s.callback, s.self, [entries, s.self]); } catch (x) { reportException(x, homeOf(s.callback)); }
-      cleanUp();
+      callPage(s.callback, s.self, [entries, s.self], 'ResizeObserverCallback');
     }
     if (next === Infinity) break;
     depth = next;
@@ -332,12 +385,12 @@ function lookAtLayout() {
   const told = [...layoutWatchers].filter((s) => s.look).filter((s) => { s.look(); return s.queue.length > 0 && !s.told && (s.told = true); });
   if (told.length) {
     changed = true;
-    addTimer(() => { for (const s of told) { s.told = false; const q = s.queue.splice(0); if (q.length) { try { rApply(s.callback, s.self, [q, s.self]); } catch (x) { reportException(x, homeOf(s.callback)); } cleanUp(); } } }, 0, false, []);
+    addTimer(() => { for (const s of told) { s.told = false; const q = s.queue.splice(0); if (q.length) callPage(s.callback, s.self, [q, s.self], 'IntersectionObserverCallback'); } }, 0, false, []);
   }
   for (const s of [...layoutWatchers]) s.seen?.();
   lookedAt = X.version;
   // Nothing moves by itself: after a quiet look the next one can wait longer.
-  if (layoutWatchers.size && !layoutTimer) { if (changed) lookSoon(); else { let wait = 100; for (const s of layoutWatchers) if (s.due < wait) wait = Math.max(1, Math.ceil(s.due + 0.01)); layoutTimer = addTimer(lookAtLayout, wait, false, []); } }
+  if (layoutWatchers.size && !layoutTimer) { if (changed) lookSoon(); else { let wait = 100; for (const s of layoutWatchers) if (s.due < wait) wait = Math.max(1, Math.ceil(s.due + 0.01)); layoutTimer = addTimer(lookAtLayout, wait, false, []); lookDue = hNow() + wait; } }
 }
 const observerArg = (f) => { if (typeof f !== 'function') throw new TypeError('The callback is not a function'); return f; };
 const elementArg = (v) => { if (branded(v) && S(v).k === ELEMENT) return S(v); throw new TypeError('not an Element'); };
@@ -408,6 +461,7 @@ function clipBox(s) {
 }
 /** Turned so that only its edge could be seen. */
 const edgeOn = (s) => /\brotate[xy]\(\s*-?(?:90|270)deg\s*\)/i.test(hStyle(s.id, 'transform') ?? '');
+const skipsInside = (s, c) => (s.local === 'details' && s.ns === HTML && hAttr(s.id, 'open') === null && firstSummary(s.self) !== c.self) || hStyle(s.id, 'content-visibility') === 'hidden';
 /** "Compute the intersection": what is seen of `t` in the root (`root` = element state, document state or null), as [x, y, w, h] from the
  *  corner of the window of the root's page, with how far the page of `t` is from it; null = nothing. */
 function seenPart(t, root, base, inner, start = boxOf(t)) {
@@ -415,9 +469,10 @@ function seenPart(t, root, base, inner, start = boxOf(t)) {
   const own_ = docState(t);
   let r = start, from = t, d = own_, dx = 0, dy = 0, position = hStyle(t.id, 'position');
   for (let depth = 0; depth <= MAX_FRAME_DEPTH; depth++) {
-    for (let n = shownParent(from); n; n = shownParent(n)) {
+    for (let c = from, n = shownParent(from); n; c = n, n = shownParent(n)) {
       if (n.k !== ELEMENT) continue;
-      if (edgeOn(n)) return null;
+      // (What a closed `<details>` keeps is measured, but nobody sees it.)
+      if (edgeOn(n) || skipsInside(n, c)) return null;
       const clip = clipBox(n);
       if (clip !== undefined) { r = cutRect(r, clip); if (!r) return null; }
       if (position === 'fixed') break;
@@ -532,7 +587,7 @@ function sizesSoon() { if (X.sizesAsked) return; X.sizesAsked = true; beforeFram
 /** A frame with another size: its window hears of it, if it listens. */
 function watchOwnSize() {
   let last = null;
-  const size = { seen() { const now = hViewport(); if (last !== null && (now[0] !== last[0] || now[1] !== last[1])) { last = now; resized(); } last = now; } };
+  const size = { seen() { const now = hViewport(); if (last !== null && (now[0] !== last[0] || now[1] !== last[1])) { last = now; resized(); if (ALL) imagesResized(); } last = now; } };
   const begin = () => { if (last !== null) return; last = hViewport(); watchLayout(size); (X.sized ??= new Set()).add(size); S(win).ending.add(() => X.sized.delete(size)); };
   S(win).watchSize = begin;
   S(visualViewport).onListen = () => { if (last === null) begin(); };

@@ -598,7 +598,7 @@ const valuesIn = (s, k) => { const t = textIn(s, k); return t === '' ? [] : reif
 function namesIn(s) {
   if (s.decl) return [...styleMap(s.decl).keys()];
   if (!connected(s.el)) return [];
-  const plain = COMPUTED_NAMES.filter((k) => k[0] !== '-').sort(), own = COMPUTED_NAMES.filter((k) => k[0] === '-').sort(), made = new Set();
+  const plain = computedNamesList().filter((k) => k[0] !== '-').sort(), own = computedNamesList().filter((k) => k[0] === '-').sort(), made = new Set();
   // The custom ones that something in the page says, and that count here.
   const look = (m) => { for (const k of m.keys()) if (k.startsWith('--')) made.add(k); };
   for (let el = s.el.self; el !== null; el = el.parentElement) if (S(el).style || hAttr(S(el).id, 'style') !== null) { el.style; look(styleMap(S(el).style)); }

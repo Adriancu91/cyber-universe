@@ -69,8 +69,46 @@ impl P<'_> {
     }
 }
 
-fn syntax<T>(vm: &mut Vm) -> Res<T> {
-    vm.throw("SyntaxError", "Unexpected token in JSON")
+/// What is wrong at this place of the text, said the way pages know it from the other browsers.
+fn wrong<T>(vm: &mut Vm, p: &P, why: &str) -> Res<T> {
+    if p.i >= p.s.len() && why != "Unterminated string" {
+        return vm.throw("SyntaxError", "Unexpected end of JSON input");
+    }
+    let at = &p.s[..p.i.min(p.s.len())];
+    let line = at.iter().filter(|c| **c == 10).count() + 1;
+    let col = at.iter().rev().take_while(|c| **c != 10).count() + 1;
+    let place = if why.ends_with("JSON") { "" } else { " in JSON" };
+    let m = alloc::format!("{why}{place} at position {} (line {line} column {col})", p.i);
+    vm.throw("SyntaxError", &m)
+}
+
+/// A value should begin here, and something else does.
+fn syntax<T>(vm: &mut Vm, p: &P) -> Res<T> {
+    // (`tru`, `nul`: the letters that are missing are looked for.)
+    let rest = &p.s[p.i.min(p.s.len())..];
+    let mut i = p.i;
+    for w in ["true", "false", "null"] {
+        let same = rest.iter().zip(w.bytes()).take_while(|(a, b)| **a == *b as u16).count();
+        if same > 0 {
+            i += same;
+        }
+    }
+    let Some(&c) = p.s.get(i) else { return vm.throw("SyntaxError", "Unexpected end of JSON input") };
+    match c {
+        0x22 => return wrong(vm, p, "Unexpected string"),
+        0x2D | 0x30..=0x39 => return wrong(vm, p, "Unexpected number"),
+        _ => {}
+    }
+    let text = |a: usize, b: usize| JsStr::from_units(p.s[a..b].to_vec()).to_rust();
+    let n = p.s.len();
+    let m = if matches!(text(0, n.min(16)).as_str(), "undefined" | "[object Object]" | "NaN" | "Infinity") {
+        alloc::format!("\"{}\" is not valid JSON", text(0, n))
+    } else {
+        let (from, to) = if n <= 20 { (0, n) } else { (i.saturating_sub(10), (i + 10).min(n)) };
+        let (before, after) = (if from > 0 { "..." } else { "" }, if to < n { "..." } else { "" });
+        alloc::format!("Unexpected token '{}', {before}\"{}\"{after} is not valid JSON", text(i, i + 1), text(from, to))
+    };
+    vm.throw("SyntaxError", &m)
 }
 
 fn parse_string(vm: &mut Vm, p: &mut P) -> Res<JsStr> {
@@ -78,12 +116,12 @@ fn parse_string(vm: &mut Vm, p: &mut P) -> Res<JsStr> {
     p.i += 1;
     let mut out: Vec<u16> = Vec::new();
     loop {
-        let Some(c) = p.peek() else { return syntax(vm) };
+        let Some(c) = p.peek() else { return wrong(vm, p, "Unterminated string") };
         p.i += 1;
         match c {
             0x22 => return Ok(JsStr::from_units(out)),
             0x5C => {
-                let Some(e) = p.peek() else { return syntax(vm) };
+                let Some(e) = p.peek() else { return wrong(vm, p, "Unterminated string") };
                 p.i += 1;
                 let u = match e {
                     0x22 => 0x22,
@@ -97,23 +135,29 @@ fn parse_string(vm: &mut Vm, p: &mut P) -> Res<JsStr> {
                     0x75 => {
                         let mut v: u32 = 0;
                         for _ in 0..4 {
-                            let Some(h) = p.peek() else { return syntax(vm) };
+                            let Some(h) = p.peek() else { return wrong(vm, p, "Bad Unicode escape") };
                             let d = match h {
                                 0x30..=0x39 => h - 0x30,
                                 0x41..=0x46 => h - 0x41 + 10,
                                 0x61..=0x66 => h - 0x61 + 10,
-                                _ => return syntax(vm),
+                                _ => return wrong(vm, p, "Bad Unicode escape"),
                             };
                             v = v * 16 + d as u32;
                             p.i += 1;
                         }
                         v as u16
                     }
-                    _ => return syntax(vm),
+                    _ => {
+                        p.i -= 1;
+                        return wrong(vm, p, "Bad escaped character");
+                    }
                 };
                 out.push(u);
             }
-            c if c < 0x20 => return syntax(vm),
+            c if c < 0x20 => {
+                p.i -= 1;
+                return wrong(vm, p, "Bad control character in string literal");
+            }
             c => out.push(c),
         }
     }
@@ -123,17 +167,22 @@ fn parse_number(vm: &mut Vm, p: &mut P) -> Res<f64> {
     let start = p.i;
     p.eat(b'-');
     match p.peek() {
-        Some(0x30) => p.i += 1,
+        Some(0x30) => {
+            p.i += 1;
+            if matches!(p.peek(), Some(0x30..=0x39)) {
+                return wrong(vm, p, "Unexpected number");
+            }
+        }
         Some(0x31..=0x39) => {
             while matches!(p.peek(), Some(0x30..=0x39)) {
                 p.i += 1;
             }
         }
-        _ => return syntax(vm),
+        _ => return wrong(vm, p, "No number after minus sign"),
     }
     if p.eat(b'.') {
         if !matches!(p.peek(), Some(0x30..=0x39)) {
-            return syntax(vm);
+            return wrong(vm, p, "Unterminated fractional number");
         }
         while matches!(p.peek(), Some(0x30..=0x39)) {
             p.i += 1;
@@ -145,7 +194,7 @@ fn parse_number(vm: &mut Vm, p: &mut P) -> Res<f64> {
             p.i += 1;
         }
         if !matches!(p.peek(), Some(0x30..=0x39)) {
-            return syntax(vm);
+            return wrong(vm, p, "Exponent part is missing a number");
         }
         while matches!(p.peek(), Some(0x30..=0x39)) {
             p.i += 1;
@@ -173,15 +222,17 @@ fn parse_value(vm: &mut Vm, p: &mut P, depth: u32) -> Res<Value> {
                 if p.eat(b'}') {
                     return Ok(());
                 }
+                let mut first = true;
                 loop {
                     p.ws();
                     if p.peek() != Some(0x22) {
-                        return syntax(vm);
+                        return wrong(vm, p, if first { "Expected property name or '}'" } else { "Expected double-quoted property name" });
                     }
                     let k = parse_string(vm, p)?;
                     p.ws();
+                    first = false;
                     if !p.eat(b':') {
-                        return syntax(vm);
+                        return wrong(vm, p, "Expected ':' after property name");
                     }
                     let v = parse_value(vm, p, depth + 1)?;
                     if p.snaps.is_some() {
@@ -195,7 +246,7 @@ fn parse_value(vm: &mut Vm, p: &mut P, depth: u32) -> Res<Value> {
                     if p.eat(b'}') {
                         return Ok(());
                     }
-                    return syntax(vm);
+                    return wrong(vm, p, "Expected ',' or '}' after property value");
                 }
             })();
             vm.roots.truncate(base);
@@ -225,7 +276,7 @@ fn parse_value(vm: &mut Vm, p: &mut P, depth: u32) -> Res<Value> {
                     if p.eat(b']') {
                         return Ok(());
                     }
-                    return syntax(vm);
+                    return wrong(vm, p, "Expected ',' or ']' after array element");
                 }
             })();
             vm.roots.truncate(base);
@@ -238,7 +289,7 @@ fn parse_value(vm: &mut Vm, p: &mut P, depth: u32) -> Res<Value> {
         _ if p.lit("true") => Value::Bool(true),
         _ if p.lit("false") => Value::Bool(false),
         _ if p.lit("null") => Value::Null,
-        _ => return syntax(vm),
+        _ => return syntax(vm, p),
     };
     let source = &p.s[start..p.i];
     if let Some(s) = &mut p.snaps {
@@ -256,7 +307,7 @@ pub fn json_parse(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> 
     let v = parse_value(vm, &mut p, 0)?;
     p.ws();
     if p.i != units.len() {
-        return syntax(vm);
+        return wrong(vm, &p, "Unexpected non-whitespace character after JSON");
     }
     if !revive {
         return Ok(v);
@@ -340,6 +391,32 @@ struct S {
     gap: Vec<u16>,
     indent: Vec<u16>,
     stack: Vec<ObjId>,
+    /// The names by which the objects of `stack` (but the first) were reached.
+    way: Vec<JsStr>,
+}
+
+/// An object inside itself: the message shows the way round.
+fn circle<T>(vm: &mut Vm, st: &S, o: ObjId, last: &JsStr) -> Res<T> {
+    let from = st.stack.iter().position(|x| *x == o).unwrap_or(0);
+    let mut names: Vec<JsStr> = st.way.iter().skip(from + 1).cloned().collect();
+    names.push(last.clone());
+    let mut m = alloc::format!("Converting circular structure to JSON\n    --> starting at object with constructor '{}'", vm.maker_name(o));
+    let step = |vm: &Vm, holder: ObjId, k: &JsStr| if matches!(vm.obj(holder).kind, Kind::Array(..)) { alloc::format!("index {}", k.to_rust()) } else { alloc::format!("property '{}'", k.to_rust()) };
+    for (i, k) in names.iter().enumerate() {
+        let (Some(&holder), next) = (st.stack.get(from + i), st.stack.get(from + i + 1)) else { break };
+        let name = step(vm, holder, k);
+        match next {
+            // (A long way is shown by its ends.)
+            Some(_) if i > 1 && i + 2 < names.len() => {
+                if i == 2 {
+                    m.push_str("\n    |     ...");
+                }
+            }
+            Some(&n) => m.push_str(&alloc::format!("\n    |     {name} -> object with constructor '{}'", vm.maker_name(n))),
+            None => m.push_str(&alloc::format!("\n    --- {name} closes the circle")),
+        }
+    }
+    vm.type_error(&m)
 }
 
 fn push_str(out: &mut Vec<u16>, s: &str) {
@@ -391,7 +468,7 @@ pub fn json_stringify(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>)
     let value = arg(args, 0);
     let replacer = arg(args, 1);
     let mut space = arg(args, 2);
-    let mut st = S { replacer: None, list: None, gap: Vec::new(), indent: Vec::new(), stack: Vec::new() };
+    let mut st = S { replacer: None, list: None, gap: Vec::new(), indent: Vec::new(), stack: Vec::new(), way: Vec::new() };
     if let Value::Obj(r) = replacer {
         if vm.is_callable(&replacer) {
             st.replacer = Some(replacer.clone());
@@ -509,18 +586,20 @@ fn serialize(vm: &mut Vm, st: &mut S, key: JsStr, holder: ObjId, out: &mut Vec<u
         }
         Value::Obj(o) if !vm.is_callable(&value) => {
             let o = *o;
-            if vm.htmldda == Some(o) {
+            if vm.undetectable(o) {
                 return Ok(false);
             }
             if st.stack.contains(&o) {
-                return vm.type_error("Converting circular structure to JSON");
+                return circle(vm, st, o, &key);
             }
             if st.stack.len() as u32 > MAX_DEPTH {
                 return vm.throw("RangeError", "JSON nesting too deep");
             }
             st.stack.push(o);
+            st.way.push(key.clone());
             let r = if vm.is_array(&value)? { serialize_array(vm, st, o, out) } else { serialize_object(vm, st, o, out) };
             st.stack.pop();
+            st.way.pop();
             r?;
         }
         _ => return Ok(false),

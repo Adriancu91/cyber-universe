@@ -46,6 +46,10 @@ pub fn html_with<P: Pagina>(p: &mut P, n: Node, outer: bool, shadows: &[(Node, N
         }
         v
     }
+    // (What a script has put inside `<br>` and the like is not written.)
+    if !outer && p.namespace(n) == HTML_NS && VOID.contains(&p.local_name(n)) {
+        return out;
+    }
     let inside = |p: &mut P, todo: &mut Vec<Work>, out: &mut String, n: Node| {
         todo.extend(children(p, n));
         if let Some((_, root, tag)) = shadows.iter().find(|s| s.0 == n) {
@@ -108,7 +112,7 @@ pub fn html_with<P: Pagina>(p: &mut P, n: Node, outer: bool, shadows: &[(Node, N
                 if raw { out.push_str(p.data(n)) } else { escape(p.data(n), false, &mut out) }
             }
             Some(NodeKind::Comment) => out.push_str(&format!("<!--{}-->", p.data(n))),
-            Some(NodeKind::Pi) => out.push_str(&format!("<?{} {}>", p.local_name(n), p.data(n))),
+            Some(NodeKind::Pi) => out.push_str(&format!("<?{} {}?>", p.local_name(n), p.data(n))),
             Some(NodeKind::Doctype) => out.push_str(&format!("<!DOCTYPE {}>", p.local_name(n))),
             Some(NodeKind::Document | NodeKind::Fragment) => todo.extend(children(p, n)),
             None => {}

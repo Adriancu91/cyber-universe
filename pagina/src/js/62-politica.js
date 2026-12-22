@@ -143,7 +143,7 @@ function policyStops(d, r, p, first, hops = 0, only = undefined) {
     if ((only !== undefined && only !== x.report) || (r.early && earlyFits(x, p, hops))) continue;
     const dir = r.early ? ['default-src', x.dirs['default-src'] ?? []] : directiveFor(x, name);
     if (dir === null || (!r.early && requestFits(dir[0], dir[1], name, r, p, x.self, hops))) continue;
-    violated(d, x, r.early ? 'default-src' : name, dir[1], first);
+    violated(d, x, r.early ? 'default-src' : name, dir[1], first, null, '', undefined, r.at);
     if (!x.report) stop = true;
   }
   return stop;
@@ -162,6 +162,7 @@ const nonceOf = (s) => s.nonce ?? hAttr(s.id, 'nonce') ?? '';
 /** "Is element nonceable?": its tag may have swallowed another one. */
 function nonceable(s) {
   if (s.local !== 'script') return true;
+  if (s.byParser && hDoubled(s.id)) return false;
   const a = hAttrs(s.id);
   for (let i = 0; i < a.length; i += 4) if (/<(?:script|style|link)/i.test(a[i + 2]) || /<(?:script|style|link)/i.test(a[i + 3])) return false;
   return true;
@@ -343,12 +344,19 @@ function reportUrl(u) {
   if (p[PROTOCOL] !== 'http:' && p[PROTOCOL] !== 'https:' && p[PROTOCOL] !== 'ws:' && p[PROTOCOL] !== 'wss:') return p[PROTOCOL].slice(0, -1);
   return p[HREF].replace(/^ws/, 'http').replace(/#.*$/s, '').replace(/^([a-z]+:\/\/)[^/@]*@/, '$1');
 }
+/** The address of the script at fault, as a violation shows it: a scheme alone when it is not a web address, '' when it is no address. */
+function sourceUrl(u) {
+  const p = hUrlParse(u, null);
+  if (p === null) return '';
+  if (!/^(https?|wss?):$/.test(p[PROTOCOL])) return p[PROTOCOL].slice(0, -1);
+  return p[HREF].replace(/[?#].*$/s, '').replace(/^([a-z]+:\/\/)[^/@]*@/, '$1');
+}
 /** Policy `x` of document `d` was broken. `what` = 'inline', 'eval' or an address. */
-function violated(d, x, name, list, what, el = null, source = '', shown = undefined) {
-  const at = newRealm.where(undefined, true) ?? (what === 'inline' && el && el.local === 'script' && el.byParser && name === 'script-src-elem' ? `${hScriptLine(el.id)} 1 ${d.url}` : undefined), [, line, column, file] = /^(\d+) (\d+) (.*)$/s.exec(at ?? '') ?? [null, 0, 0, ''];
+function violated(d, x, name, list, what, el = null, source = '', shown = undefined, asked = undefined) {
+  const at = asked ?? newRealm.where(undefined, true) ?? (what === 'inline' && el && el.local === 'script' && el.byParser && name === 'script-src-elem' ? `${hScriptLine(el.id)} ${d.url}` : undefined), [, line, column, file] = /^(\d+) (\d+) (.*)$/s.exec(at ?? '') ?? [null, 0, 0, ''];
   const v = {
-    documentURI: reportUrl(d.url), referrer: d.referrer ?? (d.id === 0 ? hReferrer() : ''), blockedURI: what === 'inline' || what === 'eval' || what.startsWith('trusted-types-') ? what : reportUrl(what), violatedDirective: name, effectiveDirective: name, originalPolicy: x.text,
-    sourceFile: file === '' ? '' : reportUrl(file), sample: shown ?? (keyword(list, "'report-sample'") ? [...source.slice(0, 80)].slice(0, 40).join('') : ''), disposition: x.report ? 'report' : 'enforce', statusCode: d.status ?? (/^https?:/.test(d.url) ? 200 : 0), lineNumber: +line, columnNumber: +column,
+    documentURI: reportUrl(d.url), referrer: d.referrer ?? (d.id === 0 ? hReferrer() : ''), blockedURI: what === 'inline' || what === 'eval' || what.startsWith('trusted-types-') ? what : /^https?:\/\/[^/?#]*$/i.test(what) ? what : reportUrl(what), violatedDirective: name, effectiveDirective: name, originalPolicy: x.text,
+    sourceFile: file === '' ? '' : sourceUrl(file), sample: shown ?? (keyword(list, "'report-sample'") ? [...source.slice(0, 80)].slice(0, 40).join('') : ''), disposition: x.report ? 'report' : 'enforce', statusCode: d.status ?? (/^https?:/.test(d.url) ? 200 : 0), lineNumber: +line, columnNumber: +column,
   };
   hLog(`CSP${x.report ? ' (report only)' : ''}: ${name}: ${v.blockedURI}`);
   const w = d.view;
@@ -378,16 +386,17 @@ function tellViolation(v, x, el) {
     if (u !== null) sendReport(d, u, 'application/csp-report', { 'csp-report': old }, 'no-cors');
   }
 }
-/** A report leaves in a task of its own, and nobody waits for the answer. */
-function sendReport(d, url, type, what, mode) {
-  addTimer(() => doFetch({ method: 'POST', url, headers: [['Content-Type', type]], bytes: utf8(JSON.stringify(what)), mode, credentials: 'same-origin', redirect: 'follow', origin: originText(d), dest: 'report', doc: d, inner: true, simple: mode === 'no-cors' }, (a) => a.feed?.drop()), 0, false, []);
+/** A report leaves in a task of its own (`now`: the page goes away), and nobody waits for the answer. */
+function sendReport(d, url, type, what, mode, now = false) {
+  const go = () => doFetch({ method: 'POST', url, headers: [['Content-Type', type]], bytes: utf8(JSON.stringify(what)), mode, credentials: 'same-origin', redirect: 'follow', origin: originText(d), dest: 'report', doc: d, inner: true, simple: mode === 'no-cors', keepalive: now }, (a) => a.feed?.drop());
+  if (now) go(); else addTimer(go, 0, false, []);
 }
 
 // ---- Reporting API: what pages hear about themselves
 
-const reportParts = (C, names) => { for (const k of names) oDefine(C.prototype, k, { ...oGetDesc({ get [k]() { return S(this)[k]; } }, k), enumerable: true, configurable: true }); oDefine(C.prototype, 'toJSON', { value: { toJSON() { const o = {}; for (const k of names) { const v = this[k]; o[k] = v; } return o; } }.toJSON, enumerable: true, writable: true, configurable: true }); idl(C); };
-class Report { constructor() { illegal(); } }
-reportParts(Report, ['type', 'url', 'body']);
+// (A report is a plain object, { body, type, url }: it can be copied and sent in messages.)
+/** The body of a report as an object of this window, its parts in the order of their names. */
+const plainBody = (b) => { const o = {}; for (const k of Object.keys(b).sort()) o[k] = b[k]; return o; };
 const reporting = { observers: [], kept: [], leaving: new Map() };
 class ReportingObserver {
   constructor(callback, options = undefined) {
@@ -408,20 +417,21 @@ class ReportingObserver {
 }
 idl(ReportingObserver);
 function offerReport(s, r) {
-  if (s.types && s.types.length && !s.types.includes(S(r).type)) return;
+  if (s.types && s.types.length && !s.types.includes(r.type)) return;
   s.queue.push(r);
   if (s.queue.length > 1) return;
   addTimer(() => { const l = s.queue.splice(0); if (l.length) try { rApply(s.callback, s.self, [l, s.self]); } catch (e) { reportException(e); } }, 0, false, []);
 }
 /** "Generate and queue a report"; `to` = where it is sent (undefined = only the observers hear of it). */
 function newReport(type, body, to, again = false) {
-  const d = S(document), url = reportUrl(d.url), r = brand(oCreate(Report.prototype), { type, url, body });
+  const d = S(document), url = askedUrl(d.url), r = { body: plainBody(body), type, url };
   if (!again) {
     reporting.kept.push(r);
-    if (reporting.kept.length > 100) reporting.kept.shift();
+    // (The last hundred of each kind.)
+    if (reporting.kept.length > 100) { const alike = reporting.kept.filter((x) => x.type === type); if (alike.length > 100) reporting.kept.splice(reporting.kept.indexOf(alike[0]), 1); }
     for (const s of reporting.observers) offerReport(s, r);
   }
-  if (to !== undefined) queueReport(to, { body, type, url, user_agent: 'Mozilla/5.0 (CyberUniverse; x86_64) CyberWeb/1.0' }, d);
+  if (to !== undefined) queueReport(to, { body: r.body, type, url, user_agent: 'Mozilla/5.0 (CyberUniverse; x86_64) CyberWeb/1.0' }, d);
 }
 function queueReport(to, what, d) {
   const was = hNow();
@@ -429,7 +439,15 @@ function queueReport(to, what, d) {
   if (!l) {
     reporting.leaving.set(to, (l = []));
     // (Those that come together go together.)
-    addTimer(() => { reporting.leaving.delete(to); sendReport(d, to, 'application/reports+json', l.map(([x, t]) => ({ ...x, age: Math.max(0, Math.round(hNow() - t)) })), 'cors'); }, 50, false, []);
+    l.go = (now) => { if (reporting.leaving.get(to) === l) { reporting.leaving.delete(to); sendReport(d, to, 'application/reports+json', l.map(([x, t]) => ({ ...x, age: Math.max(0, Math.round(hNow() - t)) })), 'cors', now); } };
+    addTimer(() => l.go(false), 50, false, []);
   }
   l.push([what, was]);
+}
+/** The page goes away: what it still had to tell leaves now. */
+function reportsLeave() { for (const l of [...reporting.leaving.values()]) l.go(true); }
+/** Something old was used: the page hears that it will not be there for ever. */
+function deprecated(id, message) {
+  const [, line, column, file] = /^(\d+) (\d+) (.*)$/s.exec(newRealm.where(undefined, true) ?? '') ?? [];
+  newReport('deprecation', { id, message, anticipatedRemoval: null, sourceFile: file ? askedUrl(file) : null, lineNumber: file ? +line : null, columnNumber: file ? +column : null }, S(document).endpoints?.get('default'));
 }

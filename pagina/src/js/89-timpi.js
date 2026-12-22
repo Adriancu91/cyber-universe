@@ -31,7 +31,7 @@ function give(w, list) {
     if (l.length === 0) return;
     if (w.told) delete options.droppedEntriesCount;
     w.told = true;
-    rApply(w.f, w.self, [entriesOf(l), w.self, options]);
+    callPage(w.f, w.self, [entriesOf(l), w.self, options], 'PerformanceObserverCallback');
   }, 0, false, []);
   w.list.push(...list);
 }
@@ -203,7 +203,7 @@ function momentOf(v) {
   if (typeof v === 'number') { if (v < 0) throw new TypeError('A negative time'); return finite(v); }
   const n = str(v), m = entryList.findLast((e) => S(e).type === 'mark' && S(e).name === n);
   if (m) return S(m).start;
-  if (!isTimingName(n)) fail('SyntaxError', `There is no mark '${n}'`);
+  if (!isTimingName(n)) fail('SyntaxError', `The mark '${n}' does not exist.`);
   if (n === 'navigationStart') return 0;
   const t = performance.timing[n];
   if (t === 0) fail('InvalidAccessError', `'${n}' has not been yet`);
@@ -261,14 +261,14 @@ class PerformanceObserverEntryList {
 }
 idl(PerformanceObserverEntryList);
 const entriesOf = (list) => brand(oCreate(PerformanceObserverEntryList.prototype), { entries: list });
-const ENTRY_TYPES = Object.freeze(frame?.worker ? ['mark', 'measure', 'resource'] : ['event', 'first-input', 'largest-contentful-paint', 'mark', 'measure', 'navigation', 'paint', 'resource', 'visibility-state']);
+const ENTRY_TYPES = Object.freeze(frame?.worker ? ['mark', 'measure', 'resource'] : ['event', 'first-input', 'largest-contentful-paint', 'long-animation-frame', 'longtask', 'mark', 'measure', 'navigation', 'paint', 'resource', 'visibility-state']);
 class PerformanceObserver {
   constructor(f) { if (arguments.length < 1) few(1, arguments.length); if (typeof f !== 'function') throw new TypeError('not a function'); brand(this, { f, self: this, list: [], types: new Set(), kind: null, told: false }); }
   static get supportedEntryTypes() { return ENTRY_TYPES; }
   observe(options = undefined) {
     const s = S(this), d = dict(options);
     if (d.entryTypes === undefined && d.type === undefined) throw new TypeError('entryTypes or type is needed');
-    if (d.entryTypes !== undefined && (d.type !== undefined || d.buffered !== undefined)) throw new TypeError('entryTypes stands alone');
+    if (d.entryTypes !== undefined && d.type !== undefined) throw new TypeError('entryTypes stands alone');
     const kind = d.entryTypes !== undefined ? 'many' : 'one';
     if (kind === 'many' && (typeof d.entryTypes !== 'object' || d.entryTypes === null || typeof d.entryTypes[Symbol.iterator] !== 'function')) throw new TypeError('entryTypes is not a sequence');
     if (s.kind !== null && s.kind !== kind) fail('InvalidModificationError', 'The observer already listens in the other way');
@@ -278,7 +278,7 @@ class PerformanceObserver {
     if (kind === 'many') s.types = new Set(types); else s.types.add(types[0]);
     if (kind === 'one' && types[0] === 'event') s.least = Math.max(16, d.durationThreshold === undefined ? 104 : finite(d.durationThreshold));
     observers.add(s);
-    if (kind === 'one' && d.buffered) { const old = pickEntries(types[0] === 'event' ? io.log : types[0] === 'largest-contentful-paint' ? largest.log : entryList, undefined, types[0]).filter((e) => (S(e).type !== 'event' || S(e).time >= s.least) && (S(e).type !== 'navigation' || pageTimes().loadEventEnd !== undefined)); if (old.length) give(s, old); }
+    if (kind === 'one' && d.buffered) { const old = pickEntries(types[0] === 'event' ? io.log : types[0] === 'largest-contentful-paint' ? largest.log : types[0] === 'longtask' ? longTasks : entryList, undefined, types[0]).filter((e) => (S(e).type !== 'event' || S(e).time >= s.least) && (S(e).type !== 'navigation' || pageTimes().loadEventEnd !== undefined)); if (old.length) give(s, old); }
   }
   disconnect() { const s = S(this); observers.delete(s); s.list.length = 0; s.types.clear(); s.kind = null; }
   takeRecords() { return S(this).list.splice(0); }

@@ -150,10 +150,11 @@ const fieldValue = (s) => s.value ?? sanitize(s, hAttr(s.id, 'value') ?? '');
 function setFieldValue(s, t) {
   const old = fieldValue(s), v = sanitize(s, t);
   s.value = v; s.typed = false; s.raw = undefined; s.badInput = false;
+  if (v !== old) fieldEdited(s);
   if (v !== old) { s.selection = [v.length, v.length, 'none']; fieldMoved(s); }
   showField(s);
 }
-const notHere = (what) => fail('InvalidStateError', `This field has no ${what}`);
+const notHere = (what) => fail('InvalidStateError', what === 'selection' ? "This kind of field does not support selection." : `This field has no ${what}`);
 member(G.HTMLInputElement, {
   get value() {
     const s = E(this), type = inputType(s);
@@ -195,7 +196,7 @@ member(G.HTMLInputElement, {
   },
   stepUp(n = 1) { stepField(E(this), n | 0, 1); },
   stepDown(n = 1) { stepField(E(this), n | 0, -1); },
-  get indeterminate() { return !!E(this).indeterminate; }, set indeterminate(v) { const s = E(this); s.indeterminate = !!v; showField(s); },
+  get indeterminate() { return !!E(this).indeterminate; }, set indeterminate(v) { const s = E(this); s.indeterminate = !!v; showField(s); if (inputType(s) === 'checkbox') tellOpen(s); },
   get colorSpace() { return lower(hAttr(E(this).id, 'colorspace') ?? '') === 'display-p3' ? 'display-p3' : 'limited-srgb'; }, set colorSpace(v) { changeAttr(E(this), null, null, 'colorspace', str(v)); },
   get alpha() { return hAttr(E(this).id, 'alpha') !== null; }, set alpha(v) { const s = E(this); if (v) changeAttr(s, null, null, 'alpha', ''); else dropAttr(s, null, 'alpha'); },
   showPicker() { openPicker(E(this)); },
@@ -234,6 +235,7 @@ function stepField(s, times, dir) {
 function typeChanged(s, old) {
   const was = lower(old ?? ''), before = INPUT_TYPES.has(was) ? was : 'text', type = inputType(s);
   if (before === type) return;
+  fieldTypeChanged(s);
   const from = modeOf(before), to = modeOf(type);
   if (from === 'value' && (to === 'default' || to === 'on')) {
     const v = s.value ?? sanitize(s, hAttr(s.id, 'value') ?? '', before);
@@ -250,7 +252,7 @@ function typeChanged(s, old) {
 function fieldAttribute(s, local, old, value) {
   if (s.local === 'input') {
     switch (local) {
-      case 'type': typeChanged(s, old); break;
+      case 'type': typeChanged(s, old); if (X.focusCount && X.ringOn === false && docState(s).active === s && connected(s)) showFocus(s); break;
       case 'multiple': case 'min': case 'max': case 'step': case 'alpha': case 'colorspace': if (s.value !== undefined) { s.value = sanitize(s, s.value); showField(s); } break;
       case 'checked': if (!s.dirtyChecked) { s.checked = undefined; if (value !== null && inputType(s) === 'radio') onlyRadio(s); } break;
       case 'name': case 'form': if (inputType(s) === 'radio' && marked(s)) onlyRadio(s); break;
@@ -285,7 +287,7 @@ function validWords(s) {
   if (s.ns !== HTML) return [];
   const out = [];
   if (s.local === 'form' || s.local === 'fieldset') {
-    const list = s.local === 'form' ? formControls(s, true) : hElements(s.id).filter((id) => hName(id)[0] === HTML && LISTED.has(hName(id)[2]));
+    const list = s.local === 'form' ? formControls(s, true) : hElements(s.id).filter((id) => hName(id)[0] === HTML && (LISTED.has(hName(id)[2]) || isFaceId(id)));
     out.push(list.some((id) => { const c = S(wrap(id)); return willValidate(c) && problems(c).length; }) ? 'invalid' : 'valid');
   } else if (CHECKED_FIELDS.has(s.local) && willValidate(s)) {
     const p = problems(s), k = numericOf(s);
@@ -297,8 +299,12 @@ function validWords(s) {
 }
 const CHECKED_FIELDS = new Set(['input', 'button', 'select', 'textarea', 'output', 'object']);
 const writeValid = (s) => { const words = [...openWords(s), ...validWords(s)].join(' '); if (words !== (s.validWords ?? '')) { s.validWords = words; hMarks(s.id, words); } };
+/** A field made by a script: the page engine hears of it from now on. */
+function fieldMade(s) { X.validTold = true; writeValid(s); }
 /** Before a selector that asks about them: the marks of every field in the tree are written again. */
 function freshFields(root, selectors) {
+  if (/:(?:playing|paused|seeking|muted)/.test(selectors)) for (const id of hByTags(rootState(root).id, 'video audio')) { const s = S(wrap(id)); if (s.ns === HTML) tellOpen(s); }
+  if (selectors.includes('has-slotted')) for (const id of hByTags(rootState(root).id, 'slot')) { const s = S(wrap(id)); if (s.ns === HTML) tellSlot(s); }
   if (!selectors.includes('valid') && !selectors.includes('-range')) return;
   for (const id of hByTags(rootState(root).id, 'form fieldset input button select textarea')) { const s = S(wrap(id)); if (s.ns === HTML) writeValid(s); }
 }
@@ -307,6 +313,10 @@ function tellValid(s) {
   if (s.ns !== HTML) return;
   if (s.local === 'option') { s = selectOf(s); if (!s) return; }
   writeValid(s);
+  tellAround(s);
+}
+/** The form and the fieldsets around a field that has changed. */
+function tellAround(s) {
   const f = formOf(s);
   if (f) writeValid(S(f));
   for (let p = hParent(s.id); p !== null; p = hParent(p)) if (hKind(p) === ELEMENT && hName(p)[2] === 'fieldset') writeValid(S(wrap(p)));
@@ -320,18 +330,19 @@ const selects = (s) => s.local === 'textarea' || SELECTABLE.has(inputType(s));
 const selectionOf = (s) => { const v = s.self.value, n = v.length; if (s.value === undefined && s.selection && s.local === 'textarea') { if (s.selection.of === undefined) s.selection.of = v; else if (s.selection.of !== v) s.selection = [0, 0, 'none']; } const [a, b, d] = s.selection ?? [0, 0, 'none']; return [Math.min(a, n), Math.min(b, n), d ?? 'none']; };
 /** The selection in a field moved: `selectionchange` on the field, once for several changes. */
 function fieldMoved(s) {
-  if (s.moveTold || !connected(s)) return;
+  if (s.moveTold || !connected(s) || !isTextField(s)) return;
   s.moveTold = true;
-  addTimer(() => { s.moveTold = false; if (connected(s)) dispatch(s, s.self, makeEvent(Event, 'selectionchange', { bubbles: true, composed: true })); }, 0, false, []);
+  addTimer(() => { s.moveTold = false; if (connected(s)) dispatch(s, s.self, makeEvent(Event, 'selectionchange', { bubbles: true })); if (connected(s) && rootState(s).host) { const d = docState(s); dispatch(d, d.self, makeEvent(Event, 'selectionchange', {})); } }, 0, false, []);
 }
-function setSelection(s, a, b, dir) {
+/** `quiet` = the user has moved only the place where he writes: nothing is selected, so there is no `select`. */
+function setSelection(s, a, b, dir, quiet = false) {
   s.picks = (s.picks ?? 0) + 1;
   const n = s.self.value.length, end = Math.min(b, n), start = Math.min(a, end), d = dir === 'forward' || dir === 'backward' ? dir : 'none', old = selectionOf(s);
   s.selection = [start, end, d];
   s.selection.of = s.self.value;
   if (old[0] === start && old[1] === end && old[2] === d) return;
   fieldMoved(s);
-  if (s.selectTold) return;
+  if (s.selectTold || (quiet && start === end)) return;
   s.selectTold = true;
   addTimer(() => { s.selectTold = false; dispatch(s, s.self, makeEvent(Event, 'select', { bubbles: true })); }, 0, false, []);
 }
@@ -350,7 +361,7 @@ const textSelection = {
     if (!selects(s)) notHere('selection');
     setSelection(s, a, b, d);
   },
-  select() { const s = E(this); if (selects(s) || (s.local === 'input' && TEXT_TYPES.has(inputType(s)))) setSelection(s, 0, Infinity, 'none'); },
+  select() { const s = E(this); if (selects(s) || (s.local === 'input' && TEXT_TYPES.has(inputType(s)))) { setSelection(s, 0, Infinity, 'none'); if (docState(s).active !== s && (!X.framed || mayFocus(caller()))) focusElement(s); } },
   setRangeText(text, from = undefined, to = undefined, mode = 'preserve') {
     const s = E(this), n = arguments.length;
     if (n < 1) few(1, n);
@@ -364,6 +375,7 @@ const textSelection = {
     if (n === 1) [a, b] = old; else if (a > b) fail('IndexSizeError', 'The start is after the end');
     a = Math.min(a, v.length); b = Math.min(b, v.length);
     s.value = v.slice(0, a) + x + v.slice(b); s.typed = false;
+    fieldEdited(s, a, b - a, x.length);
     const end = a + x.length;
     let [start, stop] = [end, end];
     if (mode === 'select') start = a; else if (mode === 'start') start = stop = a;
@@ -383,6 +395,7 @@ member(G.HTMLTextAreaElement, {
   set value(v) {
     const s = E(this), old = this.value;
     s.value = strNullEmpty(v).replace(/\r\n?/g, '\n'); s.typed = false;
+    if (s.value !== old) fieldEdited(s);
     if (s.value !== old) { s.selection = [s.value.length, s.value.length, 'none']; fieldMoved(s); }
     showField(s);
   },
@@ -564,6 +577,9 @@ function chooseOption(s, id, flip) {
   if (!flip) for (const x of all) S(wrap(x)).selected = false;
   o.selected = on; o.dirtySelected = true; s.noneSelected = undefined; X.choices = true;
   showField(s);
+  if (!flip || s.lineFrom === undefined) s.lineFrom = id;
+  s.lineEnd = id;
+  showChosen(s);
   if (selectedIds(s).join() !== was) tellChange(s);
 }
 /** A letter goes to the next option that starts with it. */
@@ -583,13 +599,20 @@ function arrowKey(s, key) {
   const up = key === 'ArrowUp' || key === 'ArrowRight', vertical = key === 'ArrowUp' || key === 'ArrowDown';
   if (s.ns !== HTML || isDisabled(s)) return false;
   if (s.local === 'select') {
-    if (!vertical || hAttr(s.id, 'multiple') !== null) return false;
-    const all = optionsOf(s);
-    let i = s.self.selectedIndex;
-    do i += up ? -1 : 1; while (all[i] !== undefined && optionOff(all[i]));
-    if (all[i] === undefined) return true;
-    s.self.selectedIndex = i;
-    tellChange(s);
+    const many = hAttr(s.id, 'multiple') !== null;
+    if (!vertical && (many || displaySize(s) > 1) && !SLIDES.has(key)) return false;
+    const all = optionsOf(s), good = all.map((id, i) => i).filter((i) => !optionOff(all[i])), was = selectedIds(s).join(), end = s.lineEnd !== undefined && all.includes(s.lineEnd) ? all.indexOf(s.lineEnd) : s.self.selectedIndex;
+    if (good.length === 0) return true;
+    const next = key === 'Home' ? good[0] : key === 'End' ? good[good.length - 1] : key === 'PageUp' ? good.findLast((i) => i <= end - 10) ?? good[0] : key === 'PageDown' ? good.find((i) => i >= end + 10) ?? good[good.length - 1]
+      : (up || key === 'ArrowLeft') && key !== 'ArrowRight' ? good.findLast((i) => i < end) : good.find((i) => i > end);
+    if (next === undefined) return true;
+    if (!many) { s.self.selectedIndex = next; s.lineFrom = s.lineEnd = undefined; if (selectedIds(s).join() !== was) tellChange(s); return true; }
+    // With Shift all the lines from where the choosing has begun; with Ctrl only the place moves.
+    if (held.ctrlKey) { s.lineEnd = all[next]; return true; }
+    const from = held.shiftKey ? Math.max(0, all.indexOf(s.lineFrom ?? all[Math.max(0, end)])) : next;
+    for (const [i, id] of all.entries()) { const o = S(wrap(id)); if (!optionOff(id)) { o.selected = i >= Math.min(from, next) && i <= Math.max(from, next); o.dirtySelected = true; } }
+    s.lineFrom = all[from]; s.lineEnd = all[next]; X.choices = true; showField(s); showChosen(s);
+    if (selectedIds(s).join() !== was) tellChange(s);
     return true;
   }
   if (s.local !== 'input') return false;
@@ -608,8 +631,18 @@ function arrowKey(s, key) {
   }
   if ((type !== 'range' && !(type === 'number' && vertical)) || hAttr(s.id, 'readonly') !== null) return false;
   const old = s.self.value;
-  if (type === 'number' && (!dispatch(s, s.self, inputEvent(InputEvent, 'beforeinput', { bubbles: true, cancelable: true, composed: true, inputType: 'insertReplacementText' })) || !connected(s) || !docState(s).view)) return true;
-  if (stepOf(s, numericOf(s)) === null) setFieldValue(s, `${numericOf(s).read(old) + (up ? 1 : -1)}`); else stepField(s, 1, up ? 1 : -1);
+  if (type === 'number' && old !== '') { const k = numericOf(s), n = k.read(old), end = up ? highest(s, k) : lowest(s, k); if (end !== null && end !== undefined && (up ? n >= end : n <= end)) return true; }
+  const go = () => { if (stepOf(s, numericOf(s)) === null) setFieldValue(s, `${numericOf(s).read(old) + (up ? 1 : -1)}`); else stepField(s, 1, up ? 1 : -1); };
+  if (type === 'number') {
+    // (The page hears first what it will be, as if it had been typed: many pages let through only digits.)
+    const was = [s.value, s.raw, s.typed, s.badInput, s.selection];
+    go();
+    const next = s.self.value;
+    [s.value, s.raw, s.typed, s.badInput, s.selection] = was;
+    showField(s);
+    if (next === old || !dispatch(s, s.self, inputEvent(InputEvent, 'beforeinput', { bubbles: true, cancelable: true, composed: true, inputType: 'insertText', data: next })) || !connected(s) || !docState(s).view || s.self.value !== old) return true;
+  }
+  go();
   if (s.self.value !== old) tellChange(s);
   return true;
 }

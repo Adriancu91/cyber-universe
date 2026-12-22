@@ -122,6 +122,10 @@ impl PropMap {
         }
         Some(i)
     }
+    /// The properties with their keys, in the order of their making.
+    pub fn pairs(&self) -> impl Iterator<Item = &(PropKey, Prop)> {
+        self.entries.iter().flatten()
+    }
     /// How many places there are (the place of the next new property).
     pub fn places(&self) -> usize {
         self.entries.len()
@@ -455,6 +459,9 @@ impl<T> Coll<T> {
 pub struct Object {
     pub proto: Option<ObjId>,
     pub extensible: bool,
+    /// Set by the host's prelude (`vm::fix`): 1 = its prototype never changes and it stays extensible; 2 = also, only the prelude gives it
+    /// properties with an index as name (a window and its frames).
+    pub fixed: u8,
     pub props: PropMap,
     pub kind: Kind,
     /// Private names (`#x`): (name identity, value / accessor).
@@ -464,7 +471,7 @@ pub struct Object {
 
 impl Object {
     pub fn new(proto: Option<ObjId>, kind: Kind) -> Object {
-        Object { proto, extensible: true, props: PropMap::default(), kind, private: Vec::new(), mark: false }
+        Object { proto, extensible: true, fixed: 0, props: PropMap::default(), kind, private: Vec::new(), mark: false }
     }
     pub fn is_callable(&self) -> bool {
         matches!(self.kind, Kind::Function(_) | Kind::Native { .. } | Kind::Bound { .. } | Kind::Proxy { call: true, .. } | Kind::Wrapped { .. })

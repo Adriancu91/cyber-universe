@@ -367,3 +367,42 @@ fn optional_chains_are_cut_whole() {
         print(delete o.z?.x, delete o.p?.q, delete o?.f, 'f' in o, delete o.a?.(1).c, delete o.z?.[k()], n);";
     assert_eq!(run(src), "true 0 1 1 1\nTypeError\ntrue true true false true true 0");
 }
+
+/// The many ways in which pages write a date; the answers are those of the big browsers (the standard leaves them open).
+#[test]
+fn dates_written_in_other_ways() {
+    let utc = "const t = (s) => { const d = new Date(s); return isNaN(d) ? 'nu' : d.toISOString().slice(0, 19); };";
+    for (said, is) in [
+        ("12/14/2026, 11:05:03 AM UTC", "2026-12-14T11:05:03"),
+        ("12/14/2026 12:30 PM GMT", "2026-12-14T12:30:00"),
+        ("Dec 14, 2026 10:00 GMT+0200", "2026-12-14T08:00:00"),
+        ("2026-12-14 10:00:00Z", "2026-12-14T10:00:00"),
+        ("2026-12-14 10:00:00.5 +02:30", "2026-12-14T07:30:00"),
+        ("2026-12-14T10:00+0200", "2026-12-14T08:00:00"),
+        ("14-Dec-2026 EST", "2026-12-14T05:00:00"),
+        ("Mon (luni) Dec 14 2026 1:2:3 UTC", "2026-12-14T01:02:03"),
+        ("1/5/75 UTC", "1975-01-05T00:00:00"),
+        ("Thu, 01 Jan 0049 00:00:00 GMT", "0049-01-01T00:00:00"),
+        ("Tue Feb 30 2026 UTC", "2026-03-02T00:00:00"),
+        ("14.12.2026", "nu"),
+        ("12/14/2026 at 10:20", "nu"),
+        ("12/14/2026 13:00 PM", "nu"),
+        ("Dec 14 2026 25:00", "nu"),
+        ("2026-12-14T1:00", "nu"),
+        ("2026-12-14T10:00 AM", "nu"),
+        ("ieri", "nu"),
+        ("", "nu"),
+        ("((((", "nu"),
+        ("99999999999999999999/1/1 1:1:1 +99999", "nu"),
+        ("1 1 1 1 1 1 1", "nu"),
+    ] {
+        assert_eq!(run(&format!("{utc} print(t({said:?}))")), is, "{said}");
+    }
+}
+
+/// What core-js looks for: these have to be whole, or it puts its own in their place.
+#[test]
+fn nothing_to_mend() {
+    assert_eq!(run("const a = Object.defineProperty([0], 0, { get() { throw 1; } }); a.sort(); print('bine')"), "bine");
+    assert_eq!(run("const b = new Set([1, 2, 3]); let c = 0; print(b.difference({ size: 10, has() { c++; b.clear(); return false; }, keys() {} }).size, c)"), "3 3");
+}

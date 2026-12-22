@@ -54,7 +54,7 @@ const VENDOR: &str = r#"
   const tick = () => new Promise((r) => setTimeout(r, 16));
   // (A real driver is another program: nothing happens inside the call.)
   const soon = () => new Promise((r) => setTimeout(r, 0));
-  const at = (x, y) => document.elementsFromPoint(x, y)[0] || document.documentElement;
+  const at = (x, y) => I.at(x, y) || document.documentElement;
   // Where an element is, in the coordinates of the page's own window: the middle of what is seen of it (WebDriver, "in-view center point").
   const spot = (el, dx, dy) => {
     const b = el.getClientRects?.()[0], v = el.ownerDocument.defaultView;
@@ -63,12 +63,14 @@ const VENDOR: &str = r#"
     if (r < l || m < t) return { x: dx || 1, y: dy || 1, el };
     let x = Math.floor((l + r) / 2) + dx, y = Math.floor((t + m) / 2) + dy;
     const hit = el.ownerDocument.elementFromPoint(x, y), in_ = x >= b.left && x < b.right && y >= b.top && y < b.bottom;
-    const to = hit && (!in_ || el.contains(hit)) ? hit : el;
+    let to = hit && (!in_ || el.contains(hit)) ? hit : el;
     try { for (let w = v; w !== window && w.frameElement; w = w.parent) { const f = w.frameElement, q = f.getBoundingClientRect(); x += q.left + f.clientLeft; y += q.top + f.clientTop; } } catch { /* a frame of another site */ }
+    // (In a frame, a shadow tree or the map of a picture: what is seen there.)
+    const deep = at(x, y); if (deep !== to && I.inside(el, deep)) to = deep;
     return { x, y, el: to };
   };
   const codes = { '\uE007': 'Enter', '\uE006': 'Enter', '\uE004': 'Tab', '\uE003': 'Backspace', '\uE010': 'End', '\uE011': 'Home', '\uE00E': 'PageUp', '\uE00F': 'PageDown', '\uE008': 'Shift', '\uE009': 'Control', '\uE00A': 'Alt', '\uE00C': 'Escape', '\uE012': 'ArrowLeft',
-    '\uE013': 'ArrowUp', '\uE014': 'ArrowRight', '\uE015': 'ArrowDown', '\uE017': 'Delete', '\uE00D': ' ', '\uE03D': 'Meta' };
+    '\uE013': 'ArrowUp', '\uE014': 'ArrowRight', '\uE015': 'ArrowDown', '\uE017': 'Delete', '\uE00D': ' ', '\uE03D': 'Meta', '\uE050': 'Shift', '\uE051': 'Control', '\uE052': 'Alt', '\uE053': 'Meta' };
   // (With Shift held a letter is a big one, as on a keyboard.)
   let shift = false;
   const key = (type, c) => { let k = codes[c] || c; if (k === 'Shift') shift = type === 'down'; else if (shift && /^[a-z]$/.test(k)) k = k.toUpperCase(); I.key(type, k, k.length === 1 ? (/[a-z]/i.test(k) ? 'Key' + k.toUpperCase() : k === ' ' ? 'Space' : '') : k); };
@@ -84,46 +86,83 @@ const VENDOR: &str = r#"
     const fresh = el.ownerDocument.activeElement !== el; el.focus();
     // (WebDriver: what is written goes after what is there.)
     if (fresh && el.isContentEditable) el.ownerDocument.getSelection().selectAllChildren(el), el.ownerDocument.getSelection().collapseToEnd();
+    if (fresh && /^(input|textarea)$/.test(el.localName)) { try { if (el.selectionStart !== null) el.setSelectionRange(el.value.length, el.value.length); } catch { /* not a field of text */ } }
     // (WebDriver: a key like Shift stays down until the end of the text.)
     const kept = [];
     for (const c of keys) { key('down', c); if ('\uE008\uE009\uE00A\uE03D'.includes(c)) kept.push(c); else key('up', c); }
     for (const c of kept) key('up', c);
     await tick(); };
+  d.get_computed_role = async (el) => I.heard(el).role;
+  d.get_computed_label = async (el) => I.heard(el).label;
+  d.get_accessibility_properties_for_element = async (el) => I.heard(el);
+  d.get_accessibility_properties_for_accessibility_node = async (id) => I.heard(id);
   d.minimize_window = async () => { console.log('@!visible 0'); await tick(); return { x: 0, y: 0, width: 800, height: 600 }; };
   d.set_window_rect = async () => { console.log('@!visible 1'); await tick(); };
   d.delete_all_cookies = async () => { console.log('@!cookies'); await tick(); };
   d.set_permission = async (p) => { console.log(`@!permission ${p.descriptor.name} ${p.state}`); await tick(); };
   // (A part of WebDriver BiDi: the place of the user and what he allows.)
   d.bidi ??= {};
+  d.set_storage_access = async (origin, embedding, state) => { console.log(`@!cookiesapart ${state === true || state === 'blocked' ? 1 : 0}`); await tick(); };
+  d.get_fedcm_dialog_type = async () => I.account('kind');
+  d.get_fedcm_dialog_title = async () => I.account('title');
+  d.get_fedcm_account_list = async () => I.account('list');
+  d.select_fedcm_account = async (i) => { I.account('account', i); };
+  d.cancel_fedcm_dialog = async () => { I.account('cancel'); };
+  d.click_fedcm_dialog_button = async (b) => { I.account(b === 'ConfirmIdpLoginContinue' ? 'enter' : b === 'ErrorMoreDetails' ? 'more' : 'cancel', 0); };
+  d.set_fedcm_delay_enabled = async (on) => { I.account('delay', on); };
+  d.reset_fedcm_cooldown = async () => { I.account('rest'); };
   d.bidi.permissions = { set_permission: (p) => d.set_permission(p) };
   d.bidi.emulation = { set_geolocation_override: async (p) => { const c = p.coordinates; console.log('@!place ' + (c ? [c.latitude, c.longitude, c.accuracy ?? 1, c.altitude, c.altitudeAccuracy, c.heading, c.speed].map((x) => x ?? 'NaN').join(' ') : p.error ? 'nu' : '')); await tick(); } };
   d.get_all_cookies = async () => { console.log('@!jar'); await tick(); return window.__jar; };
   d.get_named_cookie = async (name) => (await d.get_all_cookies()).find((c) => c.name === name) ?? null;
+  // (The tree of the runner says yes to every site.)
+  d.set_rph_registration_mode = async () => {};
+  d.add_virtual_authenticator = async (o) => I.keys.add(o);
+  d.remove_virtual_authenticator = async (id) => I.keys.remove(id);
+  d.add_credential = async (id, c) => I.keys.put(id, c);
+  d.get_credentials = async (id) => I.keys.list(id);
+  d.remove_credential = async (id, key) => I.keys.drop(id, key);
+  d.remove_all_credentials = async (id) => I.keys.clear(id);
+  d.set_user_verified = async (id, uv) => I.keys.verified(id, uv);
+  d.generate_test_report = async (message, w) => { I.report(w || window, message); };
+  const again = (p) => { if (!p.el || p.hit === undefined) return; const now = at(p.x, p.y); if (now === p.hit) return; p.hit = p.el = now; I.mouse('stay', now, p.x, p.y, 0); };
   d.action_sequence = async (sources) => {
     await soon();
-    const n = Math.max(0, ...sources.map((s) => s.actions.length)), state = new Map();
+    // (Each list of actions is a new gesture: a new wheel transaction.)
+    I.wheelDone();
+    // (A pointer stays where the last actions have left it.)
+    const n = Math.max(0, ...sources.map((s) => s.actions.length)), state = (d.places ??= new Map());
+    // (Their numbers grow from one list of actions to the next: the first pointer is the first pointer.)
+    const key_ = new Map(); sources.forEach((s) => { const k = s.type + (s.parameters?.pointerType ?? ''); let i = 0; while ([...key_.values()].includes(k + i)) i++; key_.set(s.id, k + i); });
     for (let i = 0; i < n; i++) {
       let wait = 0;
       for (const s of sources) {
         const a = s.actions[i];
         if (!a || a.type === 'pause') { if (a?.duration > wait) wait = a.duration; continue; }
         if (s.type === 'key') { key(a.type === 'keyDown' ? 'down' : 'up', a.value); continue; }
-        const p = state.get(s.id) || { x: 0, y: 0, el: null, around: [], down: false };
-        state.set(s.id, p);
+        const p = state.get(key_.get(s.id)) || { x: 0, y: 0, el: null, around: [], down: false, num: +/\d+$/.exec(key_.get(s.id))[0] };
+        state.set(key_.get(s.id), p);
         // (What was under it has left the page: what was around it is there now.)
         if (p.el && !p.el.isConnected) p.el = p.around.find((x) => x.isConnected) || document.documentElement;
         const touch = s.parameters && s.parameters.pointerType === 'touch';
+        I.pen(s.parameters?.pointerType === 'pen' ? [-1, 0, 0] : null);
+        // (The page may have changed under it: a browser asks again what is there.)
+        if ((a.type === 'pointerDown' || a.type === 'pointerUp') && !touch) again(p);
         if (a.type === 'pointerMove' || a.type === 'scroll') {
           if (a.origin && typeof a.origin === 'object') Object.assign(p, spot(a.origin, a.x, a.y)); else if (a.origin === 'pointer') { p.x += a.x; p.y += a.y; } else { p.x = a.x; p.y = a.y; p.el = at(a.x, a.y); }
+          p.hit = at(p.x, p.y);
+          if (!d.looks) { d.looks = () => { for (const q of state.values()) if (!q.touch) again(q); }; console.log('@!pointer'); }
+          p.touch = touch;
           p.around = []; for (let x = p.el; x; x = x.assignedSlot || x.parentNode || x.host) if (x.nodeType === 1) p.around.push(x);
           if (a.type === 'scroll') I.wheel(p.el, p.x, p.y, a.deltaX, a.deltaY);
           else if (!touch) I.mouse('move', p.el, p.x, p.y, 0);
-          else if (p.down) I.touch('move', p.el, p.x, p.y, 0);
-        } else if (a.type === 'pointerDown') { p.down = true; if (touch) I.touch('start', p.el, p.x, p.y, 0); else I.mouse('down', p.el, p.x, p.y, a.button); }
-        else if (a.type === 'pointerUp') { p.down = false; if (touch) I.touch('end', p.el, p.x, p.y, 0); else I.mouse('up', p.el, p.x, p.y, a.button); }
+          else if (p.down) I.touch('move', p.el, p.x, p.y, p.num);
+        } else if (a.type === 'pointerDown') { p.down = true; if (touch) I.touch('start', p.el, p.x, p.y, p.num); else I.mouse('down', p.el, p.x, p.y, a.button); }
+        else if (a.type === 'pointerUp') { p.down = false; if (touch) I.touch('end', p.el, p.x, p.y, p.num); else I.mouse('up', p.el, p.x, p.y, a.button); }
       }
       // A browser looks again at what is under a pointer that stands still.
-      for (const [id, p] of state) if (p.el && !p.el.isConnected && !sources.some((s) => s.id === id && s.parameters?.pointerType === 'touch')) { p.el = p.around.find((x) => x.isConnected) || document.documentElement; I.mouse('stay', p.el, p.x, p.y, 0); }
+      for (const s of sources) { const p = state.get(key_.get(s.id)); if (p && p.el && s.parameters?.pointerType !== 'touch') again(p); }
+      for (const [id, p] of state) if (sources.some((s) => key_.get(s.id) === id) && p.el && !p.el.isConnected && !sources.some((s) => key_.get(s.id) === id && s.parameters?.pointerType === 'touch')) { p.el = p.around.find((x) => x.isConnected) || document.documentElement; I.mouse('stay', p.el, p.x, p.y, 0); }
       if (wait > 16) await new Promise((r) => setTimeout(r, wait)); else await tick();
     }
   };
@@ -147,6 +186,13 @@ const TYPES: &[(&str, &str)] = &[
     (".js", "text/javascript"), (".mjs", "text/javascript"), (".css", "text/css"), (".txt", "text/plain"), (".png", "image/png"), (".gif", "image/gif"), (".jpg", "image/jpeg"), (".bmp", "image/bmp"), (".json", "application/json"),
 ];
 
+/// `CADRU=1` (with the server): the test is shown in a frame of a page of the same site. Not the measure: only to see what works alone and
+/// does not in a frame, where sites put their sign-in and their payments.
+fn framed() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("CADRU").is_some())
+}
+
 /// Everything comes from the WPT server.
 fn server() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -155,6 +201,8 @@ fn server() -> bool {
 
 /// The cookies of this run (one process = one test). Never held during an exchange.
 static JAR: Mutex<Option<Jar>> = Mutex::new(None);
+
+static ALONE: Mutex<()> = Mutex::new(());
 
 /// What this run remembers of the answers.
 static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
@@ -214,7 +262,7 @@ const LANGUAGE: (&str, &str) = ("Accept-Language", "en-US,en;q=0.5");
 fn fetch_file(url: &str) -> Option<(String, retea::Answer)> {
     let mut url = url.to_string();
     for _ in 0..20 {
-        let mut headers = vec![("Accept".to_string(), "*/*".to_string()), (LANGUAGE.0.into(), LANGUAGE.1.into()), ("Accept-Encoding".into(), "gzip, deflate, br".into())];
+        let mut headers = vec![("Accept".to_string(), "*/*".to_string()), (LANGUAGE.0.into(), LANGUAGE.1.into()), ("Accept-Encoding".into(), "gzip, deflate, br, zstd".into())];
         headers.extend(cookie_header(&url, Source::SameSite));
         let a = retea::whole(&Ask { method: "GET".into(), url: url.clone(), headers, body: None }).ok()?;
         keep_cookies(&url, &a.headers, Source::SameSite);
@@ -318,7 +366,7 @@ fn ask(r: &Request, asked: &[(String, String)]) -> Ask {
     add(LANGUAGE.0, LANGUAGE.1);
     add("User-Agent", "Mozilla/5.0 CyberUniverse");
     // A part of a compressed file could not be read.
-    add("Accept-Encoding", if r.headers.iter().any(|h| h.0.eq_ignore_ascii_case("range")) { "identity" } else { "gzip, deflate, br" });
+    add("Accept-Encoding", if r.headers.iter().any(|h| h.0.eq_ignore_ascii_case("range")) { "identity" } else { "gzip, deflate, br, zstd" });
     if r.cookies {
         headers.extend(cookie_header(&r.url, r.from));
     }
@@ -376,7 +424,7 @@ fn load_text(url: &str) -> Option<String> {
     // The WPT server gives this file under another name.
     let path = if path == "resources/WebIDLParser.js" { "resources/webidl2/lib/webidl2.js" } else { path };
     if path == "resources/testharnessreport.js" {
-        return Some(REPORT.into());
+        return Some(if framed() { REPORT.replace("(self !== top || opener)", "(self === top || self.frameElement?.id !== '__cadru')").into() } else { REPORT.into() });
     }
     if path == "resources/testdriver-vendor.js" {
         return Some(VENDOR.into());
@@ -413,6 +461,8 @@ fn main() {
         for _ in 0..workers {
             s.spawn(|| {
                 while let Some(t) = tests.get(next.fetch_add(1, Ordering::SeqCst)) {
+                    // (The FedCM tests tell the server what it has to say to the next one who asks: one at a time.)
+                    let _alone = t.starts_with("fedcm/").then(|| ALONE.lock());
                     let o = run(&exe, &root, t);
                     results.lock().unwrap().push((t.clone(), o));
                 }
@@ -473,10 +523,51 @@ fn collect(root: &Path, p: &Path, out: &mut Vec<String>) {
     }
 }
 
-/// Runs one file in a process of its own.
+/// Runs one file. With `VARIANTS=1`, once for each address that it asks for (`<meta name=variant>`): it passes only if it passes
+/// with all of them. (Without it, as always: once, without any.)
 fn run(exe: &Path, root: &Path, t: &str) -> Outcome {
+    let variants = if std::env::var_os("VARIANTS").is_some() { variants(&String::from_utf8_lossy(&std::fs::read(root.join(t)).unwrap_or_default())) } else { Vec::new() };
+    if variants.is_empty() {
+        return run_once(exe, root, t, "");
+    }
+    let mut all = Outcome { ok: true, sub: (0, 0), why: String::new(), crash: false };
+    for v in variants {
+        let o = run_once(exe, root, t, &v);
+        all.sub = (all.sub.0 + o.sub.0, all.sub.1 + o.sub.1);
+        all.crash |= o.crash;
+        if !o.ok {
+            all.ok = false;
+            all.why.push_str(&format!("{{{v}}} {} ", o.why));
+        }
+    }
+    all
+}
+fn variants(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for l in text.lines() {
+        if let Some(v) = l.strip_prefix("// META: variant=") {
+            out.push(v.trim().to_string());
+        }
+    }
+    let mut rest = text;
+    while let Some(i) = rest.find("<meta ") {
+        rest = &rest[i + 6..];
+        let tag = &rest[..rest.find('>').unwrap_or(rest.len())];
+        if ["name=\"variant\"", "name='variant'", "name=variant"].iter().any(|n| tag.contains(n)) && let Some(c) = tag.find("content=") {
+            let v = tag[c + 8..].trim_end_matches('/').trim();
+            out.push(match v.chars().next() {
+                Some(q @ ('"' | '\'')) => v[1..].split(q).next().unwrap_or("").to_string(),
+                _ => v.split_whitespace().next().unwrap_or("").to_string(),
+            });
+        }
+    }
+    out
+}
+
+/// In a process of its own.
+fn run_once(exe: &Path, root: &Path, t: &str, variant: &str) -> Outcome {
     let fail = |why: &str, crash| Outcome { ok: false, sub: (0, 0), why: why.into(), crash };
-    let child = Command::new(exe).arg(root).arg("--one").arg(t).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    let child = Command::new(exe).arg(root).arg("--one").arg(t).env("VARIANT", variant).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
     let Ok(mut child) = child else { return fail("process", true) };
     let stdout = child.stdout.take().expect("piped");
     let reader = std::thread::spawn(move || std::io::read_to_string(stdout).unwrap_or_default());
@@ -528,6 +619,7 @@ fn one(t: &str) {
         text
     };
     let address = format!("{scheme}://{}/{}", if scheme == "https" && server() { "web-platform.test:8443" } else { HOST }, t.replace(".any.js", ".any.html").replace(".window.js", ".window.html"));
+    let address = address + &std::env::var("VARIANT").unwrap_or_default();
     let mut headers = Vec::new();
     let mut encoding = "UTF-8";
     let began = now();
@@ -546,10 +638,19 @@ fn one(t: &str) {
     } else {
         page_text
     };
+    let (mut xml, mut page_text, mut headers, mut encoding, mut address) = (xml, page_text, headers, encoding, address);
+    if framed() {
+        page_text = format!("<!doctype html><title></title><body style='margin:0'><iframe id=__cadru src='{address}' style='border:0;width:800px;height:600px'></iframe>");
+        (xml, headers, encoding) = (false, Vec::new(), "UTF-8");
+        address = format!("{scheme}://{}/common/blank.html", if scheme == "https" { "web-platform.test:8443" } else { HOST });
+    }
     let mut tree = Arbore::new(!xml);
     tree.world.url = address;
     tree.world.now_ms = Some(now);
     tree.world.touch = true;
+    tree.world.passkeys = true;
+    tree.world.accounts = true;
+    tree.world.voices = vec![cyber_pagina::Voice { uri: "proba".into(), name: "Proba".into(), lang: "en-US".into() }];
     tree.world.jar = Some(with_jar);
     tree.world.tabs = Some(Vec::new());
     tree.world.all = server();
@@ -584,9 +685,11 @@ fn one(t: &str) {
     let mut open: HashMap<u32, Going> = HashMap::new();
     let mut silent = u32::MAX;
     let mut loads_open = 0;
+    let mut reading: Vec<(u32, f64)> = Vec::new();
     let mut lines_open: HashMap<u32, (fire_ws::Line, Source)> = HashMap::new();
     let mut froms: HashMap<String, Source> = HashMap::new();
     let (mut drawn, mut paint_at) = (None, None);
+    let mut pointer = false;
     loop {
         let lines: Vec<String> = page.page_mut().world.lines.drain(..).collect();
         for l in lines {
@@ -603,6 +706,9 @@ fn one(t: &str) {
                     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
                     let _ = page.run_script(&format!("window.__read = Uint8Array.fromHex('{hex}').toBase64();"), "");
                 }
+                None if l.starts_with("@!cookiesapart ") => page.page_mut().world.apart = l.ends_with('1'),
+                // (From now on the page is looked at again under the pointer after each frame.)
+                None if l == "@!pointer" => pointer = true,
                 None if l == "@!cookies" => with_jar(&mut |j| j.clear()),
                 None if l.starts_with("@!permission ") => {
                     let mut w = l.split(' ').skip(1);
@@ -650,7 +756,10 @@ fn one(t: &str) {
         // A file to keep (`<a download>`): it is asked for, as the browser around the page would do, and thrown away.
         let kept: Vec<Request> = if server() { page.page_mut().world.navigations.extract_if(.., |n| n.download.is_some()).filter(|n| n.url.starts_with("http")).map(|n| {
             silent -= 1;
-            let headers = if n.referrer.is_empty() { Vec::new() } else { vec![("Referer".to_string(), n.referrer)] };
+            let mut headers = n.headers;
+            if !n.referrer.is_empty() {
+                headers.push(("Referer".to_string(), n.referrer));
+            }
             Request { id: silent, method: "GET".into(), url: n.url, headers, cookies: true, from: n.from, ..Request::default() }
         }).collect() } else { Vec::new() };
         for r in kept {
@@ -688,6 +797,15 @@ fn one(t: &str) {
             if let Some(partition) = cache {
                 with_cache(|c| c.clear_site(&url, &partition));
             }
+        }
+        // (A voice that reads short texts in no time.)
+        for (id, text) in std::mem::take(&mut page.page_mut().world.said).into_iter().filter(|s| s.0 != 0) {
+            page.said(id, "start", 0, 0);
+            reading.push((id, now() + if text.len() > 20 { 500.0 } else { 0.0 }));
+        }
+        let at = now();
+        for (id, _) in reading.extract_if(.., |r| r.1 <= at).collect::<Vec<_>>() {
+            page.said(id, "end", 0, 0);
         }
         let waiting: Vec<Request> = page.page_mut().world.requests.drain(..).collect();
         if !waiting.is_empty() {
@@ -735,6 +853,9 @@ fn one(t: &str) {
             if now() >= at {
                 page.before_paint();
                 page.painted(true);
+                if pointer {
+                    let _ = page.run_script("window.test_driver_internal?.looks?.();", "");
+                }
                 (drawn, paint_at) = (Some(page.page().version()), None);
                 continue;
             }

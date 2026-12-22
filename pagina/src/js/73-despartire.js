@@ -1,6 +1,6 @@
 // Windows kept apart ("browsing context group switches", HTML 7.1.3): a site says with `Cross-Origin-Opener-Policy`
 // that its page shares no window with pages that do not say the same. The tab then begins anew: who has opened it holds
-// a closed window, it has no opener and no name. `Cross-Origin-Embedder-Policy` is only read for its place in that rule.
+// a closed window, it has no opener and no name. (`Cross-Origin-Embedder-Policy`: at the end of this file.)
 // A document keeps { v: the policy, r: the one that is only tried out, to / rto: the names of the places for reports }.
 
 const NO_COOP = Object.freeze({ v: 'unsafe-none', r: 'unsafe-none', to: null, rto: null });
@@ -140,3 +140,54 @@ function touched(w, k) {
     coopReport(db.url, db.endpoints, db.coop.rto, body, db);
   }
 }
+
+// ---- `Cross-Origin-Embedder-Policy` (HTML 7.1.4): nothing of other sites comes into the page unasked. A document (or a worker)
+// keeps in `coep` { v: the policy, r: the one that is only tried out, to / rto: the names of the places for reports };
+// undefined = none, which is nearly always.
+
+/** "Obtain an embedder policy"; `url` = where the answer came from. */
+function embedderPolicy(headers, url) {
+  const a = sfOne(headers, 'cross-origin-embedder-policy'), b = sfOne(headers, 'cross-origin-embedder-policy-report-only');
+  if ((a === null && b === null) || !trustworthy(url)) return undefined;
+  const value = (x) => (EMBEDDERS.has(x?.v?.token) ? x.v.token : 'unsafe-none'), place = (x) => { const t = x?.p?.find(([k]) => k === 'report-to')?.[1]; return typeof t === 'string' ? t : null; };
+  const out = { v: value(a), r: value(b), to: place(a), rto: place(b) };
+  return out.v === 'unsafe-none' && out.r === 'unsafe-none' ? undefined : out;
+}
+/** "Serialize a response URL for reporting". */
+const askedUrl = (u) => u.replace(/#.*$/s, '').replace(/^([a-z]+:\/\/)[^/@?]*@/, '$1');
+function embedderReport(d, trying, body) {
+  const name = trying ? d.coep.rto : d.coep.to;
+  if (d.view && !S(d.view).dead) S(d.view).api.reportOf('coep', { ...body, disposition: trying ? 'reporting' : 'enforce' }, name === null ? undefined : d.endpoints?.get(name));
+}
+/** "Cross-origin resource policy internal check": does `policy` of the page keep this answer out? `cred` = it was asked for with cookies. */
+function keptOut(policy, headers, o, url, nav, cred) {
+  if (nav && policy === 'unsafe-none') return false;
+  let v = headerOf(headers, 'cross-origin-resource-policy');
+  if (v !== 'same-origin' && v !== 'same-site' && v !== 'cross-origin') v = policy === 'require-corp' || (policy === 'credentialless' && (cred || nav)) ? 'same-origin' : null;
+  return v !== null && !resourceFits(v, o, url);
+}
+/** "Cross-origin resource policy check" of an answer of another site for document `d`, with its reports. `first` = the address that was asked for. */
+function mayUse(d, o, headers, url, { first = url, dest = '', nav = false, cred = true } = {}) {
+  const p = d?.coep;
+  if (p === undefined) return nav || resourceAllowed(headers, o, url);
+  const tell = (trying) => embedderReport(d, trying, { type: 'corp', blockedURL: askedUrl(first), destination: dest });
+  if (keptOut('unsafe-none', headers, o, url, nav, cred)) return false;
+  if (p.r !== 'unsafe-none' && keptOut(p.r, headers, o, url, nav, cred)) tell(true);
+  if (!keptOut(p.v, headers, o, url, nav, cred)) return true;
+  tell(false);
+  return false;
+}
+/** May a page with policy `theirs` be shown in (or a worker run for) document `d`? `what` = 'navigation' or 'worker initialization'. */
+function embedsWell(d, theirs, url, what) {
+  const p = d?.coep;
+  if (p === undefined || (theirs !== undefined && theirs.v !== 'unsafe-none')) return true;
+  const tell = (trying) => embedderReport(d, trying, { type: what, blockedURL: askedUrl(url) });
+  if (p.r !== 'unsafe-none') tell(true);
+  if (p.v === 'unsafe-none') return true;
+  tell(false);
+  return false;
+}
+/** "Cross-Origin-Embedder-Policy allows credentials": `credentialless` sends no cookies with what other sites give without being asked. */
+const cookiesGo = (d, same) => same || d?.coep?.v !== 'credentialless';
+/** The policies that an address made here (`blob:`) takes with it. */
+const policyBox = (d) => ({ csp: copyPolicies(d), coep: d.coep });

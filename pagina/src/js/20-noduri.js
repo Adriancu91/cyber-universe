@@ -229,7 +229,7 @@ function textsIn(id) {
 const inclusiveDescendants = (id) => { const l = hElements(id); if (hKind(id) === ELEMENT) l.unshift(id); return l; };
 
 /** May nodes of `s` (itself too, with `self`) go away without telling anyone? Then the page does it in one step. */
-const quiet = (s, self) => X.observing === 0 && !X.animates && !X.openUsed && !(X.pointedAt.length !== 0 && pointed(s.id)) && !(X.moving.size !== 0 && movesIn(s.id)) && (!X.shadowsUsed || hLight(s.id)) && liveRanges.length === 0 && liveIterators.length === 0 && (!X.customElementsUsed || noCustom(s)) && (!X.mediaUsed || !mediaNear(s))
+const quiet = (s, self) => X.observing === 0 && X.deepPicks.size === 0 && !X.animates && !X.openUsed && !(X.pointedAt.length !== 0 && pointed(s.id)) && !(X.moving.size !== 0 && movesIn(s.id)) && (!X.shadowsUsed || hLight(s.id)) && liveRanges.length === 0 && liveIterators.length === 0 && (!X.customElementsUsed || noCustom(s)) && (!X.mediaUsed || !mediaNear(s)) && !(X.mirrors && nearList(s))
   && (!X.framed || ((!self || !['iframe', 'frame', 'object', 'embed'].includes(s.local)) && hByTags(s.id, 'iframe frame object embed').length === 0));
 /** Does something in here have a transition or an animation of a style sheet? */
 const movesIn = (id) => [...X.moving].some((r) => r.el.id === id || hContains(id, r.el.id));
@@ -267,16 +267,17 @@ function insertNode(node, parent, before, silent) {
   if (X.backup.length) settleReactions();
 }
 
+const AT_WORK = 'script iframe frame details dialog link style object embed image input video selectedcontent animate set animateTransform animateMotion';
 /** What happens after nodes got a new parent: custom elements, scripts. */
 function inserted(ids, parent) {
   childrenChanged(parent);
-  if (X.choices) choicesArrived(ids);
+  if (X.choices || parent.local === 'select' || parent.local === 'optgroup') choicesArrived(ids);
   if (X.autoSeen) autoArrived(ids.filter((id) => hKind(id) === ELEMENT));
   if (ALL && (X.mediaUsed || isMedia(parent))) mediaInserted(ids, parent);
-  if (!X.customElementsUsed && !X.shadowsUsed && ids.length === 1 && hFirst(ids[0]) === null) {
+  if (!X.customElementsUsed && !X.shadowsUsed && !X.mirrors && ids.length === 1 && hFirst(ids[0]) === null) {
     // One node alone, the usual case: only a script or a frame has something to do.
     const w = wrappers[ids[0]], l = w ? S(w).local : undefined;
-    if ((!X.policed || l === undefined) && l !== 'meta' && l !== 'script' && l !== 'iframe' && l !== 'frame' && l !== 'details' && l !== 'dialog' && l !== 'link' && l !== 'object' && l !== 'embed' && l !== 'image' && !(l === 'input' && inputType(S(w)) === 'image') && !TIMED.has(l)) return;
+    if ((!X.policed || l === undefined) && l !== 'meta' && l !== 'script' && l !== 'iframe' && l !== 'frame' && l !== 'details' && l !== 'dialog' && l !== 'link' && l !== 'object' && l !== 'embed' && l !== 'image' && l !== 'video' && l !== MIRROR && !(l === 'input' && inputType(S(w)) === 'image') && !TIMED.has(l)) return;
   }
   if (!X.customElementsUsed && !ids.some((id) => hKind(id) === ELEMENT)) return;
   if (!connected(parent)) return;
@@ -285,19 +286,21 @@ function inserted(ids, parent) {
   const todo = [];
   const look = (id) => {
     const name = hName(id)[2];
-    if (name === 'script' || name === 'iframe' || name === 'frame' || name === 'details' || name === 'dialog' || name === 'link' || name === 'object' || name === 'embed' || name === 'image' || name === 'style' || TIMED.has(name) || (ALL && name === 'input' && lower(hAttr(id, 'type') ?? '') === 'image')) todo.push(id);
+    if (name === 'script' || name === 'iframe' || name === 'frame' || name === 'details' || name === 'dialog' || name === 'link' || name === 'object' || name === 'embed' || name === 'image' || (ALL && name === 'video' && hAttr(id, 'poster') !== null) || name === 'style' || name === MIRROR || (X.mirrors && name === 'option') || TIMED.has(name) || (ALL && name === 'input' && lower(hAttr(id, 'type') ?? '') === 'image')) todo.push(id);
   };
   for (const id of ids) {
     if (hKind(id) !== ELEMENT) continue;
     if (X.shadowsUsed) shadowInclusive(id).forEach(look);
     else if (hFirst(id) === null) look(id);
-    else { look(id); hByTags(id, 'script iframe frame details dialog link style object embed image input animate set animateTransform animateMotion').forEach((x) => { if (hName(x)[2] === 'input') look(x); else todo.push(x); }); }
+    else { look(id); hByTags(id, X.mirrors ? AT_WORK + ' option' : AT_WORK).forEach((x) => { if (hName(x)[2] === 'input' || hName(x)[2] === 'video') look(x); else todo.push(x); }); }
   }
+  if (X.mirrors || todo.some((id) => hName(id)[2] === MIRROR)) { X.mirrors = true; mirrorsCame(ids, parent); }
   for (const id of todo) {
     const s = S(wrap(id));
     if (s.local === 'script') runInsertedScript(s);
     else if (s.local === 'details') detailsArrived(s, false);
     else if (s.local === 'dialog') dialogArrived(s);
+    else if (s.local === MIRROR || s.local === 'option') mirrorThere(s);
     else if (s.local === 'style') styleLoads(s);
     else if (ALL && (s.local === 'link' || s.local === 'input' || s.local === 'video' || s.local === 'image')) fileArrived(s);
     else if (TIMED.has(s.local)) { if (s.ns === SVG) smilArrived(s); } else if (s.local === 'object' || s.local === 'embed') { if (isPlug(s)) plugChanged(s); }
@@ -309,10 +312,20 @@ function inserted(ids, parent) {
 /** Something left the page: the transitions and animations in it stop. */
 const motionGone = () => { for (const w of X.windows) S(w).api.motionGone?.(); };
 /** What had the focus went away: nothing has it now. */
-function focusGone() { const d = focusedDoc(), a = d.active; if (a && !connected(a)) { d.active = null; hFocus(null, false); } }
+function focusGone() { const d = focusedDoc(), a = d.active; if (a && !connected(a)) { d.active = null; hFocus(null, false); if (X.lostAt?.[0] === d) d.lastAt = X.lostAt[1]; } X.lostAt = undefined; }
+/** What has the focus is about to be put elsewhere in the page: it leaves the page for a moment, so it loses the focus. */
+function focusMoved(node) { const d = focusedDoc(), a = d.active; if (a && includesShadow(node, a)) { d.active = null; hFocus(null, false); } }
 /** "Remove" a node (state) from its parent. */
 function removeNode(node, silent) {
+  // (A wheel transaction ends when its target leaves its place.)
+  if (X.wheelTx && hContains(node.id, S(X.wheelTx.target).id)) X.wheelTx = null;
+  // (When the keys are used again, they go on from where the one that had the focus was.)
+  if (X.focusCount && node.k === ELEMENT) {
+    const d = focusedDoc(), a = d.active;
+    if (a && a.k === ELEMENT && includesShadow(node, a)) { const p = hPrev(node.id); X.lostAt = [d, S(wrap(p === null ? hParent(node.id) : hNodesIn(p).at(-1) ?? p))]; }
+  }
   const { id } = node;
+  if (X.opaqueFields?.size && connected(node)) fieldsGone(id);
   if (quiet(node, true)) {
     const p = hRemove(id);
     if (p === null) return;
@@ -324,6 +337,7 @@ function removeNode(node, silent) {
   }
   const parent = hParent(id);
   if (parent === null) return;
+  for (const f of X.deepPicks) f(node, parent, hIndex(id));
   if (liveRanges.length) {
     const i = hIndex(id), below = hNodesIn(id);
     below.push(parent);
@@ -338,13 +352,11 @@ function removeNode(node, silent) {
   hRemove(id);
   X.version++;
   if (X.observing) {
-    // Transient observers: what is removed is still watched until the next delivery.
-    for (let p = S(wrap(parent)); p; p = hParent(p.id) === null ? null : S(wrap(hParent(p.id)))) {
-      if (p.observers) for (const r of p.observers) if (r.options.subtree) { addRegistered(node, { observer: r.observer, options: r.options, source: r }); r.observer.following = true; pending.add(r.observer); queueNotify(); }
-    }
+    stillWatched(node, parent);
     if (!silent) queueTree(S(wrap(parent)), [], [node.self], wrap(previous), wrap(next));
   }
   if (X.shadowsUsed && node.k === ELEMENT && rootState(S(wrap(parent))).host) slotsRemoved(node);
+  if (X.mirrors) linesLeft(node, parent);
   if (X.focusCount) focusGone();
   if (X.moving.size) motionGone();
   if (X.framed) framesRemoved(id);
@@ -355,14 +367,23 @@ function removeNode(node, silent) {
   childrenChanged(S(wrap(parent)), true);
 }
 
+/** Transient observers: what was removed from `parent` (number) is still watched until the next delivery. */
+function stillWatched(node, parent) {
+  for (let p = S(wrap(parent)); p; p = hParent(p.id) === null ? null : S(wrap(hParent(p.id)))) {
+    if (p.observers) for (const r of p.observers) if (r.options.subtree) { addRegistered(node, { observer: r.observer, options: r.options, source: r.source ?? r }); r.observer.following = true; pending.add(r.observer); queueNotify(); }
+  }
+}
+
 function preInsert(node, parent, child) {
-  if ((!X.shadowsUsed || (hLight(parent.id) && (hParent(node.id) === null || hLight(node.id)))) && (child === null || liveRanges.length === 0) && !((X.openUsed || (X.pointedAt.length !== 0 && pointed(node.id)) || (X.moving.size !== 0 && movesIn(node.id))) && hParent(node.id) !== null)) {
+  if (X.focusCount && node.k === ELEMENT && hParent(node.id) !== null) focusMoved(node);
+  if ((!X.shadowsUsed || (hLight(parent.id) && (hParent(node.id) === null || hLight(node.id)))) && (child === null || liveRanges.length === 0) && !((X.openUsed || (X.pointedAt.length !== 0 && pointed(node.id)) || (X.moving.size !== 0 && movesIn(node.id))) && hParent(node.id) !== null) && !(X.mirrors && (nearList(parent) || nearList(node)))) {
     const custom = X.customElementsUsed, free = !X.framed && X.observing === 0 && liveRanges.length === 0 && liveIterators.length === 0;
     const done = hPlace(parent.id, node.id, child === null ? null : child.id, free && (!custom || noCustom(node)), custom);
     if (done !== 0) {
       X.version++;
       if (X.observing) queueTree(parent, [node.self], [], wrap(hPrev(node.id)), child === null ? null : child.self);
-      if (done === 2 || (custom && (node.is ?? null) !== null)) { inserted([node.id], parent); if (X.backup.length) settleReactions(); } else { oddParent(parent); if (X.choices) choicesArrived([node.id]); if (X.autoSeen && node.k === ELEMENT) autoArrived([node.id]); if (ALL && isMedia(parent)) mediaInserted([node.id], parent); }
+      if (custom && node.k === ELEMENT) aboutForms(node.id);
+      if (done === 2 || (custom && (node.is ?? null) !== null)) { inserted([node.id], parent); if (X.backup.length) settleReactions(); } else { oddParent(parent); if (X.choices || parent.local === 'select' || parent.local === 'optgroup') choicesArrived([node.id]); if (X.autoSeen && node.k === ELEMENT) autoArrived([node.id]); if (ALL && isMedia(parent)) mediaInserted([node.id], parent); }
       return node.self;
     }
   }
@@ -392,7 +413,7 @@ function replaceChild(parent, node, child) {
 function replaceAll(node, parent) {
   if ((node === null || node.k === FRAGMENT) && parent.k !== DOCUMENT && quiet(parent, false) && (node === null || !X.customElementsUsed || customIn(node.id).length === 0)) {
     // (Nothing to run inside: the parser's scripts never do, and there are no frames.)
-    const odd = node !== null && (hByTags(node.id, ALL ? 'script iframe frame link meta object embed audio video source track' : 'script iframe frame meta').length !== 0 || (X.policed && hUnderPolicy(node.id).length !== 0));
+    const odd = node !== null && (hByTags(node.id, ALL ? 'script iframe frame link meta object embed audio video source track selectedcontent' : 'script iframe frame meta selectedcontent').length !== 0 || (X.policed && hUnderPolicy(node.id).length !== 0));
     if (!odd && hPour(node === null ? null : node.id, parent.id)) { X.version++; oddParent(parent); if (X.autoSeen && node !== null) autoArrived([parent.id]); return; }
   }
   const removed = hChildren(parent.id);
@@ -577,6 +598,7 @@ function listItems(s) { if (s.compute) { const ids = listIds(s); s.items ??= wra
 function listAt(s, i) { if (!s.compute) return s.items[i]; const ids = listIds(s); return i < ids.length ? wrap(ids[i]) : undefined; }
 const listSize = (s) => (s.compute ? listIds(s) : s.items).length;
 const nodeListHandler = listHandler({ items: listItems, at: listAt, size: listSize });
+newRealm.lists(nodeListHandler, X, wrappers); newRealm.lists(oGetDesc(NodeList.prototype, 'length').get);
 const staticList = (items) => makeList(NodeList.prototype, nodeListHandler, { items });
 const liveList = (compute, tree = false) => makeList(NodeList.prototype, nodeListHandler, { items: null, ids: [], compute, version: -1, tree });
 
@@ -608,6 +630,7 @@ const collectionHandler = listHandler({
     return out;
   },
 });
+newRealm.lists(collectionHandler, X, wrappers); newRealm.lists(oGetDesc(HTMLCollection.prototype, 'length').get);
 const collection = (compute, proto = HTMLCollection.prototype, tree = false) => makeList(proto, collectionHandler, { items: null, ids: [], compute, version: -1, tree });
 const elementChildren = (id) => hKids(id);
 
@@ -815,6 +838,7 @@ function cloneNode(s, doc, deep, fallback = null) {
         const c = S(wrap(l[i + 1])), from = wrappers[l[i]];
         parsedAttributes(c);
         if (from !== undefined) cloneFormState(S(from), c);
+        if (CHECKED_FIELDS.has(c.local) && c.ns === HTML) fieldMade(c);
       }
       X.version++;
       if (ALL) filesIn(l[0]);
@@ -827,7 +851,7 @@ function cloneNode(s, doc, deep, fallback = null) {
     const html = hIsHtml(s.id), id = newDoc(html);
     copy = { k: DOCUMENT };
     initDocument(copy, id);
-    Object.assign(copy, { contentType: s.contentType, url: s.url, fallbackBase: baseUrl(s), charset: s.charset, mode: s.mode, originOf: s.originOf ?? s });
+    Object.assign(copy, { contentType: s.contentType, url: s.url, fallbackBase: s.fallbackBase, copiedBase: baseUrl(s), charset: s.charset, mode: s.mode, originOf: s.originOf ?? s });
     adoptWrapper(id, oCreate(html ? Document.prototype : XMLDocument.prototype), copy);
     if (Object.getPrototypeOf(s.self) === Document.prototype) oSetProto(copy.self, Document.prototype);
     if (s.reg !== undefined) giveRegistry(copy, s.reg);
@@ -837,6 +861,7 @@ function cloneNode(s, doc, deep, fallback = null) {
   if (deep) {
     const into = s.k === DOCUMENT ? copy.id : d;
     for (const c of hChildren(s.id)) {
+      if (X.copying && notCopied(c)) continue;
       const x = cloneNode(S(wrap(c)), into, true, fallback);
       hInsert(copy.id, x.id, null);
     }
@@ -850,14 +875,15 @@ function cloneNode(s, doc, deep, fallback = null) {
     const r = S(s.shadow);
     const nr = attachShadow(copy, { mode: r.mode, clonable: true, serializable: r.serializable, delegatesFocus: r.delegatesFocus, slotAssignment: r.slotAssignment }, X.scopedUsed ? cloneRegistry(r, S(wrap(d)), fallback) : undefined, r.regKept);
     if (r.regKept && r.reg === null) fallback = null;
-    for (const c of hChildren(r.id)) hInsert(S(nr).id, cloneNode(S(wrap(c)), d, true, fallback).id, null);
+    if (r.named !== undefined) declaredSheets(S(nr), r.named, S(wrap(d)));
+    for (const c of hChildren(r.id)) if (!X.copying || !notCopied(c)) hInsert(S(nr).id, cloneNode(S(wrap(c)), d, true, fallback).id, null);
   }
   return copy;
 }
 function cloneSingle(s, d, fallback) {
   switch (s.k) {
     case ELEMENT: {
-      const e = createElementIn(d, s.ns, s.prefix, s.local, hAttr(s.id, 'is') ?? s.is ?? null, false, X.scopedUsed ? cloneRegistry(s, S(wrap(d)), fallback) : undefined);
+      const e = createElementIn(d, s.ns, s.prefix, s.local, s.is ?? hAttr(s.id, 'is'), false, X.scopedUsed ? cloneRegistry(s, S(wrap(d)), fallback) : undefined);
       if (s.regKept && e.reg === null) e.regKept = true;
       const a = hAttrs(s.id);
       for (let i = 0; i < a.length; i += 4) hSetAttr(e.id, a[i] ?? '', a[i + 1] ?? '', a[i + 2], a[i + 3]);
@@ -910,7 +936,7 @@ function replaceData(s, offset, count, data) {
     return;
   }
   const old = hData(s.id), length = old.length;
-  if (offset > length) fail('IndexSizeError', 'The offset is past the end');
+  if (offset > length) fail('IndexSizeError', `The offset ${offset} is larger than the node's length (${length}).`);
   if (offset + count > length) count = length - offset;
   if (X.observing) queueRecord('characterData', s, { old });
   hSetData(s.id, old.slice(0, offset) + data + old.slice(offset + count));
@@ -986,7 +1012,34 @@ class CDATASection extends Text { constructor() { illegal(); } }
 class ProcessingInstruction extends CharacterData {
   get target() { return hName(N(this).id)[2]; }
   get sheet() { N(this); return null; }
+  hasAttributes() { return instructionAttrs(PIs(this)).size > 0; }
+  getAttributeNames() { return [...instructionAttrs(PIs(this)).keys()]; }
+  getAttribute(name) { const s = PIs(this); if (arguments.length < 1) few(1, arguments.length); return instructionAttrs(s).get(str(name)) ?? null; }
+  setAttribute(name, value) {
+    const s = PIs(this);
+    if (arguments.length < 2) few(2, arguments.length);
+    const n = instructionName(name), v = str(value);
+    if (/[^\t\n\r\x20-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(v)) fail('InvalidCharacterError', 'The value has characters that XML does not allow');
+    writeInstruction(s, instructionAttrs(s).set(n, v));
+  }
+  removeAttribute(name) { const s = PIs(this); if (arguments.length < 1) few(1, arguments.length); const m = instructionAttrs(s); if (m.delete(str(name))) writeInstruction(s, m); }
+  toggleAttribute(name, force = undefined) {
+    const s = PIs(this);
+    if (arguments.length < 1) few(1, arguments.length);
+    const n = instructionName(name), m = instructionAttrs(s);
+    if (m.has(n)) { if (force !== undefined && force) return true; m.delete(n); writeInstruction(s, m); return false; }
+    if (force !== undefined && !force) return false;
+    writeInstruction(s, m.set(n, ''));
+    return true;
+  }
+  hasAttribute(name) { const s = PIs(this); if (arguments.length < 1) few(1, arguments.length); return instructionAttrs(s).has(str(name)); }
 }
+/** The attributes of a processing instruction are written in its data: read there each time, written back when a script changes one. */
+function PIs(o) { const s = N(o); if (s.k !== PI) throw new TypeError('Illegal invocation'); return s; }
+function instructionAttrs(s) { const l = hPseudoAttrs(hData(s.id)), m = new Map(); for (let i = 0; i < l.length; i += 2) m.set(l[i], l[i + 1]); return m; }
+function instructionName(name) { const n = str(name); if (!hValidName(n) || !n.isWellFormed()) fail('InvalidCharacterError', `'${n}' is not a valid attribute name`); return n; }
+const PI_ESCAPES = { '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' };
+const writeInstruction = (s, m) => setCharData(s, [...m].map(([n, v]) => `${n}="${v.replace(/[&"<>]/g, (c) => PI_ESCAPES[c])}"`).join(' '));
 
 class DocumentType extends Node {
   get name() { return hName(N(this).id)[2]; }
@@ -1065,7 +1118,7 @@ const parentMixin = {
     return staticList(wrapAll(r));
   },
 };
-const badSelector = (t) => fail('SyntaxError', `'${str(t)}' is not a valid selector`);
+const badSelector = (t) => fail('SyntaxError', str(t).trim() === '' ? 'The provided selector is empty.' : `'${str(t)}' is not a valid selector.`);
 
 /** "Move": changes the place of a node without removing it (state is kept). */
 function moveBefore(parent, node, child) {
@@ -1091,6 +1144,9 @@ function moveBefore(parent, node, child) {
     if (hContains(node.id, r.ec)) { r.ec = oldParent; r.eo = i; } else if (r.ec === oldParent && r.eo > i) r.eo--;
   });
   eachLive(liveIterators, (it) => iteratorRemoving(it, node.id));
+  const moved = X.mirrors ? linesMoving(node, oldParent, parent.id) : null;
+  // The line that a list shows stays chosen wherever it goes.
+  if (node.k === ELEMENT) for (const id of [node.id, ...hByTag(node.id, 'option')]) if (hName(id)[2] === 'option') { const o = S(wrap(id)), l = selectOf(o); if (l && selectedIds(l).includes(id)) o.selected = true; }
   hRemove(node.id);
   if (before !== null) {
     const j = hIndex(before);
@@ -1099,8 +1155,15 @@ function moveBefore(parent, node, child) {
   const newPrevious = before !== null ? hPrev(before) : hLast(parent.id);
   hInsert(parent.id, node.id, before);
   X.version++;
+  moved?.();
   if (X.customElementsUsed) reactMoved(node.id);
+  if (oldParent !== parent.id) childrenChanged(S(wrap(oldParent)), true);
+  if (X.shadowsUsed && node.k === ELEMENT && !rootState(parent).host) slotsRemoved(node);
+  // (A script that gets text by a move does not run.)
+  if (parent.local !== 'script') childrenChanged(parent);
+  if (node.k === ELEMENT && (X.choices || parent.local === 'select' || parent.local === 'optgroup')) choicesArrived([node.id]);
   if (X.observing) {
+    if (oldParent !== parent.id) stillWatched(node, oldParent);
     queueTree(S(wrap(oldParent)), [], [node.self], wrap(previous), wrap(next));
     queueTree(parent, [node.self], [], wrap(newPrevious), wrap(before));
   }

@@ -40,6 +40,8 @@ pub enum From {
     /// A form sent by another site, whose answer is the page shown: what comes back may be kept.
     OtherSiteForm,
     OtherSite,
+    /// A frame or a file of another site, in a browser that keeps cookies from them (`Pagina::third_party_cookies`).
+    Nobody,
 }
 
 #[derive(Default)]
@@ -92,6 +94,9 @@ fn trim(s: &str) -> &str {
 impl Jar {
     /// One `Set-Cookie` value (`http`) or one write to `document.cookie`. False = refused.
     pub fn set(&mut self, url: &Url, text: &str, http: bool, from: From, now: f64) -> bool {
+        if from == From::Nobody {
+            return false;
+        }
         // Control characters: the cookie is refused; NUL, CR and LF end the line in scripts' view too.
         if text.chars().any(|c| (c as u32) < 0x20 && c != '\t' || c == '\x7f') {
             return false;
@@ -235,6 +240,7 @@ impl Jar {
                     && match from {
                         From::SameSite => true,
                         From::OtherSiteLink => c.same_site != SameSite::Strict,
+                        From::Nobody => false,
                         From::OtherSite | From::OtherSiteForm => c.same_site == SameSite::None,
                     }
             })

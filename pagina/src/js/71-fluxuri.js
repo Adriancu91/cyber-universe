@@ -116,7 +116,7 @@ class ReadableStreamDefaultReader {
   read() {
     try {
       const r = openedReader(this, false), d = Promise.withResolvers();
-      readFor(r, { chunk: (value) => d.resolve({ value, done: false }), close: () => d.resolve({ value: undefined, done: true }), error: d.reject });
+      readFor(r, { chunk: (value) => { settling('ReadableStreamDefaultReader.read', true); d.resolve({ value, done: false }); }, close: () => d.resolve({ value: undefined, done: true }), error: d.reject });
       return d.promise;
     } catch (x) { return Promise.reject(x); }
   }
@@ -145,7 +145,7 @@ class ReadableStreamBYOBReader {
       if (min > (view.length ?? view.byteLength)) throw new RangeError('min is more than the view holds');
       if (r.stream === null) throw new TypeError('The reader was released');
       const d = Promise.withResolvers();
-      readInto(r, view, min, { chunk: (value) => d.resolve({ value, done: false }), close: (value) => d.resolve({ value, done: true }), error: d.reject });
+      readInto(r, view, min, { chunk: (value) => { settling('ReadableStreamBYOBReader.read', true); d.resolve({ value, done: false }); }, close: (value) => d.resolve({ value, done: true }), error: d.reject });
       return d.promise;
     } catch (x) { return Promise.reject(x); }
   }

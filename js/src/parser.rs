@@ -22,9 +22,54 @@ pub struct ParseError {
 
 pub type R<T> = Result<T, ParseError>;
 
+/// The same for the errors that have a text of their own.
+fn plain(msg: &str) -> String {
+    match msg {
+        "return outside a function" => "Illegal return statement",
+        "break outside a loop or switch" => "Illegal break statement",
+        "continue outside a loop" | "continue target is not a loop" => "Illegal continue statement: no surrounding iteration statement",
+        "invalid assignment target" => "Invalid left-hand side in assignment",
+        "invalid destructuring target" => "Invalid destructuring assignment target",
+        "missing initializer" => "Missing initializer in const declaration",
+        "'with' is not allowed in strict mode" => "Strict mode code may not include a with statement",
+        "super() is only valid in derived class constructors" => "'super' keyword unexpected here",
+        "import declaration only at the top level of a module" => "Cannot use import statement outside a module",
+        "export declaration only at the top level of a module" => "Unexpected token 'export'",
+        "import.meta is only valid in modules" => "Cannot use 'import.meta' outside a module",
+        "unterminated string" | "invalid character" | "invalid character '#'" | "identifier starts immediately after numeric literal" | "missing exponent" | "missing digits after radix prefix" => "Invalid or unexpected token",
+        "unterminated template" => "Unterminated template literal",
+        "unterminated regular expression" => "Invalid regular expression: missing /",
+        "invalid regular expression flags" => "Invalid regular expression flags",
+        "more than one default clause" => "More than one default clause in switch statement",
+        "try without catch or finally" => "Missing catch or finally after try",
+        "line break after 'throw'" => "Illegal newline after throw",
+        "duplicate constructor" => "A class may only have one constructor",
+        "duplicate parameter name" => "Duplicate parameter name not allowed in this context",
+        "rest parameter must be last" => "Rest parameter must be last formal parameter",
+        "rest element must be last" | "rest property must be last" => "Rest element must be last element",
+        "getter must have no parameters" => "Getter must not have any formal parameters.",
+        "setter must have exactly one parameter" => "Setter must have exactly one formal parameter.",
+        "delete of an unqualified identifier in strict mode" => "Delete of an unqualified identifier in strict mode.",
+        "eval / arguments cannot be bound in strict mode" | "cannot assign to eval / arguments in strict mode" => "Unexpected eval or arguments in strict mode",
+        "legacy octal literal in strict mode" => "Octal literals are not allowed in strict mode.",
+        "octal escape in strict mode" => "Octal escape sequences are not allowed in strict mode.",
+        "reserved word used as identifier" => "Unexpected reserved word",
+        "reserved word in strict mode" => "Unexpected strict mode reserved word",
+        "'let' cannot be a lexically bound name" => "let is disallowed as a lexically bound name",
+        "lexical declaration not allowed in statement position" => "Lexical declaration cannot appear in a single-statement context",
+        "'await' is reserved here" => "Unexpected reserved word",
+        "'arguments' not allowed in class field initializer or static block" => "'arguments' is not allowed in class field initializer or static initialization block",
+        _ => return match msg.strip_prefix("redeclaration of ") {
+            Some(name) => alloc::format!("Identifier {name} has already been declared"),
+            None => msg.to_string(),
+        },
+    }
+    .into()
+}
+
 impl From<LexError> for ParseError {
     fn from(e: LexError) -> Self {
-        ParseError { msg: e.msg.to_string(), pos: e.pos, unsupported: e.msg.starts_with("decorators") }
+        ParseError { msg: plain(e.msg), pos: e.pos, unsupported: e.msg.starts_with("decorators") }
     }
 }
 
@@ -46,6 +91,8 @@ pub(crate) struct Scope {
     names: Vec<(String, DeclKind)>,
     var_through: Vec<String>,
     is_function: bool,
+    /// To find a name fast in the two lists.
+    known: [crate::hashindex::Names; 2],
 }
 
 /// What the code currently being parsed may contain (one per function, arrows inherit most of it).
@@ -192,7 +239,39 @@ impl Parser {
     // ------------------------------------------------------------------ token helpers
 
     pub(crate) fn err<T>(&self, msg: &str) -> R<T> {
-        Err(ParseError { msg: msg.to_string(), pos: self.tok.start, unsupported: false })
+        Err(ParseError { msg: self.said(msg), pos: self.tok.start, unsupported: false })
+    }
+
+    /// The text of an error, as pages know it from the other browsers: what stands here and should not.
+    fn said(&self, msg: &str) -> String {
+        if msg == "missing '}'" && self.tok.tok == Tok::Eof {
+            return "Unexpected end of input".into();
+        }
+        if !(msg.starts_with("expected ") || msg.starts_with("missing ';'") || msg.starts_with("unexpected ") || msg == "missing '}'" || msg == "reserved word used as identifier") {
+            return plain(msg);
+        }
+        match &self.tok.tok {
+            Tok::Eof => "Unexpected end of input".into(),
+            Tok::Ident { name, .. } if msg == "missing ';'" && self.prev_is("await") => {
+                let _ = name;
+                "await is only valid in async functions and the top level bodies of modules".into()
+            }
+            Tok::Ident { name, .. } if self.f.strict && STRICT_RESERVED.contains(&name.as_str()) => "Unexpected strict mode reserved word".into(),
+            Tok::Ident { name, .. } if RESERVED.contains(&name.as_str()) => alloc::format!("Unexpected token '{name}'"),
+            Tok::Ident { name, .. } => alloc::format!("Unexpected identifier '{name}'"),
+            Tok::Private(name) => alloc::format!("Unexpected identifier '#{name}'"),
+            Tok::P(p) => alloc::format!("Unexpected token '{p}'"),
+            Tok::Num { .. } | Tok::BigInt(_) => "Unexpected number".into(),
+            Tok::Str { .. } => "Unexpected string".into(),
+            Tok::Template { .. } => "Unexpected template string".into(),
+            Tok::Regex { .. } => "Unexpected regular expression".into(),
+        }
+    }
+
+    /// Is this the word just before the token here?
+    fn prev_is(&self, word: &str) -> bool {
+        let w: Vec<char> = word.chars().collect();
+        self.prev_end >= w.len() && self.lex.src.chars.get(self.prev_end - w.len()..self.prev_end) == Some(&w[..])
     }
 
     /// Valid (or possibly valid) code using something outside ECMA-262 or not written yet.
@@ -201,7 +280,7 @@ impl Parser {
     }
 
     pub(crate) fn err_at<T>(&self, msg: &str, pos: usize) -> R<T> {
-        Err(ParseError { msg: msg.to_string(), pos, unsupported: false })
+        Err(ParseError { msg: if pos == self.tok.start && msg == "reserved word used as identifier" { self.said(msg) } else { plain(msg) }, pos, unsupported: false })
     }
 
     pub(crate) fn advance(&mut self) -> R<Token> {
@@ -375,21 +454,22 @@ impl Parser {
                 while i > 0 {
                     i -= 1;
                     let sc = &mut self.scopes[i];
-                    for (m, k) in &sc.names {
+                    let there = sc.known[0].has(sc.names.len(), |i| &sc.names[i].0, name);
+                    for (m, k) in sc.names.iter().filter(|_| there) {
                         if m != name {
                             continue;
                         }
                         match k {
                             DeclKind::Lexical | DeclKind::SloppyBlockFn => {
-                                return Err(ParseError { msg: alloc::format!("redeclaration of '{name}'"), pos, unsupported: false });
+                                return Err(ParseError { msg: alloc::format!("Identifier '{name}' has already been declared"), pos, unsupported: false });
                             }
                             DeclKind::CatchPattern if kind == DeclKind::Var => {
-                                return Err(ParseError { msg: alloc::format!("redeclaration of '{name}'"), pos, unsupported: false });
+                                return Err(ParseError { msg: alloc::format!("Identifier '{name}' has already been declared"), pos, unsupported: false });
                             }
                             _ => {}
                         }
                     }
-                    if !sc.var_through.iter().any(|m| m == name) {
+                    if !sc.known[1].has(sc.var_through.len(), |i| &sc.var_through[i], name) {
                         sc.var_through.push(name.to_string());
                     }
                     if sc.is_function {
@@ -403,7 +483,8 @@ impl Parser {
             }
             _ => {
                 let sc = &mut self.scopes[n - 1];
-                for (m, k) in &sc.names {
+                let there = sc.known[0].has(sc.names.len(), |i| &sc.names[i].0, name);
+                for (m, k) in sc.names.iter().filter(|_| there) {
                     if m != name {
                         continue;
                     }
@@ -414,12 +495,12 @@ impl Parser {
                         _ => false,
                     };
                     if !ok {
-                        return Err(ParseError { msg: alloc::format!("redeclaration of '{name}'"), pos, unsupported: false });
+                        return Err(ParseError { msg: alloc::format!("Identifier '{name}' has already been declared"), pos, unsupported: false });
                     }
                 }
                 if kind != DeclKind::Param && kind != DeclKind::CatchSimple && kind != DeclKind::CatchPattern {
-                    if sc.var_through.iter().any(|m| m == name) {
-                        return Err(ParseError { msg: alloc::format!("redeclaration of '{name}'"), pos, unsupported: false });
+                    if sc.known[1].has(sc.var_through.len(), |i| &sc.var_through[i], name) {
+                        return Err(ParseError { msg: alloc::format!("Identifier '{name}' has already been declared"), pos, unsupported: false });
                     }
                 }
                 sc.names.push((name.to_string(), kind));

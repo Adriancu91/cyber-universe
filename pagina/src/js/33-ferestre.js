@@ -3,6 +3,8 @@
 
 /** The top layer of the document of `s`: elements shown over everything else, the last one on top. The page engine is told. */
 function topLayer(s, add) {
+  // (The page engine knows an open list by `:open`.)
+  if (s.listing) { if (add) X.openUsed = true; else if (s.unwatch) { s.unwatch(); s.unwatch = null; } return; }
   const d = docState(s), l = (d.topLayer ??= []), i = l.indexOf(s);
   if (i >= 0) l.splice(i, 1);
   if (add) { X.openUsed = true; l.push(s); } else if (s.unwatch) { s.unwatch(); s.unwatch = null; }
@@ -10,7 +12,9 @@ function topLayer(s, add) {
 }
 /** What selectors ask about an element that may be open (`:popover-open`, `:modal`). */
 function tellOpen(s) { if (s.custom) markCustom(s); else { s.validWords = [...openWords(s), ...(X.validTold ? validWords(s) : [])].join(' '); hMarks(s.id, s.validWords); } }
-const openWords = (s) => { const out = []; if (s.pop) out.push('popover-open'); if (s.modal) out.push('modal'); if (s.full || s.fullHost) out.push('fullscreen'); if (s.pip) out.push('picture-in-picture'); return out; };
+const openWords = (s) => { const out = []; if (s.pop) out.push(s.listing ? 'open' : 'popover-open'); else if (X.picking && X.picking === s) out.push('open'); if (s.modal || s.full) out.push('modal'); if (s.full || s.fullHost) out.push('fullscreen'); if (s.pip) out.push('picture-in-picture'); if (s.indeterminate) out.push('indeterminate'); if (s.slots) out.push('has-slotted');
+  if (isMedia(s)) { const m = s.media; out.push(m && !m.paused ? 'playing' : 'paused'); if (m?.seeking) out.push('seeking'); if (m ? silent(m) : hAttr(s.id, 'muted') !== null) out.push('muted'); }
+  return out; };
 /** The parent in the tree as it is shown: slots and shadow hosts count. */
 const shownParent = (s) => { if (s.host) return S(s.host); const slot = X.shadowsUsed ? assignedSlot(s) : null; if (slot) return S(slot); const p = hParent(s.id); return p === null ? null : S(wrap(p)); };
 /** Is `x` shown inside `s` (slots count)? */
@@ -41,14 +45,14 @@ function setElementRef(s, attr, v) {
 
 function queueToggle(s, before, now, source, own = 'toggling') {
   if (s[own]) { before = s[own].before; timers.delete(s[own].timer); }
-  s[own] = { before, timer: addTimer(() => { s[own] = null; dispatch(s, s.self, makeEvent(win.ToggleEvent, 'toggle', { oldState: before, newState: now, source })); }, 0, false, []) };
+  s[own] = { before, timer: addTimer(() => { s[own] = null; dispatch(s, s.self, makeEvent(win.ToggleEvent, 'toggle', { composed: !!source, oldState: before, newState: now, source })); }, 0, false, []) };
 }
 /** False = the page does not want it. */
-const beforeToggle = (s, before, now, source) => dispatch(s, s.self, makeEvent(win.ToggleEvent, 'beforetoggle', { cancelable: now === 'open', oldState: before, newState: now, source }));
+const beforeToggle = (s, before, now, source) => s.listing || dispatch(s, s.self, makeEvent(win.ToggleEvent, 'beforetoggle', { cancelable: now === 'open', composed: !!source, oldState: before, newState: now, source }));
 
 // ---- popovers. `s.pop` = { mode, invoker, focus } while it is shown
 
-const popoverType = (s) => { const v = s.ns === HTML ? hAttr(s.id, 'popover') : null; if (v === null) return null; const t = lower(v); return t === '' || t === 'auto' ? 'auto' : t === 'hint' ? 'hint' : 'manual'; };
+const popoverType = (s) => { if (s.listing) return 'auto'; const v = s.ns === HTML ? hAttr(s.id, 'popover') : null; if (v === null) return null; const t = lower(v); return t === '' || t === 'auto' ? 'auto' : t === 'hint' ? 'hint' : 'manual'; };
 /** The popovers that close by themselves, in the order in which they were opened. */
 const openPopovers = (d, mode) => (mode === 'hint' ? d.hintPopovers ??= [] : d.autoPopovers ??= []);
 /** "Check popover validity". */
@@ -91,6 +95,7 @@ function showPopover(s, loud, source) {
     topLayer(s, true);
     if (type !== 'manual' && docState(s).view) s.unwatch = S(docState(s).view).api.watchElement(s, false, () => hidePopover(s, true, true), () => !!s.pop);
     tellOpen(s);
+    if (s.listing) { focusLine(s); if (s.pop) s.pop.focus = s; return; }
     focusInto(s);
     if (restore && s.pop && popoverType(s) !== null) s.pop.focus = before;
     queueToggle(s, 'closed', 'open', source);
@@ -114,8 +119,10 @@ function hidePopover(s, refocus, events, loud = false, anywhere = false, source 
     if (list) { const i = list.indexOf(s); if (i >= 0) list.splice(i, 1); }
     s.pop = null;
     topLayer(s, false);
+    const list_ = s.listing;
+    s.listing = false;
     tellOpen(s);
-    if (events) queueToggle(s, 'open', 'closed', source);
+    if (events && !list_) queueToggle(s, 'open', 'closed', source);
     if (own.focus && refocus) { const a = d.active; if (a && shownInside(s, a)) focusElement(own.focus); }
   } finally { if (!nested) s.popBusy = false; }
 }
@@ -234,6 +241,8 @@ function closeDialog(s, result, source) {
   if (hAttr(s.id, 'open') === null) return;
   beforeToggle(s, 'open', 'closed', source);
   if (hAttr(s.id, 'open') === null) return;
+  // (`close` is of what the user does, which goes before: the others do it like this too.)
+  addTimer(() => dispatch(s, s.self, makeEvent(Event, 'close')), 0, false, []);
   queueToggle(s, 'open', 'closed', source, 'dialogToggling');
   s.byMethod = true;
   dropAttr(s, null, 'open');
@@ -245,7 +254,6 @@ function closeDialog(s, result, source) {
   s.focusBefore = null;
   const a = d.active, inside = a && shownInside(s, a);
   if (back && connected(back)) { if (modal || inside) focusElement(back, d); } else if (inside) focusElement(null, d);
-  addTimer(() => dispatch(s, s.self, makeEvent(Event, 'close')), 0, false, []);
 }
 /** A dialog that is open because of its attribute: it may close by itself too (`closedby`). */
 function dialogArrived(s) { if (s.ns !== HTML || hAttr(s.id, 'open') === null || !connected(s)) return; const l = (docState(s).dialogs ??= []); if (l.includes(s)) return; X.openUsed = true; s.openedAt = ++opened_; l.push(s); }
@@ -313,7 +321,7 @@ function autoArrived(ids) {
     if (hFirst(top) !== null) list.push(...hQuery(top, '[autofocus]', false));
     if (list.length === 0 || !autoAllowed(d, t)) continue;
     t.auto ??= [];
-    for (const id of list) { const s = S(wrap(id)), i = t.auto.indexOf(s); if (s.ns !== HTML || (i >= 0 && hKind(top) !== ELEMENT)) continue; if (i >= 0) t.auto.splice(i, 1); t.auto.push(s); }
+    for (const id of list) { const s = S(wrap(id)), i = t.auto.indexOf(s); if ((s.ns !== HTML && s.ns !== SVG && s.ns !== MATHML) || (s.ns === SVG && svgHidden(s)) || (i >= 0 && hKind(top) !== ELEMENT)) continue; if (i >= 0) t.auto.splice(i, 1); t.auto.push(s); }
     if (!t.autoPlanned) { t.autoPlanned = true; S(t.view).api.beforeFrame(() => { t.autoPlanned = false; flushAuto(t); }); }
   }
 }
@@ -345,6 +353,13 @@ function focusMayGo() {
     d.active = null; d.lastAt = a;
     hFocus(null, false);
   }, 4, false, []));
+}
+/** Before the page is drawn: what a style has taken off the screen does not keep the keys (HTML, "focus fixup"). */
+function focusUnshown() {
+  const d = X.focused, a = d?.active;
+  if (!a || a.k !== ELEMENT || X.shownAt === X.version || !connected(a) || a.focusHere === true) return;
+  X.shownAt = X.version;
+  for (let x = a.id; x !== null && hKind(x) === ELEMENT; x = hParent(x)) if (hStyle(x, 'display') === 'none' && !(x === a.id && a.local === 'area')) { d.active = null; d.lastAt = a; hFocus(null, false); return; }
 }
 /** Not shown because of a closed dialog or popover, or of `hidden`. */
 function hiddenNow(s) {
@@ -379,6 +394,7 @@ function inertFrame(d) { let out = null; for (let f = X.framed ? frameOf(d) : nu
 function openRemoved(id, doc) {
   const d = S(wrap(doc)), gone = (x) => !connected(x) || docState(x) !== d;
   if (X.lock && X.lock.d === d && gone(X.lock.s)) freeMouse();
+  for (const x of [...(d.autoPopovers ?? []), ...(d.hintPopovers ?? [])]) if (x.listing && gone(x)) { x.popDoc = d; hidePopover(x, false, false, false, true); x.popDoc = undefined; }
   if (!d.topLayer?.length && !d.dialogs?.length) return;
   fullRemoved(d, gone);
   for (const x of [...(d.topLayer ?? [])]) if (x.pop && gone(x)) { x.popDoc = d; hidePopover(x, false, false, false, true); x.popDoc = undefined; const i = d.topLayer.indexOf(x); if (i >= 0) d.topLayer.splice(i, 1); }
@@ -393,7 +409,7 @@ function windowAttribute(el, local, old, value) {
       // (It has to count as a popover while it closes.)
       if (value === null) { el.popBusyType = true; forcedHide(el); } else hidePopover(el, true, true);
     }
-  } else if (local === 'popovertarget' || local === 'commandfor') el.refs?.delete(local);
+  } else if (local === 'popovertarget' || local === 'commandfor' ) el.refs?.delete(local);
   else if (local === 'inert') X.inertUsed = true;
   else if (local === 'open' && !el.byMethod && el.local === 'dialog') { if (value === null) dialogGone(el); else dialogArrived(el); }
 }

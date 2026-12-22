@@ -21,7 +21,7 @@ class CustomElementRegistry {
   whenDefined(name) {
     if (arguments.length < 1) few(1, arguments.length);
     const r = registryIn(this), n = str(name);
-    if (!validCustomName(n)) return Promise.reject(new DOMException('Bad name', 'SyntaxError'));
+    if (!validCustomName(n)) return Promise.reject(new DOMException(`Failed to execute 'whenDefined' on 'CustomElementRegistry': "${n}" is not a valid custom element name`, 'SyntaxError'));
     if (r.names.has(n)) return Promise.resolve(r.names.get(n).C);
     if (!r.waiting.has(n)) r.waiting.set(n, Promise.withResolvers());
     return r.waiting.get(n).promise;
@@ -136,8 +136,8 @@ function defineElement(r, name, constructor, options) {
   const ext = dict(options).extends, from = ext === undefined ? undefined : str(ext);
   // Asks only whether `new` works: nothing of the class runs.
   try { new (new Proxy(constructor, { construct: () => ({}) }))(); } catch { throw new TypeError('Not a constructor'); }
-  if (!validCustomName(n)) fail('SyntaxError', `'${n}' is not a valid custom element name`);
-  if (r.names.has(n)) fail('NotSupportedError', 'The name is already used');
+  if (!validCustomName(n)) fail('SyntaxError', `"${n}" is not a valid custom element name`);
+  if (r.names.has(n)) fail('NotSupportedError', `the name "${n}" has already been used with this registry`);
   if (r.classes.has(constructor)) fail('NotSupportedError', 'The class is already used');
   let local = n;
   if (from !== undefined) {
@@ -147,7 +147,7 @@ function defineElement(r, name, constructor, options) {
   }
   if (r.defining) fail('NotSupportedError', 'Another definition is being made');
   r.defining = true;
-  const callbacks = {}, list = (v) => (v === undefined ? [] : Array.from(v, str));
+  const callbacks = {}, list = (v) => { if (v === undefined) return []; if ((typeof v !== 'object' && typeof v !== 'function') || v === null || typeof v[Symbol.iterator] !== 'function') throw new TypeError('Not a sequence'); return Array.from(v, str); };
   let observed = [], off = [], face = false;
   try {
     const proto = constructor.prototype;
@@ -163,6 +163,7 @@ function defineElement(r, name, constructor, options) {
   r.names.set(n, def);
   r.classes.set(constructor, def);
   if (!X.customElementsUsed) { X.customElementsUsed = true; if (!X.observing) hWatch(X.scopedUsed ? 3 : 1); }
+  if (!r.scoped && document) hCustomName(S(document).id, n);
   if (!r.scoped) { if (document) for (const id of customIn(S(document).id)) upgradeIfDefined(id, def); } else for (const d of r.docs) if (d.view === null || !S(d.view).dead) for (const id of customIn(d.id)) upgradeIfDefined(id, def);
   const w = r.waiting.get(n);
   if (w) { r.waiting.delete(n); w.resolve(constructor); }
@@ -179,7 +180,8 @@ const definitionFor = (r, ns, local, is) => {
 /** A new element (state) that is known not to be ready yet. */
 function plainElement(doc, ns, prefix, local, is) {
   const s = S(wrapNew(hCreate(doc, ELEMENT, ns ?? '', prefix ?? '', local), ns, prefix, local));
-  if (is !== null && is !== undefined) { s.is = is; X.hiddenIs = true; }
+  if (is !== null && is !== undefined) { s.is = is; X.hiddenIs = true; if (s.ns === HTML) hMarks(s.id, 'waits'); }
+  if ((local === 'input' || local === 'select' || local === 'textarea') && s.ns === HTML) fieldMade(s);
   return s;
 }
 /** Element made by `createElement` (`sync`), the parser's fragments or a clone. */
@@ -221,8 +223,10 @@ const activeRegistry = (X.activeRegistry ??= new Map());
 function constructCustom(target) {
   const reg = activeRegistry.get(target) ?? globalRegistry, def = reg.classes.get(target);
   if (!def || target === HTMLElement) illegal();
-  if (def.local === def.name ? !(isOwnClass(target)) : false) illegal();
-  const proto = target.prototype, good = (typeof proto === 'object' && proto !== null) || typeof proto === 'function' ? proto : elementClass(HTML, def.local).prototype;
+  // An element with a name of its own extends HTMLElement itself, one that extends a built-in element extends its class.
+  const base = baseClass(target);
+  if (base !== null && base !== (def.local === def.name ? HTMLElement : elementClass(HTML, def.local))) illegal();
+  const proto = target.prototype, good = (typeof proto === 'object' && proto !== null) || typeof proto === 'function' ? proto : S(homeOf(target)).api.elementClass(HTML, def.local).prototype;
   const top = construction[construction.length - 1];
   if (top && top.def === def) {
     if (top.used) throw new TypeError('The element was already constructed');
@@ -238,16 +242,35 @@ function constructCustom(target) {
   markCustom(s);
   return el;
 }
-/** An autonomous element has to extend HTMLElement itself, not one of its classes. */
-function isOwnClass(target) {
-  for (let p = oGetProto(target); typeof p === 'function' && p !== null; p = oGetProto(p)) {
-    if (p === HTMLElement) return true;
-    if (builtinClasses.has(p)) return false;
-  }
-  return true;
+/** The class of the browser that a class extends; null = one of another window. */
+function baseClass(target) {
+  for (let p = oGetProto(target); typeof p === 'function' && p !== null; p = oGetProto(p)) if (p === HTMLElement || builtinClasses.has(p)) return p;
+  return null;
 }
 const oGetProto = Object.getPrototypeOf;
 const builtinClasses = new Set(Object.values(htmlClasses).filter((C) => C !== HTMLElement));
+/** The parser has stopped at an element that a class is defined for (`x`: made, not in the tree yet, or, the second time, just put there):
+ *  "create an element for the token". false = it is none of these. */
+function parserMakes(x) {
+  if (!X.customElementsUsed || x.ns !== HTML) return false;
+  if (x.parserMade) { x.parserMade = false; docState(x).madeNow = undefined; return true; }
+  const doc = docState(x), is = hAttr(x.id, 'is'), def = hParent(x.id) === null && !x.custom && !X.scopedUsed ? definitionFor(globalOf(doc), HTML, x.local, is) : null;
+  if (def === null) return x.local !== 'script';
+  const a = hAttrs(x.id);
+  for (let i = 0; i < a.length; i += 4) hRemoveAttr(x.id, a[i] ?? '', a[i + 2]);
+  // (While the parser makes it, nothing may be written into the page.)
+  doc.makes = (doc.makes ?? 0) + 1;
+  let s = x;
+  try {
+    if (def.name === x.local) s = createWith(def, def.registry, doc.id, HTML, null, x.local, null, true); else { x.is = is; X.hiddenIs = true; upgrade(x, def); }
+    // (Nobody else holds it until it is in the tree.)
+    doc.madeNow = s.self;
+    if (s !== x) { hMadeCustom(doc.id, x.id, s.id); hNowLoose(x.id); }
+    inScope(() => { for (let i = 0; i < a.length; i += 4) changeAttr(s, a[i], a[i + 1], a[i + 2], a[i + 3]); });
+  } finally { doc.makes--; }
+  s.parserMade = true;
+  return true;
+}
 function upgradeIfDefined(id, only) {
   const [ns, , local] = hName(id);
   if (ns !== HTML) return;
@@ -255,9 +278,9 @@ function upgradeIfDefined(id, only) {
   const reg = w && X.scopedUsed ? registryOf(S(w)) : registryOf(S(wrap(hOwner(id)))), def = definitionFor(reg, ns, local, is);
   if (!def || (only && def !== only)) return;
   const s = S(wrap(id));
-  if (!s.custom && !s.failed) enqueueReaction(s, { upgrade: def });
+  if (!s.custom && !s.failed) enqueueReaction(s, { upgrade: def, parser: X.parserMakes });
 }
-function upgrade(s, def) {
+function upgrade(s, def, parser = false) {
   if (s.custom || s.failed) return;
   s.custom = def;
   const a = hAttrs(s.id), waiting = [];
@@ -271,11 +294,16 @@ function upgrade(s, def) {
   activeRegistry.set(def.C, registryOf(s));
   try {
     if (def.noShadow && s.shadow) fail('NotSupportedError', 'The element has a shadow root');
-    const r = new def.C();
+    // (While the parser makes it, nothing may be written into the page.)
+    const d = parser ? docState(s) : null;
+    if (d) d.makes = (d.makes ?? 0) + 1;
+    let r;
+    try { r = new def.C(); } finally { if (d) d.makes--; }
     if (r !== s.self) throw new TypeError('The constructor returned another object');
   } catch (x) { s.custom = null; s.failed = true; s.reactions = []; reportException(x, homeOf(def.C)); return; } finally { construction.pop(); s.constructing = false; if (before === undefined) activeRegistry.delete(def.C); else activeRegistry.set(def.C, before); }
   markCustom(s);
-  if (def.face) { X.facesDirty = true; watchFace(s); updateFace(s); }
+  // (Lists of fields may have looked before it was one.)
+  if (def.face) { X.version++; watchFace(s); updateFace(s); }
   // Elements upgraded outside a reaction (createElement with `is`) have nobody to run these.
   if (!s.reacting) { const top = X.reactions[X.reactions.length - 1]; if (top) top.push(s); else runReactions([s]); }
 }
@@ -310,7 +338,7 @@ function runReactions(list) {
       const r = s.reactions.shift(), before = s.reacting;
       s.reacting = true;
       try {
-        if (r.upgrade) upgrade(s, r.upgrade);
+        if (r.upgrade) upgrade(s, r.upgrade, r.parser);
         else { const f = s.custom?.callbacks[r.name]; if (f) { try { rApply(f, s.self, r.args); } catch (x) { reportException(x, homeOf(f)); } } }
       } finally { s.reacting = before; }
     }
@@ -440,10 +468,11 @@ class ElementInternals {
     if (on.length && text === '') throw new TypeError('A message is needed');
     if (anchor !== undefined) {
       if (!branded(anchor) || S(anchor).k !== ELEMENT || S(anchor).ns !== HTML) throw new TypeError('not an HTMLElement');
-      if (anchor === s.self || !shadowInclusive(s.id).includes(S(anchor).id)) fail('NotFoundError', 'The element is not inside this one');
+      if (!shadowInclusive(s.id).includes(S(anchor).id)) fail('NotFoundError', 'The element is not inside this one');
     }
     s.flags = on; s.flagsText = on.length ? text.replace(/\r\n?/g, '\n') : '';
     markCustom(s);
+    if (X.validTold) tellAround(s);
   }
   get willValidate() { return willValidate(insideOf(this)); }
   get validity() { const s = insideOf(this); return (s.validity ??= brand(oCreate(ValidityState.prototype), { el: s })); }
@@ -453,7 +482,6 @@ class ElementInternals {
   get labels() { const s = insideOf(this); return (s.labels ??= liveList(() => hByTag(hOwner(s.id), 'label').filter((l) => wrap(l).control === s.self))); }
 }
 idl(ElementInternals);
-let ariaInside = false;
 function attachInternals(s) {
   if (s.is !== undefined && s.is !== null) fail('NotSupportedError', 'Not for customized built-in elements');
   const def = registryOf(s)?.names.get(s.local);
@@ -461,10 +489,18 @@ function attachInternals(s) {
   if (def.noInternals) fail('NotSupportedError', 'The class does not want it');
   if (s.internals) fail('NotSupportedError', 'It was already attached');
   if (!s.custom) fail('NotSupportedError', 'The element is not a custom element yet');
-  if (!ariaInside) {
-    // The same names are the defaults of a custom element, without attributes.
-    ariaInside = true;
-    for (const [p] of ARIA) newRealm.mix(ElementInternals.prototype, { get [p]() { return S(this).aria[p] ?? null; }, set [p](v) { S(this).aria[p] = strOrNull(v); } });
-  }
   return (s.internals = brand(oCreate(ElementInternals.prototype), { el: s, aria: {} }));
+}
+/** The same names as of the attributes are the defaults of a custom element, without attributes. */
+function ariaInside() {
+    for (const [p] of ARIA) newRealm.mix(ElementInternals.prototype, { get [p]() { return S(this).aria[p] ?? null; }, set [p](v) { S(this).aria[p] = strOrNull(v); } });
+    for (const [p, attr, many] of ARIA_LINKS) newRealm.mix(ElementInternals.prototype, {
+      get [p]() { const s = S(this), l = s.refs?.get(attr); return l === undefined ? null : many ? sameList(s, attr, l) : l; },
+      set [p](v) {
+        const s = S(this);
+        if (v === null || v === undefined) { s.refs?.delete(attr); return; }
+        if (!many && (!branded(v) || S(v).k !== ELEMENT)) throw new TypeError('not an Element');
+        (s.refs ??= new Map()).set(attr, many ? elementsGiven(v) : v);
+      },
+    });
 }

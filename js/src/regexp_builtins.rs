@@ -77,23 +77,27 @@ fn pattern_units(p: &JsStr, unicode: bool) -> Vec<u32> {
 
 /// Parses and compiles; a SyntaxError (or an unsupported feature) as the error.
 fn build(vm: &mut Vm, p: &JsStr, f: &JsStr) -> Res<ReData> {
-    if let Some(i) = vm.regexps.iter().position(|d| d.source == *p && d.flags == *f) {
-        let d = vm.regexps.remove(i);
-        vm.regexps.push(d.clone());
-        return Ok(ReData { realm: vm.cur_realm, ..d });
+    // Each expression has its place in a table: the one that comes to the same place later takes it.
+    let at = (p.hash() ^ f.hash().rotate_left(9)) as usize & (KEPT - 1);
+    if let Some(Some(d)) = vm.regexps.get(at) {
+        if d.source == *p && d.flags == *f {
+            return Ok(ReData { realm: vm.cur_realm, ..d.clone() });
+        }
     }
     let d = build_new(vm, p, f)?;
-    if vm.regexps.len() >= 64 {
-        vm.regexps.remove(0);
+    if vm.regexps.is_empty() {
+        vm.regexps.resize_with(KEPT, || None);
     }
-    vm.regexps.push(d.clone());
+    vm.regexps[at] = Some(d.clone());
     Ok(d)
 }
+/// How many compiled expressions are kept (a power of two).
+const KEPT: usize = 1024;
 
 fn build_new(vm: &mut Vm, p: &JsStr, f: &JsStr) -> Res<ReData> {
     let fs = f.to_rust();
     if !crate::regexp::valid_flags(&fs) || f.units().iter().any(|&c| c > 0x7f) {
-        let m = alloc::format!("Invalid regular expression flags '{fs}'");
+        let m = alloc::format!("Invalid flags supplied to RegExp constructor '{fs}'");
         return vm.throw("SyntaxError", &m);
     }
     let unicode = fs.contains('u') || fs.contains('v');
@@ -101,7 +105,29 @@ fn build_new(vm: &mut Vm, p: &JsStr, f: &JsStr) -> Res<ReData> {
     let pat = match crate::regexp::parse(&cps, &fs) {
         Ok(x) => x,
         Err(crate::regexp::RegexError::Syntax(m)) => {
-            let m = alloc::format!("Invalid regular expression: {m}");
+            let m = match m {
+                "missing ')'" => "Unterminated group",
+                "unmatched ')'" => "Unmatched ')'",
+                "nothing to repeat" => "Nothing to repeat",
+                "range out of order in character class" => "Range out of order in character class",
+                "invalid character class range" => "Invalid character class",
+                "unterminated character class" => "Unterminated character class",
+                "duplicate group name" => "Duplicate capture group name",
+                "invalid escape" => "Invalid escape",
+                "invalid group" => "Invalid group",
+                "invalid group name" | "unterminated group name" | "empty group name" | "group name" => "Invalid capture group name",
+                "invalid named reference" | "invalid \\k escape" => "Invalid named reference",
+                "reference to an undefined group name" => "Invalid named capture referenced",
+                "invalid property name" | "invalid property value" | "invalid property escape" => "Invalid property name",
+                "lone quantifier bracket" => "Lone quantifier brackets",
+                "numbers out of order in quantifier" => "numbers out of order in {} quantifier",
+                "\\ at end of pattern" => "\\ at end of pattern",
+                "invalid \\u escape" => "Invalid Unicode escape",
+                "invalid class escape" => "Invalid class escape",
+                "too many groups" => "Too many captures",
+                m => m,
+            };
+            let m = alloc::format!("Invalid regular expression: /{}/{fs}: {m}", p.to_rust());
             return vm.throw("SyntaxError", &m);
         }
         Err(crate::regexp::RegexError::TooDeep) => return vm.fatal(crate::JsError::Unsupported("regular expression nested too deeply".into())),

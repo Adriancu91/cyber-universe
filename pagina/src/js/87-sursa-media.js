@@ -444,7 +444,7 @@ function sourceMoved(ms) {
   if (before < 3 && ready >= 3) { mediaEvent(m, 'canplay'); if (!m.paused) playingNow(m); }
   if (ready === 4) {
     mediaEvent(m, 'canplaythrough');
-    if (m.autoplaying && m.paused && hAttr(m.s.id, 'autoplay') !== null && mayPlay(m)) { m.paused = false; mediaEvent(m, 'play'); playingNow(m); }
+    if (m.autoplaying && m.paused && hAttr(m.s.id, 'autoplay') !== null && mayPlay(m)) { m.paused = false; tellOpen(m.s); mediaEvent(m, 'play'); playingNow(m); }
   }
   mediaTurn(m, at);
 }

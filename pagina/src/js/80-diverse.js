@@ -48,7 +48,15 @@ class MessageChannel {
 idl(MessageChannel);
 S(win).api.broadcast = (c, value, origin) => { const { data, failed } = receiveMessage({ data: value, ports: [] }); dispatch(c, c.self, messageEvent(failed ? 'messageerror' : 'message', { data, origin })); };
 /** The site of the tab: what a site keeps inside the pages of another one is apart from what it keeps at home. */
-const partHere = () => { let w = win; while (S(w).worker && S(w).parent) w = S(w).parent; return (S(win).part ??= siteText(originOf(S(S(topOf(w)).api.document)))); };
+const partHere = () => {
+  const s = S(win);
+  if (s.part !== undefined) return s.part;
+  let w = win;
+  while (S(w).worker && S(w).parent) w = S(w).parent;
+  const part = siteText(originOf(S(S(topOf(w)).api.document)));
+  // (A frame of the page's own site, but with another site between them, is apart too.)
+  return (s.part = farSite() !== '' && siteText(originOf(S(document))) === part ? `^${part}` : part);
+};
 class BroadcastChannel extends EventTarget {
   constructor(name) { if (arguments.length < 1) few(1, arguments.length); super(); const s = S(this); Object.assign(s, { name: str(name), self: this, open: true, window: win, origin: originOf(S(document)), part: partHere() }); X.channels.push(s); }
   get name() { return S(this).name; }
@@ -57,19 +65,36 @@ class BroadcastChannel extends EventTarget {
     const s = S(this);
     if (!s.open) fail('InvalidStateError', 'The channel is closed');
     const data = structuredClone(message), origin = originText(S(document));
-    if (S(win).dead) return;
+    // (A worker that has closed itself says nothing more.)
+    if (S(win).dead || S(win).closing) return;
     X.channels = X.channels.filter((c) => c.open && !S(c.window).dead);
-    for (const c of X.channels) if (c !== s && c.name === s.name && c.origin === s.origin && c.part === s.part) addTimer(() => {
+    for (const c of X.channels) if (c !== s && c.name === s.name && c.origin === s.origin && c.part === s.part) S(c.window).api.task(() => {
       const give = () => { if (c.open && !S(c.window).dead) S(c.window).api.broadcast(c, data, origin); };
       // A page that was left does not hear it: it will be read again. Its workers hear it later.
       if (S(c.window).frozen && (S(c.window).worker ? heldFor(c.window, give) : evict(c.window))) return;
       give();
-    }, 0, false, []);
+    });
   }
   close() { S(this).open = false; }
 }
 handlerAccessors(BroadcastChannel.prototype, ['message', 'messageerror']);
 idl(BroadcastChannel);
+
+/** The site of the whole page, when this window is in a frame (or works for one) that has another site somewhere around it; '' = it has not. */
+function farSite() {
+  const s = S(win);
+  if (s.farSite !== undefined) return s.farSite;
+  if (!X.framed || s.worker === 'service') return '';
+  let w = win;
+  while (S(w).worker && S(w).parent) w = S(w).parent;
+  const own = originOf(S(S(w).api.document));
+  let out = '';
+  for (let x = w; S(x).frame; ) { x = docState(S(x).frame).view; if (!x) return ''; if (!sameSiteOrigins(own, originOf(S(S(x).api.document)))) { out = siteText(originOf(S(S(topOf(w)).api.document))); break; } }
+  return (s.farSite = out);
+}
+/** Under which name the things kept by a site are found here: its origin; in a frame of a page of another site, one for each such page ("storage key"). */
+const storeKey = (o = originOf(S(document))) => { const f = farSite(); return f === '' ? o : `${o}^${f}`; };
+S(win).api.storeKey = storeKey;
 
 // ---- navigator.locks (W3C Web Locks): one page of a site at a time does something. X.locks: site → { held, queue }
 
@@ -82,9 +107,9 @@ class LockManager {
     S(this);
     const n = str(name), d = callback === undefined ? {} : dict(options), f = callback ?? options, mode = d.mode === undefined ? 'exclusive' : str(d.mode), steal = !!d.steal, now = !!d.ifAvailable, { signal } = d;
     if (typeof f !== 'function') throw new TypeError('not a function');
-    if (mode !== 'exclusive' && mode !== 'shared') throw new TypeError(`'${mode}' is not a mode`);
+    if (mode !== 'exclusive' && mode !== 'shared') throw new TypeError(`Failed to read the 'mode' property from 'LockOptions': The provided value '${mode}' is not a valid enum value of type LockMode.`);
     if (signal !== undefined && !(branded(signal) && S(signal).algorithms)) throw new TypeError('not an AbortSignal');
-    const all = locksHere();
+    const all = locksHere(S(this).key);
     if (n.startsWith('-')) fail('NotSupportedError', 'Names that begin with "-" are kept for the browser');
     if (steal && now) fail('NotSupportedError', 'steal and ifAvailable together');
     if (steal && mode !== 'exclusive') fail('NotSupportedError', 'Only an exclusive lock can be stolen');
@@ -106,15 +131,15 @@ class LockManager {
   }
   async query() {
     S(this);
-    const all = locksHere(), seen = (l) => l.map(({ name, mode, client }) => ({ name, mode, clientId: client }));
+    const all = locksHere(S(this).key), seen = (l) => l.map(({ name, mode, client }) => ({ name, mode, clientId: client }));
     await new Promise((ok) => addTimer(ok, 0, false, []));
     return { held: seen(all.held), pending: seen(all.queue) };
   }
 }
 idl(LockManager, { expose: win.isSecureContext });
-function locksHere() {
+function locksHere(key) {
   if (S(win).dead) fail('InvalidStateError', 'The page is gone');
-  const o = originOf(S(document));
+  const o = key ?? storeKey();
   if (o.startsWith('null:')) fail('SecurityError', 'This page has no locks');
   X.locks ??= new Map();
   if (!X.locks.has(o)) X.locks.set(o, { held: [], queue: [] });
@@ -158,8 +183,8 @@ class Crypto {
     if (arguments.length < 1) few(1, arguments.length);
     S(this);
     const tag = ArrayBuffer.isView(view) ? view[Symbol.toStringTag] : '';
-    if (!/^(Int|Uint|BigInt|BigUint)(8|16|32|64)(Clamped)?Array$/.test(tag)) fail('TypeMismatchError', 'A typed array of whole numbers is expected');
-    if (view.byteLength > 65536) throw new QuotaExceededError('Too many bytes at once', { quota: 65536, requested: view.byteLength });
+    if (!/^(Int|Uint|BigInt|BigUint)(8|16|32|64)(Clamped)?Array$/.test(tag)) { if (!ArrayBuffer.isView(view)) throw new TypeError('not an ArrayBufferView'); fail('TypeMismatchError', `The provided ArrayBufferView is of type '${oGetDesc(Object.getPrototypeOf(view).constructor, 'name')?.value}', which is not an integer array type.`); };
+    if (view.byteLength > 65536) throw new QuotaExceededError(`Failed to execute 'getRandomValues' on 'Crypto': The ArrayBufferView's byte length (${view.byteLength}) exceeds the number of bytes of entropy available via this API (65536).`, { quota: 65536, requested: view.byteLength });
     new Uint8Array(view.buffer, view.byteOffset, view.byteLength).set(new Uint8Array(hRandom(view.byteLength)));
     return view;
   }
@@ -203,6 +228,6 @@ oDefine(CSS, Symbol.toStringTag, { value: 'CSS', configurable: true });
 }
 {
   const crypto = brand(oCreate(Crypto.prototype), {});
-  oDefine(win, 'crypto', { get: { get crypto() { if (this !== win && this !== undefined) throw new TypeError('not a window'); return crypto; } }.__lookupGetter__('crypto'), set: undefined, enumerable: true, configurable: true });
+  oDefine(win, 'crypto', { get: { get crypto() { if (this !== win && this !== undefined && this !== S(win).outer) throw new TypeError('not a window'); return crypto; } }.__lookupGetter__('crypto'), set: undefined, enumerable: true, configurable: true });
   oDefine(win, 'CSS', { value: CSS, writable: true, configurable: true });
 }

@@ -235,6 +235,11 @@ pub fn is_name(s: &str) -> bool {
     s.starts_with(is_name_start) && s.chars().all(is_name_char)
 }
 
+/// "Char" of XML 1.0.
+pub fn is_char(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\r' | ' '..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}')
+}
+
 fn split(q: &str) -> Res<(&str, &str)> {
     match q.split_once(':') {
         None => Ok(("", q)),

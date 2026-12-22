@@ -1035,7 +1035,8 @@ fn from_array_buffer(vm: &mut Vm, ty: Ty, proto: Option<ObjId>, buf: ObjId, byte
         let nbl = match new_len {
             None => {
                 if bl % size as f64 != 0.0 {
-                    return vm.throw("RangeError", "byte length of typed array should be a multiple of the element size");
+                    let m = alloc::format!("byte length of {} should be a multiple of {size}", ty.name());
+                    return vm.throw("RangeError", &m);
                 }
                 let r = bl - offset;
                 if r < 0.0 {

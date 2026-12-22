@@ -5,7 +5,10 @@
 
 let canvasParts = null;
 const canvasKit = () => (canvasParts ??= makeCanvasKit());
-lazy('DOMQuad DOMPointReadOnly DOMPoint DOMMatrixReadOnly DOMMatrix WebKitCSSMatrix ImageData ImageBitmap createImageBitmap CanvasGradient CanvasPattern Path2D TextMetrics CanvasRenderingContext2D ImageBitmapRenderingContext OffscreenCanvasRenderingContext2D OffscreenCanvas', canvasKit);
+/** Always there, as scripts look for it; the rest comes with the first name of the canvas. */
+let bitmapFrom = null;
+oDefine(win, 'createImageBitmap', { value: function createImageBitmap(image, a = undefined, b = undefined, w = undefined, h = undefined, options = undefined) { void win.ImageBitmap; return rApply(bitmapFrom, this, arguments); }, writable: true, enumerable: true, configurable: true });
+lazy('DOMQuad DOMPointReadOnly DOMPoint DOMMatrixReadOnly DOMMatrix WebKitCSSMatrix ImageData ImageBitmap CanvasGradient CanvasPattern Path2D TextMetrics CanvasRenderingContext2D ImageBitmapRenderingContext OffscreenCanvasRenderingContext2D OffscreenCanvas', canvasKit);
 // (A picture whose elements are never drawn on still has a file.)
 mixin([G.HTMLCanvasElement], {
   getContext(contextId, options = null) { const s = E(this), k = canvasKit(); if (arguments.length < 1) few(1, arguments.length); return k.contextOf(s, k.Context2D, contextId, options); },
@@ -269,7 +272,7 @@ class ImageData {
       if (c !== undefined && c >>> 0 !== h) fail('IndexSizeError', 'The height does not fit the data');
     } else {
       w = a >>> 0; h = b >>> 0; options = dict(c);
-      if (w === 0 || h === 0) fail('IndexSizeError', 'The size is zero');
+      if (w === 0 || h === 0) fail('IndexSizeError', `The source ${w === 0 ? 'width' : 'height'} is 0.`);
       if (w * h > 1 << 26) throw new RangeError('The picture is too large');
       data = oneOf(options.pixelFormat, ['rgba-unorm8', 'rgba-float16'], 'rgba-unorm8') === 'rgba-unorm8' ? new Uint8ClampedArray(w * h * 4) : new win.Float16Array(w * h * 4);
     }
@@ -307,7 +310,7 @@ async function makeBitmap(source, rect, options) {
   const s = branded(source) ? S(source) : null;
   if (s?.blob) {
     const n = hCDecode(s.type, s.bytes.slice().buffer);
-    if (n === null) fail('InvalidStateError', 'The picture cannot be decoded');
+    if (n === null) fail('InvalidStateError', 'The source image could not be decoded.');
     p = { picture: keptNumber({ number: n[0] }, n[0]), w: n[1], h: n[2], tainted: false };
   } else if (s?.imageData) {
     if (s.data.buffer.detached) fail('InvalidStateError', 'The data is gone');
@@ -330,7 +333,7 @@ async function makeBitmap(source, rect, options) {
   hCDrop(c);
   return newBitmap(n, tw, th, p.tainted);
 }
-oDefine(win, 'createImageBitmap', { value: function createImageBitmap(image, a = undefined, b = undefined, w = undefined, h = undefined, options = undefined) {
+bitmapFrom = function (image, a = undefined, b = undefined, w = undefined, h = undefined, options = undefined) {
   if (arguments.length < 1) return Promise.reject(new TypeError('1 argument required'));
   try {
     if (arguments.length === 3 || arguments.length === 4) throw new TypeError('A rectangle has four numbers');
@@ -338,7 +341,7 @@ oDefine(win, 'createImageBitmap', { value: function createImageBitmap(image, a =
     if (!isSource(image) && !(branded(image) && (S(image).blob || S(image).imageData))) throw new TypeError('The argument is not a picture');
     return makeBitmap(image, rect, rect ? options : a);
   } catch (x) { return Promise.reject(x); }
-}, writable: true, enumerable: true, configurable: true });
+};
 
 // ---- what can be drawn
 
@@ -401,7 +404,7 @@ const PATHS = {
   lineTo(x, y) { const n = numbers(arguments, 2); if (n) hCPath(pathNumber(this), 1, ...n); },
   quadraticCurveTo(cpx, cpy, x, y) { const n = numbers(arguments, 4); if (n) hCPath(pathNumber(this), 2, ...n); },
   bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x, y) { const n = numbers(arguments, 6); if (n) hCPath(pathNumber(this), 3, ...n); },
-  arcTo(x1, y1, x2, y2, radius) { const n = numbers(arguments, 5); if (!n) return; if (n[4] < 0) fail('IndexSizeError', 'The radius is negative'); hCPath(pathNumber(this), 8, ...n); },
+  arcTo(x1, y1, x2, y2, radius) { const n = numbers(arguments, 5); if (!n) return; if (n[4] < 0) fail('IndexSizeError', `The radius provided (${n[4]}) is negative.`); hCPath(pathNumber(this), 8, ...n); },
   rect(x, y, w, h) { const n = numbers(arguments, 4); if (n) hCPath(pathNumber(this), 5, ...n); },
   roundRect(x, y, w, h, radii = 0) {
     const n = numbers(arguments, 4);
@@ -417,7 +420,7 @@ const PATHS = {
   arc(x, y, radius, startAngle, endAngle, counterclockwise = false) {
     const n = numbers(arguments, 5);
     if (!n) return;
-    if (n[2] < 0) fail('IndexSizeError', 'The radius is negative');
+    if (n[2] < 0) fail('IndexSizeError', `The radius provided (${n[2]}) is negative.`);
     hCPath(pathNumber(this), 7, n[0], n[1], n[2], n[2], 0, n[3], n[4], counterclockwise ? 1 : 0);
   },
   ellipse(x, y, radiusX, radiusY, rotation, startAngle, endAngle, counterclockwise = false) {
@@ -653,7 +656,7 @@ const CONTEXT = {
     if (arguments.length < 1) few(1, arguments.length);
     if (arguments.length === 1) { if (!branded(a) || !S(a).imageData) throw new TypeError('not an ImageData'); const x = S(a); return newImageData(x.w, x.h, new Uint8ClampedArray(x.w * x.h * 4), x.space); }
     const w = Math.abs(whole(a)), h = Math.abs(whole(b));
-    if (w === 0 || h === 0) fail('IndexSizeError', 'The size is zero');
+    if (w === 0 || h === 0) fail('IndexSizeError', `The source ${w === 0 ? 'width' : 'height'} is 0.`);
     return new ImageData(w, h, dict(options));
   },
   getImageData(sx, sy, sw, sh, options = undefined) {
@@ -661,7 +664,7 @@ const CONTEXT = {
     if (arguments.length < 4) few(4, arguments.length);
     let [x, y, w, h] = [whole(sx), whole(sy), whole(sw), whole(sh)];
     const space = oneOf(dict(options).colorSpace, COLOR_SPACES, 'srgb');
-    if (w === 0 || h === 0) fail('IndexSizeError', 'The size is zero');
+    if (w === 0 || h === 0) fail('IndexSizeError', `The source ${w === 0 ? 'width' : 'height'} is 0.`);
     if (s.tainted) fail('SecurityError', 'The canvas has pictures of another site');
     if (w < 0) { x += w; w = -w; }
     if (h < 0) { y += h; h = -h; }

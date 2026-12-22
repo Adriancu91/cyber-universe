@@ -116,7 +116,7 @@ const CONVERT = {
   window: (v) => { if (v === null || v === undefined) return null; if (!branded(v) || !S(v).api) throw new TypeError('not a Window'); return v; },
   element: (v) => { if (v === null || v === undefined) return null; if (!branded(v) || S(v).k !== ELEMENT) throw new TypeError('not an Element'); return v; },
   disposition: (v) => { const t = str(v); if (t !== 'enforce' && t !== 'report') throw new TypeError(`'${t}' is not a disposition`); return t; },
-  strOrNull, usv: (v) => usv(v), targets: (v) => Array.from(v ?? []),
+  strOrNull, usv: (v) => usv(v), targets: (v) => Array.from(v ?? []), ports: (v) => { if (v === null) throw new TypeError('not a list'); return Object.freeze(Array.from(v)); },
 };
 function eventClass(name, Parent, members, extra = {}, options = {}) {
   const from = eventSpecs.get(Parent), spec = { state: { ...from.state }, keys: from.keys.concat(members.map((m) => m[0])), convert: { __proto__: null, ...from.convert }, proto: null };
@@ -163,7 +163,8 @@ const UIEvent = eventClass('UIEvent', Event, [['view', 'window', null], ['detail
 oDefine(UIEvent.prototype, 'which', { ...oGetDesc({ get which() {
   const s = S(this);
   if (s.which || s.button === undefined) return s.which;
-  return s.trusted && !PRESSES.has(s.type) ? (s.buttons & 1 ? 1 : s.buttons & 4 ? 2 : s.buttons & 2 ? 3 : 0) : s.button + 1;
+  // (A pointer says the button that has changed, -1 = none.)
+  return s.trusted && !PRESSES.has(s.type) && s.pointerId === undefined ? (s.buttons & 1 ? 1 : s.buttons & 4 ? 2 : s.buttons & 2 ? 3 : 0) : s.button + 1;
 } }, 'which'), enumerable: true, configurable: true });
 const PRESSES = new Set(['mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'pointerdown', 'pointerup']);
 const MODIFIERS = [['ctrlKey', 'bool', false], ['shiftKey', 'bool', false], ['altKey', 'bool', false], ['metaKey', 'bool', false]];
@@ -216,7 +217,7 @@ const PointerEvent = eventClass('PointerEvent', MouseEvent, [
     // (The page engine gives every movement by itself: each event is made of one.)
     if (!s.trusted || (s.type !== 'pointermove' && s.type !== 'pointerrawupdate')) return [];
     const one = makeEvent(PointerEvent, s.type, { ...s, bubbles: false, cancelable: false, coalescedEvents: undefined, predictedEvents: undefined, view: s.view, relatedTarget: null });
-    S(one).target = s.target;
+    S(one).target = s.target; S(one).coalescedEvents = [];
     return (s.coalescedEvents = [one]).slice();
   },
   getPredictedEvents() { const s = S(this); return s.predictedEvents?.slice() ?? []; },
@@ -287,11 +288,11 @@ const TextEvent = eventClass('TextEvent', UIEvent, [['data', 'str', '']], {
     if (initEvent(s, type, bubbles, cancelable)) { s.view = v; s.data = d; }
   },
 }, { closed: true });
-const MessageEvent = eventClass('MessageEvent', Event, [['data', 'any', null], ['origin', 'str', ''], ['lastEventId', 'str', ''], ['source', 'any', null], ['ports', 'targets', []]], {
+const MessageEvent = eventClass('MessageEvent', Event, [['data', 'any', null], ['origin', 'str', ''], ['lastEventId', 'str', ''], ['source', 'any', null], ['ports', 'ports', Object.freeze([])]], {
   initMessageEvent(type, bubbles = false, cancelable = false, data = null, origin = '', lastEventId = '', source = null, ports = []) {
     if (arguments.length < 1) few(1, arguments.length);
     const s = S(this);
-    if (initEvent(s, type, bubbles, cancelable)) Object.assign(s, { data, origin: str(origin), lastEventId: str(lastEventId), source, ports: Array.from(ports) });
+    if (initEvent(s, type, bubbles, cancelable)) Object.assign(s, { data, origin: str(origin), lastEventId: str(lastEventId), source, ports: Object.freeze(Array.from(ports)) });
   },
 });
 const HashChangeEvent = eventClass('HashChangeEvent', Event, [['oldURL', 'str', ''], ['newURL', 'str', '']]);
@@ -306,7 +307,7 @@ eventClass('PopStateEvent', Event, [['state', 'any', null], ['hasUAVisualTransit
 eventClass('PageTransitionEvent', Event, [['persisted', 'bool', false]]);
 eventClass('ProgressEvent', Event, [['lengthComputable', 'bool', false], ['loaded', 'double', 0], ['total', 'double', 0]]);
 eventSpecs.get(eventClass('PromiseRejectionEvent', Event, [['promise', 'any', undefined], ['reason', 'any', undefined]])).needs = 'promise';
-eventSpecs.get(eventClass('SubmitEvent', Event, [['submitter', 'any', null]])).convert.submitter = (v) => { if (v !== null && !(v instanceof win.HTMLElement)) throw new TypeError('not an HTMLElement'); return v; };
+eventSpecs.get(eventClass('SubmitEvent', Event, [['submitter', 'any', null]])).convert.submitter = (v) => { if (v !== null && !(branded(v) && S(v).k === ELEMENT && S(v).ns === HTML)) throw new TypeError('not an HTMLElement'); return v; };
 eventClass('CloseEvent', Event, [['wasClean', 'bool', false], ['code', 'ushort', 0], ['reason', 'str', '']]);
 eventClass('AnimationEvent', Event, [['animationName', 'str', ''], ['elapsedTime', 'double', 0], ['pseudoElement', 'str', ''], ['animation', 'any', null]]);
 eventClass('TransitionEvent', Event, [['propertyName', 'str', ''], ['elapsedTime', 'double', 0], ['pseudoElement', 'str', ''], ['animation', 'any', null]]);
@@ -320,8 +321,18 @@ const BeforeUnloadEvent = eventClass('BeforeUnloadEvent', Event, []);
 oDefine(BeforeUnloadEvent.prototype, 'returnValue', {
   get() { return S(this).answer ?? ''; }, set(v) { S(this).answer = str(v); }, enumerable: true, configurable: true,
 });
-const DeviceMotionEvent = eventClass('DeviceMotionEvent', Event, []);
-const DeviceOrientationEvent = eventClass('DeviceOrientationEvent', Event, []);
+// (How the machine is held: nothing here can feel it, so the events never come by themselves.)
+const threeOf = (kind, keys) => {
+  const C = { [kind]: class { constructor() { illegal(); } } }[kind];
+  for (const k of keys) oDefine(C.prototype, k, { ...oGetDesc({ get [k]() { return S(this)[k]; } }, k), enumerable: true, configurable: true });
+  idl(C);
+  return (v) => { if (v === null || v === undefined) return null; if (typeof v !== 'object') throw new TypeError('not an object'); const s = {}; for (const k of keys) s[k] = v[k] === undefined || v[k] === null ? null : CONVERT.double(v[k]); return brand(oCreate(C.prototype), s); };
+};
+CONVERT.acceleration = threeOf('DeviceMotionEventAcceleration', ['x', 'y', 'z']);
+CONVERT.rotation = threeOf('DeviceMotionEventRotationRate', ['alpha', 'beta', 'gamma']);
+CONVERT.doubleOrNull = (v) => (v === null ? null : CONVERT.double(v));
+const DeviceMotionEvent = eventClass('DeviceMotionEvent', Event, [['acceleration', 'acceleration', null], ['accelerationIncludingGravity', 'acceleration', null], ['rotationRate', 'rotation', null], ['interval', 'double', 0]]);
+const DeviceOrientationEvent = eventClass('DeviceOrientationEvent', Event, [['alpha', 'doubleOrNull', null], ['beta', 'doubleOrNull', null], ['gamma', 'doubleOrNull', null], ['absolute', 'bool', false]]);
 
 /** document.createEvent: the old names (DOM 4.5). */
 const EVENT_INTERFACES = {
@@ -404,6 +415,7 @@ function removeListener(s, l) {
 function eventParent(s, e) {
   if (s.k === undefined) return s.eventParent ?? null;
   if (s.k === DOCUMENT) return e.type === 'load' ? null : s.view;
+  if (e.upto !== undefined && s.id !== undefined && hParent(s.id) === e.upto) return null;
   if (s.host) return e.composed || rootState(S(e.path[0].target)) !== s ? s.host : null;
   const slot = assignedSlot(s);
   if (slot) return slot;
@@ -435,6 +447,8 @@ function dispatchPlain(s, target, event, e, targetOverride) {
   let path, doc = null;
   if (s.id !== undefined) {
     path = hUp(s.id);
+    // (A press on a disabled control: it goes no further than what is inside the control.)
+    if (e.upto !== undefined && e.upto !== null) path.length = Math.max(1, path.indexOf(e.upto));
     const last = stepState(path[path.length - 1]);
     if (last !== null && last.k === DOCUMENT) { doc = last; if (type !== 'load' && last.view) path.push(last.view); }
   } else {
@@ -453,17 +467,18 @@ function dispatchPlain(s, target, event, e, targetOverride) {
     if (activation !== null) undo = preActivation(activation, activation.self);
   }
   const legacy = e.trusted ? LEGACY_TYPES[type] : undefined;
-  // The steps where something is waiting for this event; looked for again only if a listener was added meanwhile.
-  const busy = waiting(wrappers, path, 'listeners');
+  // The steps where something is waiting for this event (4 × step, + 1 on the way down, + 2 on the way up); looked for again only if a
+  // listener was added meanwhile.
+  const busy = waiting(wrappers, path, 'listeners', type, legacy);
   if (busy.length !== 0) {
-    const before = X.added;
+    const before = X.added, w = s.id === undefined ? undefined : doc !== null ? doc.view : windowOf(s);
     let i = n;
-    for (let j = busy.length - 1; j >= 0 && !e.stop && X.added === before; j--) { i = busy[j]; plainStep(e, event, path, i, true, type, legacy); }
-    if (X.added !== before) while (--i >= 0 && !e.stop) plainStep(e, event, path, i, true, type, legacy);
+    for (let j = busy.length - 1; j >= 0 && !e.stop && X.added === before; j--) { const b = busy[j]; i = b >> 2; if (b & 1) plainStep(e, event, path, i, true, type, legacy, w); }
+    if (X.added !== before) while (--i >= 0 && !e.stop) plainStep(e, event, path, i, true, type, legacy, w);
     const end = e.bubbles ? n : 1;
     i = -1;
-    for (let j = 0; j < busy.length && busy[j] < end && !e.stop && X.added === before; j++) { i = busy[j]; plainStep(e, event, path, i, false, type, legacy); }
-    if (X.added !== before) while (++i < end && !e.stop) plainStep(e, event, path, i, false, type, legacy);
+    for (let j = 0; j < busy.length && !e.stop && X.added === before; j++) { const b = busy[j]; if (b >> 2 >= end) break; i = b >> 2; if (b & 2) plainStep(e, event, path, i, false, type, legacy, w); }
+    if (X.added !== before) while (++i < end && !e.stop) plainStep(e, event, path, i, false, type, legacy, w);
   }
   e.phase = NONE; e.current = null; e.path = EVENT_STATE.path;
   e.dispatching = false; e.plain = false; e.stop = false; e.stopNow = false;
@@ -473,7 +488,7 @@ function dispatchPlain(s, target, event, e, targetOverride) {
   }
   return !e.canceled;
 }
-function plainStep(e, event, path, i, capture, type, legacy) {
+function plainStep(e, event, path, i, capture, type, legacy, w) {
   const x = path[i], self = typeof x === 'number' ? wrappers[x] : x;
   if (self === undefined) return;
   const st = S(self), list = st.listeners;
@@ -482,16 +497,27 @@ function plainStep(e, event, path, i, capture, type, legacy) {
   e.phase = i === 0 ? AT_TARGET : capture ? CAPTURING_PHASE : BUBBLING_PHASE;
   e.current = self;
   const snapshot = list.length === 1 ? list : list.slice();
-  if (innerInvoke(e, event, snapshot, st, false, capture)) return;
-  if (legacy !== undefined) { e.type = legacy; innerInvoke(e, event, snapshot, st, false, capture); e.type = type; }
+  if (innerInvoke(e, event, snapshot, st, false, capture, w)) return;
+  if (legacy !== undefined) { e.type = legacy; innerInvoke(e, event, snapshot, st, false, capture, w); e.type = type; }
 }
 
 /** DOM "dispatch": false when the event was canceled. */
 /** The events whose time is taken when they come from the user (Event Timing). */
 const TIMED_EVENTS = new Set(['auxclick', 'click', 'contextmenu', 'dblclick', 'mousedown', 'mouseenter', 'mouseleave', 'mouseout', 'mouseover', 'mouseup', 'pointerover', 'pointerenter', 'pointerdown', 'pointerup', 'pointercancel', 'pointerout', 'pointerleave', 'gotpointercapture', 'lostpointercapture',
   'touchstart', 'touchend', 'touchcancel', 'keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'compositionstart', 'compositionupdate', 'compositionend', 'dragstart', 'dragend', 'dragenter', 'dragleave', 'dragover', 'drop']);
+/** An event made by the browser for a page in a frame is one of that page (`e instanceof MouseEvent`), whoever has made it. */
+function eventAtHome(s, event, e) {
+  e.homed = true;
+  const w = windowOf(s);
+  if (!w || S(w).dead || !S(w).api.eventProto) return;
+  const p = S(w).api.eventProto(event[Symbol.toStringTag]);
+  if (p !== undefined && oGetProto(event) !== p) oSetProto(event, p);
+}
+let eventProtos = null;
+const eventProto = (name) => { if (!eventProtos?.has(name)) eventProtos = new Map([...eventSpecs.keys()].map((C) => [C.name, C.prototype])); return eventProtos.get(name); };
 function dispatch(s, target, event, targetOverride) {
   const e = S(event), shadows = X.shadowsUsed;
+  if (X.framed && e.trusted && !e.homed) eventAtHome(s, event, e);
   if (X.input !== null && e.trusted && !e.timed && TIMED_EVENTS.has(e.type)) return timedDispatch(s, target, event, targetOverride);
   if (s.host === undefined && (!shadows || ((s.id === undefined || hLight(s.id)) && (e.relatedTarget ?? null) === null))) return dispatchPlain(s, target, event, e, targetOverride);
   e.dispatching = true;
@@ -595,33 +621,56 @@ const cleanUp = () => { if (--X.depth === 0 && checkpoint()) endFresh(); };
 const endFresh = () => { const l = X.freshTxs; if (l) { X.freshTxs = null; for (const f of l) f(); } };
 /** The window of a function's own realm: errors in it are reported there. */
 const homeOf = (f, other = win) => { if (typeof f !== 'function') return other; const w = newRealm.home(f); return branded(w) && S(w).api !== undefined ? w : other; };
-function innerInvoke(e, event, list, state, inShadow, capture) {
+/** The same for a listener that is an object (`{ handleEvent }`): the realm of its `Object.prototype`. */
+function objectHome(o, other = win) {
+  if (typeof o === 'function') return homeOf(o, other);
+  try {
+    let p = o;
+    for (let i = 0; i < 64 && p !== null && (typeof p === 'object' || typeof p === 'function'); i++) {
+      const up = Reflect.getPrototypeOf(p);
+      if (up === null) { const c = Reflect.getOwnPropertyDescriptor(p, 'constructor')?.value; return typeof c === 'function' && p !== o ? homeOf(c, other) : other; }
+      p = up;
+    }
+  } catch { /* (a revoked proxy) */ }
+  return other;
+}
+/** `w` = the window of the target, when it is known. */
+function innerInvoke(e, event, list, state, inShadow, capture, w = windowOf(state)) {
   let found = false;
-  const w = windowOf(state), ws = w ? S(w) : null;
-  // Scripts of a page that is gone do not run.
-  if (ws !== null && ws.dead) return found;
+  const ws = w ? S(w) : null, before = ws?.event, { running } = X, top = X.depth === 0;
+  // Scripts of a page that is gone do not run (DOM, "inner invoke": the target's document is not fully active), also once
+  // a listener has taken the page away.
+  const gone = () => (ws !== null && ws.dead) || (state.k !== undefined && !!docState(state).gone);
+  if (gone()) return found;
   const { type } = e;
   for (let i = 0, n = list.length; i < n; i++) {
     const l = list[i];
     if (l.type !== type || l.capture !== capture || l.removed) continue;
+    if (i > 0 && gone()) return found;
     found = true;
     if (l.once) removeListener(state, l);
-    const before = ws?.event, running = X.running;
-    if (ws) { X.running = w; ws.event = inShadow ? undefined : event; }
+    // (`window.event` is that of the realm of the listener's callback: DOM, "inner invoke".)
+    const fn = l.handler ? state.handlers?.[l.name]?.value : l.callback, gw = ws && fn !== null && (typeof fn === 'function' || typeof fn === 'object') ? objectHome(fn, w) : w, gs = ws ? S(gw) : null, was = gs?.event;
+    if (ws) { X.running = w; gs.event = inShadow ? undefined : event; }
     if (l.passive) e.passive = true;
+    const at = top ? hWork(0) : 0, { callback } = l;
+    if (at !== 0 && X.input !== null && e.view !== undefined) sawInput(e);
     X.depth++;
     try {
-      if (l.handler) l.handler(event, e);
-      else if (typeof l.callback === 'function') rApply(l.callback, seenAs(e.current), [event]);
+      // (That of an `on…` handler is an object.)
+      if (typeof callback === 'function') rApply(callback, X.framed ? seenAs(e.current) : e.current, [event]);
+      else if (l.handler) l.handler(event, e);
       else {
         const f = l.callback.handleEvent;
-        if (typeof f !== 'function') throw new TypeError('handleEvent is not a function');
+        // (The error is one of the listener's realm.)
+        if (typeof f !== 'function') throw S(objectHome(l.callback, w ?? win)).api?.typeError?.('handleEvent is not a function') ?? new TypeError('handleEvent is not a function');
         rApply(f, l.callback, [event]);
       }
-    } catch (x) { X.listenerThrew = true; reportException(x, homeOf(l.handler ? state.handlers?.[l.name]?.value : l.callback, w ?? win)); }
-    cleanUp();
-    e.passive = false;
-    if (ws) { ws.event = before; X.running = running; }
+    } catch (x) { X.listenerThrew = true; reportException(x, objectHome(l.handler ? state.handlers?.[l.name]?.value : l.callback, w ?? win)); }
+    if (top) cleanUp(); else X.depth--;
+    if (at !== 0) left(at, 'event-listener', e.current, l.handler ? state.handlers?.[l.name]?.value : typeof l.callback === 'function' ? l.callback : l.callback.handleEvent, w ?? win, e.type);
+    if (l.passive) e.passive = false;
+    if (ws) { gs.event = was; X.running = running; }
     if (e.stopNow) return found;
   }
   return found;
@@ -636,7 +685,7 @@ const GLOBAL_HANDLERS = ('abort auxclick beforeinput beforematch beforetoggle bl
   'webkitanimationend webkitanimationiteration webkitanimationstart webkittransitionend wheel animationstart animationiteration animationend animationcancel transitionrun ' +
   'transitionstart transitionend transitioncancel pointerover pointerenter pointerdown pointermove pointerup pointercancel pointerout pointerleave gotpointercapture ' +
   'lostpointercapture touchstart touchend touchmove touchcancel command').split(' ');
-const WINDOW_HANDLERS = ('afterprint beforeprint beforeunload hashchange languagechange message messageerror offline online pagehide pagereveal pageshow pageswap popstate rejectionhandled storage ' +
+const WINDOW_HANDLERS = ('afterprint beforeprint beforeunload hashchange languagechange message messageerror move offline online pagehide pagereveal pageshow pageswap popstate rejectionhandled storage ' +
   'unhandledrejection unload').split(' ');
 const HANDLER_EVENT = { begin: 'beginEvent', end: 'endEvent', repeat: 'repeatEvent', webkitanimationend: 'webkitAnimationEnd', webkitanimationiteration: 'webkitAnimationIteration', webkitanimationstart: 'webkitAnimationStart', webkittransitionend: 'webkitTransitionEnd' };
 /** Body and frameset share these with the window. */
@@ -651,7 +700,8 @@ function setHandler(s, self, name, value) {
   }
   if (h) { h.value = value; return; }
   h = map[name] = { value, listener: null };
-  const type = HANDLER_EVENT[name] ?? name;
+  // (`onend` of a drawing is its `endEvent`; of a voice it is simply `end`.)
+  const type = s.k === undefined && (name === 'begin' || name === 'end' || name === 'repeat') ? name : HANDLER_EVENT[name] ?? name;
   h.listener = { type, name, callback: {}, capture: false, once: false, passive: false, removed: false, handler: (event, e) => {
     const f = handlerValue(s, self, name);
     if (typeof f !== 'function') return;
@@ -679,11 +729,13 @@ function handlerValue(s, self, name) {
     const view = s.k !== undefined ? docState(s).view : self;
     if (!view || !allows(S(S(view).api.document), 'allow-scripts')) return null;
     const params = s.api !== undefined && name === 'error' ? 'event, source, lineno, colno, error' : 'event';
-    const isEl = s.k === ELEMENT, owner = isEl && s.ns === HTML && WITH_FORM.has(s.local) ? formOf(s) : null, scopes = isEl ? `with (document) ${owner ? 'with (form) ' : ''}with (element) ` : '';
+    const isEl = s.k === ELEMENT, owner = isEl && s.ns === HTML && (WITH_FORM.has(s.local) || s.custom?.face) ? formOf(s) : null,
+      // (Names that no page uses: what is written in the handler would see them.)
+      [doc, own, form] = ['\u10d0d', '\u10d0e', '\u10d0f'], scopes = isEl ? `with (${doc}) ${owner ? `with (${form}) ` : ''}with (${own}) ` : '';
     let make;
     X.compiling = true;
     newRealm.tag(true);
-    try { make = new (S(view).api.Function)(...(isEl ? ['document', 'element', 'form'] : []), `${scopes}return function on${name}(${params}) {\n${h.value}\n};`); } finally { X.compiling = false; newRealm.tag(false); }
+    try { make = new (S(view).api.Function)(...(isEl ? [doc, own, form] : []), `${scopes}return function on${name}(${params}) {\n${h.value}\n};`); } finally { X.compiling = false; newRealm.tag(false); }
     h.value = make(isEl ? wrap(hOwner(s.id)) : undefined, isEl ? wrap(s.id) : undefined, owner ?? undefined);
     return h.value;
   } catch (x) {
@@ -719,7 +771,7 @@ class AbortSignal extends EventTarget {
     const n = +ms;
     if (!Number.isFinite(n) || n < 0 || n > Number.MAX_SAFE_INTEGER) throw new TypeError('bad time');
     const x = newSignal();
-    addTimer(() => signalAbort(S(x), x, new DOMException('The operation timed out', 'TimeoutError')), n, false, []);
+    addTimer(() => signalAbort(S(x), x, new DOMException('signal timed out', 'TimeoutError')), n, false, []);
     return x;
   }
   static any(signals) {
@@ -747,7 +799,7 @@ function dropAbort(s, f) { const i = s.algorithms.indexOf(f); if (i >= 0) s.algo
 function signalAbort(s, self, reason, quiet) {
   if (s.aborted) return;
   s.aborted = true;
-  s.reason = reason === undefined ? new DOMException('The operation was aborted', 'AbortError') : reason;
+  s.reason = reason === undefined ? new DOMException('signal is aborted without reason', 'AbortError') : reason;
   const all = [self];
   for (const d of s.dependents) { const ds = S(d); if (!ds.aborted) { ds.aborted = true; ds.reason = s.reason; all.push(d); } }
   if (quiet) return;

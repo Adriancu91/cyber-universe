@@ -48,7 +48,7 @@ function fromKey(k) {
   if (k === undefined || k === null) return undefined;
   switch (k.t) {
     case DATE_KEY: return new Date(k.v);
-    case BINARY_KEY: return k.v.slice().buffer;
+    case BINARY_KEY: return ownBuffer(k.v);
     case ARRAY_KEY: return k.v.map(fromKey);
     default: return k.v;
   }
@@ -225,8 +225,7 @@ const recordsName = (name) => `r/${JSON.stringify(name)}/`;
 const keepText = (origin, name, text) => hSetDatabase(origin, name, text === null ? null : utf8(text).buffer);
 
 /** The databases of this site: { origin, kept, list: name → database }. */
-function site() {
-  const origin = originOf(S(document));
+function site(origin = storeKey()) {
   if (origin.startsWith('null:')) fail('SecurityError', 'This document has no databases');
   let a = (X.sites ??= new Map()).get(origin);
   if (!a) {
@@ -885,17 +884,15 @@ class IDBFactory {
   constructor() { illegal(); }
   open(name, version = undefined) {
     if (arguments.length < 1) few(1, arguments.length);
-    S(this);
-    const n = str(name), v = version === undefined ? undefined : enforce(version, Number.MAX_SAFE_INTEGER);
+    const { key } = S(this), n = str(name), v = version === undefined ? undefined : enforce(version, Number.MAX_SAFE_INTEGER);
     if (v === 0) throw new TypeError('The version cannot be 0');
-    const at = site(), r = S(newRequest(null, null, true)), db = databaseNamed(at, n);
+    const at = site(key), r = S(newRequest(null, null, true)), db = databaseNamed(at, n);
     queueWork(db, () => openDatabase(db, v, r));
     return r.self;
   }
   deleteDatabase(name) {
     if (arguments.length < 1) few(1, arguments.length);
-    S(this);
-    const n = str(name), at = site(), r = S(newRequest(null, null, true)), db = databaseNamed(at, n);
+    const { key } = S(this), n = str(name), at = site(key), r = S(newRequest(null, null, true)), db = databaseNamed(at, n);
     queueWork(db, () => {
       const old = db.version;
       whenAlone(db, old, null, r, () => {
@@ -909,8 +906,7 @@ class IDBFactory {
     return r.self;
   }
   async databases() {
-    S(this);
-    const at = site();
+    const at = site(S(this).key);
     await new Promise((go) => soon(go));
     return [...at.list.values()].map((d) => ({ name: d.name, version: d.upgrading ? d.before : d.version })).filter((d) => d.version > 0);
   }

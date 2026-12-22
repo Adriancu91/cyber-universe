@@ -56,7 +56,7 @@ fn this_coll(vm: &mut Vm, t: &Value, want: C, name: &str) -> Res<ObjId> {
             return Ok(*o);
         }
     }
-    let m = alloc::format!("{name} called on incompatible receiver");
+    let m = alloc::format!("Method {name} called on incompatible receiver {}", vm.shown(t));
     vm.type_error(&m)
 }
 
@@ -310,7 +310,7 @@ fn for_each(vm: &mut Vm, t: Value, args: &[Value], which: C, name: &str) -> Res<
     let o = this_coll(vm, &t, which, name)?;
     let f = arg(args, 0);
     if !vm.is_callable(&f) {
-        return vm.type_error("callback is not a function");
+        return vm.not_a_function(&f);
     }
     let this_arg = arg(args, 1);
     let mut i = 0;
@@ -618,8 +618,9 @@ pub fn set_difference(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) 
     let Value::Obj(ro) = result else { return Ok(result) };
     with_roots(vm, &[r.obj.clone(), result.clone()], |vm| {
         if size(vm, o) as f64 <= r.size {
+            // (Over the copy: `has` may change the set itself.)
             let mut i = 0;
-            while let Some((next, e, _)) = next_entry(vm, o, i) {
+            while let Some((next, e, _)) = next_entry(vm, ro, i) {
                 i = next;
                 if rec_has(vm, &r, &e)? {
                     if let Some(j) = find(vm, ro, &e) {
@@ -843,7 +844,7 @@ fn this_finreg(vm: &mut Vm, t: &Value, name: &str) -> Res<ObjId> {
             return Ok(*o);
         }
     }
-    let m = alloc::format!("{name} called on incompatible receiver");
+    let m = alloc::format!("Method {name} called on incompatible receiver {}", vm.shown(t));
     vm.type_error(&m)
 }
 

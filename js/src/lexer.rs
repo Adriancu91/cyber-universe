@@ -59,6 +59,12 @@ pub struct Source {
     /// What the host wants to find again about the script it came from (`Engine::set_script_tag`); code made from text
     /// has that of the code that made it.
     pub tag: Cell<u32>,
+    /// The functions in it are the browser's own (a prelude): a script that asks for their text gets what it gets for native ones.
+    pub native: Cell<bool>,
+    /// Made from a text by a script (`eval`, `new Function`): it has the address of that script, but its places are its own.
+    pub evaluated: Cell<bool>,
+    /// The address the text gives itself (`//# sourceURL=…`), shown in stacks and reports instead of `name`.
+    pub shown: OnceCell<Rc<str>>,
     /// Where each line begins; made when the first error asks.
     lines: OnceCell<Vec<u32>>,
 }
@@ -77,6 +83,35 @@ impl Source {
         });
         let n = lines.partition_point(|s| *s <= pos).max(1);
         (self.first_line.get() + n as u32, pos - lines.get(n - 1).copied().unwrap_or(0) + 1)
+    }
+    /// The address to show for it: its own `//# sourceURL=`, else where it came from.
+    pub fn shown_name(&self) -> Option<&str> {
+        self.shown.get().or(self.name.get()).map(|n| &**n)
+    }
+    /// Takes the last `//# sourceURL=…` (or `//@ …`) comment of a text made by a script as its shown address.
+    pub fn find_source_url(&self) {
+        let c = &self.chars;
+        let key: Vec<char> = "sourceURL=".chars().collect();
+        let mut found: Option<String> = None;
+        let mut i = 0;
+        while i + 4 + key.len() <= c.len() {
+            if c[i] == '/' && c[i + 1] == '/' && (c[i + 2] == '#' || c[i + 2] == '@') && (c[i + 3] == ' ' || c[i + 3] == '\t') && c[i + 4..].starts_with(&key) {
+                let from = i + 4 + key.len();
+                let mut to = from;
+                while to < c.len() && !c[to].is_whitespace() && c[to] != '"' && c[to] != '\'' {
+                    to += 1;
+                }
+                if to > from {
+                    found = Some(c[from..to].iter().collect());
+                }
+                i = to;
+            } else {
+                i += 1;
+            }
+        }
+        if let Some(u) = found {
+            let _ = self.shown.set(u.as_str().into());
+        }
     }
     /// Says where the text comes from (once).
     pub fn called(&self, name: &str) {

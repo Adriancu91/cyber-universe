@@ -191,7 +191,7 @@ function nextTask() {
         if (signal?.aborted) return Promise.reject(signal.reason);
         const p = Promise.withResolvers(), own = priority === undefined && signal !== undefined && S(signal).followers ? S(signal) : null;
         let over = false;
-        const t = { signal: own, priority: priority ?? 'user-visible', abort: signal, more: false, run() { if (over) return; over = true; try { p.resolve(callback()); } catch (x) { p.reject(x); } } };
+        const t = { signal: own, priority: priority ?? 'user-visible', abort: signal, more: false, run() { if (over) return; over = true; const at = X.depth === 0 ? hWork(0) : 0; X.depth++; try { p.resolve(callback()); } catch (x) { p.reject(x); } cleanUp(); if (at !== 0) left(at, 'user-callback', 'SchedulerPostTaskCallback', callback, win); } };
         if (signal !== undefined) addAbort(S(signal), () => { if (over) { p.reject(signal.reason); return; } over = true; tasks.list = tasks.list.filter((x) => x !== t); p.reject(signal.reason); });
         if (delay > 0) addTimer(() => { if (!over) queueTask(t); }, delay, false, []); else queueTask(t);
         return p.promise;
@@ -264,6 +264,15 @@ Object.assign(S(win).api, { cookiesMoved, watchElement, closeByKey, closersPress
 
 // ---- storage, the turned screen, notices, what is playing
 
+/** `navigator.storage.estimate()`: how much is kept under this name. */
+function keptHere(o) {
+  let usage = 0;
+  for (const a of X.storage.values()) if (a.origin === o) for (const [x, y] of a.map) usage += 2 * (x.length + y.length);
+  const site = X.sites?.get(o);
+  if (site) for (const db of site.list.values()) for (const st of db.stores.values()) usage += 64 + 256 * (st.records?.length ?? st.records?.size ?? 0);
+  for (const c of X.caches?.get(o)?.list.values() ?? []) for (const e of c.list) usage += 256 + ((e.answer.hidden?.bytes ?? e.answer.bytes)?.length ?? 0);
+  return { quota: 2 ** 31, usage };
+}
 if (secureOnly) {
   const here = () => { if (S(win).dead) fail('InvalidStateError', 'The page is gone'); if (originOf(S(document)).startsWith('null:')) throw new TypeError('This page keeps nothing'); };
   class StorageManager {
@@ -272,12 +281,7 @@ if (secureOnly) {
     async persist() { S(this); here(); return false; }
     async estimate() {
       S(this); here();
-      const o = originOf(S(document));
-      let usage = 0;
-      for (const [k, a] of X.storage) if (k.includes(o)) for (const [x, y] of a.map) usage += 2 * (x.length + y.length);
-      const site = X.sites?.get(o);
-      if (site) for (const db of site.list.values()) for (const st of db.stores.values()) usage += 64 + 256 * (st.records?.length ?? st.records?.size ?? 0);
-      return { quota: 2 ** 31, usage };
+      return keptHere(storeKey());
     }
   }
   idl(StorageManager);

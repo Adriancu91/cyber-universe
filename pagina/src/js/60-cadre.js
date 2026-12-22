@@ -39,6 +39,8 @@ const frameIds = (d) => (X.framed ? [...hByTag(d.id, 'iframe'), ...hByTag(d.id, 
 const isPlug = (s) => (s.local === 'object' || s.local === 'embed') && s.ns === HTML;
 /** The frames of a document that have a window (states of their elements). */
 const childFrames = (d) => frameIds(d).map((id) => S(wrap(id))).filter((s) => s.frame);
+/** The same in the order in which they came into the page: `window[0]`, `window[1]` … */
+const numberedFrames = (d) => childFrames(d).sort((a, b) => a.cameAt - b.cameAt);
 
 // ---- what scripts see of a window (HTML 7.2.3 "WindowProxy"). A frame or a tab gets a new window with every page, but
 // for scripts it is always the same object: `S(window).outer`, made by the engine, which stands for the window of now
@@ -62,6 +64,7 @@ const holderWaits = (s) => !!s.frame && (s.tab ? !s.gone : connected(s));
 /** Puts a new window in its holder. */
 function holdWindow(s, w) {
   const state = S(w);
+  if (!s.frame) s.cameAt = X.frameCame = (X.frameCame ?? 0) + 1;
   s.frame = w;
   s.stands = newRealm.outer(w, narrowWindow(w), s.stands);
   state.outer = s.stands;
@@ -145,7 +148,7 @@ function narrowWindow(w) {
   /** A frame of it by number or by name. */
   const frameAt = (k) => {
     if (typeof k !== 'string' || k === '') return undefined;
-    const l = childFrames(S(s.api.document)), f = /^\d+$/.test(k) ? l[k] : l.find((x) => holderName(x) === k && reaches(S(s.api.document), S(S(x.frame).api.document)));
+    const l = numberedFrames(S(s.api.document)), f = /^\d+$/.test(k) ? l[k] : l.find((x) => holderName(x) === k && reaches(S(s.api.document), S(S(x.frame).api.document)));
     return f ? other(f.frame) : undefined;
   };
   return seen;
@@ -183,12 +186,18 @@ function createFrame(s) {
   try { w = makeWindow(s, blankDocument(), 'about:blank', 'text/html', false); } catch (x) { if (x instanceof RangeError) return; throw x; }
   putSandbox(S(S(w).api.document), sandboxFor(s));
   if (d.csp) setPolicies(S(S(w).api.document), copyPolicies(d));
+  S(S(w).api.document).coep = d.coep;
+  if (d.coep) S(S(w).api.document).endpoints = d.endpoints;
   if (!S(S(w).api.document).origin.startsWith('null:')) S(S(w).api.document).shares = d;
   givePermissions(s, S(S(w).api.document), null);
-  s.stands = s.targetName = undefined;
+  s.stands = undefined;
+  s.targetName = hAttr(s.id, 'name') ?? '';
   holdWindow(s, w);
   S(w).around = originsAround(s);
   S(w).initial = true;
+  S(S(w).api.document).planned = true;
+  // (The empty page has come from the one that made it.)
+  if (/^https?:/.test(referrerUrl(d))) S(S(w).api.document).referrer = referrerText(referrerUrl(d), policyOf(d), hUrlParse(referrerUrl(d), null) ?? []) ?? '';
   refreshFrames(d);
   if (isPlug(s)) { s.hist = [(s.entry = newEntry(tabHolder(d.view).entry?.step ?? tabOf(d.view).at, 'about:blank', S(S(w).api.document).id))]; return; }
   const old = startHistory(s);
@@ -203,7 +212,7 @@ function originsAround(s) {
   return [hide ? 'null' : own, ...above.map((o) => { hide &&= o === own; return hide ? 'null' : o; })];
 }
 function blankDocument() {
-  const id = hNewDoc(true), make = (n) => hCreate(id, ELEMENT, HTML, '', n), html = make('html');
+  const id = hNewDoc(true, true), make = (n) => hCreate(id, ELEMENT, HTML, '', n), html = make('html');
   hInsert(html, make('head'), null);
   hInsert(html, make('body'), null);
   hInsert(id, html, null);
@@ -217,10 +226,8 @@ function makeWindow(s, doc, url, contentType, loading, from = holderDoc(s)) {
 function refreshFrames(d) {
   const w = d.view;
   if (!w) return;
-  const n = childFrames(d).length, s = S(w);
-  for (let i = s.frameCount ?? 0; i < n; i++) {
-    oDefine(w, `${i}`, { get: () => { const f = childFrames(d)[i]; return f ? contentWindow(f) : undefined; }, enumerable: true, configurable: true });
-  }
+  const l = numberedFrames(d), n = l.length, s = S(w);
+  for (let i = 0; i < n; i++) oDefine(w, `${i}`, { value: contentWindow(l[i]) ?? undefined, writable: false, enumerable: true, configurable: true });
   for (let i = n; i < (s.frameCount ?? 0); i++) delete w[i];
   s.frameCount = n;
 }
@@ -228,15 +235,30 @@ function refreshFrames(d) {
 function navigateFrame(s, first) {
   const srcdoc = s.local === 'iframe' ? hAttr(s.id, 'srcdoc') : null, src = hAttr(s.id, 'src');
   const said = lower(hAttr(s.id, 'referrerpolicy') ?? ''), how = { by: docState(s), replace: first || !loadedWhole(s), user: userActive(), policy: REFERRER_POLICIES.has(said) ? said : '' };
-  if (srcdoc !== null) { queueFrame(s, 'about:srcdoc', srcdoc, 'text/html', how); return; }
-  const url = src === null || src === '' ? 'about:blank' : docResolve(src, docState(s)) ?? 'about:blank';
-  goFrame(s, url, first, how);
+  s.near?.();
+  const url = srcdoc !== null ? 'about:srcdoc' : src === null || src === '' ? 'about:blank' : docResolve(src, docState(s)) ?? 'about:blank';
+  // A page is not shown again inside itself.
+  if (/^https?:/.test(url)) for (let w = docState(s).view; w; w = S(w).frame ? docState(S(w).frame).view : null) if (S(S(w).api.document).url.split('#')[0] === url.split('#')[0]) return;
+  const go = () => { if (srcdoc !== null) queueFrame(s, url, srcdoc, 'text/html', how); else goFrame(s, url, first, how); };
+  if (s.local !== 'iframe' || !isLazy(s) || (first && url === 'about:blank')) { go(); return; }
+  // `loading=lazy`: it is brought when it is near what is seen, and the page does not wait for it.
+  how.free = true;
+  waitNear(s, go);
 }
+/** Calls `then` when the frame `s` comes near what is seen; `s.near()` = it does not wait any more. */
+function waitNear(s, then) {
+  const view = S(docState(s).view).api.lazyWatch(), el = s.self, end = () => { if (s.near !== end) return false; s.near = s.nearThen = undefined; view.drop(el); return true; };
+  s.near = end; s.nearThen = then;
+  view.add(el, () => { if (end()) then(); });
+}
+/** `loading` does not say `lazy` any more. */
+function notWaiting(s) { const f = s.nearThen; if (f && !isLazy(s)) { s.near(); f(); } }
 /** Has the page of a holder ended its loading, events included ("completely loaded")? */
 const loadedWhole = (s) => S(S(s.frame).api.document).whole === true;
 /** `how` = { by: the document that sends it there, method, bytes, type, policy, user, replace: in the
  *  place of the entry of now, entry: one of the history, reload }. */
 function goFrame(s, url, first, how = {}) {
+  if (X.handlers) url = handledBy(url);
   if (first && url.split(/[?#]/)[0] === 'about:blank') {
     if (url !== 'about:blank') S(S(s.frame).api.document).url = s.entry.url = url;
     if (s.tab) return;
@@ -252,8 +274,20 @@ function goFrame(s, url, first, how = {}) {
     if (X.trusting && (url = trustedGoing(how.by ?? inside, url)) === null) return;
     const code = decodeURIComponent(url.slice(11));
     if (X.policed && (goingStops(how.by, url, false, how.by === (s.tab ? null : docState(s)) ? s : null) || (inside !== how.by && !S(w).initial && goingStops(inside, url)))) return;
-    const turn = s.going ?? (s.going = { script: true });
-    addTimer(() => { if (s.going !== turn && turn.script) return; if (turn.script) s.going = null; if (S(w).dead) return; const r = S(w).api.evaluate(code); if (typeof r === 'string') queueFrame(s, S(S(w).api.document).url, r, 'text/html', { ...how, replace: true, script: true }); }, 0, false, []);
+    const turn = s.going ?? (s.going = { script: true, left: 0 });
+    if (turn.script) turn.left++;
+    // (The first address of a frame: the page waits for it, and the frame has its `load` even if the script gives no page.)
+    const go = first && !how.free ? holdLoad(s) : null;
+    addTimer(() => {
+      try {
+        if (s.going !== turn && turn.script) return;
+        if (turn.script && --turn.left === 0) s.going = null;
+        if (S(w).dead) return;
+        const r = S(w).api.evaluate(code);
+        if (typeof r === 'string') queueFrame(s, S(S(w).api.document).url, r, 'text/html', { ...how, replace: true, script: true });
+        else if (first && s.frame === w && s.going === null && !s.sending) dispatch(s, s.self, makeEvent(Event, 'load'));
+      } finally { go?.(); }
+    }, 0, false, []);
     return;
   }
   const shown = S(S(s.frame).api.document).url;
@@ -284,20 +318,29 @@ function goFrame(s, url, first, how = {}) {
 function queueFrame(s, url, text, contentType, how = {}) {
   // Nothing starts from the last events of a page on its way out.
   if (s.leaving) return;
+  // (A frame that waits to be seen is not loaded again; a page that it is sent to takes the place of the one it waits for.)
+  if (s.near) { if (how.reload) return; s.near(); }
   // (A form that was about to go there does not any more; `#` and `javascript:void(0)` do not come here.)
   if (s.sending && !how.script) { timers.delete(s.sending); s.sending = undefined; }
+  // (The history was asked first, and will take this frame somewhere else.)
+  if (!how.entry && !how.script) {
+    const { aim } = tabOfHolder(s), e = aim && !S(aim.w).dead ? entryAtStep(s.hist, aim.step) : null;
+    if (e !== null && e !== s.entry && e.doc !== S(S(s.frame).api.document).id) return;
+  }
   if (text === null && url.startsWith('about:blank')) { text = ''; contentType = 'text/html'; }
   // (Addresses that are not brought over the network do not come by `doFetch`.)
-  const stopped = X.policed && !s.tab && !how.ready && /^(?:data|blob):/.test(url) && policyStops(docState(s), { dest: s.local }, hUrlParse(url, null) ?? [], url);
+  const stopped = !s.tab && !how.ready && ((X.policed && /^(?:data|blob):/.test(url) && policyStops(docState(s), { dest: s.local }, hUrlParse(url, null) ?? [], url))
+    || (docState(s).coep !== undefined && !how.script && /^(?:data:|blob:|about:blank)/.test(url) && !embedsWell(docState(s), url.startsWith('blob:') ? blobAt(url)?.by?.coep : (how.by ?? docState(s)).coep, url, 'navigation')));
   if (stopped) text = '';
-  if (!S(s.frame).initial && !how.script) { s.leaving = true; try { askLeave(s.frame); } finally { s.leaving = false; } if (!holderWaits(s)) return; }
+  if ((!S(s.frame).initial || S(s.frame).listeners?.some((l) => l.type === 'beforeunload')) && !how.script) { s.leaving = true; try { askLeave(s.frame); } finally { s.leaving = false; } if (!holderWaits(s)) return; }
   // A newer address takes the place of one that has not come yet.
-  if (s.going) { X.frames.delete(s.going.id); s.going.stop?.(); }
+  dropGoing(s);
+  if (!how.entry) forgetTravel(tabOfHolder(s));
   const f = { id: ++X.frameId, s, url, text, contentType, around: s.tab ? [] : originsAround(s), box: s.tab ? s.box : sandboxFor(s), by: how.by ?? (s.tab ? S(S(caller()).api.document) : docState(s)), method: how.method ?? 'GET', bytes: how.bytes ?? null, type: how.type, policy: how.policy ?? '', user: how.user ?? false, reload: how.reload ?? false, entry: how.entry ?? (how.reload ? s.entry : null), replace: how.replace ?? false, script: how.script ?? false, form: how.form ?? false, stopped, ready: how.ready, charset: how.charset, began: hNow() };
   if (s.tab && url.startsWith('about:')) s.from = S(S(caller()).api.document);
   s.going = f;
   X.frames.set(f.id, f);
-  hFrame(f.id, url, text, s.tab ? null : docState(s).id);
+  hFrame(f.id, url, text, s.tab || how.free ? null : docState(s).id);
 }
 /** bridge.rs asks: is this frame still waiting for what it asked? */
 const frameWaits = (f) => f !== undefined && f.s.going === f && holderWaits(f.s);
@@ -314,7 +357,10 @@ function openFrame(token, ok, contentType, url, charset = undefined) {
     stays = !!s.tab && !f.replace && !f.reload && !f.script && mayKeep(s);
     if (stays) {} else if (!f.entry && !f.replace) keepNested(s); else if (f.entry && !f.reload) keepNested(s);
     s.leaving = true;
+    if (s.entry) s.entry.place = S(s.frame).api.placeNow();
     f.unloads = [hNow()];
+    const leaves = S(S(s.frame).api.document), again = address === leaves.url && !f.script && f.method === 'GET' && sameOrigin(f.by, leaves);
+    leaves.goesTo = ok && !answer?.crossed && (address.startsWith('about:') ? sameOrigin(f.by, leaves) : originOfUrl(address) === originOf(leaves)) ? { url: address, entry: f.entry, type: f.reload ? 'reload' : f.entry ? 'traverse' : f.replace || again ? 'replace' : 'push' } : null;
     try { unloadWindow(s.frame, stays); } finally { s.leaving = false; }
     f.unloads.push(hNow());
     // (Who waits for this navigation goes on waiting: it has not failed.)
@@ -332,6 +378,7 @@ function openFrame(token, ok, contentType, url, charset = undefined) {
   let { box } = f;
   const local = /^(?:about|blob|data):/.test(address), old0 = S(S(old).api.document);
   const policies = answer && !local ? policiesFrom(answer.headers, address) : !ok ? [] : f.entry?.policies ?? copyPolicies(f.script ? old0 : address.startsWith('blob:') ? blobAt(address)?.by ?? from : from) ?? [];
+  const coep = answer && !local ? embedderPolicy(answer.headers, address) : !ok ? undefined : f.entry && 'coep' in f.entry ? f.entry.coep : (f.script ? old0 : address.startsWith('blob:') ? blobAt(address)?.by ?? (blobAt(address) ? {} : from) : from).coep;
   let cspBox = inherits ? from.cspBox : undefined;
   if (!local) for (const p of policies) if (p.dirs.sandbox && !p.report) cspBox = boxWith(cspBox, p.dirs.sandbox);
   if (cspBox) box = new Set([...cspBox].filter((x) => box === null || box.has(x)));
@@ -367,21 +414,33 @@ function openFrame(token, ok, contentType, url, charset = undefined) {
   d.charset = charset ?? f.charset ?? (address.startsWith('about:srcdoc') ? from.charset : 'UTF-8');
   if (f.entry) {
     // Back, Forward or again: the page finds the state it had.
-    const e = s.entry = f.entry;
+    const e = s.entry = f.entry, before = e.doc;
+    // (The entries around it were of the same page: they are of this one now.)
+    for (const x of s.hist) if (x.doc === before) x.doc = doc;
     Object.assign(e, { doc, url: address });
+    settleTravel(tabOfHolder(s));
     S(s.frame).api.remember(e.state);
     d.restored = !f.reload;
+    d.again = f.reload;
   } else record(s, first || f.replace || (address === S(S(old).api.document).url && !f.script && f.method === 'GET' && sameOrigin(f.by, S(S(old).api.document))), address, doc, { text: f.text ?? undefined, type: f.contentType ?? undefined, by: f.by, script: f.script });
-  if (answer) { d.referrer = answer.referrer ?? ''; d.policy = headerPolicy(headerOf(answer.headers, 'referrer-policy')); d.modified = headerOf(answer.headers, 'last-modified'); d.refresh = headerOf(answer.headers, 'refresh'); d.keyed = /^\s*\?1\s*(?:;|$)/.test(headerOf(answer.headers, 'origin-agent-cluster') ?? '') && S(s.frame).api.document.defaultView.isSecureContext; }
-  else { d.policy = policyOf(from); d.referrer = referrerText(referrerUrl(f.by), f.policy || policyOf(f.by), hUrlParse(/^https?:/.test(address) ? address : referrerUrl(f.by), null) ?? []) ?? ''; }
+  if (answer) { d.referrer = answer.referrer ?? ''; d.policy = headerPolicy(headerOf(answer.headers, 'referrer-policy')); d.modified = headerOf(answer.headers, 'last-modified'); d.refresh = headerOf(answer.headers, 'refresh'); d.keyed = ownCluster(d, s.frame, headerOf(answer.headers, 'origin-agent-cluster'), win.isSecureContext && /^(?:https:|http:\/\/(?:localhost|127\.|\[::1\]))/.test(address)); }
+  else { d.keyed = ownCluster(d, s.frame, null, false); d.policy = policyOf(from); d.referrer = referrerText(referrerUrl(f.by), f.policy || policyOf(f.by), hUrlParse(/^https?:/.test(address) ? address : referrerUrl(f.by), null) ?? []) ?? ''; }
   d.cspBox = cspBox;
+  // A page of another site does not find the name that this one had given to the window; who comes back finds it again.
+  if (!S(old).initial && !sameOrigin(old0, d)) {
+    for (const x of s.hist) if (x.origin === oldEntry?.origin && x !== s.entry) x.name = s.targetName;
+    if (s.tab && !s.opener) s.targetName = '';
+    if (f.entry?.name !== undefined) s.targetName = f.entry.name;
+  }
   s.entry.origin = originText(d); s.entry.policy = d.policy;
   if (oldEntry !== null && s.entry !== oldEntry && s.entry.key === oldEntry.key && oldEntry.origin !== s.entry.origin) s.entry.key = undefined;
   d.activation = { entry: s.entry, from: oldEntry === s.entry ? (f.reload ? oldEntry : null) : oldEntry, type: f.reload ? 'reload' : f.entry ? 'traverse' : oldEntry !== null && !s.hist.includes(oldEntry) ? 'replace' : 'push' };
-  if (local) s.entry.policies = policies;
+  if (local) { s.entry.policies = policies; s.entry.coep = coep; }
+  d.coep = coep && (local || S(s.frame).api.secure()) ? coep : undefined;
   if (answer) { d.status = answer.status; d.endpoints = endpointsIn(answer.headers, address); d.sumRules = sumRulesIn(answer.headers); d.noStore = /(?:^|,)\s*no-store\s*(?:,|$)/i.test(headerOf(answer.headers, 'cache-control') ?? ''); } else { d.endpoints = from.endpoints; d.sumRules = from.sumRules; }
   if (policies.length) setPolicies(d, policies);
   givePermissions(s, d, answer && !local ? answer.headers : null);
+  if (f.keeps !== undefined && f.keeps === originOf(d)) d.hasAccess = true;
   if (inherits && d.origin !== undefined && !d.origin.startsWith('null:')) d.shares = from;
   if (s.tab) hTabShows(s.tab, doc);
   S(s.frame).initial = false;
@@ -397,8 +456,8 @@ function openFrame(token, ok, contentType, url, charset = undefined) {
 }
 function frameLoaded(doc) {
   const w = S(wrap(doc)).view, s = w && S(w).frame;
-  // (When it is already on its way to another page, the event waits for that one.)
-  if (s && s.frame === w && !s.going && connected(s)) dispatch(s, s.self, makeEvent(Event, 'load'));
+  // (When it was already on its way to another page before it was whole, the event waits for that one.)
+  if (s && s.frame === w && (!s.going || s.going.began >= S(wrap(doc)).ends) && connected(s)) dispatch(s, s.self, makeEvent(Event, 'load'));
 }
 
 /** `beforeunload`, here and in the frames inside. (Nobody is asked: only the page itself can keep the user.) */
@@ -408,22 +467,34 @@ function askLeave(w) {
   if (s.dead) return true;
   const e = s.api.event('BeforeUnloadEvent', 'beforeunload', { cancelable: true });
   let free;
-  X.leaves = (X.leaves ?? 0) + 1;
-  try { free = dispatch(s, w, e) && !S(e).answer; } finally { X.leaves--; }
-  if (!s.dead) for (const f of childFrames(S(s.api.document))) if (!askLeave(f.frame)) free = false;
+  const d = S(s.api.document);
+  X.leaves = (X.leaves ?? 0) + 1; d.leaves = (d.leaves ?? 0) + 1;
+  try {
+    try { free = dispatch(s, w, e) && !S(e).answer; } finally { X.leaves--; }
+    if (!s.dead) for (const f of childFrames(S(s.api.document))) if (!askLeave(f.frame)) free = false;
+  } finally { d.leaves--; }
   return free;
 }
-/** HTML 7.4.2.3 "unload a document": the last events, first in the frames inside. */
+/** HTML 7.4.2.3 "unload a document": the last events, here and then in the frames inside. */
 function unloadWindow(w, stays = false) {
   const s = S(w);
   if (s.dead || s.unloaded) return;
   s.unloaded = true;
-  for (const f of childFrames(S(s.api.document))) unloadWindow(f.frame, stays);
+  const leaving = S(s.api.document);
+  leaving.leaves = (leaving.leaves ?? 0) + 1;
+  try { unloadSteps(w, s, stays); } finally { leaving.leaves--; }
+}
+function unloadSteps(w, s, stays) {
+  if (!stays && !s.worker) keepFields(w);
   const d = s.api.document, event = (name, type, init, target, ...over) => { if (s.dead) return; X.leaves = (X.leaves ?? 0) + 1; try { dispatch(S(target), target, s.api.event(name, type, init), ...over); } finally { X.leaves--; } };
+  // (Told only to who listens: it was drawn for the last time.)
+  if (s.listeners?.some((l) => l.type === 'pageswap')) event('PageSwapEvent', 'pageswap', { activation: S(d).goesTo ? s.api.leavesFor(S(d).goesTo) : null }, w);
   event('PageTransitionEvent', 'pagehide', { bubbles: true, cancelable: true, persisted: stays }, w, d);
   s.gone = true;
   if (!tabOf(w).hidden) event('Event', 'visibilitychange', { bubbles: true }, d);
   if (!stays && permits(S(d), 'unload')) event('Event', 'unload', {}, w, d);
+  // The frames inside hear it after the page around them.
+  if (!s.dead) for (const f of childFrames(S(d))) unloadWindow(f.frame, stays);
   s.api.sendLater?.();
 }
 
@@ -447,6 +518,7 @@ function newTab(from, name, linked) {
   putSandbox(blank, t.box);
   if (d.csp) setPolicies(blank, copyPolicies(d));
   blank.coop = linked ? openerPolicyFrom(d) : NO_COOP;
+  if (linked) blank.coep = d.coep;
   blank.endpoints = d.endpoints;
   S(w).initial = true;
   S(w).around = [];
@@ -494,8 +566,12 @@ function killWindow(w) {
   for (const x of [...X.sockets.values()]) if (x.window === w) { X.sockets.delete(x.socket); if (x.ready !== 3) hSocketClose(x.socket, 1001, ''); }
   newRealm.release(w);
   for (const f of childFrames(S(s.api.document))) { killWindow(f.frame); f.frame = null; }
+  for (let i = 0; i < (s.frameCount ?? 0); i++) delete w[i];
+  s.frameCount = 0;
   const d = S(s.api.document);
   d.view = null;
+  // (Not fully active any more: the listeners of its nodes do not run.)
+  d.gone = true;
   d.oldRegistry = s.registry;
   X.makers.delete(d.id);
   d.feed?.drop();
@@ -516,6 +592,7 @@ function framesRemoved(id) {
     const s = S(wrap(x));
     s.plug?.();
     s.plug = undefined;
+    s.near?.();
     if (s.frame) {
       const w = s.frame;
       if (!S(w).initial) unloadWindow(w);
@@ -603,10 +680,10 @@ function updatePlug(s) {
 
 /** `stored` = for storage, where nothing can be shared. */
 function structuredClone(value, stored = false, seen = new Map()) {
-  const bad = (w) => fail('DataCloneError', `${w} cannot be cloned`);
+  const bad = (w) => fail('DataCloneError', `${w} could not be cloned.`);
   const copy = (v, depth) => {
-    if (typeof v === 'symbol') bad('A symbol');
-    if (typeof v === 'function') bad('A function');
+    if (typeof v === 'symbol') bad(String(v));
+    if (typeof v === 'function') bad(Function.prototype.toString.call(v));
     if (typeof v !== 'object' || v === null) return v;
     if (seen.has(v)) return seen.get(v);
     if (depth > 500) bad('A very deep object');
@@ -621,7 +698,7 @@ function structuredClone(value, stored = false, seen = new Map()) {
       if (s.cryptoKey) return keep(brand(oCreate(win.CryptoKey.prototype), { ...s, shown: undefined, listed: undefined }));
       if (s.items && tag === '[object FileList]') return keep(makeList(FileList.prototype, fileListHandler, { items: s.items.map((f) => copy(f, depth + 1)) }));
       if (s.w !== undefined && s.h !== undefined) return keep(new DOMRect(s.x, s.y, s.w, s.h));
-      bad(tag);
+      bad(`${tag.slice(8, -1)} object`);
     }
     switch (tag) {
       case '[object Array]': { const c = keep(new Array(v.length)); for (const k of Object.keys(v)) c[k] = copy(v[k], depth + 1); return c; }
@@ -632,7 +709,7 @@ function structuredClone(value, stored = false, seen = new Map()) {
       case '[object Set]': { const c = keep(new Set()); for (const x of [...v]) c.add(copy(x, depth + 1)); return c; }
       case '[object ArrayBuffer]': if (v.detached) bad('A buffer that was given away'); { const c = keep(v.resizable ? new ArrayBuffer(v.byteLength, { maxByteLength: v.maxByteLength }) : new ArrayBuffer(v.byteLength)); new Uint8Array(c).set(new Uint8Array(v)); return c; } // (`slice` would make it in the window it comes from.)
       case '[object SharedArrayBuffer]': return bad('Shared memory');
-      case '[object WebAssembly.Module]': { const c = stored ? null : newRealm.wasm(v); return c === null ? bad('A module of WebAssembly') : keep(c); }
+      case '[object WebAssembly.Module]': { const c = stored || farApart ? null : newRealm.wasm(v); return c === null ? bad('A module of WebAssembly') : keep(c); }
       case '[object DataView]': return keep(new win.DataView(copy(v.buffer, depth + 1), v.byteOffset, v.byteLength));
       case '[object Promise]': case '[object WeakMap]': case '[object WeakSet]': case '[object WeakRef]': case '[object Generator]': return bad(tag);
     }
@@ -679,10 +756,14 @@ function sendPort(p) {
 }
 /** The message as the scripts of this window (or worker) get it. */
 let landing = false;
-function receiveMessage({ data, ports, streams = [], drawn = [] }) {
+/** Pages that may never touch one another (another site, or an origin that wants to be apart) do not share modules of WebAssembly. */
+const clusterOf = (d) => { const o = originOf(d), t = originText(d); return t === 'null' ? o : d.keyed ? `${t} apart` : siteText(t); };
+let farApart = false;
+function receiveMessage({ data, ports, streams = [], drawn = [] }, foreign = false) {
+  farApart = foreign;
   const mine = ports.map(landPort), flows = streams.map((s) => [s.from, landStream(s)]).concat(drawn.map((d) => [d.from, canvasKit().land(d.state)]));
   landing = true;
-  try { return { data: structuredClone(data, false, new Map([...ports.map((c, i) => [c.from, mine[i]]), ...flows])), ports: mine }; } catch { return { data: null, ports: [], failed: true }; } finally { landing = false; }
+  try { return { data: structuredClone(data, false, new Map([...ports.map((c, i) => [c.from, mine[i]]), ...flows])), ports: mine }; } catch { return { data: null, ports: [], failed: true }; } finally { landing = farApart = false; }
 }
 /** A port of this window in the place of one that was sent. */
 function landPort(carrier) {

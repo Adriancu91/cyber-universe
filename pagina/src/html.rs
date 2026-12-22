@@ -7,7 +7,7 @@ use crate::curat::{Fate, Rules};
 use crate::{encoding, entity_table};
 use crate::tree::*;
 use alloc::borrow::ToOwned;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
@@ -48,6 +48,8 @@ pub struct Parser {
     script: Option<Node>,
     /// (place, line) of the text of the last script.
     script_at: (usize, u32),
+    /// The column (from 1) of `script_at`.
+    script_col: u32,
     /// Where `document.write` puts its text, counted from the end; one for each script that runs inside another's writing.
     points: Vec<usize>,
     /// A written script waits: nothing more is read.
@@ -70,6 +72,33 @@ pub struct Parser {
     unfinished: Vec<Node>,
     /// Fields that were put outside of the form they belong to (a form among the rows of a table): (field, form).
     fields: Vec<(Node, Node)>,
+    /// Scripts whose tag had an attribute twice: no nonce is believed of them (`Pagina::parser_doubled`).
+    doubled: Vec<Node>,
+    /// `<template for>` open now: what is in them goes to a place marked before.
+    patches: Vec<Patch>,
+    /// What the page has to do now for one of them (`next_patch`); true = it has ended.
+    due: Option<(Patch, bool)>,
+    /// The marks `<?start?>` and `<?marker?>` of the tree with this top, by name; `None` = scripts may have moved them.
+    marks: Option<(Node, BTreeMap<String, Vec<Node>>)>,
+    /// Nodes taken out of the tree here: nobody needs them.
+    gone: Vec<Node>,
+    merged: Vec<Node>,
+    /// The names of the custom elements that the scripts have defined: the parser stops at them, so that they are made by their class.
+    customs: BTreeSet<String>,
+    /// The custom element that is being made: it goes into the tree when the parser goes on.
+    making: Option<(Open, Place)>,
+}
+
+/// `<template for="name">`: its content replaces what is between `<?start name="name"?>` and its `<?end?>` (or the end of the parent), or
+/// goes where `<?marker name="name"?>` is.
+#[derive(Clone, Copy)]
+struct Patch {
+    /// The template: read, never in the tree.
+    node: Node,
+    parent: Node,
+    start: Option<Node>,
+    /// The `<?end?>` or the `<?marker?>`: the content goes before it, as long as it stays in the same parent.
+    end: Option<Node>,
 }
 
 /// An element that has only text, read in part.
@@ -176,6 +205,8 @@ struct Tag {
     name: String,
     attrs: Vec<(String, String)>,
     self_closing: bool,
+    /// An attribute came twice (the second is dropped).
+    doubled: bool,
 }
 
 enum Token {
@@ -417,8 +448,9 @@ impl Parser {
     fn tokens(src: &[char]) -> Self {
         Parser {
             src: src.to_vec(), pos: 0, doc: 0, ctx: None, stack: Vec::new(), active: Vec::new(), mode: Mode::Initial, templates: Vec::new(), head: None, form: None, frameset_ok: true,
-            foster: false, scripting: true, done: false, open: false, cr: false, plain: false, raw: None, skip_lf: false, text: String::new(), script: None, script_at: (0, 1),
-            points: Vec::new(), blocked: false, rules: None, ghosts: BTreeMap::new(), before: None, log: None, grown: Vec::new(), half: None, lost: false, plain_templates: Vec::new(), unfinished: Vec::new(), fields: Vec::new(),
+            foster: false, scripting: true, done: false, open: false, cr: false, plain: false, raw: None, skip_lf: false, text: String::new(), script: None, script_at: (0, 1), script_col: 1,
+            points: Vec::new(), blocked: false, rules: None, ghosts: BTreeMap::new(), before: None, log: None, grown: Vec::new(), half: None, lost: false, plain_templates: Vec::new(), unfinished: Vec::new(), fields: Vec::new(), doubled: Vec::new(),
+            patches: Vec::new(), due: None, marks: None, gone: Vec::new(), merged: Vec::new(), customs: BTreeSet::new(), making: None,
         }
     }
 
@@ -467,6 +499,29 @@ impl Parser {
         }
     }
 
+    /// See `Pagina::parser_watch`.
+    pub fn watch(&mut self, name: &str) {
+        self.customs.insert(name.into());
+    }
+
+    /// The custom element `n`, that the parser has stopped at, is another node: the one that its class has made.
+    pub fn made(&mut self, n: Node, instead: Node) {
+        for o in self.stack.iter_mut().chain(self.making.as_mut().map(|m| &mut m.0)) {
+            if o.node == n {
+                o.node = instead;
+            }
+        }
+        self.gone.push(n);
+    }
+
+    /// The custom element that has been made goes into the tree; the parser stops once more, for what its class does about it.
+    fn next_made<P: Pagina>(&mut self, p: &mut P) -> Option<Node> {
+        let (o, at) = self.making.take()?;
+        self.put(p, o.node, at);
+        self.belongs(p, o.node, &o);
+        Some(o.node)
+    }
+
     /// Templates with `shadowrootmode` that stay templates, and scripts that never run, since the last time.
     pub fn special(&mut self) -> (Vec<Node>, Vec<Node>) {
         (core::mem::take(&mut self.plain_templates), core::mem::take(&mut self.unfinished))
@@ -474,7 +529,7 @@ impl Parser {
 
     /// The elements that did not come into the tree: nobody needs them after the parser.
     pub fn left_out(&self) -> Vec<Node> {
-        self.ghosts.keys().copied().collect()
+        self.ghosts.keys().chain(&self.gone).copied().collect()
     }
 
     /// The next piece of the text; `last` = there is no other.
@@ -482,9 +537,10 @@ impl Parser {
         // What was read is not needed any more.
         if self.pos > 4096 && self.pos * 2 > self.src.len() && self.points.is_empty() {
             let (at, line) = self.script_at;
-            let lines = self.src[at.min(self.pos)..self.pos].iter().filter(|c| **c == '\n').count() as u32;
+            let (lines, col) = Self::moved(&self.src[at.min(self.pos)..self.pos], self.script_col);
             self.src.drain(..self.pos);
             self.script_at = (0, line + lines);
+            self.script_col = col;
             self.pos = 0;
         }
         let before = self.src.len();
@@ -512,12 +568,39 @@ impl Parser {
     pub fn script_line(&self) -> u32 {
         self.script_at.1
     }
+    /// The column (from 1) at which the text of that script begins.
+    pub fn script_column(&self) -> u32 {
+        self.script_col
+    }
+    /// Lines passed over in `text`, and the column after it when it began at column `col`.
+    fn moved(text: &[char], col: u32) -> (u32, u32) {
+        let lines = text.iter().filter(|c| **c == '\n').count() as u32;
+        let col = match text.iter().rposition(|c| *c == '\n') {
+            Some(i) => (text.len() - i) as u32,
+            None => col.saturating_add(text.len() as u32),
+        };
+        (lines, col)
+    }
+    /// The text of a script begins here.
+    fn mark_script(&mut self) {
+        let (from, line, col) = if self.script_at.0 <= self.pos { (self.script_at.0, self.script_at.1, self.script_col) } else { (0, 1, 1) };
+        let (lines, col) = Self::moved(&self.src[from..self.pos], col);
+        self.script_at = (self.pos, line + lines);
+        self.script_col = col;
+    }
 
     /// Reads until a script ends or the text does.
     pub fn run<P: Pagina>(&mut self, p: &mut P) -> ParserStop {
         self.points.clear();
         self.blocked = false;
-        while !self.done {
+        self.look_again(p);
+        loop {
+            if let Some(n) = self.next_made(p).or_else(|| self.next_patch(p)) {
+                return ParserStop::Script(n);
+            }
+            if self.done {
+                break;
+            }
             if self.half.is_some() {
                 if !self.more_text(p) {
                     return ParserStop::More;
@@ -536,7 +619,7 @@ impl Parser {
                 self.flush(p);
                 self.token(p, &Token::Eof);
                 self.done = true;
-                break;
+                continue;
             }
             if let Some(script) = self.step(p) {
                 return ParserStop::Script(script);
@@ -560,19 +643,38 @@ impl Parser {
             }
             Written::Go => {
                 self.points.pop();
+                // (The script that has just run has written one that has to be brought.)
+                if self.blocked {
+                    return ParserStop::End;
+                }
             }
             Written::Block => {
                 self.points.pop();
                 self.blocked = true;
                 return ParserStop::End;
             }
+            Written::Turn => {
+                self.points.clear();
+                self.blocked = false;
+                return ParserStop::End;
+            }
+            Written::Rest => {
+                self.points.clear();
+                self.points.push(0);
+                self.blocked = false;
+            }
         }
         let Some(after) = self.points.last().copied() else { return ParserStop::End };
         // What follows the insertion point is put aside.
         let rest = self.src.split_off(self.src.len().saturating_sub(after).max(self.pos).min(self.src.len()));
         let mut stop = ParserStop::End;
-        while self.whole() {
-            if let Some(s) = self.step(p) {
+        self.look_again(p);
+        loop {
+            let next = self.next_made(p).or_else(|| self.next_patch(p));
+            if next.is_none() && !self.whole() {
+                break;
+            }
+            if let Some(s) = next.or_else(|| self.step(p)) {
                 stop = ParserStop::Script(s);
                 break;
             }
@@ -868,7 +970,7 @@ impl Parser {
             name.push(clean(c.to_ascii_lowercase()));
             self.pos += 1;
         }
-        let mut t = Tag { name, attrs: Vec::new(), self_closing: false };
+        let mut t = Tag { name, attrs: Vec::new(), self_closing: false, doubled: false };
         loop {
             let c = self.peek(0)?;
             if is_ascii_ws(c) {
@@ -922,6 +1024,8 @@ impl Parser {
                 }
                 if !t.attrs.iter().any(|(k, _)| *k == n) {
                     t.attrs.push((n, decode_entities(&v, true)));
+                } else {
+                    t.doubled = true;
                 }
             }
         }
@@ -956,8 +1060,127 @@ impl Parser {
         }
     }
 
+    /// `<template for>` (`o`, not in the tree yet) in `scope`: the marks that it speaks of. `None` = there are none, it is a template like others.
+    fn patch_for<P: Pagina>(&mut self, p: &mut P, o: &Open, at: Place) -> Option<Patch> {
+        if self.ghosts.contains_key(&o.node) || attr(p, o.node, "shadowrootmode").is_some_and(|m| m.eq_ignore_ascii_case("open") || m.eq_ignore_ascii_case("closed")) {
+            return None;
+        }
+        let name = attr(p, o.node, "for").filter(|n| !n.is_empty())?.to_string();
+        // (What is in the body may speak of the head too; a fragment only of itself.)
+        let mut scope = at.0;
+        if p.local_name(scope) == "body" && p.namespace(scope) == HTML_NS && !(self.ctx.is_some() && self.stack.first().is_some_and(|r| r.node == scope)) {
+            scope = p.parent(scope).unwrap_or(scope);
+        }
+        // (What was read of a declarative shadow root may be already in it.)
+        if p.kind(scope) == Some(NodeKind::Fragment) {
+            let around: Vec<Node> = self.stack.iter().rev().filter(|t| t.is("template")).map(|t| t.node).collect();
+            if let Some(t) = around.into_iter().find(|t| p.template_content(*t) == Some(scope)) {
+                scope = attr(p, t, "patch-root").and_then(|r| r.parse().ok()).filter(|r| p.kind(*r) == Some(NodeKind::Fragment)).unwrap_or(scope);
+            }
+        }
+        let mut top = scope;
+        while let Some(up) = p.parent(top) {
+            top = up;
+        }
+        if self.marks.as_ref().is_none_or(|m| m.0 != top) {
+            let mut all: BTreeMap<String, Vec<Node>> = BTreeMap::new();
+            let mut n = Some(top);
+            while let Some(x) = n {
+                if let Some(name) = mark_name(p, x) {
+                    all.entry(name).or_default().push(x);
+                }
+                n = next_in_tree(p, x, top);
+            }
+            self.marks = Some((top, all));
+        }
+        let mut first: Option<Node> = None;
+        for &x in self.marks.as_ref()?.1.get(&name)? {
+            let mut up = p.parent(x);
+            while up.is_some_and(|u| u != scope) {
+                up = p.parent(up?);
+            }
+            if up.is_some() && first.is_none_or(|f| comes_before(p, x, f)) {
+                first = Some(x);
+            }
+        }
+        let start = first?;
+        let parent = p.parent(start)?;
+        // (Among drawings and formulas the same text would mean something else when it is read again.)
+        let foreign = if self.ctx.is_some() && self.stack.first().is_some_and(|r| r.node == parent) { self.ctx.as_ref().is_some_and(|c| c.ns != HTML_NS) } else { p.kind(parent) == Some(NodeKind::Element) && p.namespace(parent) != HTML_NS };
+        if foreign {
+            return None;
+        }
+        if p.local_name(start) == "marker" {
+            return Some(Patch { node: o.node, parent, start: None, end: Some(start) });
+        }
+        let (mut end, mut depth) = (p.next_sibling(start), 0);
+        while let Some(x) = end {
+            if p.kind(x) == Some(NodeKind::Pi) {
+                match p.local_name(x) {
+                    "start" => depth += 1,
+                    "end" if depth == 0 => break,
+                    "end" => depth -= 1,
+                    _ => {}
+                }
+            }
+            end = p.next_sibling(x);
+        }
+        Some(Patch { node: o.node, parent, start: Some(start), end })
+    }
+
+    /// What the page has to do for a `<template for>` before anything else is read: take out what was between its marks, then, when it has
+    /// ended, the marks. The parser stops at the template as it does at a script, with the marks in its attributes. A page that does nothing
+    /// about it (nobody can see that tree yet) leaves the attribute `patch` there, and the parser does the work.
+    fn next_patch<P: Pagina>(&mut self, p: &mut P) -> Option<Node> {
+        if let Some((patch, ended)) = self.due.take() {
+            if attr(p, patch.node, "patch").is_some_and(|v| v != "done") {
+                let mut out = Vec::new();
+                if ended {
+                    out.extend(patch.start.into_iter().chain(patch.end));
+                } else {
+                    let mut n = patch.start.and_then(|s| p.next_sibling(s));
+                    while let Some(x) = n.filter(|x| Some(*x) != patch.end) {
+                        out.push(x);
+                        n = p.next_sibling(x);
+                    }
+                }
+                for n in out {
+                    take_out(p, n);
+                    self.gone.push(n);
+                }
+            }
+            if ended {
+                self.gone.push(patch.node);
+            }
+        }
+        let last = *self.patches.last()?;
+        if self.stack.iter().any(|o| o.node == last.node) {
+            return None;
+        }
+        self.patches.pop();
+        self.ask_patch(p, last, true);
+        Some(last.node)
+    }
+
+    /// Scripts may have run since the last piece: the marks are looked for again. (Not after a `<template for>` whose attribute is still there:
+    /// "done" = the page has done its part and no script has run, anything else = nobody has done anything.)
+    fn look_again<P: Pagina>(&mut self, p: &P) {
+        if !self.due.is_some_and(|d| attr(p, d.0.node, "patch").is_some()) {
+            self.marks = None;
+        }
+    }
+
+    fn ask_patch<P: Pagina>(&mut self, p: &mut P, patch: Patch, ended: bool) {
+        let id = |n: Option<Node>| n.map(|n| n.to_string()).unwrap_or_default();
+        p.set_attr(patch.node, "", "", "patch", &format!("{} {} {} {}", if ended { "end" } else { "start" }, patch.parent, id(patch.start.or(Some(0))), id(patch.end)));
+        self.due = Some((patch, ended));
+    }
+
     /// Inside a template: its content. Outside the tree: where what is inside goes. `None` = nowhere.
     fn settle<P: Pagina>(&mut self, p: &mut P, mut at: Place) -> Option<Place> {
+        if let Some(t) = self.patches.iter().find(|t| t.node == at.0) {
+            return Some((t.parent, t.end.filter(|e| p.parent(*e) == Some(t.parent))));
+        }
         for _ in 0..=self.ghosts.len() {
             match self.ghosts.get(&at.0) {
                 Some(Ghost::Open(to)) => {
@@ -1121,6 +1344,15 @@ impl Parser {
             _ => return,
         };
         self.put(p, n, at);
+        if let Some(name) = self.marks.as_ref().and_then(|_| mark_name(p, n)) {
+            let mut top = n;
+            while let Some(up) = p.parent(top) {
+                top = up;
+            }
+            if let Some(m) = self.marks.as_mut().filter(|m| m.0 == top) {
+                m.1.entry(name).or_default().push(n);
+            }
+        }
     }
 
     /// "Create an element for the token"
@@ -1162,8 +1394,25 @@ impl Parser {
         let doc = self.settle(p, at).map_or(self.doc, |a| p.owner_document(a.0));
         let o = self.make(p, ns, name, attrs, doc);
         let n = o.node;
+        if ns == HTML_NS && name == "template" && attr(p, n, "for").is_some() {
+            if let Some(patch) = self.settle(p, at).and_then(|at| self.patch_for(p, &o, at)) {
+                self.patches.push(patch);
+                self.stack.push(o);
+                if patch.start.is_some_and(|s| p.next_sibling(s) != patch.end) {
+                    self.ask_patch(p, patch, false);
+                    self.script = Some(n);
+                }
+                return n;
+            }
+        }
         if ns == HTML_NS && name == "template" && self.ctx.is_some() && (self.stack.len() == 1 || self.current().is_some_and(|o| self.ghosts.contains_key(&o.node))) && attr(p, n, "shadowrootmode").is_some() {
             self.plain_templates.push(n);
+        }
+        if ns == HTML_NS && !self.customs.is_empty() && self.ctx.is_none() && doc == self.doc && (!self.in_template() || !self.patches.is_empty()) && (self.customs.contains(name) || attrs.iter().any(|a| a.0 == "is" && self.customs.contains(&a.1))) {
+            self.making = Some((o.clone(), at));
+            self.stack.push(o);
+            self.script = Some(n);
+            return n;
         }
         self.put(p, n, at);
         self.belongs(p, n, &o);
@@ -1195,6 +1444,10 @@ impl Parser {
     pub fn fields(&mut self) -> Vec<(Node, Node)> {
         core::mem::take(&mut self.fields)
     }
+    /// The scripts found since the last time whose tag had an attribute twice (`Pagina::parser_doubled`).
+    pub fn doubled(&mut self) -> Vec<Node> {
+        core::mem::take(&mut self.doubled)
+    }
     fn open<P: Pagina>(&mut self, p: &mut P, name: &str, attrs: &[(String, String)]) -> Node {
         self.open_ns(p, HTML_NS, name, attrs)
     }
@@ -1207,9 +1460,8 @@ impl Parser {
 
     /// The element just opened has only text: up to its end tag.
     fn raw_text<P: Pagina>(&mut self, p: &mut P, name: &str, decode: bool) {
-        let (from, line) = if self.script_at.0 <= self.pos { self.script_at } else { (0, 1) };
         if name == "script" {
-            self.script_at = (self.pos, line + self.src[from..self.pos].iter().filter(|c| **c == '\n').count() as u32);
+            self.mark_script();
         }
         let start = self.pos;
         if self.log.is_some() && self.open {
@@ -1547,14 +1799,16 @@ impl Parser {
                 let ns = self.adjusted().map_or(SVG_NS, |o| o.ns);
                 let n = if ns == SVG_NS { svg_name(name) } else { name.to_string() };
                 let n = self.open_ns(p, ns, &n, &t.attrs);
+                if t.doubled && name == "script" {
+                    self.doubled.push(n);
+                }
                 if t.self_closing {
                     self.stack.pop();
                     if ns == SVG_NS && name == "script" && !self.ghosts.contains_key(&n) {
                         self.script = Some(n);
                     }
                 } else if name == "script" {
-                    let (from, line) = if self.script_at.0 <= self.pos { self.script_at } else { (0, 1) };
-                    self.script_at = (self.pos, line + self.src[from..self.pos].iter().filter(|c| **c == '\n').count() as u32);
+                    self.mark_script();
                 }
             }
             Token::End(name) => {
@@ -2098,7 +2352,10 @@ impl Parser {
                     return Done;
                 }
                 "noframes" | "style" | "script" => {
-                    self.open(p, &x.name, &x.attrs);
+                    let n = self.open(p, &x.name, &x.attrs);
+                    if x.doubled && x.name == "script" {
+                        self.doubled.push(n);
+                    }
                     self.raw_text(p, &x.name, false);
                     return Done;
                 }
@@ -2249,8 +2506,16 @@ impl Parser {
         for (k, v) in attrs {
             if attr(p, o.node, k).is_none() && self.rules.as_ref().is_none_or(|r| r.attribute((HTML_NS, &o.name), "", k, v)) {
                 p.set_attr(o.node, "", "", k, v);
+                if k.starts_with("on") && self.merged.last() != Some(&o.node) {
+                    self.merged.push(o.node);
+                }
             }
         }
+    }
+    /// `<html>` and `<body>` that were already in the page and got a handler (`onload="…"`) from a tag that came later: to be told with the new
+    /// nodes (`Pagina::parser_inserted`).
+    pub fn merged(&mut self) -> Vec<Node> {
+        core::mem::take(&mut self.merged)
     }
 
     fn in_body<P: Pagina>(&mut self, p: &mut P, t: &Token) -> Flow {
@@ -2631,6 +2896,90 @@ pub fn fragment<P: Pagina>(p: &P, text: &str, context: Node, root: Node) -> Pars
     }
     let made = Parser::new(text, p.owner_document(context), Some((root, ctx))).in_form(form);
     if holds { made.in_html_point() } else { made }
+}
+
+/// The name of a `<?start?>` or `<?marker?>`.
+fn mark_name<P: Pagina>(p: &P, n: Node) -> Option<String> {
+    if p.kind(n) != Some(NodeKind::Pi) || !matches!(p.local_name(n), "start" | "marker") {
+        return None;
+    }
+    pseudo_attributes(p.data(n))?.into_iter().find(|a| a.0 == "name").map(|a| a.1)
+}
+/// Is `a` before `b` in the tree? (Neither holds the other.)
+fn comes_before<P: Pagina>(p: &P, a: Node, b: Node) -> bool {
+    let line = |mut n: Node| {
+        let mut l = alloc::vec![n];
+        while let Some(up) = p.parent(n) {
+            l.push(up);
+            n = up;
+        }
+        l.reverse();
+        l
+    };
+    let (x, y) = (line(a), line(b));
+    let Some(i) = x.iter().zip(&y).position(|(m, n)| m != n) else { return x.len() < y.len() };
+    let mut n = p.next_sibling(x[i]);
+    while let Some(m) = n {
+        if m == y[i] {
+            return true;
+        }
+        n = p.next_sibling(m);
+    }
+    false
+}
+/// The attributes written in a processing instruction (DOM, "update attributes from data"; "Associating Style Sheets with XML documents",
+/// PseudoAtts): `None` = it does not follow the grammar, so it has none.
+pub fn pseudo_attributes(data: &str) -> Option<Vec<(String, String)>> {
+    let ws = |c: char| matches!(c, ' ' | '\t' | '\r' | '\n');
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut rest = data.trim_start_matches(ws);
+    while !rest.is_empty() {
+        let end = rest.find(|c| ws(c) || c == '=')?;
+        let name = &rest[..end];
+        if !crate::xml::is_name(name) || out.iter().any(|a| a.0 == name) {
+            return None;
+        }
+        rest = rest[end..].trim_start_matches(ws).strip_prefix('=')?.trim_start_matches(ws);
+        let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        let (raw, after) = rest[1..].split_once(quote)?;
+        let mut value = String::new();
+        let mut left = raw;
+        while let Some(c) = left.chars().next() {
+            left = &left[c.len_utf8()..];
+            value.push(match c {
+                '<' => return None,
+                '&' => {
+                    let (name, more) = left.split_once(';')?;
+                    left = more;
+                    match name.strip_prefix('#') {
+                        Some(n) => {
+                            let (digits, base) = n.strip_prefix('x').map_or((n, 10), |h| (h, 16));
+                            if digits.is_empty() || !digits.chars().all(|c| c.is_digit(base)) {
+                                return None;
+                            }
+                            char::from_u32(u32::from_str_radix(digits, base).ok()?).filter(|c| crate::xml::is_char(*c))?
+                        }
+                        None => match name {
+                            "amp" => '&',
+                            "lt" => '<',
+                            "gt" => '>',
+                            "quot" => '"',
+                            "apos" => '\'',
+                            _ => return None,
+                        },
+                    }
+                }
+                c if crate::xml::is_char(c) => c,
+                _ => return None,
+            });
+        }
+        out.push((name.to_string(), value));
+        rest = after.trim_start_matches(ws);
+        if !rest.is_empty() && rest.len() == after.len() {
+            return None;
+        }
+    }
+    Some(out)
 }
 
 fn take_out<P: Pagina>(p: &mut P, n: Node) {

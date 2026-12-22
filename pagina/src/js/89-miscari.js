@@ -23,7 +23,7 @@ S(win).api.tellMotion = (s, kind, name, elapsed, pseudo, animation = null) => {
 if (!frame) {
   hOn('cssMotion', (el, kind, name, elapsed, pseudo) => { const s = S(wrap(el)), w = docState(s).view; if (w && !S(w).dead && /^(?:transition(?:run|start|end|cancel)|animation(?:start|iteration|end|cancel))$/.test(kind)) S(w).api.tellMotion(s, kind, name, elapsed, pseudo); });
   // Just before a frame is drawn.
-  hOn('settle', () => { if (!X.motionless) for (const w of [...X.windows]) if (!S(w).dead) S(w).api.styleMoves?.(); });
+  hOn('settle', () => { if (X.focusCount) focusUnshown(); if (!X.motionless) for (const w of [...X.windows]) if (!S(w).dead) S(w).api.styleMoves?.(); });
 }
 
 function makeMotionKit() {
@@ -49,7 +49,7 @@ const commas = (t) => { const out = []; let d = 0, from = 0; for (let i = 0; i <
 const firstOf = (p) => K.FIRST[p] ?? INITIAL.get(p) ?? (/^(?:margin|padding|min-|scroll-)/.test(p) ? '0px' : /^(?:top|right|bottom|left|width|height)$/.test(p) ? 'auto' : /^max-|shadow$/.test(p) ? 'none' : '');
 const NOW = 0, BEFORE = 1, STARTING = 2;
 const ask = (r, p, when = NOW) => hMotionStyle(r.el.id, r.pseudo, p, when) ?? firstOf(p);
-const valued = (r, p, when = NOW) => { const v = ask(r, p, when); return p.startsWith('--') ? asciiTrim(v) : K.computedOf(r.el, p, v, () => v); };
+const valued = (r, p, when = NOW) => { const v = ask(r, p, when); return p.startsWith('--') ? asciiTrim(computedOwn(r.el, p, v) ?? '') : K.computedOf(r.el, p, v, () => v); };
 /** A time in milliseconds. */
 const timeOfText = (t) => { const v = mathOf(t); return v === null || v[1] !== 's' ? 0 : +(v[0] * 1000).toFixed(6); };
 const easingOf = (t) => { try { return parseEasing(t); } catch { return parseEasing('ease'); } };
@@ -80,7 +80,7 @@ function transitionsOf(r) {
   };
 }
 /** Can it go from one value to the other? */
-const goes = (prop, a, b, m) => a !== b && K.animatedName(camel(prop)) !== null && (m.discrete ? true : !prop.startsWith('--') && K.smooth(prop, a, b, 0.5) !== null && !(SIZED_.test(prop) && (!/\d/.test(a) || !/\d/.test(b))));
+const goes = (prop, a, b, m) => a !== b && K.animatedName(camel(prop)) !== null && (m.discrete ? true : (!prop.startsWith('--') || S(document).described?.has(prop)) && K.smooth(prop, a, b, 0.5) !== null && !(SIZED_.test(prop) && (!/\d/.test(a) || !/\d/.test(b))));
 const SIZED_ = /^(?:width|height|top|right|bottom|left|min-|max-|margin|padding)/;
 const LINEAR = parseEasing('linear');
 const frameOf = (offset, values) => ({ offset, easing: 'linear', ease: LINEAR, composite: 'auto', values });
@@ -204,6 +204,52 @@ function shownFrames(r, e) {
   });
 }
 const computedValue_ = (el, p) => hStyle(el.id, p);
+const AXIS = /^(?:block|inline|x|y)$/;
+/** `animation-timeline`: undefined = the time of the page, null = none. The same words give the same timeline as long as they mean the same. */
+function lineFor(r, text) {
+  const t = asciiTrim(text), low = lower(t), kept = (key, make) => { r.lines ??= new Map(); let x = r.lines.get(key); if (x === undefined) r.lines.set(key, (x = make())); return x; };
+  if (low === 'auto' || low === '') return undefined;
+  if (low === 'none') return null;
+  const m = /^(scroll|view)\((.*)\)$/.exec(low);
+  if (m !== null) {
+    const words = m[2].trim().split(/\s+(?![^()]*\))/).filter((x) => x !== ''), axis = words.find((x) => AXIS.test(x)) ?? 'block', rest = words.filter((x) => !AXIS.test(x));
+    if (m[1] === 'view') return kept(low, () => K.cssScroll({ subject: r.el, axis, inset: rest.length ? rest.join(' ') : undefined }));
+    const root = docState(r.el).self.scrollingElement;
+    return kept(low, () => K.cssScroll(rest[0] === 'self' ? { source: r.el, axis } : rest[0] === 'root' ? { source: root === null ? null : S(root), axis } : { near: r.el, axis }));
+  }
+  if (!t.startsWith('--')) return null;
+  /** Does this element give its name to a timeline? */
+  const named = (x) => {
+    for (const kind of ['view', 'scroll']) {
+      const both = hStyle(x.id, `${kind}-timeline`), names = hStyle(x.id, `${kind}-timeline-name`);
+      const l = names && names !== 'none' ? commas(names) : both && both !== 'none' ? commas(both).map((v) => v.split(/\s+/)[0]) : [], i = l.lastIndexOf(t);
+      if (i < 0) continue;
+      const axes = commas(hStyle(x.id, `${kind}-timeline-axis`) || 'block'), words = both && !(names && names !== 'none') ? commas(both)[i].split(/\s+(?![^()]*\))/).slice(1) : [], axis = words.find((v) => AXIS.test(v)) ?? at(axes, i);
+      const inset = kind === 'view' ? words.filter((v) => !AXIS.test(v)).join(' ') || at(commas(hStyle(x.id, 'view-timeline-inset') || 'auto'), i) : undefined;
+      return kept(`${kind} ${x.id} ${axis} ${inset}`, () => K.cssScroll(kind === 'view' ? { subject: x, axis, inset } : { source: x, axis }));
+    }
+    return undefined;
+  };
+  for (let x = r.el; x !== null && x.k === ELEMENT; x = shownParent(x)) {
+    const line = named(x);
+    if (line !== undefined) return line;
+    const scope = hStyle(x.id, 'timeline-scope');
+    if (scope && (scope === 'all' || commas(scope).includes(t))) { for (const id of hElements(x.id)) { const y = named(S(wrap(id))); if (y !== undefined) return y; } return null; }
+  }
+  return null;
+}
+/** The two ends of `animation-range`, for the animation at the place `i`. */
+function rangeFor(r, i) {
+  const whole = hMotionStyle(r.el.id, r.pseudo, 'animation-range', NOW), one = (p) => { const v = hMotionStyle(r.el.id, r.pseudo, p, NOW); return v ? at(commas(v), i) : undefined; };
+  let a = one('animation-range-start'), b = one('animation-range-end');
+  if (whole && whole !== 'normal') {
+    const l = [];
+    for (const w of at(commas(whole), i).split(/\s+(?![^()]*\))/)) { const name = /^[a-z-]+$/i.test(w), last = l.at(-1); if (!name && last !== undefined && /^[a-z-]+$/i.test(last) && last !== 'normal') l[l.length - 1] = `${last} ${w}`; else l.push(w); }
+    a ??= l[0]; b ??= l[1] ?? (/^[a-z]/i.test(l[0]) && l[0] !== 'normal' ? l[0].split(/\s+/)[0] : 'normal');
+  }
+  const read = (v, or) => { try { return v === undefined ? undefined : K.rangeIn(v, or); } catch { return undefined; } };
+  return [read(a, 0), read(b, 100), `${a} ${b}`];
+}
 const TIMED = ['duration', 'delay', 'iterations', 'direction', 'fill'];
 function animations(r, hidden) {
   // (What gives itself a `display` is shown.)
@@ -214,7 +260,7 @@ function animations(r, hidden) {
     r.kept = names.some((n) => n !== 'none' && keyframesFor(r.el, n)?.rules.some((x) => (styleMap(x.decl).get('display')?.[0] ?? 'none') !== 'none'));
     if (!r.kept || r.anims.some((a) => K.stateOf(a) === 'finished')) { const ended = r.anims.filter((a) => K.stateOf(a) === 'finished'); for (const a of r.anims) if (!ended.includes(a)) stop(a); r.anims = ended; r.kept = false; return; }
   }
-  const l = (p) => commas(ask(r, p)), durations = l('animation-duration'), delays = l('animation-delay'), counts = l('animation-iteration-count'), ways = l('animation-direction'), fills = l('animation-fill-mode'), states = l('animation-play-state'), easings = l('animation-timing-function'), tops = l('animation-composition');
+  const l = (p) => commas(ask(r, p)), durations = l('animation-duration'), delays = l('animation-delay'), counts = l('animation-iteration-count'), ways = l('animation-direction'), fills = l('animation-fill-mode'), states = l('animation-play-state'), easings = l('animation-timing-function'), lines = l('animation-timeline'), tops = l('animation-composition');
   const old = r.anims.slice(), next = [];
   for (let i = names.length - 1; i >= 0; i--) {
     if (names[i] === 'none') continue;
@@ -222,7 +268,8 @@ function animations(r, hidden) {
     const rule = keyframesFor(r.el, names[i]), j = old.findLastIndex((a) => a.css.name === names[i]);
     if (rule === null) continue;
     const top = lower(at(tops, i)), v = { duration: Math.max(0, timeOfText(at(durations, i))), delay: timeOfText(at(delays, i)), iterations: lower(at(counts, i)) === 'infinite' ? Infinity : Math.max(0, mathOf(at(counts, i))?.[0] ?? 1), direction: lower(at(ways, i)), fill: lower(at(fills, i)),
-      state: lower(at(states, i)), easing: at(easings, i), composite: ['add', 'accumulate'].includes(top) ? top : 'replace', rule, stamp: ruleText(rule) };
+      state: lower(at(states, i)), easing: at(easings, i), composite: ['add', 'accumulate'].includes(top) ? top : 'replace', rule, stamp: ruleText(rule), line: lineFor(r, at(lines, i)), range: null };
+    if (v.line?.scroll) { v.range = rangeFor(r, i); if (v.duration === 0) v.duration = 'auto'; }
     let a = j < 0 ? null : old.splice(j, 1)[0];
     if (a === null) {
       const first = easingOf(v.easing);
@@ -231,11 +278,15 @@ function animations(r, hidden) {
       const e = a.effect;
       e.cssFrames = () => shownFrames(r, e);
       a.css.effect = e;
+      if (v.line !== undefined) { a.timeline = v.line; if (v.range) [a.rangeStart, a.rangeEnd] = v.range; }
       K.play(a, true);
       if (v.state === 'paused') K.pause(a);
+      K.begin(a);
     } else {
       const c = a.css, was = c.v, e = a.effect, mine = e !== null && e === c.effect;
       c.v = v; c.place = i;
+      if (v.line !== was.line && !c.own.has('timeline')) { K.otherTimeline(a, v.line === undefined ? S(document.timeline) : v.line); K.begin(a); }
+      if (v.range && v.range[2] !== was.range?.[2]) { [a.rangeStart, a.rangeEnd] = v.range; K.otherRange(a); }
       if (mine) {
         const t = { ...e.timing };
         let other = false;
@@ -269,7 +320,7 @@ function cssEvents(a, events) {
   if (e === null) phase = local === null ? 'idle' : local < 0 ? 'before' : 'after';
   else {
     ({ phase } = K.computed(e));
-    ({ delay } = e.timing); duration = K.durationOf(e.timing); whole = K.activeOf(e.timing);
+    const t = K.clockOf(e); ({ delay } = t); duration = K.durationOf(t); whole = K.activeOf(t);
     if (local !== null) active = Math.max(0, Math.min(local - delay, whole));
     const n = duration === 0 ? e.timing.iterations : active / duration;
     iteration = Math.floor(n + e.timing.iterationStart);

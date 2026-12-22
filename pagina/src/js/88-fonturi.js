@@ -128,7 +128,7 @@ function bringFace(s) {
   const list = (s.rule ? faceSources(declared(s, 'src')) : s.sources) ?? [], d = s.doc;
   let i = 0;
   const next = () => {
-    if (i >= list.length) { addTimer(() => faceDone(s, new DOMException('The font could not be brought', 'NetworkError')), 0, false, []); return; }
+    if (i >= list.length) { addTimer(() => faceDone(s, new DOMException('A network error occurred.', 'NetworkError')), 0, false, []); return; }
     const x = list[i++];
     if (x.local !== undefined) { if (hLocalFont(s.number, x.local, familyName(s.self.family))) addTimer(() => faceDone(s, null), 0, false, []); else next(); return; }
     const url = hResolve(x.url, s.base);

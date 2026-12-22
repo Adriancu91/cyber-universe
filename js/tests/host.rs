@@ -82,3 +82,16 @@ fn long_scripts_inside_apply_do_not_fill_the_memory() {
     assert_eq!(e.run_jobs(), Ok(()));
     assert_eq!(e.host().out, "44999850005 44999850006 44999850007\n44999850008\n");
 }
+
+/// The collector may come at the very moment a realm is being made: what the realm is made from has to stay.
+#[test]
+fn realms_made_while_memory_is_collected() {
+    for before in (760..820).map(|k| k * 250) {
+        let mut e = Engine::new(Dom::default(), Limits { max_steps: 2_000_000_000, ..Limits::default() });
+        let p = e.compile_prelude("(function (make, part) { if (part) { for (let i = 0; i < 20; i++) ({ i }); return part.url; } globalThis.part = () => make({ url: 'x' }); })").expect("the prelude compiles");
+        e.set_prelude(&p);
+        e.run_prelude(&[]).expect("the prelude runs");
+        let script = format!("for (let i = 0; i < {before}; i++) ({{ i }}); if (part() !== 'x') throw new Error('gone')");
+        assert_eq!(e.eval_script(&script, "t.js").err(), None, "{before}");
+    }
+}

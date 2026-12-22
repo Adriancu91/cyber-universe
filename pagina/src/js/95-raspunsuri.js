@@ -59,13 +59,19 @@ function dropFromOutside(node, x, y, make) {
 
 /** true = it is shown. What the user does with it: `chosen`, `filesChosen`. */
 function showPicker_(s, type) {
+  if (type === 'select' && isBaseList(s)) { openList(s); return true; }
   const at = (k) => hAttr(s.id, k);
   if (type === 'file') return hFull('picker', s.id, type, at('multiple') !== null, at('webkitdirectory') !== null, at('accept') ?? '', at('capture') ?? '');
-  return hFull('picker', s.id, type, at('multiple') !== null, false, '', '');
+  const shown = hFull('picker', s.id, type, at('multiple') !== null, false, '', '');
+  if (shown === true && connected(s)) { pickerGone(); X.picking = s; tellOpen(s); }
+  return shown;
 }
+/** The list, the calendar or the board of the page engine is closed (or the user does something else already): `:open`. */
+function pickerGone() { const s = X.picking; if (s) { X.picking = null; tellOpen(s); } }
 /** A press on a closed list opens it. */
-function pressList(t) {
-  const s = S(t);
+function pressList(t, mouse = false) {
+  const of = mouse ? listButton(t) : null, s = of?.listing || (of && isBaseList(of)) ? of : S(t);
+  if (s.listing) { if (s === of) closeList(s, true); return; }
   if (s.k === ELEMENT && s.ns === HTML && s.local === 'select' && !isDisabled(s) && displaySize(s) < 2) showPicker_(s, 'select');
 }
 /** The user has chosen this value (text) in a calendar, on a colour board …; `done` = he has finished. */
@@ -76,11 +82,13 @@ function valueChosen(s, value, done) {
   if (fieldValue(s) !== was) { s.typed = true; s.pickedFrom ??= was; dispatch(s, s.self, inputEvent(Event, 'input', { bubbles: true, composed: true })); }
   if (!done || s.pickedFrom === undefined) return;
   const from = s.pickedFrom;
+  if (X.picking === s) pickerGone();
   s.pickedFrom = undefined; s.used = true;
   if (from !== fieldValue(s)) dispatch(s, s.self, inputEvent(Event, 'change', { bubbles: true }));
 }
 /** The user has chosen these lines of a list. */
 function linesChosen(s, ids) {
+  if (X.picking === s && hAttr(s.id, 'multiple') === null) pickerGone();
   if (s.local !== 'select' || isDisabled(s)) return;
   const all = optionsOf(s), good = ids.filter((id) => all.includes(id) && !optionOff(id));
   if (hAttr(s.id, 'multiple') === null) { if (good.length) chooseOption(s, good[0], false); return; }
@@ -88,6 +96,7 @@ function linesChosen(s, ids) {
   for (const id of all) { if (optionOff(id)) continue; const o = S(wrap(id)); o.selected = good.includes(id); o.dirtySelected = true; }
   X.choices = true;
   showField(s);
+  showChosen(s);
   if (selectedIds(s).join() !== was) tellChange(s);
 }
 
@@ -129,6 +138,7 @@ if (!frame) {
   const given = (f) => (node, ...a) => { if (node === null) return undefined; const s = S(wrap(node)), w = docState(s).view; return w && !S(w).dead ? f(s, S(w).api, ...a) : undefined; };
   hOn('files', byUser(given((s, api, l) => api.filesGiven(s, l))));
   hOn('value', byUser(given((s, api, value, done) => valueChosen(s, value, done))));
+  hOn('unpicked', pickerGone);
   hOn('lines', byUser(given((s, api, l) => linesChosen(s, l))));
   hOn('dragOver', (node, x, y, types) => dragFromOutside(wrap(node), x, y, types));
   hOn('dragOut', () => { if (X.drag?.outside) endDrag(null, true); });

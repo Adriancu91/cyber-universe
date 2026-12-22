@@ -26,8 +26,9 @@ const requestObject = (r, signal = newSignal()) => brand(oCreate(Request.prototy
 // ---- caches: site → name → { name, list of { request, answer } }
 
 /** The caches of this site; what was kept before is read now. */
-function cachesHere() {
-  const origin = ownOrigin();
+function cachesHere(key = undefined) {
+  // (With a service worker, which is of the whole site, its caches.)
+  const own = ownOrigin(), origin = own === null ? null : key ?? (S(win).client?.sw ? own : storeKey());
   if (origin === null || !allows(S(document), 'allow-same-origin')) fail('SecurityError', 'This document has no caches');
   const all = (X.caches ??= new Map());
   let a = all.get(origin);
@@ -83,6 +84,12 @@ function cachePut(c, list) {
     keepEntry(c, e);
   }
 }
+/** What a script gets of a kept entry: an answer of another site only if it may come into this page ("cross-origin resource policy"). */
+function fromCache(e) {
+  const { type, hidden } = e.answer, d = S(document);
+  if (type === 'opaque' && hidden?.headers && originOfUrl(hidden.url) !== originOf(d) && !mayUse(d, originOf(d), hidden.headers, hidden.url, { first: hidden.first, cred: hidden.cred ?? true })) throw new TypeError('The other site keeps it for itself (Cross-Origin-Resource-Policy)');
+  return answerObject(e.answer);
+}
 const badVary = (headers) => (headerOf(headers, 'vary') ?? '').split(',').some((x) => x.trim() === '*');
 async function cacheAdd(c, inputs) {
   const requests = inputs.map((x) => new Request(x));
@@ -101,8 +108,8 @@ const fetchWhole = (r, signal) => { S(win).whole = true; return fetch(r, { signa
 
 class Cache {
   constructor() { illegal(); }
-  async match(request, options = undefined) { const c = cacheOf(this); if (arguments.length < 1) few(1, arguments.length); const q = cacheQuestion(request), o = cacheOptions(options); await turn(); const e = c.list.find((x) => cacheFits(x, q, o)); return e ? answerObject(e.answer) : undefined; }
-  async matchAll(request = undefined, options = undefined) { const c = cacheOf(this), q = request === undefined ? null : cacheQuestion(request), o = cacheOptions(options); await turn(); return Object.freeze(c.list.filter((x) => q === null || cacheFits(x, q, o)).map((e) => answerObject(e.answer))); }
+  async match(request, options = undefined) { const c = cacheOf(this); if (arguments.length < 1) few(1, arguments.length); const q = cacheQuestion(request), o = cacheOptions(options); await turn(); const e = c.list.find((x) => cacheFits(x, q, o)); return e ? fromCache(e) : undefined; }
+  async matchAll(request = undefined, options = undefined) { const c = cacheOf(this), q = request === undefined ? null : cacheQuestion(request), o = cacheOptions(options); await turn(); return Object.freeze(c.list.filter((x) => q === null || cacheFits(x, q, o)).map(fromCache)); }
   async add(request) { const c = cacheOf(this); if (arguments.length < 1) few(1, arguments.length); await cacheAdd(c, [request]); }
   async addAll(requests) { const c = cacheOf(this); if (arguments.length < 1) few(1, arguments.length); await cacheAdd(c, seqArg(requests, (x) => (branded(x) && x instanceof Request ? x : usv(x)))); }
   async put(request, response) {
@@ -127,23 +134,25 @@ class CacheStorage {
   async match(request, options = undefined) {
     S(this);
     if (arguments.length < 1) few(1, arguments.length);
-    const q = cacheQuestion(request), o = cacheOptions(options, true), a = cachesHere();
+    const q = cacheQuestion(request), o = cacheOptions(options, true), a = cachesHere(S(this).key);
     await turn();
-    for (const c of o.cacheName === undefined ? a.list.values() : [a.list.get(o.cacheName)]) { const e = c?.list.find((x) => cacheFits(x, q, o)); if (e) return answerObject(e.answer); }
+    for (const c of o.cacheName === undefined ? a.list.values() : [a.list.get(o.cacheName)]) { const e = c?.list.find((x) => cacheFits(x, q, o)); if (e) return fromCache(e); }
     return undefined;
   }
-  async has(cacheName) { S(this); if (arguments.length < 1) few(1, arguments.length); const n = str(cacheName), a = cachesHere(); await turn(); return a.list.has(n); }
+  async has(cacheName) { S(this); if (arguments.length < 1) few(1, arguments.length); const n = str(cacheName), a = cachesHere(S(this).key); await turn(); return a.list.has(n); }
   async open(cacheName) {
     S(this);
     if (arguments.length < 1) few(1, arguments.length);
-    const n = str(cacheName), a = cachesHere();
+    const n = str(cacheName), a = cachesHere(S(this).key);
+    // (What it will fetch may be meant for the cache: the bytes of other sites are kept too.)
+    S(win).whole = true;
     await turn();
     let c = a.list.get(n);
     if (!c) { a.list.set(n, (c = { id: a.next++, name: n, list: [], next: 1, at: a, gone: false })); keepCache(c, 0, utf8(`.${n}`)); }
     return brand(oCreate(Cache.prototype), { cache_: c });
   }
-  async delete(cacheName) { S(this); if (arguments.length < 1) few(1, arguments.length); const n = str(cacheName), a = cachesHere(); await turn(); const c = a.list.get(n); if (!c) return false; a.list.delete(n); c.gone = true; hDropDatabase(a.origin, `c/${c.id}/`); return true; }
-  async keys() { S(this); const a = cachesHere(); await turn(); return [...a.list.keys()]; }
+  async delete(cacheName) { S(this); if (arguments.length < 1) few(1, arguments.length); const n = str(cacheName), a = cachesHere(S(this).key); await turn(); const c = a.list.get(n); if (!c) return false; a.list.delete(n); c.gone = true; hDropDatabase(a.origin, `c/${c.id}/`); return true; }
+  async keys() { S(this); const a = cachesHere(S(this).key); await turn(); return [...a.list.keys()]; }
 }
 idl(CacheStorage, { expose: secureHere() });
 const caches = brand(oCreate(CacheStorage.prototype), {});
@@ -195,7 +204,7 @@ if (!frame && hServices()) {
     let threw = false;
     const end = (ok) => { const l = sw.starting; sw.starting = null; for (const f of l) f(ok); };
     (X.workers ??= []).push({
-      url: sw.url, type: sw.type, name: '', credentials: 'same-origin', kind: 'service', service: sw, stopped: false, owner: win, file: [sw.url, 'text/javascript', sw.scripts.get(sw.url)], csp: sw.csp, policy: sw.policy ?? '',
+      url: sw.url, type: sw.type, name: '', credentials: 'same-origin', kind: 'service', service: sw, stopped: false, owner: win, file: [sw.url, 'text/javascript', sw.scripts.get(sw.url)], csp: sw.csp, coep: sw.coep, endpoints: sw.endpoints, policy: sw.policy ?? '',
       report(message) { if (sw.starting) threw = true; hLog(`Service worker: ${message}`); },
       failed() { end(false); },
       ready(w) { sw.w = w; sw.handles = (S(w).listeners ?? []).some((l) => l.type === 'fetch') || !!S(w).handlers?.get?.('fetch'); end(!threw); },
@@ -227,6 +236,7 @@ if (!frame && hServices()) {
       if (o.via) reg.via = o.via;
       const text = utf8Text(a.bytes), sw = newWorker(reg, { url: o.url, type: o.type });
       sw.scripts.set(o.url, text);
+      sw.coep = embedderPolicy(a.headers, a.url); sw.endpoints = endpointsIn(a.headers, a.url);
       sw.csp = policiesFrom(a.headers, a.url); sw.policy = headerPolicy(headerOf(a.headers, 'referrer-policy'));
       const go = () => {
         V_.running(sw, (ok) => {
@@ -328,13 +338,13 @@ if (!frame && hServices()) {
     update(reg, { url: newest.url, type: newest.type, byUser: !soft, again: true }, doc, done, next);
   });
   // What lasts after the page: the active worker of each registration, with its files.
-  const keep = (reg) => hSetDatabase(originOfUrl(reg.scope), `w/${reg.scope}`, utf8(JSON.stringify({ scope: reg.scope, via: reg.via, url: reg.active.url, type: reg.active.type, policy: reg.active.policy, scripts: [...reg.active.scripts], handles: reg.active.handles, preload: reg.preload })).buffer);
+  const keep = (reg) => hSetDatabase(originOfUrl(reg.scope), `w/${reg.scope}`, utf8(JSON.stringify({ scope: reg.scope, via: reg.via, url: reg.active.url, type: reg.active.type, policy: reg.active.policy, coep: reg.active.coep, places: [...reg.active.endpoints ?? []], scripts: [...reg.active.scripts], handles: reg.active.handles, preload: reg.preload })).buffer);
   V_.keep = (reg) => { if (reg.active && !reg.gone) keep(reg); };
   {
     const origin = ownOrigin(), old = origin === null ? null : hDatabase(origin, 'w/');
     for (let i = 0; old !== null && i + 1 < old.length; i += 2) {
       const m = JSON.parse(utf8Text(new Uint8Array(old[i + 1]))), reg = newReg(m.scope, m.via);
-      reg.active = newWorker(reg, { url: m.url, type: m.type, state: 'activated', scripts: new Map(m.scripts), policy: m.policy, handles: m.handles });
+      reg.active = newWorker(reg, { url: m.url, type: m.type, state: 'activated', scripts: new Map(m.scripts), policy: m.policy, coep: m.coep, endpoints: new Map(m.places ?? []), handles: m.handles });
       reg.preload = m.preload;
       regs.set(m.scope, reg);
     }

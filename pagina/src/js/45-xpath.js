@@ -6,7 +6,7 @@ function xpTokens(t) {
   XP_TOKEN.lastIndex = 0;
   while (/\S/.test(t.slice(XP_TOKEN.lastIndex))) {
     const at = XP_TOKEN.lastIndex, m = XP_TOKEN.exec(t);
-    if (!m) { XP_TOKEN.lastIndex = at; fail('SyntaxError', `'${t}' is not a valid XPath expression`); }
+    if (!m) { XP_TOKEN.lastIndex = at; fail('SyntaxError', `The string '${t}' is not a valid XPath expression.`); }
     const last = out[out.length - 1];
     // After a value, '*' and the names and / or / div / mod are operators (3.7).
     const value = last && !(last.op && !['.', '..', ')', ']'].includes(last.op)) && !last.operator;
@@ -68,7 +68,7 @@ function xpCompare(op, a, b) {
 function xpCompile(text, resolve) {
   const t = xpTokens(text);
   let i = 0, depth = 0;
-  const wrong = () => fail('SyntaxError', `'${text}' is not a valid XPath expression`);
+  const wrong = () => fail('SyntaxError', `The string '${text}' is not a valid XPath expression.`);
   const is = (op) => t[i]?.op === op && !t[i].name, eat = (op) => (is(op) ? (i++, true) : false), must = (op) => { if (!eat(op)) wrong(); };
   const binary = (next, ops, make) => () => { let a = next(); while (t[i] && ops.includes(t[i].op) && (t[i].op !== '*' || t[i].operator)) { const op = t[i++].op; a = make(op, a, next()); } return a; };
   const ns = (prefix) => { const u = resolve(prefix); if (u === null || u === undefined || u === '') fail('NamespaceError', `Unknown prefix '${prefix}'`); return u; };

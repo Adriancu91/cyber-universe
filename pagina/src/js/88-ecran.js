@@ -13,6 +13,7 @@ function scrollBox(id, x, y) {
 /** "Run the scroll steps": one `scroll` per frame for each box that moved, `scrollend` when it stops. */
 function scrolled(id) {
   lookSoon();
+  if (X.animationKits !== undefined) for (const k of X.animationKits) k.scrolled();
   const key = id ?? S(document).id, at = X.scrolling.get(key);
   if (at) { at.again = true; return; }
   const s = { again: false };
@@ -62,6 +63,7 @@ function matchMedia(q) {
 function resized() {
   if (S(win).dead) return;
   X.version++;
+  S(win).api.viewResized?.();
   fireOn(win, 'resize');
   mediaChanged();
   fireOn(visualViewport, 'resize');
@@ -100,6 +102,47 @@ const ARIA = ('Atomic AutoComplete BrailleLabel BrailleRoleDescription Busy Chec
 ARIA.push(['role', 'role']);
 const ariaMember = (p, a) => ({ get [p]() { return hAttr(E(this).id, a); }, set [p](v) { const s = E(this); if (v === null || v === undefined) dropAttr(s, null, a); else changeAttr(s, null, null, a, str(v)); } });
 for (const [prop, attr] of ARIA) newRealm.mix(Element.prototype, ariaMember(prop, attr));
+// The same for those that name other elements (HTML 2.6.1, "reflecting … elements"): [property, attribute, a list?].
+const ARIA_LINKS = 'ActiveDescendant Actions Controls DescribedBy Details ErrorMessage FlowTo LabelledBy Owns'.split(' ').map((n) => [`aria${n}Element${n === 'ActiveDescendant' ? '' : 's'}`, `aria-${lower(n)}`, n !== 'ActiveDescendant']);
+for (const l of ARIA_LINKS) knownAttrs.set(l[1], 1);
+/** The elements that `attr` of `s` names: those given by a script as long as they can be reached, else by number; null = no such attribute. */
+function ariaRefs(s, attr) {
+  const given = s.refs?.get(attr) ?? (hAttr(s.id, attr) === null && s.internals ? S(s.internals).refs?.get(attr) : undefined);
+  if (given !== undefined) return (branded(given) ? [given] : given).filter((x) => { const root = rootState(S(x)); for (let r = rootState(s); ; r = rootState(S(r.host))) { if (r === root) return true; if (!r.host) return false; } });
+  const t = hAttr(s.id, attr);
+  if (t === null) return null;
+  const root = rootState(s), out = [];
+  for (const id of t.split(/[\t\n\f\r ]+/)) { const x = id === '' ? null : firstById(root, id); if (x !== null) out.push(x); }
+  return out;
+}
+/** A list is the same object as long as the same elements are in it. */
+function sameList(s, attr, l) {
+  const was = s.refLists?.get(attr);
+  if (l === null) { s.refLists?.delete(attr); return null; }
+  if (was && was.length === l.length && was.every((x, i) => x === l[i])) return was;
+  const now = Object.freeze([...l]);
+  (s.refLists ??= new Map()).set(attr, now);
+  return now;
+}
+function elementsGiven(v) {
+  if ((typeof v !== 'object' && typeof v !== 'function') || typeof v[Symbol.iterator] !== 'function') throw new TypeError('not a list of elements');
+  const l = [...v];
+  for (const x of l) if (!branded(x) || S(x).k !== ELEMENT) throw new TypeError('not an Element');
+  return l;
+}
+for (const [prop, attr, many] of ARIA_LINKS) {
+  newRealm.mix(Element.prototype, many ? {
+    get [prop]() { const s = E(this); return sameList(s, attr, ariaRefs(s, attr)); },
+    set [prop](v) {
+      const s = E(this);
+      if (v === null || v === undefined) { s.refs?.delete(attr); dropAttr(s, null, attr); return; }
+      const l = elementsGiven(v);
+      changeAttr(s, null, null, attr, '');
+      (s.refs ??= new Map()).set(attr, l);
+    },
+  } : { get [prop]() { return elementRef(E(this), attr); }, set [prop](v) { setElementRef(E(this), attr, v); } });
+}
+ariaInside();
 member(Element, {
   checkVisibility(options = undefined) {
     const s = E(this), d = dict(options);
@@ -116,6 +159,8 @@ const getComputedStyleOf = (el) => win.getComputedStyle(el);
 const PERMISSIONS = new Set(('accelerometer ambient-light-sensor background-fetch background-sync bluetooth camera clipboard-read clipboard-write display-capture fullscreen geolocation gyroscope keyboard-lock magnetometer microphone midi nfc notifications ' +
   'persistent-storage pointer-lock push screen-wake-lock speaker-selection storage-access window-management xr-spatial-tracking').split(' '));
 const permissionState = (name) => { const d = S(document); return !S(win).worker && name in FEATURES && !permits(d, name) ? 'denied' : hFull('permission', originText(d), name); };
+/** What a page is told: that the user has said no to its cookies stays hidden. */
+const permissionSaid = (name) => { const v = permissionState(name); return v === 'denied' && name === 'storage-access' ? 'prompt' : v; };
 class PermissionStatus extends EventTarget { constructor() { illegal(); } get state() { return S(this).state; } get name() { return S(this).name; } }
 handlerAccessors(PermissionStatus.prototype, ['change']);
 idl(PermissionStatus);
@@ -132,7 +177,7 @@ class Permissions {
     // (Read again as the kind of its name.)
     word();
     if (name === 'midi') void permissionDesc.sysex; else if (name === 'push') void permissionDesc.userVisibleOnly; else if (name === 'camera') void permissionDesc.panTiltZoom; else if (name === 'fullscreen') void permissionDesc.allowWithoutGesture;
-    const s = { listeners: null, name, state: permissionState(name) }, o = brand(oCreate(PermissionStatus.prototype), s);
+    const s = { listeners: null, name, state: permissionSaid(name) }, o = brand(oCreate(PermissionStatus.prototype), s);
     permissionsSeen.push(new WeakRef(o));
     if (permissionsSeen.length > 200) permissionsSeen.splice(0, permissionsSeen.length, ...permissionsSeen.filter((r) => r.deref()));
     // Who listens has to hear, even if nobody holds it.
@@ -145,7 +190,7 @@ function permissionsChanged() {
   for (const r of permissionsSeen) {
     const o = r.deref(), s = o && S(o);
     if (!s) continue;
-    const now = permissionState(s.name);
+    const now = permissionSaid(s.name);
     if (now !== s.state) { s.state = now; addTimer(() => dispatch(s, o, makeEvent(Event, 'change')), 0, false, []); }
   }
   permissionAnswered();

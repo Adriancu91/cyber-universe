@@ -179,6 +179,10 @@ struct Reading {
 
 #[derive(Default)]
 pub(crate) struct Loader {
+    /// The parser has stopped at a `<template for>`.
+    patching: bool,
+    /// Pages made here around a text or a picture: they are never in quirks mode.
+    made: Vec<Node>,
     /// What was asked of the page engine, by number.
     asked: BTreeMap<u32, What>,
     arrived: VecDeque<(What, Option<Resource>)>,
@@ -233,7 +237,9 @@ impl<P: Pagina + 'static> Page<P> {
     pub(crate) fn settle(&mut self) {
         let mut left = PIECES;
         self.loader.more = false;
+        self.task_ends();
         while self.step() {
+            self.task_ends();
             left -= 1;
             if left == 0 {
                 self.loader.more = true;
@@ -376,12 +382,12 @@ impl<P: Pagina + 'static> Page<P> {
                     if let Some(window) = self.engine().import_global(id) {
                         // Style sheets are only for windows.
                         if kind == 5 && self.loader.worker_globals.contains(&window) {
-                            self.import_done(id, false);
+                            self.import_done(id, false, None);
                             continue;
                         }
                         // A service worker has only what it has imported at its beginning.
                         if self.loader.worker_globals.contains(&window) && self.hook("importStops", &[V::JsObject(window)]) == V::Bool(true) {
-                            self.import_done(id, false);
+                            self.import_done(id, false, None);
                             continue;
                         }
                         let by = self.engine().import_referrer(id).to_string();
@@ -627,7 +633,12 @@ impl<P: Pagina + 'static> Page<P> {
                 let V::Number(doc) = self.hook("frameOpen", &[V::Number(token as f64), V::Bool(ok), V::String(r.content_type.clone()), V::String(r.url)]) else { return };
                 let doc = doc as Node;
                 let plain = !self.page().is_html_document(doc) || r.content_type.is_empty() || r.content_type == "text/html";
-                let body = if plain { r.body } else { format!("<pre>{}</pre>", r.body.replace('&', "&amp;").replace('<', "&lt;")) };
+                // A picture or a film alone in a frame: a page with only that in it.
+                let shown = if ok && !plain { media_page(&r.content_type, match self.hook("pageUrl", &[V::Number(doc as f64)]) { V::String(u) => u, _ => String::new() }) } else { None };
+                let body = if plain { r.body } else if let Some(page) = shown { page } else { format!("<pre>{}</pre>", r.body.replace('&', "&amp;").replace('<', "&lt;")) };
+                if !plain {
+                    self.loader.made.push(doc);
+                }
                 self.page_mut().open_document(doc, &body);
                 self.loader.readings.push(Reading { doc, parent: Some(parent), stage: Stage::Parse, blocked: None, ready: None, hungry: false, looked: String::new(), written: false, due: None });
             }
@@ -716,7 +727,10 @@ impl<P: Pagina + 'static> Page<P> {
         match (g.owner, g.at) {
             (Owner::Script(id), Some(at)) if ok => self.script_done(id, Body::Module(at)),
             (Owner::Script(id), _) => self.script_done(id, Body::Gone),
-            (Owner::Import(id), _) => self.import_done(id, ok),
+            (Owner::Import(id), _) => {
+                let url = g.root.map(|k| k.1);
+                self.import_done(id, ok, url);
+            }
             (Owner::Worker(w), at) => {
                 // One wrong module anywhere and the worker does not begin.
                 let all: Vec<usize> = g.seen.iter().filter_map(|k| if let Some(Known::Here(m)) = self.loader.known.get(k) { Some(*m) } else { None }).collect();
@@ -726,10 +740,23 @@ impl<P: Pagina + 'static> Page<P> {
         }
     }
 
-    fn import_done(&mut self, id: u32, ok: bool) {
+    fn import_done(&mut self, id: u32, ok: bool, url: Option<String>) {
         self.engine().new_task();
+        let (window, from) = (self.engine().import_global(id), self.work(0.0));
         if let Err(e) = self.engine().import_arrived(id, ok) {
             self.page_mut().log(&describe(&e));
+        }
+        // (Nothing else waits before it: a task begins here.)
+        if let Err(e) = self.engine().run_first_job() {
+            self.page_mut().log(&describe(&e));
+        }
+        match (window, from, url) {
+            (Some(w), V::Number(at), Some(url)) if at != 0.0 => {
+                self.hook("moduleRan", &[V::Number(at), V::String(url), V::JsObject(w)]);
+            }
+            _ => {
+                self.work(1.0);
+            }
         }
         self.jobs();
     }
@@ -900,6 +927,8 @@ impl<P: Pagina + 'static> Page<P> {
                     return false;
                 }
                 let stop = self.page_mut().parser_resume(doc);
+                // `<template for>`: only the page's own work comes between two pieces, its jobs wait.
+                self.loader.patching = matches!(stop, ParserStop::Script(n) if self.page().local_name(n) == "template");
                 self.parsed();
                 match stop {
                     ParserStop::More => {
@@ -908,12 +937,20 @@ impl<P: Pagina + 'static> Page<P> {
                         }
                     }
                     ParserStop::End => {
+                        if let Some(i) = self.loader.made.iter().position(|d| *d == doc) {
+                            self.loader.made.swap_remove(i);
+                            self.page_mut().set_quirks(doc, false);
+                        }
                         if self.loader.declared {
                             self.loader.declared = self.hook("parsed", &[V::List(Vec::new()), V::Bool(true)]) == V::Bool(true);
                         }
                         self.stage(doc, Stage::Defer);
                         self.engine().new_task();
                         self.hook("state", &[id, V::String("interactive".into())]);
+                    }
+                    ParserStop::Script(n) if core::mem::take(&mut self.loader.patching) => {
+                        self.engine().new_task();
+                        self.hook_alone("prepare", &[V::Number(n as f64), id]);
                     }
                     ParserStop::Script(n) => {
                         self.engine().new_task();
@@ -1006,12 +1043,27 @@ impl<P: Pagina + 'static> Page<P> {
 
     /// Tells the prelude about the new nodes it has to do something for.
     fn parsed(&mut self) {
+        self.engine().host_mut().work.changed = true;
         let new = self.engine().host_mut().new_nodes();
         if !new.is_empty() || self.loader.declared {
             let new = new.into_iter().map(|n| V::Number(n as f64)).collect();
-            self.loader.declared = self.hook("parsed", &[V::List(new)]) == V::Bool(true);
+            let new = [V::List(new)];
+            self.loader.declared = V::Bool(true) == if self.loader.patching { self.hook_alone("parsed", &new) } else { self.hook("parsed", &new) };
         }
     }
+}
+
+/// The page that shows a picture, a film or a sound on its own (HTML 7.5.4, "media documents"); `None` = it is something else.
+fn media_page(kind: &str, url: String) -> Option<String> {
+    let (what, _) = kind.split_once('/')?;
+    let tag = match what {
+        "image" => "img",
+        "video" => "video controls autoplay name=\"media\"",
+        "audio" => "audio controls autoplay name=\"media\"",
+        _ => return None,
+    };
+    let url = url.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
+    Some(format!("<html><head><meta name=\"viewport\" content=\"width=device-width\"></head><body style=\"margin: 0\"><{tag} src=\"{url}\"></body></html>"))
 }
 
 fn without_bom(t: String) -> String {

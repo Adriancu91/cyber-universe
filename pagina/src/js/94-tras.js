@@ -43,11 +43,12 @@ function startDrag() {
   X.drag = g;
   // From here on the mouse belongs to the drag: the pointer is let go.
   picking.from = null;
-  const t = mouse.held ?? s.self;
-  sendPointer(mouse, 'pointercancel', connected(S(t)) ? t : s.self, {});
-  mouse.hold = null; if (mouse.held) settleCapture(mouse, null);
+  const t = mouse.held ?? [...mouse.over.values()].at(-1)?.at ?? s.self;
+  mouse.buttons = 0;
+  sendPointer(mouse, 'pointercancel', connected(S(t)) ? t : s.self, { button: 0, cancelable: false });
+  mouse.hold = null; if (mouse.held) settleCapture(mouse, null); else crossTo(mouse, null, (type, n, extra) => sendPointer(mouse, `pointer${type}`, n, { button: 0, ...extra }));
   hFull('pressed');
-  mouse.buttons = 0; mouse.quiet = false; mouse.downs.clear();
+  mouse.quiet = false; mouse.downs.clear();
 }
 const OPERATIONS = { __proto__: null, none: [], copy: ['copy'], copyLink: ['copy', 'link'], copyMove: ['copy', 'move'], link: ['link'], linkMove: ['link', 'move'], move: ['move'], all: ['copy', 'link', 'move'], uninitialized: ['copy', 'link', 'move'] };
 const holdsText = (g) => g.list.some((i) => i.kind === 'string' && i.type === 'text/plain');
@@ -110,9 +111,14 @@ function dragMouse(type, node, x, y, button) {
     return false;
   }
   if (type !== 'move' || Math.abs(x - m.x) + Math.abs(y - m.y) < 3 || mouse.held || X.lock) return false;
+  // (The page still hears of the move that makes it a drag.)
+  X.mayDrag = null;
+  inputMouse('move', node, x, y, 0);
+  if (mouse.held || !connected(m.s)) return true;
+  X.mayDrag = m;
   startDrag();
   if (X.drag) stepDrag(node, x, y);
-  return X.drag !== null && X.drag !== undefined;
+  return true;
 }
 
 // ---- what is hidden until it is looked for (HTML 6.1 "ancestor revealing algorithm")

@@ -47,9 +47,9 @@ function textLayout(root) {
   for (let k = elements.length - 1; k >= 0; k--) {
     const { e, from, to } = elements[k];
     if (hAttr(e.id, 'textLength') === null && !e.smil?.get('textLength')) continue;
-    const want = lengthAt(e, 'textLength'), list = chars.slice(from, to).filter((c) => !c.low), has = list.reduce((s, c) => s + c.adv, 0);
+    const want = lengthAt(e, 'textLength'), list = chars.slice(from, to).filter((c) => !c.low), has = list.reduce((s, c) => s + c.adv + (c.gap ?? 0), 0);
     if (!(want > 0) || list.length === 0) continue;
-    if (simpleValue(e, specOf(e, 'lengthAdjust'), true) === 2) { if (has > 0) for (const c of list) c.adv *= want / has; } else if (list.length > 1) { const d = (want - has) / (list.length - 1); list.forEach((c, i) => { if (i < list.length - 1) c.adv += d; }); }
+    if (simpleValue(e, specOf(e, 'lengthAdjust'), true) === 2) { if (has > 0) for (const c of list) c.adv *= want / has; } else if (list.length > 1) { const d = (want - has) / (list.length - 1); list.forEach((c, i) => { if (i < list.length - 1) c.gap = (c.gap ?? 0) + d; }); }
   }
   let x = 0, y = 0, path = null;
   const starts = [];
@@ -62,7 +62,7 @@ function textLayout(root) {
     if (i === 0 || X1[i] !== undefined || Y1[i] !== undefined) starts.push(i);
     x += DX[i] ?? 0; y += DY[i] ?? 0;
     c.x = x; c.y = y; c.turn = R[i] ?? 0; c.path = path;
-    x += c.adv;
+    x += c.adv + (c.gap ?? 0);
   }
   const list = [...new Set(starts)].sort((a, b) => a - b);
   list.forEach((from, k) => {

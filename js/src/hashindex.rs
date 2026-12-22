@@ -90,3 +90,37 @@ pub fn mix(x: u64) -> u32 {
     let h = x.wrapping_mul(0x9E37_79B9_7F4A_7C15);
     (h >> 32) as u32
 }
+
+/// The hash of a name.
+pub fn name_hash(name: &str) -> u32 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for &b in name.as_bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+    }
+    mix(h)
+}
+
+/// Is a name in a growing list? The list is not read again each time: it is asked for every name of a program.
+#[derive(Clone, Debug, Default)]
+pub struct Names {
+    index: HashIndex,
+    known: usize,
+}
+
+impl Names {
+    /// `at(i)` = the name number `i` of the `len` that there are now; the list only grows.
+    pub fn has<'a>(&mut self, len: usize, at: impl Fn(usize) -> &'a str, name: &str) -> bool {
+        if len < 12 {
+            return (0..len).any(|i| at(i) == name);
+        }
+        if self.known > len {
+            *self = Names::default();
+        }
+        while self.known < len {
+            let i = self.known;
+            self.index.insert(name_hash(at(i)), i);
+            self.known += 1;
+        }
+        self.index.find(name_hash(name), |i| at(i) == name).is_some()
+    }
+}

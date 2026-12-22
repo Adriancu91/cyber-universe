@@ -368,9 +368,13 @@ impl Path {
         let (x, y) = (k * hx + s * hy, k * hy - s * hx);
         let grow = sqrt((x / r[0]) * (x / r[0]) + (y / r[1]) * (y / r[1])).max(1.0);
         let (rx, ry) = (r[0] * grow, r[1] * grow);
-        let (p, q) = (rx * y, ry * x);
-        let f = sqrt(((rx * ry * rx * ry - p * p - q * q) / (p * p + q * q)).max(0.0)) * if large == way { -1.0 } else { 1.0 };
-        let (cx, cy) = (f * rx * y / ry, -f * ry * x / rx);
+        // (In units of the radii: these may be huge or tiny.)
+        let (u, v) = (x / rx, y / ry);
+        let f = sqrt(((1.0 - u * u - v * v) / (u * u + v * v)).max(0.0)) * if large == way { -1.0 } else { 1.0 };
+        let (cx, cy) = (f * rx * v, -f * ry * u);
+        if !(cx.is_finite() && cy.is_finite() && rx.is_finite() && ry.is_finite()) {
+            return self.line_to(b);
+        }
         let from = atan2((y - cy) / ry, (x - cx) / rx);
         let mut sweep = atan2((-y - cy) / ry, (-x - cx) / rx) - from;
         if way && sweep < 0.0 {

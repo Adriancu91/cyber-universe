@@ -20,6 +20,8 @@ pub mod compiler;
 mod hashindex;
 mod json;
 mod json_check;
+mod exact;
+mod exact_tables;
 mod math;
 mod mathfn;
 mod object;
@@ -315,7 +317,9 @@ impl<H: Host> Engine<H> {
     /// Reads and compiles a prelude.
     pub fn compile_prelude(&mut self, source: &str) -> Result<Prelude, JsError> {
         let prog = self.parse(source, false)?;
-        compiler::Compiler::new().compile_script(&prog, true).map(Prelude).map_err(|e| JsError::Unsupported(e.0))
+        let code = compiler::Compiler::new().compile_script(&prog, true).map_err(|e| JsError::Unsupported(e.0))?;
+        code.src.native.set(true);
+        Ok(Prelude(code))
     }
 
     /// Runs the prelude here: its function is called with `make_realm` and `args`. `make_realm.checkpoint()` empties
@@ -326,10 +330,12 @@ impl<H: Host> Engine<H> {
     pub fn run_prelude(&mut self, args: &[HostValue]) -> Result<HostValue, JsError> {
         let maker = value::Value::Obj(self.vm.make_native("", 0, vm::make_realm, false));
         self.vm.tracks_rejections = true;
-        let tools: [(&str, u32, vm::NativeTool); 29] = [
+        let tools: [(&str, u32, vm::NativeTool); 35] = [
+            ("parses", 1, vm::parses),
             ("checkpoint", 0, vm::checkpoint),
             ("here", 0, vm::here),
             ("tag", 0, vm::tag),
+            ("place", 0, vm::place),
             ("home", 1, vm::home),
             ("rejections", 0, vm::rejections),
             ("handled", 1, vm::promise_handled),
@@ -340,12 +346,15 @@ impl<H: Host> Engine<H> {
             ("outer", 2, vm::outer_object),
             ("watch", 2, vm::watch_object),
             ("site", 2, vm::set_site),
+            ("fix", 2, vm::fix),
+            ("lists", 3, vm::lists),
             ("guard", 2, vm::set_guard),
             ("peek", 1, vm::peek),
             ("among", 2, vm::among),
             ("weakly", 1, vm::weakly),
             ("collectSoon", 0, vm::collect_soon),
             ("caller", 0, vm::caller),
+            ("entered", 0, vm::entered),
             ("unused", 3, vm::unused),
             ("enumerable", 1, vm::enumerable),
             ("mix", 2, vm::mix),
@@ -355,6 +364,7 @@ impl<H: Host> Engine<H> {
             ("branded", 1, vm::branded),
             ("waiting", 3, vm::waiting),
             ("charge", 1, vm::charge_many),
+            ("undetectable", 1, vm::make_undetectable),
             ("wasm", 1, wasm::copy_module),
         ];
         for (name, length, f) in tools {
@@ -512,6 +522,7 @@ impl<H: Host> Engine<H> {
     /// A new task begins (a timer, an event, a script of the page): the step budget starts again.
     pub fn new_task(&mut self) {
         self.vm.steps = 0;
+        self.vm.stopping = None;
         self.vm.kept.clear();
     }
 
@@ -536,16 +547,30 @@ impl<H: Host> Engine<H> {
         !self.vm.rejected.is_empty() || !self.vm.handled_late.is_empty()
     }
 
+    /// Do promise jobs wait?
+    pub fn has_jobs(&self) -> bool {
+        !self.vm.jobs.is_empty()
+    }
+
     /// Runs queued jobs (promise reactions) until the queue is empty.
     pub fn run_jobs(&mut self) -> Result<(), JsError> {
         self.vm.in_jobs = true;
-        let r = self.run_all_jobs();
+        let r = self.take_jobs(usize::MAX);
         self.vm.in_jobs = false;
         r
     }
 
-    fn run_all_jobs(&mut self) -> Result<(), JsError> {
-        while let Some(job) = self.vm.next_job() {
+    /// Runs only the first of them: right after `import_arrived`, the module itself.
+    pub fn run_first_job(&mut self) -> Result<(), JsError> {
+        self.vm.in_jobs = true;
+        let r = self.take_jobs(1);
+        self.vm.in_jobs = false;
+        r
+    }
+
+    fn take_jobs(&mut self, most: usize) -> Result<(), JsError> {
+        for _ in 0..most {
+            let Some(job) = self.vm.next_job() else { break };
             if let Err(e) = self.vm.charge() {
                 self.vm.jobs.clear();
                 return Err(self.vm.to_js_error(e));

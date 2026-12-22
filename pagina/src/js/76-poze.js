@@ -99,7 +99,7 @@ const imageSource = (s) => imageChoice(s)?.[0] ?? null;
 
 /** Images that may have to change with the size of the window. */
 X.adaptive ??= new Set();
-const notDecoded = () => new DOMException('The image cannot be decoded', 'EncodingError');
+const notDecoded = () => new DOMException('The source image cannot be decoded.', 'EncodingError');
 const imageKey = (s, url) => { const cors = hAttr(s.id, 'crossorigin'); return `${cors === null ? '' : lower(cors) === 'use-credentials' ? 'c' : 'a'} ${cors === null ? '' : originText(docState(s))} ${url}`; };
 /** The images a document has brought ("list of available images"): they come again at once. */
 function rememberImage(d, key, x) {
@@ -127,8 +127,8 @@ function imageChanged(s, again = false) {
   dropImage(s);
   // Without any address nothing is shown any more.
   const bare = src === null && set === null && inPicture(s) === null;
-  const im = (s.image = { done: false, broken: false, w: 0, h: 0, url: bare ? '' : before?.url ?? '', density: 1, waiting: [], old: bare ? undefined : before && before.done && !before.broken ? before : before?.old });
-  if (set !== null || inPicture(s) !== null) X.adaptive.add(s); else X.adaptive.delete(s);
+  const im = (s.image = { at: X.policed ? newRealm.where(undefined, true) : undefined, done: false, broken: false, w: 0, h: 0, url: bare ? '' : before?.url ?? '', density: 1, waiting: [], old: bare ? undefined : before && before.done && !before.broken ? before : before?.old });
+  if (set !== null || inPicture(s) !== null) { X.adaptive.add(s); S(d.view).watchSize?.(); } else X.adaptive.delete(s);
   // What is known is there at once.
   if (src && set === null && inPicture(s) === null && !again) {
     const url = docResolve(src, d), known = url === null ? undefined : d.images_?.get(imageKey(s, url));
@@ -189,11 +189,13 @@ function bringImage(s, im, url, text, go) {
     if (s.image !== im) { go(); return; }
     im.stop = undefined; im.url = url; im.old = undefined;
     const size = showImage(s, im, x);
+    // (One that follows the size of the window is shown again without being asked for again.)
+    im.file = size !== null && x.bytes.byteLength < 1 << 22 && X.adaptive.has(s) ? x : undefined;
     if (size !== null && x.bytes.byteLength < 1 << 22 && !/\bno-store\b/i.test(headerOf(x.headers, 'cache-control') ?? '')) rememberImage(d, key, { ...x, w: size[0], h: size[1] });
     resourceLoaded(s.id, size !== null, size?.[0] ?? 0, size?.[1] ?? 0);
     go();
   };
-  const stop = bringFile({ url, imageSet: text !== hAttr(s.id, 'src') || hAttr(s.id, 'srcset') !== null || inPicture(s) !== null, mode: cors === null ? 'no-cors' : 'cors', dest: 'image', credentials: credentialsOf(s, cors), doc: d, origin: originText(d), referrerPolicy: REFERRER_POLICIES.has(policy) ? policy : '', by: 'img' }, end);
+  const stop = bringFile({ url, dangling: dangles(text), imageSet: text !== hAttr(s.id, 'src') || hAttr(s.id, 'srcset') !== null || inPicture(s) !== null, mode: cors === null ? 'no-cors' : 'cors', dest: 'image', credentials: credentialsOf(s, cors), doc: d, origin: originText(d), referrerPolicy: REFERRER_POLICIES.has(policy) ? policy : '', by: 'img', at: im.at }, end);
   im.stop = () => { stop(); go(); };
 }
 /** Waits until the image is near what is seen. */
@@ -245,6 +247,9 @@ function imagesResized() {
     if (d.view !== win || im.stop !== undefined || im.lazy) continue;
     const c = imageChoice(s), url = c && docResolve(c[0], d);
     if (!c || url === null || (url === (im.next ?? im.url) && c[1] === im.density)) continue;
+    // (The same file, shown at another size: it is here already.)
+    const here = url === im.url && url === (im.next ?? url) && im.done && !im.broken ? im.file ?? d.images_?.get(imageKey(s, url)) : undefined;
+    if (here !== undefined) { im.density = c[1]; showImage(s, im, here); X.brought = (X.brought ?? 0) + 1; continue; }
     const next = { done: im.done, broken: im.broken, w: im.w, h: im.h, url: im.url, density: im.density, waiting: [], next: url };
     const cors = hAttr(s.id, 'crossorigin'), policy = lower(hAttr(s.id, 'referrerpolicy') ?? '');
     im.next = url;
@@ -253,7 +258,7 @@ function imagesResized() {
       im.turning = undefined;
       const size = showImage(s, next, x);
       if (size === null) return;
-      Object.assign(im, { done: true, broken: false, w: size[0], h: size[1], url, density: c[1] });
+      Object.assign(im, { done: true, broken: false, w: size[0], h: size[1], url, density: c[1], file: x.bytes.byteLength < 1 << 22 ? x : undefined });
       dispatch(s, s.self, makeEvent(Event, 'load'));
     });
     im.turning?.(); im.turning = stop;
@@ -278,8 +283,10 @@ mixin([win.HTMLImageElement], {
   get naturalHeight() { return natural(E(this), 'h'); },
   get complete() { const s = E(this), src = hAttr(s.id, 'src'); return hAttr(s.id, 'srcset') === null && (src === '' || (src === null && inPicture(s) === null)) ? true : s.image ? s.image.done : src === null && hAttr(s.id, 'srcset') === null; },
   get currentSrc() { return E(this).image?.url ?? (ALL ? '' : this.src); },
-  decode() {
-    const s = E(this), p = Promise.withResolvers(), no = () => p.reject(notDecoded()), then = s.image;
+  decode() { return imageDecoded(E(this)); },
+});
+function imageDecoded(s) {
+    const p = Promise.withResolvers(), no = () => p.reject(notDecoded()), then = s.image;
     // (What the script has changed until now counts.)
     microtask(() => {
       const im = s.image, d = docState(s);
@@ -287,6 +294,5 @@ mixin([win.HTMLImageElement], {
       else if (im === undefined) { if (ALL || hAttr(s.id, 'src') === null) no(); else (s.image = { done: false, w: 0, h: 0, waiting: [], url: s.self.src }).waiting.push(p); } else if (im.done) { if (im.broken || !im.w) no(); else p.resolve(); } else im.waiting.push(p);
     });
     return p.promise;
-  },
-});
+}
 idl(win.HTMLImageElement, { name: 'HTMLImageElement' });

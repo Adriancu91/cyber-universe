@@ -15,6 +15,7 @@ class Attr extends Node {
 idl(Attr);
 function A(o) { const s = S(o); if (s.k !== ATTRIBUTE) throw new TypeError('Illegal invocation'); return s; }
 function newAttr(doc, ns, prefix, local, value) {
+  if (X.framed && doc) { const h = homeApi(S(doc)); if (h) return h.newAttr(doc, ns, prefix, local, value); }
   const a = oCreate(Attr.prototype);
   return brand(a, { k: ATTRIBUTE, self: a, ns, prefix, local, value, el: null, doc, listeners: null });
 }
@@ -97,13 +98,16 @@ function attributeChanged(el, ns, local, old, value) {
   if (X.customElementsUsed && el.custom) { reactAttribute(el, ns, local, old, value); if (X.backup.length) settleReactions(); }
   if (el.ns === SVG && (ns === null || ns === XLINK)) svgAttribute(el, ns, local, value);
   if (ns !== null) return;
+  if (el.refs && local.startsWith('aria-')) el.refs.delete(local);
   if (faces.size && (local === 'disabled' || local === 'form' || local === 'id')) X.facesDirty = true;
+  // (Those that are not in the page are not looked after all the time.)
+  if (X.customElementsUsed && local === 'disabled' && ns === null) { if (isFace(el)) watchFace(el); else if (el.local === 'fieldset' && el.ns === HTML && !connected(el)) for (const x of customIn(el.id)) if (isFaceId(x)) watchFace(S(wrappers[x])); }
   if (local === 'slot' || local === 'name') slotsChanged(el, local);
   if (local.length > 2 && local.startsWith('on')) handlerAttribute(el, local.slice(2), value);
   if (local === 'style') { if (X.policed) styleChanged(el, value); if (el.style && !el.styleWriting) el.style.map = null; }
   if (local === 'nonce') el.nonce = value ?? '';
   if (X.focusCount && (local === 'tabindex' || local === 'contenteditable' || local === 'hidden' || local === 'disabled' || local === 'inert')) focusMayGo();
-  if (local === 'autofocus' && value !== null && el.ns === HTML) { X.autoSeen = true; if (connected(el)) autoArrived([el.id]); }
+  if (local === 'autofocus' && value !== null && (el.ns === HTML || el.ns === SVG)) { X.autoSeen = true; if (connected(el)) autoArrived([el.id]); }
   formAttribute(el, local, old, value);
 }
 const isHandlerName = new Set([...GLOBAL_HANDLERS, ...WINDOW_HANDLERS]);
@@ -189,7 +193,7 @@ function setAttrNode(el, attr) {
 const tokens = (t) => hTokens(t);
 const goodTokens = new Set();
 const checkToken = (t) => { if (goodTokens.has(t)) return; badToken(t); if (goodTokens.size < 1000) goodTokens.add(t); };
-const badToken = (t) => { if (t === '') fail('SyntaxError', 'Empty token'); if (/[\t\n\f\r ]/.test(t)) fail('InvalidCharacterError', 'A token cannot contain spaces'); };
+const badToken = (t) => { if (t === '') fail('SyntaxError', 'Empty token'); if (/[\t\n\f\r ]/.test(t)) fail('InvalidCharacterError', `The token provided ('${t}') contains HTML space characters, which are not valid in tokens.`); };
 const tokenSet = (s) => {
   const v = hAttr(s.el.id, s.attr) ?? '';
   if (s.text !== v) { s.text = v; s.items = tokens(v); }
@@ -286,7 +290,7 @@ class Element extends Node {
     let n = str(name);
     const v = str(value), old = hPutAttr(s.id, n, v);
     if (old !== false) { attrDone(s, null, n, old, v); return; }
-    if (!validAttrName(n)) fail('InvalidCharacterError', `'${n}' is not a valid attribute name`);
+    if (!validAttrName(n)) fail('InvalidCharacterError', `'${n}' is not a valid attribute name.`);
     const a = findAttr(s, n);
     if (a) return changeAttr(s, a[0], a[1], a[2], v);
     if (s.ns === HTML && isHtmlDoc(s)) n = lower(n);
@@ -302,7 +306,7 @@ class Element extends Node {
   toggleAttribute(name, force = undefined) {
     if (arguments.length < 1) few(1, arguments.length);
     const s = E(this), n = str(name);
-    if (!validAttrName(n)) fail('InvalidCharacterError', `'${n}' is not a valid attribute name`);
+    if (!validAttrName(n)) fail('InvalidCharacterError', `'${n}' is not a valid attribute name.`);
     const a = findAttr(s, n);
     if (a) { if (force === undefined || !force) { dropAttr(s, a[0], a[2]); return false; } return true; }
     if (force === undefined || force) { changeAttr(s, null, null, s.ns === HTML && isHtmlDoc(s) ? lower(n) : n, ''); return true; }
@@ -330,7 +334,7 @@ class Element extends Node {
     if (arguments.length < 1) few(1, arguments.length);
     const s = E(this), d = dict(init), mode = str(d.mode), def = registryOf(s)?.names.get(s.is ?? s.local), reg = registryOption(d, docState(s));
     if (def?.noShadow) fail('NotSupportedError', 'The class of this element does not want a shadow root');
-    if (mode !== 'open' && mode !== 'closed') throw new TypeError('mode must be "open" or "closed"');
+    if (mode !== 'open' && mode !== 'closed') throw new TypeError(`Failed to read the 'mode' property from 'ShadowRootInit': The provided value '${str(mode)}' is not a valid enum value of type ShadowRootMode.`);
     if (d.slotAssignment !== undefined && !['manual', 'named'].includes(str(d.slotAssignment))) throw new TypeError('slotAssignment must be "manual" or "named"');
     return attachShadow(s, { mode, delegatesFocus: !!d.delegatesFocus, slotAssignment: d.slotAssignment === undefined ? 'named' : str(d.slotAssignment), clonable: !!d.clonable, serializable: !!d.serializable }, reg);
   }
@@ -366,7 +370,7 @@ class Element extends Node {
       if (p === null || hKind(p) === DOCUMENT) fail('NoModificationAllowedError', 'The element has no parent');
       context = hKind(p) === ELEMENT ? S(wrap(p)) : null;
     } else if (w === 'afterbegin' || w === 'beforeend') context = s;
-    else fail('SyntaxError', `'${w}' is not a position`);
+    else fail('SyntaxError', `The value provided ('${w}') is not one of 'beforeBegin', 'afterBegin', 'beforeEnd', or 'afterEnd'.`);
     if (context === null || (context.ns === HTML && context.local === 'html' && isHtmlDoc(context))) context = S(S(wrap(hOwner(s.id))).self.createElement('body'));
     insertAdjacent(s, w, parseFragment(context, t, w === 'afterbegin' || w === 'beforeend' ? s : holderOf(hParent(s.id))));
   }
@@ -376,6 +380,7 @@ class Element extends Node {
     X.policyQuiet = content !== null;
     let f;
     try { f = parseFragment(s, t); } finally { X.policyQuiet = false; }
+    if (content === null) upgradeAway(f, s);
     replaceAll(f, content === null ? s : S(wrap(content)));
   }
   get outerHTML() { const s = E(this); return isHtmlDoc(s) ? htmlText(s.id, true) : xmlText(s.id, true); }
@@ -416,8 +421,11 @@ function parseFragment(context, text, place = context) {
   if (!X.autoSeen && text.includes('autofocus')) X.autoSeen = true;
   const f = isHtmlDoc(context) ? hParseFragment(context.id, text) : parseXmlFragment(context, text);
   X.version++;
+  if (text.includes('<input') || text.includes('<select') || text.includes('<textarea')) for (const id of hByTags(f, 'form fieldset input button select textarea')) { const s = S(wrap(id)); if (s.ns === HTML) fieldMade(s); }
   return parsedFragment(f, place, text, false);
 }
+/** Elements of the page's own kinds are made at once also when the place (state) is not in the page: nothing else would tell them. */
+function upgradeAway(f, place) { if (X.customElementsUsed && !connected(place)) for (const id of customIn(f.id)) upgradeHere(id, place); }
 /** The end of it, whoever the parser was. */
 function parsedFragment(f, place, text, runScripts) {
   markParsed(f, !runScripts);
@@ -458,7 +466,7 @@ function insertAdjacent(s, where, node) {
     case 'afterbegin': { const f = hFirst(id); return preInsert(node, s, f === null ? null : S(wrap(f))); }
     case 'beforeend': return preInsert(node, s, null);
     case 'afterend': { if (p === null) return null; const n = hNext(id); return preInsert(node, S(wrap(p)), n === null ? null : S(wrap(n))); }
-    default: return fail('SyntaxError', `'${where}' is not a position`);
+    default: return fail('SyntaxError', `The value provided ('${where}') is not one of 'beforeBegin', 'afterBegin', 'beforeEnd', or 'afterEnd'.`);
   }
 }
 /** The same arguments give the same live collection. */
@@ -470,12 +478,35 @@ const byClassName = (s, names) => cached(s, `c${names}`, () => collection(() => 
 // ---- shadow roots and slots
 
 const SHADOW_HOSTS = new Set(['article', 'aside', 'blockquote', 'body', 'div', 'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'main', 'nav', 'p', 'section', 'span']);
+/** A picture with a map (`usemap`): the part of the map at this place of the window of its document (HTML 4.8.14.2), else the picture. */
+function areaAt(id, x, y) {
+  const n = hName(id);
+  if (n[2] !== 'img' || n[0] !== HTML) return id;
+  const use = hAttr(id, 'usemap'), name = use === null || !use.includes('#') ? '' : use.slice(use.indexOf('#') + 1);
+  if (name === '') return id;
+  const map = hByTag(rootState(S(wrap(id))).id, 'map', HTML, true).find((m) => hAttr(m, 'name') === name || hAttr(m, 'id') === name), box = hRects(id);
+  if (map === undefined || box.length === 0) return id;
+  const side = (k) => (parseFloat(hStyle(id, `border-${k}-width`)) || 0) + (parseFloat(hStyle(id, `padding-${k}`)) || 0), px = x - box[0] - side('left'), py = y - box[1] - side('top');
+  for (const a of hByTag(map, 'area', HTML, true)) {
+    const c = (hAttr(a, 'coords') ?? '').split(/[\t\n\f\r ,;]+/).filter((t) => t !== '').map((t) => parseFloat(t) || 0), shape = lower(hAttr(a, 'shape') ?? '');
+    if (shape === 'default') return a;
+    if (shape === 'circle' || shape === 'circ') { if (c.length >= 3 && c[2] > 0 && (px - c[0]) ** 2 + (py - c[1]) ** 2 <= c[2] ** 2) return a; continue; }
+    if (shape === 'poly' || shape === 'polygon') {
+      let inside = false;
+      for (let i = 0, j = (c.length >> 1) - 1; c.length >= 6 && i < c.length >> 1; j = i++) { const [x1, y1, x2, y2] = [c[2 * i], c[2 * i + 1], c[2 * j], c[2 * j + 1]]; if (y1 > py !== y2 > py && px < (x2 - x1) * (py - y1) / (y2 - y1) + x1) inside = !inside; }
+      if (inside) return a;
+      continue;
+    }
+    if (c.length >= 4 && px >= Math.min(c[0], c[2]) && px < Math.max(c[0], c[2]) && py >= Math.min(c[1], c[3]) && py < Math.max(c[1], c[3])) return a;
+  }
+  return id;
+}
 /** The elements at a point, as the tree of `root` sees them: those inside other shadow trees are shown by their hosts. */
 function hitsFrom(root, x, y) {
   x = finite(x); y = finite(y);
   const out = [], [w, h] = viewOfState(root);
   if (x < 0 || y < 0 || x > w || y > h) return out;
-  for (const id of hHitIn(docState(root).id, x, y)) { const n = X.shadowsUsed ? retarget(wrap(id), root.self) : wrap(id); if (n !== null && branded(n) && S(n).k === ELEMENT && !out.includes(n) && !maybeInert(S(n))) out.push(n); }
+  for (const id of drawnHits(hHitIn(docState(root).id, x, y), x, y)) { const w = wrap(areaAt(id, x, y)), n = X.shadowsUsed ? retarget(w, root.self) : w; if (n !== null && branded(n) && S(n).k === ELEMENT && !out.includes(n) && !maybeInert(S(n))) out.push(n); }
   return out;
 }
 class ShadowRoot extends DocumentFragment {
@@ -488,7 +519,7 @@ class ShadowRoot extends DocumentFragment {
   get serializable() { return S(this).serializable; }
   get customElementRegistry() { const r = registryOf(S(this)); return r ? registryObject(r) : null; }
   get innerHTML() { return htmlText(N(this).id, false); }
-  set innerHTML(v) { const s = N(this); replaceAll(parseFragment(S(s.host), strNullEmpty(v), s), s); }
+  set innerHTML(v) { const s = N(this), f = parseFragment(S(s.host), strNullEmpty(v), s); upgradeAway(f, s); replaceAll(f, s); }
   get activeElement() {
     const s = N(this), a = docState(s).active;
     if (!a || !connected(a)) return null;
@@ -527,6 +558,8 @@ function moveInto(from, to) {
   const ids = hChildren(from);
   if (ids.length === 0) return;
   const doc = hOwner(to.id);
+  // (The parser has made them: `'strict-dynamic'` does not trust them.)
+  for (const id of hByTag(from, 'script')) S(wrap(id)).parserPut = true;
   for (const id of ids) { hRemove(id); if (hOwner(id) !== doc) hAdopt(id, doc); hInsert(to.id, id, null); }
   if (X.scopedUsed && to.host) for (const id of ids) if (hKind(id) === ELEMENT) parsedSubtree(S(wrap(id)), registryOf(to));
   X.version++;
@@ -550,10 +583,24 @@ function declareShadow(id, filled = false) {
   const root = S(attachShadow(host, { mode, delegatesFocus: has('shadowrootdelegatesfocus'), slotAssignment: slots === 'manual' ? slots : 'named', clonable: has('shadowrootclonable'), serializable: has('shadowrootserializable') }, has('shadowrootcustomelementregistry') ? (useScoped(), null) : undefined, true));
   root.declarative = true;
   root.forInternals = true;
+  const named = hAttr(id, 'shadowrootadoptedstylesheets');
+  if (named !== null) declaredSheets(root, named, docState(host));
   hRemove(id);
+  // (html.rs, `patch_for`: where the marks of `<template for>` are now.)
+  hSetAttr(id, '', '', 'patch-root', `${root.id}`);
   if (content !== null) { moveInto(content, root); if (!filled) X.declared.push([content, root]); }
   return true;
 }
+/** `shadowrootadoptedstylesheets`: the root (state) takes the sheets named in `text`, as the document `d` (state) sees them. */
+function declaredSheets(root, text, d) {
+  root.named = text;
+  if (!d.view || S(d.view).dead) return;
+  const l = S(d.view).api.declaredSheets(root, text, baseUrl(d));
+  if (l.length === 0) return;
+  (root.adopted ??= []).push(...l);
+  useSheets(root);
+}
+const namedAttr = (t) => (t.named === undefined ? '' : ` shadowrootadoptedstylesheets="${t.named.replace(/&/g, '&amp;').replace(/\u00a0/g, '&nbsp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}"`);
 /** All of them in a tree that is complete. */
 function declareAll(id) {
   for (const t of hByTag(id, 'template', HTML, true)) {
@@ -574,7 +621,7 @@ function htmlWithShadows(s, options) {
       if (!r) continue;
       const t = S(r);
       if (!(all && t.serializable) && !given.includes(r)) continue;
-      list.push(x, t.id, `<template shadowrootmode="${t.mode}"${t.delegatesFocus ? ' shadowrootdelegatesfocus=""' : ''}${t.serializable ? ' shadowrootserializable=""' : ''}${t.slotAssignment === 'manual' ? ' shadowrootslotassignment="manual"' : ''}${t.clonable ? ' shadowrootclonable=""' : ''}${X.scopedUsed && otherRegistry(t) ? ' shadowrootcustomelementregistry=""' : ''}>`);
+      list.push(x, t.id, `<template shadowrootmode="${t.mode}"${t.delegatesFocus ? ' shadowrootdelegatesfocus=""' : ''}${t.serializable ? ' shadowrootserializable=""' : ''}${t.slotAssignment === 'manual' ? ' shadowrootslotassignment="manual"' : ''}${t.clonable ? ' shadowrootclonable=""' : ''}${X.scopedUsed && otherRegistry(t) ? ' shadowrootcustomelementregistry=""' : ''}${namedAttr(t)}>`);
       look(t.id);
     }
   };
@@ -594,6 +641,10 @@ function assignedSlot(s) {
   for (const id of hByTag(S(root).id, 'slot')) if ((hAttr(id, 'name') ?? '') === name) return wrap(id);
   return null;
 }
+/** `:has-slotted`: something of the page is shown in this slot. */
+function tellSlot(s) { const now = flatSlotted(s).length > 0; if (now !== !!s.slots) { s.slots = now; tellOpen(s); } }
+/** What is shown in a slot, without what stands in it for when nothing is. */
+const flatSlotted = (s) => slotNodes(s).flatMap((n) => (S(n).local === 'slot' && S(n).ns === HTML && rootState(S(n)).host ? flatSlotNodes(S(n)) : [n]));
 function slotNodes(slot) {
   const root = rootState(slot);
   if (!root.host) return [];
@@ -617,7 +668,7 @@ function signalSlot(slot) {
 function checkSlots(root) {
   for (const id of hByTag(root.id, 'slot')) {
     const slot = S(wrap(id)), now = slotNodes(slot).map((n) => S(n).id).join();
-    if ((slot.shown ?? '') !== now) { slot.shown = now; signalSlot(slot); }
+    if ((slot.shown ?? '') !== now) { slot.shown = now; tellSlot(slot); signalSlot(slot); }
   }
 }
 function childrenChanged(parent, removed) {
@@ -681,7 +732,7 @@ class CSSStyleDeclaration {
 }
 const styleNames = (s) => (s.computed ? computedNames(s) : [...styleMap(s).keys()]);
 /** The names of a computed style: our longhands, then the properties that the page made up. */
-const computedNames = (s) => (s.pseudo !== '' && connected(s.computed) ? COMPUTED_NAMES : []);
+const computedNames = (s) => (s.pseudo !== '' && connected(s.computed) ? computedNamesList() : []);
 function setStyle(s, k, value, p) {
   if (s.computed) fail('NoModificationAllowedError');
   let v = value.trim();
@@ -716,22 +767,55 @@ function pseudoValue(s, k) {
   return l.includes('') ? '' : x.write(l);
 }
 /** (What the page engine leaves as a calculation is worked out here.) */
-function computedValue(el, k) { const v = computedText(el, k); if (k.endsWith('opacity') && typeof v === 'string' && /^[+-]?[\d.]+%?$/.test(v)) return numText(inGrammar(k, grammarOf(k)?.words, readNumber(v))); return typeof v === 'string' && v.includes('(') && !k.startsWith('--') && HAS_MATH.test(v) ? mathInside(v, true, SHORTHANDS.has(k) ? '' : k) ?? v : v; }
+function computedValue(el, k) {
+  let v = computedText(el, k);
+  if (typeof v === 'string' && v !== '') {
+    if (k === 'line-height' && /^[\d.]+$/.test(v)) v = `${+(+v * (parseFloat(styleAsNow(el, 'font-size')) || 16)).toPrecision(6)}px`;
+    else if (/^stroke-(?:dash|width)/.test(k) && /\d(?![\w.%])/.test(v) && !v.includes('(')) v = v.replace(/(^|[\s,])([+-]?[\d.]+)(?=$|[\s,])/g, '$1$2px');
+    else if (k === 'paint-order' && v !== 'normal') v = longhandValue(k, v) ?? 'normal';
+    else if (k === 'd' && v.startsWith('path(')) { const s = absolutePath(pathSteps(unquoted(v.slice(5, -1).trim()))); v = s.length === 0 ? 'none' : `path("${pathText(s)}")`; }
+    // (An address as it was written: the page engine may leave it so.)
+    else if (v.includes('url(') && !k.startsWith('--')) v = v.replace(/url\("([^"\\]*)"\)/g, (all, u) => { if (u === '' || u[0] === '#' || /^[a-z][a-z\d+.-]*:/i.test(u)) return all; const full = hResolve(u, baseUrl(docState(el))); return full ? `url("${full}")` : all; });
+  }
+ if (k.endsWith('opacity') && typeof v === 'string' && /^[+-]?[\d.]+%?$/.test(v)) return numText(inGrammar(k, grammarOf(k)?.words, readNumber(v))); return typeof v === 'string' && v.includes('(') && !k.startsWith('--') && HAS_MATH.test(v) ? mathInside(v, true, SHORTHANDS.has(k) ? '' : k) ?? v : v; }
+const styleAsNow = (el, k) => el.animated?.(el, k).get(k) ?? hStyle(el.id, k) ?? '';
+const SIZED_NOW = new Set(['width', 'height', 'line-height']);
+/** (94-toate.js) */
+let computedOwn = (el, k, said) => said;
 function computedText(el, k) {
-  const v = el.animated?.(el, k).get(k) ?? el.smilCss?.get(k) ?? (el.smil?.has(k) ? shapeStyle(el, k) : null) ?? hStyle(el.id, k) ?? (el.ns === SVG ? shapeStyle(el, k) : null);
+  if (k.startsWith('--')) return computedOwn(el, k, el.animated?.(el, k).get(k) ?? hStyle(el.id, k) ?? (el.style ? styleMap(el.style).get(k)?.[0] : undefined)) ?? '';
+  let moved = el.animated?.(el, k).get(k);
+  // (What a script reads of a size is how large it is, of a line how high.)
+  if (moved !== undefined && moved.includes('%') && /^(?:margin|padding)-/.test(k)) { const p = hParent(el.id), w = p === null ? NaN : parseFloat(hStyle(p, 'width') ?? ''); if (w - w === 0) { const t = moved.replace(/([+-]?[\d.]+)%/g, (_, n) => `${+n * w / 100}px`); moved = t.includes('(') ? mathInside(t, true, k) ?? moved : t; } }
+  else if (moved !== undefined && SIZED_NOW.has(k) && !/^[\d.]+px$/.test(moved)) { const now = hStyle(el.id, k); if (/^-?[\d.]+px$/.test(now ?? '')) moved = now; }
+  const v = moved ?? el.smilCss?.get(k) ?? (el.smil?.has(k) ? shapeStyle(el, k) : null) ?? hStyle(el.id, k) ?? (el.ns === SVG ? shapeStyle(el, k) : null);
   if (/^(?:transition|animation)-/.test(k)) return computedMotion(k, v);
+  if (el.ns === SVG && (k === 'width' || k === 'height') && DRAWN_SIZE.has(el.local) && v !== null && v !== undefined && !/^[\d.]+px$/.test(v) && rendered(el) && !svgHidden(el)) return drawnSize(el, k, v);
+  if (el.ns === SVG && k === 'transform' && (v === null || v === undefined || v === 'none')) { const t = hAttr(el.id, TRANSFORM_ATTR[el.local] ?? 'transform'), l = t === null || (el.style && styleMap(el.style).has('transform')) ? null : transformsOf(t); if (l !== null && l.length > 0) return `matrix(${l.reduce((a, r) => mulMatrix(a, r.m), SAME_MATRIX).map((n) => `${+n.toPrecision(6) + 0}`).join(', ')})`; }
+  if (el.ns === SVG && (k === 'width' || k === 'height') && (v === null || v === undefined || (el.local === 'svg' && svgAbove(el) !== null && !(el.style && styleMap(el.style).has(k)))) && !DRAWN_SIZE.has(el.local)) return 'auto';
   if (v !== null && v !== undefined) return k === 'transform' && el.animated !== undefined && v !== 'none' ? matrixText(el, v) : v;
   // A shorthand is put together from its longhands.
   const s = SHORTHANDS.get(k);
-  if (s === undefined) return '';
-  const l = s.parts.map((p) => (/^(?:transition|animation)$/.test(k) ? computedMotion(p, hStyle(el.id, p)) : el.animated?.(el, p).get(p) ?? hStyle(el.id, p) ?? INITIAL.get(p) ?? '')).map((x, i) => (x.includes('(') && HAS_MATH.test(x) ? mathInside(x, true, s.parts[i]) ?? x : x));
+  // (What the element itself says, if the page engine does not know the property.)
+  if (s === undefined) { const own = el.style ? styleMap(el.style).get(k)?.[0] : undefined; return own && !WIDE.has(lower(own)) && !HAS_VAR.test(own) ? own : startValue(el, k); }
+  const l = s.parts.map((p) => (/^(?:transition|animation)$/.test(k) ? computedMotion(p, hStyle(el.id, p)) : el.animated?.(el, p).get(p) ?? hStyle(el.id, p) ?? (startValue(el, p) || INITIAL.get(p)) ?? '')).map((x, i) => (x.includes('(') && HAS_MATH.test(x) ? mathInside(x, true, s.parts[i]) ?? x : x));
+  if (k === 'text-decoration') { const i = s.parts.indexOf('text-decoration-color'); if (i >= 0 && l[i] === hStyle(el.id, 'color')) l[i] = 'currentcolor'; }
   return l.includes('') ? '' : s.write(l);
 }
+const DRAWN_SIZE = new Set(['rect', 'image', 'foreignObject']), TRANSFORM_ATTR = { pattern: 'patternTransform', linearGradient: 'gradientTransform', radialGradient: 'gradientTransform' };
+/** The side of a shape as it is drawn ("resolved value"): `auto` and percentages are worked out. */
+function drawnSize(e, k, v) {
+  if (v === 'auto') return `${floatText(Math.fround(e.local === 'image' ? imageSize(e)[k === 'width' ? 0 : 1] : 0))}px`;
+  const px = v.replace(/([+-]?[\d.]+)%/g, (_, n) => `${+n * viewportOf(e)[k === 'width' ? 0 : 1] / 100}px`);
+  return px.includes('(') ? mathInside(px, true, k) ?? v : px;
+}
 /** What an animation makes of `transform`, as one matrix; percentages are of the box. */
-function matrixText(el, v) {
+function matrixText(el, v) { v = flatTransform(el, v); try { return `${new win.DOMMatrix(v)}`; } catch { return v; } }
+/** The same transform with every percentage worked out. */
+function flatTransform(el, v) {
   const r = v.includes('%') ? [parseFloat(hStyle(el.id, 'width')) || 0, parseFloat(hStyle(el.id, 'height')) || 0] : null;
   const px = (t, i) => t.replace(/([+-]?[\d.]+)%/g, (_, n) => `${+n * r[i] / 100}px`), plain = r === null ? v : v.replace(/(translate(?:3d|x|y)?)\(([^()]*(?:\([^()]*\)[^()]*)*)\)/gi, (_, f, a) => `${f}(${a.split(',').map((x, i) => px(x, /y$/i.test(f) ? 1 : Math.min(i, 1))).join(',')})`);
-  try { return `${new win.DOMMatrix(plain.replace(/calc\(([+-]?[\d.]+)px \+ ([+-]?[\d.]+)px\)/g, (_, a, b) => `${+a + +b}px`))}`; } catch { return v; }
+  return plain.replace(/calc\(([+-]?[\d.]+)px \+ ([+-]?[\d.]+)px\)/g, (_, a, b) => `${+a + +b}px`);
 }
 idl(CSSStyleDeclaration);
 oDefine(CSSStyleDeclaration.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
@@ -748,7 +832,7 @@ const styleHandler = {
     return true;
   },
   has(t, k) { return k in t || (typeof k === 'string' && (/^\d+$/.test(k) ? +k < styleNames(S(t)).length : (cssKeys.get(k) ?? cssKey(k)) !== '')); },
-  ownKeys(t) { return [...styleNames(S(t)).map((_, i) => `${i}`), ...rOwnKeys(t)]; },
+  ownKeys(t) { X.styleNames?.(); return [...styleNames(S(t)).map((_, i) => `${i}`), ...rOwnKeys(t)]; },
   getOwnPropertyDescriptor(t, k) { const n = typeof k === 'string' && /^\d+$/.test(k) ? styleNames(S(t))[k] : undefined; return n === undefined ? oGetDesc(t, k) : { value: n, writable: false, enumerable: true, configurable: true }; },
 };
 const cssKeys = new Map();
@@ -843,7 +927,13 @@ function seenText(s, only = null) {
   // Without a place on the screen: all its text.
   if (only === null) {
     if (!connected(s)) return hText(s.id);
-    for (let x = s.id; x !== null && hKind(x) === ELEMENT; x = hParent(x)) if (displayOf(x) === 'none') return hText(s.id);
+    for (let x = s.id; x !== null && hKind(x) === ELEMENT; x = hParent(x)) {
+      if (displayOf(x) === 'none') return hText(s.id);
+      // (In a closed `<details>` everything but its title is there, and not shown.)
+      const up = hParent(x);
+      if (up !== null && hName(up)[2] === 'details' && hName(up)[0] === HTML && hAttr(up, 'open') === null && elementChildren(up).find((c) => hName(c)[2] === 'summary') !== x) return '';
+    }
+    if (s.local === 'details' && s.ns === HTML && hAttr(s.id, 'open') === null) { const first = elementChildren(s.id).find((c) => hName(c)[2] === 'summary'); return first === undefined ? '' : seenText(S(wrap(first))); }
   }
   // Pieces of text, and numbers: that many line ends are needed there.
   const out = [];
@@ -923,6 +1013,10 @@ class HTMLElement extends Element {
   set innerText(v) { const s = E(this); replaceAll(brokenText(s, strNullEmpty(v)), s); }
   /** Is the text to be translated: what the nearest element with `translate` says. */
   get accessKeyLabel() { const k = accessKeyOf(E(this)); return k === null ? '' : `Alt+${upper(k)}`; }
+  get headingOffset() { const v = /^[\t\n\f\r ]*\+?(\d+)/.exec(hAttr(E(this).id, 'headingoffset') ?? ''); return v === null ? 0 : Math.min(8, +v[1]); }
+  set headingOffset(v) { changeAttr(E(this), null, null, 'headingoffset', `${v >>> 0 > 2147483647 ? 0 : v >>> 0}`); }
+  get headingReset() { return hAttr(E(this).id, 'headingreset') !== null; }
+  set headingReset(v) { const s = E(this); if (v) changeAttr(s, null, null, 'headingreset', ''); else dropAttr(s, null, 'headingreset'); }
   get translate() { for (let x = E(this).id; x !== null; x = hParent(x)) { const v = hKind(x) === ELEMENT && hName(x)[0] === HTML ? lower(hAttr(x, 'translate') ?? '-') : '-'; if (v === '' || v === 'yes') return true; if (v === 'no') return false; } return true; }
   set translate(v) { changeAttr(E(this), null, null, 'translate', v ? 'yes' : 'no'); }
   get outerText() { return seenText(E(this)); }
@@ -1045,7 +1139,7 @@ Mod:ins del:cite@ dateTime
 Picture:picture:
 Source:source:src@ type srcset sizes media width+ height+
 Image:img:alt src@ srcset sizes crossOrigin! useMap isMap? decoding! loading! fetchPriority! referrerPolicy! name align hspace+ vspace+ longDesc@ border~ lowsrc@
-IFrame:iframe:src@ srcdoc name allow allowFullscreen? width height loading! referrerPolicy! align scrolling frameBorder longDesc@ marginHeight~ marginWidth~
+IFrame:iframe:src@ srcdoc name csp allow allowFullscreen? width height loading! referrerPolicy! align scrolling frameBorder longDesc@ marginHeight~ marginWidth~
 Embed:embed:src@ type width height align name
 Object:object:data@ type name useMap width height align archive code declare? hspace+ standby vspace+ codeBase@ codeType border~
 Video:video:width+ height+ poster@ playsInline? loading!
@@ -1065,6 +1159,7 @@ Button:button:formEnctype! formMethod! disabled? formNoValidate? formTarget name
 Select:select:size+0 autocomplete disabled? multiple? name required?
 DataList:datalist:
 OptGroup:optgroup:disabled? label
+SelectedContent:selectedcontent:
 Option:option:disabled? defaultSelected=selected?
 TextArea:textarea:maxLength^ minLength^ rows*2 cols*20 autocomplete dirName disabled? name placeholder readOnly? required? wrap
 Output:output:name
@@ -1140,10 +1235,12 @@ member(HTMLTemplateElement, {
     return c;
   },
 });
-reflect(HTMLTemplateElement, 'shadowRootDelegatesFocus? shadowRootClonable? shadowRootSerializable?');
+reflect(HTMLTemplateElement, 'shadowRootDelegatesFocus? shadowRootClonable? shadowRootSerializable? htmlFor=for');
 member(HTMLTemplateElement, {
   get shadowRootMode() { const v = lower(hAttr(E(this).id, 'shadowrootmode') ?? ''); return v === 'open' || v === 'closed' ? v : ''; },
   set shadowRootMode(v) { changeAttr(E(this), null, null, 'shadowrootmode', str(v)); },
+  get shadowRootAdoptedStyleSheets() { return hAttr(E(this).id, 'shadowrootadoptedstylesheets') ?? ''; },
+  set shadowRootAdoptedStyleSheets(v) { changeAttr(E(this), null, null, 'shadowrootadoptedstylesheets', str(v)); },
   get shadowRootSlotAssignment() { return lower(hAttr(E(this).id, 'shadowrootslotassignment') ?? '') === 'manual' ? 'manual' : 'named'; },
   set shadowRootSlotAssignment(v) { changeAttr(E(this), null, null, 'shadowrootslotassignment', str(v)); },
 });
@@ -1196,7 +1293,7 @@ for (const X of [G.HTMLAnchorElement, G.HTMLAreaElement]) {
 relListOf(G.HTMLLinkElement);
 for (const C of [G.HTMLLinkElement, G.HTMLScriptElement, G.HTMLStyleElement]) member(C, { get blocking() { return tokenList(E(this), 'blocking', ['render']); }, set blocking(v) { this.blocking.value = v; } });
 member(G.HTMLLinkElement, { get sizes() { return tokenList(E(this), 'sizes'); }, set sizes(v) { this.sizes.value = v; } });
-member(G.HTMLIFrameElement, { get sandbox() { return tokenList(E(this), 'sandbox', ['allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-popups', 'allow-modals', 'allow-downloads', 'allow-top-navigation', 'allow-top-navigation-by-user-activation']); }, set sandbox(v) { this.sandbox.value = v; }, get contentDocument() { return contentDocument(E(this)); }, get contentWindow() { return contentWindow(E(this)); }, getSVGDocument() { return contentDocument(E(this)); } });
+member(G.HTMLIFrameElement, { get sandbox() { return tokenList(E(this), 'sandbox', ['allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-popups', 'allow-modals', 'allow-downloads', 'allow-top-navigation', 'allow-top-navigation-by-user-activation', 'allow-popups-to-escape-sandbox', 'allow-storage-access-by-user-activation']); }, set sandbox(v) { this.sandbox.value = v; }, get contentDocument() { return contentDocument(E(this)); }, get contentWindow() { return contentWindow(E(this)); }, getSVGDocument() { return contentDocument(E(this)); } });
 member(G.HTMLObjectElement, { get contentDocument() { return contentDocument(E(this)); }, get contentWindow() { return contentWindow(E(this)); }, getSVGDocument() { return contentDocument(E(this)); } });
 member(G.HTMLEmbedElement, { getSVGDocument() { return contentDocument(E(this)); } });
 member(G.HTMLFrameElement, { get contentDocument() { return contentDocument(E(this)); }, get contentWindow() { return contentWindow(E(this)); } });
@@ -1297,7 +1394,7 @@ member(G.HTMLLabelElement, {
     for (const id of hElements(s.id)) if (ok(wrap(id))) return wrap(id);
     return null;
   },
-  get form() { const c = this.control; return c ? c.form ?? null : null; },
+  get form() { const c = this.control; return c ? (isFace(S(c)) ? formOf(S(c)) : c.form ?? null) : null; },
 });
 const INPUT_TYPES = new Set(['hidden', 'text', 'search', 'tel', 'url', 'email', 'password', 'date', 'month', 'week', 'time', 'datetime-local', 'number', 'range', 'color', 'checkbox', 'radio', 'file', 'submit', 'image', 'reset', 'button']);
 const inputType = (s) => { const t = lower(hAttr(s.id, 'type') ?? ''); return INPUT_TYPES.has(t) ? t : 'text'; };
@@ -1347,7 +1444,7 @@ member(G.HTMLTextAreaElement, {
   get textLength() { return this.value.length; },
 });
 member(G.HTMLButtonElement, { get type() { const s = E(this), t = lower(hAttr(s.id, 'type') ?? ''); return t === 'reset' || t === 'button' || t === 'submit' ? t : hAttr(s.id, 'command') !== null || hAttr(s.id, 'commandfor') !== null || hMatches(s.id, 'select > button') ? 'button' : 'submit'; }, set type(v) { changeAttr(E(this), null, null, 'type', str(v)); } });
-const NOT_BELOW = new Set(['select', 'hr', 'option', 'datalist']);
+const NOT_BELOW = new Set(['select', 'hr', 'option', 'datalist', 'selectedcontent']);
 /** "List of options": not those inside another option, list or line, nor in a group of a group. */
 const optionsOf = (s) => hByTag(s.id, 'option').filter((id) => {
   let groups = 0;
@@ -1370,7 +1467,11 @@ function selectOf(s) {
 }
 /** How many lines of a list are seen at once. */
 const displaySize = (s) => { const n = wholeNumber(hAttr(s.id, 'size')); return n !== null && n > 0 ? n : hAttr(s.id, 'multiple') !== null ? 4 : 1; };
-const optionOff = (id) => { if (hAttr(id, 'disabled') !== null) return true; const p = hParent(id); return hName(p)[2] === 'optgroup' && hAttr(p, 'disabled') !== null; };
+const optionOff = (id) => {
+  if (hAttr(id, 'disabled') !== null) return true;
+  for (let p = hParent(id); p !== null && hKind(p) === ELEMENT; p = hParent(p)) { const n = hName(p)[2]; if (n === 'optgroup') return hAttr(p, 'disabled') !== null; if (NOT_BELOW.has(n)) return false; }
+  return false;
+};
 function selectedIds(s) {
   const all = optionsOf(s), on = all.filter((id) => isSelected(S(wrap(id))));
   if (hAttr(s.id, 'multiple') !== null) return on;
@@ -1407,7 +1508,7 @@ member(G.HTMLSelectElement, {
   },
   remove(i) { const s = E(this); if (arguments.length === 0) removeNode(s); else this.options.remove(i); },
   get selectedIndex() { const s = E(this), x = selectedIds(s)[0]; return x === undefined ? -1 : optionsOf(s).indexOf(x); },
-  set selectedIndex(v) { const s = E(this), all = optionsOf(s); const i = v | 0; X.choices = true; for (const id of all) S(wrap(id)).selected = false; if (all[i] !== undefined) { const o = S(wrap(all[i])); o.selected = o.dirtySelected = true; } s.noneSelected = all[i] === undefined ? all.join() : undefined; showField(s); },
+  set selectedIndex(v) { const s = E(this), all = optionsOf(s); const i = v | 0; X.choices = true; for (const id of all) S(wrap(id)).selected = false; if (all[i] !== undefined) { const o = S(wrap(all[i])); o.selected = o.dirtySelected = true; } s.noneSelected = all[i] === undefined ? all.join() : undefined; showField(s); showChosen(s); },
   get value() { const x = selectedIds(E(this))[0]; return x === undefined ? '' : wrap(x).value; },
   set value(v) { const t = str(v), all = optionsOf(E(this)); this.selectedIndex = all.findIndex((id) => wrap(id).value === t); },
 });
@@ -1416,7 +1517,7 @@ member(G.HTMLOptionElement, {
   get value() { return hAttr(E(this).id, 'value') ?? this.text; }, set value(v) { changeAttr(E(this), null, null, 'value', str(v)); },
   get label() { return hAttr(E(this).id, 'label') ?? this.text; }, set label(v) { changeAttr(E(this), null, null, 'label', str(v)); },
   get selected() { const s = E(this), p = selectOf(s); return p && hAttr(p.id, 'multiple') === null ? selectedIds(p).includes(s.id) : isSelected(s); },
-  set selected(v) { const s = E(this), p = selectOf(s); if (v && p && hAttr(p.id, 'multiple') === null) for (const id of optionsOf(p)) S(wrap(id)).selected = false; s.selected = !!v; s.dirtySelected = true; X.choices = true; if (p) p.noneSelected = undefined; showField(p ?? s); },
+  set selected(v) { const s = E(this), p = selectOf(s); if (v && p && hAttr(p.id, 'multiple') === null) for (const id of optionsOf(p)) S(wrap(id)).selected = false; s.selected = !!v; s.dirtySelected = true; X.choices = true; if (p) p.noneSelected = undefined; showField(p ?? s); chosenAgain(p); },
   get index() { const s = E(this), p = selectOf(s); return p ? optionsOf(p).indexOf(s.id) : 0; },
   get form() { const p = selectOf(E(this)); return p ? formOf(p) : null; },
 });
@@ -1482,8 +1583,12 @@ function formAttribute(el, local, old, value) {
   if (local === 'selected' && el.local === 'option' && !el.dirtySelected) { el.selected = value !== null; X.choices = true; if (value !== null) onlyOption(el); const p = selectOf(el); if (p) { p.noneSelected = undefined; showField(p); } }
   if (el.local === 'select' && local === 'multiple' && value === null) { const on = optionsOf(el).filter((id) => isSelected(S(wrap(id)))); for (const id of on.slice(1)) S(wrap(id)).selected = false; }
   if (el.local === 'select' && (local === 'multiple' || local === 'size')) { el.noneSelected = undefined; if (el.picked) S(el.picked).version = -1; }
+  if ((local === 'selected' || local === 'disabled') && el.local === 'option' && X.mirrors && (old === null) !== (value === null)) chosenAgain(selectOf(el));
+  if (el.listing) listChanged(el);
+  if (local === 'disabled' && el.local === 'optgroup' && X.mirrors) chosenAgain(lineList(el.id));
+  if (el.local === 'select' && X.mirrors) { if (local === 'size') chosenAgain(el); else if (local === 'multiple' && (old === null) !== (value === null)) { if (value === null) showChosen(el); else showAllLines(el); } }
   if ((local === 'src' || local === 'srcdoc') && (el.local === 'iframe' || el.local === 'frame') && el.frame && !el.inserting && !(local === 'src' && hAttr(el.id, 'srcdoc') !== null)) navigateFrame(el, false);
-  if (local === 'name' && el.frame && !isPlug(el)) el.targetName = undefined;
+  if (local === 'loading' && el.nearThen) notWaiting(el);
   if ((local === 'type' || local === (el.local === 'object' ? 'data' : 'src')) && isPlug(el) && connected(el)) plugChanged(el);
   if (el.local === 'img' || el.local === 'source') imageAttribute(el, local, old, value);
   if (ALL && ((el.local === 'video' && local === 'poster') || (el.local === 'input' && local === 'src')) && connected(el)) otherPicture(el);
@@ -1532,7 +1637,7 @@ function elementChildrenChanged(el) {
 }
 function resetForm(s) {
   if (!dispatch(s, s.self, makeEvent(Event, 'reset', { bubbles: true, cancelable: true }))) return;
-  for (const id of formControls(s, true)) { const c = S(wrap(id)); if (isFace(c)) { callReaction(c, 'formResetCallback', []); continue; } c.value = undefined; c.raw = undefined; c.checked = undefined; c.dirtyChecked = false; c.typed = false; c.badInput = false; c.used = false; if (c.files && c.local === 'input') c.files = undefined; if (c.local === 'output') { const t = c.defaultText; c.defaultText = undefined; if (t !== undefined) setTextContent(c, t); continue; } if (c.local === 'select') { c.noneSelected = undefined; for (const id of optionsOf(c)) { const o = S(wrap(id)); o.selected = undefined; o.dirtySelected = false; } } showField(c); }
+  for (const id of formControls(s, true)) { const c = S(wrap(id)); if (isFace(c)) { callReaction(c, 'formResetCallback', []); continue; } if (c.value !== undefined && c.value !== (hAttr(c.id, 'value') ?? '')) fieldMoved(c); c.value = undefined; c.raw = undefined; c.checked = undefined; c.dirtyChecked = false; c.typed = false; c.badInput = false; c.used = false; if (c.files && c.local === 'input') c.files = undefined; if (c.local === 'output') { const t = c.defaultText; c.defaultText = undefined; if (t !== undefined) setTextContent(c, t); continue; } if (c.local === 'select') { c.noneSelected = undefined; for (const id of optionsOf(c)) { const o = S(wrap(id)); o.selected = undefined; o.dirtySelected = false; } } showField(c); if (c.local === 'select') showChosen(c); }
 }
 /** Tells the page about every wrong field; the first one gets the focus. */
 function reportForm(f) {
@@ -1578,10 +1683,12 @@ function submitForm(s, submitter, events) {
     s.submitting = true;
     try {
       if (hAttr(s.id, 'novalidate') === null && !(sub && hAttr(sub.id, 'formnovalidate') !== null) && !reportForm(s)) return;
-      if (!dispatch(s, s.self, makeEvent(win.SubmitEvent, 'submit', { bubbles: true, cancelable: true, composed: true, submitter: sub ? submitter : null }))) return;
+      if (!dispatch(s, s.self, makeEvent(win.SubmitEvent, 'submit', { bubbles: true, cancelable: true, composed: sub !== null, submitter: sub ? submitter : null }))) return;
     } finally { s.submitting = false; }
   }
   if (!connected(s) || !d.view || S(d.view).dead) return;
+  // (Submitted again while its entry list is being made, from a `formdata` listener: nothing happens.)
+  if (s.building) return;
   const charset = formCharset(s, d), list = formEntries(s, sub ? submitter : null, charset);
   // (Who hears of the list may have taken the form away.)
   if (!connected(s) || !d.view || S(d.view).dead) return;
@@ -1627,7 +1734,9 @@ function nothingChosen(s) {
   if (on.length === 0) return true;
   if (hAttr(s.id, 'multiple') !== null || (wholeNumber(hAttr(s.id, 'size')) ?? 1) > 1) return false;
   const first = optionsOf(s)[0];
-  return on[0] === first && hParent(first) === s.id && wrap(first).value === '';
+  if (on[0] !== first || wrap(first).value !== '') return false;
+  for (let p = hParent(first); p !== s.id; p = hParent(p)) if (hName(p)[2] === 'optgroup') return false;
+  return true;
 }
 const willValidate = (s) => {
   if (isFace(s)) return !faceDisabled(s) && hAttr(s.id, 'readonly') === null && !hMatches(s.id, 'datalist *');
@@ -1696,8 +1805,9 @@ function preActivation(s) {
   if (t === 'checkbox') {
     const checked = s.checked, now = isChecked(s), ind = s.indeterminate;
     s.flipped = true; s.dirtyChecked = true; s.checked = !now; s.indeterminate = false;
+    if (ind) tellOpen(s);
     showField(s);
-    return () => { s.checked = checked; s.indeterminate = ind; showField(s); };
+    return () => { s.checked = checked; s.indeterminate = ind; if (ind) tellOpen(s); showField(s); };
   }
   if (t === 'radio') {
     const old = radioGroup(s).map((o) => [o, o.checked]);
@@ -1716,6 +1826,8 @@ function activateNow(s, self, event) {
       const t = inputType(s);
       if (t === 'checkbox' || t === 'radio') {
         if (!connected(s) || s.flipped === false) return;
+        // (The user has answered: `:user-valid`.)
+        if (X.trustedClick) { s.used = true; if (X.validTold) tellValid(s); }
         dispatch(s, self, makeEvent(Event, 'input', { bubbles: true, composed: true }));
         dispatch(s, self, makeEvent(Event, 'change', { bubbles: true }));
       } else {
@@ -1732,6 +1844,8 @@ function activateNow(s, self, event) {
       const t = S(event).labelTarget ?? null;
       if (!c || (t && (t === c || hContains(S(c).id, S(t).id)))) return;
       for (let x = t; x && x !== self; x = x.parentElement) if (interactive(S(x))) return;
+      // (The mouse or a finger: what it names gets the focus too, as if it had been pressed itself.)
+      if (S(event).trusted && S(event).pointerId > 0 && (canFocus(S(c)) || (S(c).shadow && S(S(c).shadow).delegatesFocus))) { X.byKeys = false; focusElement(S(c)); }
       clickElement(S(c), event);
       return;
     }
@@ -1770,7 +1884,7 @@ const FOCUSABLE = new Set(['button', 'input', 'select', 'textarea', 'iframe', 's
 /** The number in `tabindex`, or null. */
 const tabPlace = (s) => { const t = hAttr(s.id, 'tabindex'), m = t === null ? null : /^[\t\n\f\r ]*([-+]?\d+)/.exec(t); return m && Math.abs(+m[1]) <= 2147483648 ? m[1] | 0 : null; };
 const mainSummary = (s) => { const p = s.self.parentElement; return p !== null && p.localName === 'details' && firstSummary(p) === s.self; };
-const focusable = (s) => (s.ns === SVG && s.local === 'a' && svgAttr(s, 'href') !== null) || (s.ns === MATHML && s.local === 'a' && hAttr(s.id, 'href') !== null) || s.ns === HTML && ((FOCUSABLE.has(s.local) && !isDisabled(s) && !(s.local === 'input' && inputType(s) === 'hidden') && !(s.local === 'summary' && !mainSummary(s))) || ((s.local === 'a' || s.local === 'area') && hAttr(s.id, 'href') !== null) || (s.local === 'details' && firstSummary(s.self) === null));
+const focusable = (s) => (s.ns === SVG && s.local === 'a' && svgAttr(s, 'href') !== null) || (s.ns === SVG && s.local === 'svg' && hKind(hParent(s.id) ?? s.id) === DOCUMENT) || (s.ns === MATHML && s.local === 'a' && hAttr(s.id, 'href') !== null) || s.ns === HTML && ((FOCUSABLE.has(s.local) && !isDisabled(s) && !(s.local === 'input' && inputType(s) === 'hidden') && !(s.local === 'summary' && !mainSummary(s))) || ((s.local === 'a' || s.local === 'area') && hAttr(s.id, 'href') !== null) || ((s.local === 'video' || s.local === 'audio') && hAttr(s.id, 'controls') !== null) || (s.local === 'details' && firstSummary(s.self) === null));
 /** The first thing inside the shadow tree of `s` that can have the focus (`delegatesFocus`). */
 function focusInside(s) {
   let first = null;
@@ -1782,4 +1896,4 @@ function focusInside(s) {
   }
   return first;
 }
-const canFocus = (s) => (focusable(s) || (tabPlace(s) !== null && !isDisabled(s)) || (s.ns === HTML && hAttr(s.id, 'contenteditable') !== null && editWord(s.id) !== 'false' && editWord(s.id) !== null)) && (s.ns !== SVG || !svgHidden(s));
+const canFocus = (s) => (focusable(s) || (s.local === 'option' && openListOf(s) !== null && !optionOff(s.id)) || (tabPlace(s) !== null && !isDisabled(s)) || (s.ns === HTML && hAttr(s.id, 'contenteditable') !== null && editWord(s.id) !== 'false' && editWord(s.id) !== null)) && (s.ns !== SVG || !svgHidden(s)) && !(s.local === 'button' && isListButton(s));

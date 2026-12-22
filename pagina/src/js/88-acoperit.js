@@ -5,7 +5,7 @@
 const styleOf = (s, name) => hStyle(s.id, name) ?? '';
 const plainly = (v, ...none) => v === '' || none.includes(v);
 /** [a, b, c, d, e, f] of a `transform`; null = something that cannot be said with six numbers. */
-function flatMatrix(text) {
+function sixOf(text) {
   let m = [1, 0, 0, 1, 0, 0];
   for (const [, name, inside] of text.matchAll(/([a-z0-9]+)\(([^()]*(?:\([^()]*\)[^()]*)*)\)/gi)) {
     const raw = inside.split(',').map((x) => x.trim()), v = raw.map((x) => { const u = /^([+-]?[\d.]+(?:e[+-]?\d+)?)(deg|rad|turn|grad)?/i.exec(x); return u === null ? NaN : +u[1] * ({ rad: 180 / Math.PI, turn: 360, grad: 0.9 }[lower(u[2] ?? '')] ?? 1); }), rad = (x) => (x * Math.PI) / 180;
@@ -34,7 +34,7 @@ function keepsShape(s) {
   const t = styleOf(s, 'transform');
   if (!plainly(styleOf(s, 'rotate'), 'none', '0deg') || !plainly(styleOf(s, 'scale'), 'none', '1')) return false;
   if (plainly(t, 'none')) return true;
-  const m = flatMatrix(t), near = (a, b) => Math.abs(a - b) < 1e-6;
+  const m = sixOf(t), near = (a, b) => Math.abs(a - b) < 1e-6;
   return m !== null && near(m[1], 0) && near(m[2], 0) && near(m[0], m[3]) && m[0] > 1 - 1e-6;
 }
 /** Is it painted as it is: whole, with its own colours? */

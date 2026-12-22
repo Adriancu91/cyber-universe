@@ -13,19 +13,20 @@ function clearSite(text, url, part) {
   if (has('executionContexts')) for (const w of windows()) S(w).api.later(() => { if (!S(w).dead) S(w).api.reload(); });
 }
 function clearStorage(origin, tabs, windows) {
-  for (const a of X.storage.values()) if (a.origin === origin) { a.map.clear(); a.size = 0; }
-  for (const t of tabs) t.session?.delete(origin);
+  const mine = (key) => key === origin || key.startsWith(`${origin}^`);
+  for (const a of X.storage.values()) if (mine(a.origin)) { a.map.clear(); a.size = 0; if (a.kept && a.origin !== origin) hStore(a.kind === 'local', a.origin, null, null); }
+  for (const t of tabs) for (const k of [...t.session?.keys() ?? []]) if (mine(k)) t.session.delete(k);
   hStore(true, origin, null, null);
   hStore(false, origin, null, null);
   // Databases: those who have one open keep an empty shell of it.
-  const at = X.sites?.get(origin);
-  if (at) {
+  for (const at of X.sites?.values() ?? []) {
+    if (!mine(at.origin)) continue;
+    if (at.origin !== origin) for (const k of ['m/', 'r/']) hDropDatabase(at.origin, k);
     for (const db of at.list.values()) { db.at = { ...at, kept: false, list: new Map() }; for (const c of db.open) c.closing = true; }
     at.list.clear();
   }
   for (const k of ['m/', 'r/', 'c/']) hDropDatabase(origin, k);
-  const caches = X.caches?.get(origin);
-  if (caches) { for (const c of caches.list.values()) c.gone = true; X.caches.delete(origin); }
+  for (const [k, caches] of [...X.caches ?? []]) if (mine(k)) { for (const c of caches.list.values()) c.gone = true; X.caches.delete(k); if (k !== origin) hDropDatabase(k, 'c/'); }
   if (X.services) {
     for (const w of windows) { const c = S(w).client; if (c?.sw) { X.services.left(c); S(w).api.controllerChanged?.(); } }
     for (const r of [...X.services.regs.values()]) if (originOfUrl(r.scope) === origin) X.services.unregister(r, () => {});
@@ -53,6 +54,7 @@ if (!frame) hOn('visible', (tab, on) => {
   const t = [X.tab, ...X.tabs].find((x) => x.tab === tab);
   if (!t || !t.frame || S(t.frame).dead || !!t.hidden === !on) return;
   t.hidden = !on;
+  if (!on) X.slow.hidden();
   const mine = X.windows.filter((w) => !S(w).dead && tabOf(w) === t), all = new Set(mine), next = (Math.floor(hNow() / 16) + 1) * 16;
   for (const x of timers.values()) if (x.frame && all.has(x.win)) { x.at = on ? next : Infinity; if (on) planTimer(next, x); }
   for (const w of mine) if (!S(w).dead) S(w).api.sightChanged();

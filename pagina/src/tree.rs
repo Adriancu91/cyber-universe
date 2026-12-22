@@ -98,6 +98,82 @@ pub enum ParserStop {
     End,
 }
 
+/// A voice that reads aloud (`Pagina::voices`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Voice {
+    /// Its name for programs.
+    pub uri: String,
+    /// Its name for people.
+    pub name: String,
+    /// "ro-RO".
+    pub lang: String,
+}
+
+/// What is to be read (`Pagina::say`). `rate` (0.1 … 10) and `pitch` (0 … 2): 1 = as usual; `volume`: 0 … 1.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Saying<'a> {
+    pub text: &'a str,
+    pub lang: &'a str,
+    /// The `uri` of the voice.
+    pub voice: &'a str,
+    pub rate: f64,
+    pub pitch: f64,
+    pub volume: f64,
+}
+
+/// An account in `AccountWindow::Choose`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Account<'a> {
+    pub name: &'a str,
+    /// The address, the phone or the user name.
+    pub email: &'a str,
+    /// Where its picture is (to be asked for without cookies), or nothing.
+    pub picture: &'a str,
+    /// Who keeps it.
+    pub provider: &'a str,
+    /// The pages of the site about private data and its terms, shown to who enters there for the first time; may be empty.
+    pub privacy: &'a str,
+    pub terms: &'a str,
+}
+
+/// What `Pagina::ask_account` has to show. `site` = who wants to know the user; `around` = the site of the whole page, when `site` is only
+/// a frame in it (else empty): both are to be shown.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum AccountWindow<'a> {
+    /// Nothing (any more).
+    None,
+    /// `context`: "signin", "signup", "use" or "continue".
+    Choose { site: &'a str, around: &'a str, context: &'a str, accounts: Vec<Account<'a>> },
+    /// He has to log in at the provider first.
+    LogIn { site: &'a str, around: &'a str, provider: &'a str },
+    /// He enters with the account of last time, without a question; "no" is still possible.
+    Again { site: &'a str, around: &'a str, account: Account<'a> },
+    /// The provider has refused: a word for programs (such as "access_denied") and a page that says more; both may be empty.
+    Failed { site: &'a str, provider: &'a str, why: &'a str, more: &'a str },
+}
+
+/// What the user does in that window.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AccountAnswer {
+    /// He has closed it, or said no.
+    No,
+    /// This account of `Choose`.
+    This(usize),
+    /// He wants to log in; from `Choose`: with another account, at the provider of this one.
+    LogIn(usize),
+    /// He wants to read more about the error.
+    More,
+}
+
+/// The answer to `Pagina::ask_passkey`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Chosen {
+    /// Which of the accounts shown (0 for a new key).
+    pub which: usize,
+    /// Has the user shown that it is him (his password or PIN, given now)? Sites count on it: only the truth.
+    pub verified: bool,
+}
+
 /// `document.write` (`Pagina::parser_write`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Written<'a> {
@@ -107,6 +183,10 @@ pub enum Written<'a> {
     Go,
     /// That script has to wait for the running one to end: read nothing more until `parser_resume`.
     Block,
+    /// Now that script begins to run: what it writes goes in right after it.
+    Turn,
+    /// (A document opened by `document.open`.) It has run: go on with all that was written.
+    Rest,
 }
 
 /// A rectangle in CSS pixels, relative to the viewport.
@@ -150,6 +230,8 @@ pub struct Navigation {
     pub referrer: String,
     /// Whose cookies go with it (`Request::from`).
     pub from: From,
+    /// More headers of that request: only for a file to keep (`download`), which the page engine brings by itself.
+    pub headers: Vec<(String, String)>,
 }
 
 /// What the page engine tells about a `WebSocket` (`Page::socket`).
@@ -215,8 +297,10 @@ pub struct TextShape {
 /// The width that a line of text might have, when there are no fonts.
 pub(crate) fn guess_text(font: &str, text: &str, letter: f64, word: f64) -> TextShape {
     let size: f64 = font.split_ascii_whitespace().find_map(|w| w.strip_suffix("px")?.parse().ok()).unwrap_or(10.0);
-    let width = text.chars().map(|c| size * 0.5 + letter + if c == ' ' { word } else { 0.0 }).sum();
-    TextShape { width, ascent: size * 0.9, descent: size * 0.25, outline: Vec::new() }
+    // (The test font "Ahem" is a square.)
+    let (wide, up, down) = if font.to_ascii_lowercase().contains("ahem") { (1.0, 0.8, 0.2) } else { (0.5, 0.9, 0.25) };
+    let width = text.chars().map(|c| size * wide + letter + if c == ' ' { word } else { 0.0 }).sum();
+    TextShape { width, ascent: size * up, descent: size * down, outline: Vec::new() }
 }
 
 /// Where the user is, as far as the system knows. What is not known is NaN.
@@ -365,8 +449,15 @@ pub trait Pagina {
     }
     /// The element that gets the keys now (`None` = the page itself).
     fn focused(&mut self, _el: Option<Node>) {}
+    /// What `:hover`, `:active`, `:focus`, `:focus-visible` and `:focus-within` mean from now on (the bridge follows the mouse
+    /// and the keys): to give to the selectors of the style sheets, if this is not known otherwise.
+    fn pointed(&mut self, _state: &alloc::rc::Rc<crate::selectors::Focused>) {}
     /// The content fragment of an HTML `template` element.
     fn template_content(&mut self, _el: Node) -> Option<Node> {
+        None
+    }
+    /// The element whose shadow tree begins at `root`: the language and the direction of the text come from there.
+    fn host_of(&self, _root: Node) -> Option<Node> {
         None
     }
     /// Makes a shadow root for `el` (a Fragment that layout shows in place of the element's children).
@@ -409,6 +500,13 @@ pub trait Pagina {
         Vec::new()
     }
 
+    /// Scripts that the parser has made since the last time from a tag with an attribute written twice: their nonce is
+    /// not believed (CSP, "is element nonceable"), since such a tag may have swallowed the attributes of another one.
+    /// With our parser: `html::Parser::doubled`.
+    fn parser_doubled(&mut self) -> Vec<Node> {
+        Vec::new()
+    }
+
     /// `document.write` while the parser of `doc` is stopped at a script, or after `open_document(doc, "")`: reads what is
     /// written, as far as it makes whole pieces (half a tag waits for the rest), and stops at a script like
     /// `parser_resume`. `None` = not supported: the text is then read on its own, as a separate piece of HTML.
@@ -416,9 +514,23 @@ pub trait Pagina {
         None
     }
 
+    /// From now on the parser of `doc` also stops (`ParserStop::Script`) at the custom elements with this name (`<name>`, or `is="name"`):
+    /// once when the element is made, not in the tree yet, and once when it has come into the tree, before what is inside it. With our
+    /// parser: `html::Parser::watch`; it is told again to every new parser of the document. Without this, elements become custom ones after
+    /// what is around them has been read.
+    fn parser_watch(&mut self, _doc: Node, _name: &str) {}
+    /// The parser of `doc` has stopped at `el`, which is not in the tree yet: `instead` takes its place. With our parser:
+    /// `html::Parser::made`.
+    fn parser_made(&mut self, _doc: Node, _el: Node, _instead: Node) {}
+
     /// The line of the page (from 1) on which the text of an inline script begins, for the errors it shows. Asked while
     /// the parser is stopped at it.
     fn script_line(&self, _script: Node) -> u32 {
+        1
+    }
+
+    /// The column of that line (from 1) at which the text of the script begins, for what the page's policy (CSP) reports.
+    fn script_column(&self, _script: Node) -> u32 {
         1
     }
 
@@ -448,6 +560,11 @@ pub trait Pagina {
     /// An `<img>` (maybe not in the page) got the address `url` ("" = only `srcset`). The answer comes through
     /// `Page::resource_loaded`, like for the images and sheets found by the parser.
     fn load_image(&mut self, _el: Node, _url: &str) {}
+    /// The boxes of a pseudo-element of an element (`::before`, `::after`, `::marker`, `::backdrop`, `::scroll-button(left)` …),
+    /// like `rects`, in the window of its document. Empty = it makes no box (or the page engine does not say).
+    fn pseudo_rects(&mut self, _el: Node, _pseudo: &str) -> Vec<Rect> {
+        Vec::new()
+    }
     /// Elements at a point of the viewport, the topmost first.
     fn hit_test(&mut self, _x: f64, _y: f64) -> Vec<Node> {
         Vec::new()
@@ -562,6 +679,37 @@ pub trait Pagina {
     fn small_window(&mut self, _el: Option<Node>, _width: f64, _height: f64) -> Option<(f64, f64)> {
         None
     }
+    /// Do the frames and files of other sites get their cookies? With `false` a frame has to ask (`document.requestStorageAccess`, the
+    /// permission "storage-access"): the requests that get none say `From::Nobody`.
+    fn third_party_cookies(&self) -> bool {
+        true
+    }
+    /// Can the user enter sites with an account he has elsewhere ("Continue with Google") through your own window? With `false` pages do not
+    /// see any of it, and use the windows of the provider. What it keeps (who is logged in where, which account was given to which page)
+    /// comes to `set_storage` under the name "fedcm:".
+    fn accounts(&self) -> bool {
+        false
+    }
+    /// Shows that window, another one, or none; the answer comes through `Page::account_answer`.
+    fn ask_account(&mut self, _what: AccountWindow<'_>) {}
+    /// Can the user enter sites with access keys ("passkeys") kept by you? With `false` pages do not see any of it, and use passwords.
+    /// Say `true` only when the four functions after this one are in place.
+    fn passkeys(&self) -> bool {
+        false
+    }
+    /// All the access keys that you keep, as you got them in `keep_passkey`.
+    fn kept_passkeys(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Keep this access key (a new one, or instead of the one with the same `id`); `None` = forget it. The text has the private key in
+    /// it: whoever reads it can enter the user's account, so keep it encrypted, and show it to nobody.
+    fn keep_passkey(&mut self, _id: &str, _key: Option<&str>) {}
+    /// A site (its name is given) wants a new access key for an account (`make`), or one of those that the user has for it: show the site and
+    /// the accounts (name, name to show), let the user choose, and come back; the page waits. Never say yes for him. `None` = he does not want.
+    /// No accounts and not `make` = he has no key for this site: tell him, and come back when he has closed it (the site must not learn it by the time).
+    fn ask_passkey(&mut self, _make: bool, _site: &str, _names: &[(&str, &str)]) -> Option<Chosen> {
+        None
+    }
     /// A site asks for a name and a password that you keep for it: (name, password, the name to show). `ask` = let the user choose and say yes;
     /// without it, only if he has said before that he needs not be asked. `None` = nothing (always right).
     fn password(&mut self, _origin: &str, _ask: bool) -> Option<(String, String, String)> {
@@ -583,6 +731,12 @@ pub trait Pagina {
     fn share(&mut self, _title: &str, _text: &str, _url: &str, _files: u32) -> bool {
         false
     }
+    /// A site wants to open all the links of a kind (`navigator.registerProtocolHandler`: `mailto:` for a mail site): `scheme`, the
+    /// address of its page, with `%s` where the link goes, and who asks. Ask the user, and keep it for later; `true` = from now on
+    /// the pages here do so. `on` = `false`: it wants them no more.
+    fn handles(&mut self, _on: bool, _scheme: &str, _url: &str, _origin: &str) -> bool {
+        false
+    }
     /// Does the screen feel fingers? Asked once, for each page. With `true` sites use what they have made for phones (and some leave the
     /// mouse aside), so say it only where there is such a screen.
     fn has_touch(&self) -> bool {
@@ -597,6 +751,22 @@ pub trait Pagina {
     /// after a press). Show it and go on; what came of it: `Page::chose_files`, `chose_options`, `chose_value`. `false` = there is
     /// no such list here.
     fn open_picker(&mut self, _el: Node, _what: Picker<'_>) -> bool {
+        false
+    }
+    /// The voices that can read a text aloud, the usual one first. None = pages hear that it cannot be done.
+    fn voices(&self) -> Vec<Voice> {
+        Vec::new()
+    }
+    /// A page asks for a text to be read aloud (the user has pressed something in it before). One at a time; how it goes:
+    /// `Page::said(id, …)`. `false` = it cannot be done.
+    fn say(&mut self, _id: u32, _what: &Saying<'_>) -> bool {
+        false
+    }
+    /// What is being read: "cancel" (stop; no `said` any more), "pause", "resume".
+    fn hush(&mut self, _what: &str) {}
+    /// Tab (or, `back`, Shift+Tab) has passed the last thing of the page. `true` = the focus goes to what the browser has around the
+    /// page, as the line of addresses (its way back: `Page::focus_comes`); `false` = it goes on from the other end of the page.
+    fn focus_leaves(&mut self, _back: bool) -> bool {
         false
     }
     /// The mouse is over a text field, at this place of the window: before which letter of its text (UTF-16 units) does the caret go?
@@ -792,7 +962,8 @@ pub trait Pagina {
     fn history_others(&self) -> u32 {
         0
     }
-    /// What a site (`origin`) has kept: `localStorage` (`local`) or this tab's `sessionStorage`.
+    /// What a site (`origin`) has kept: `localStorage` (`local`) or this tab's `sessionStorage`. Here and at the databases `origin` is only a
+    /// name to keep things under: for a frame in a page of another site it is "https://its.site^https://site.of.the.page".
     fn storage(&mut self, _local: bool, _origin: &str) -> Vec<(String, String)> {
         Vec::new()
     }
