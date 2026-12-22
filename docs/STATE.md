@@ -5,6 +5,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-22 14:35 RO** — sesiune programată, fără Adrian. **`os-801`** (CI 801, `898b777` = codul lui `cand-795b`) anunțat GATA DE TEST, trecut în `RELEASES_PASTRATE.md`.
+  **P6-575** (`db0df83`, C-202, întrebarea laboratorului): jurnalul punții pe disc are căderile, refuzurile și legările din nou; răspuns: după o cădere sună singură, după o repornire nu. QEMU 2 / 2.
 - **2026-12-22 12:35 RO** — sesiune programată, fără Adrian. **P6-574** (C-205 p. 2, cererea Kronos din `stare/kronos.md`): raportul oricărei rulări lungi #513 are rândul
   `pierderea medie pe minut (P6-574 …): minutul 5 <x> (<n> pasi), minutul 30 …, minutul 120 …, minutul 240 …` pe ceasul rețetei (`--rata-kronos`, fără timpul punctelor de control);
   fără ceas `NESOCOTITA`; minut fără pași = `neatins` / `inainte de reluare`. Nimic nou în drumul antrenării. QEMU `kronos-gpu-antrenare-513-pasi`, `-rata`: 2 / 2.
@@ -19,7 +21,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `cand-795b` = `cand-795a` + doar `instaleaza-os kronos` (drumul 1.9 același cod). QEMU `instaleaza-os`: 1 / 1. Plan: `docs/plans/P6-572.md`.
 - 2026-12-22 00:35 RO — 1.9 pasul 2 trece (Q-14); **P6-571** (`8f474c0` [candidat]): `instaleaza-os kronos`. Rândurile pasului 3: jurnal.
 - 2026-12-21 14:35 RO — 1.9 pasul 1 TRECE (Q-12: 93,6 ms pe pas, 68 °C, firmware-ul pe Kingston); `os-795` = GATA DE TEST; **P6-570** pe `wip/P6-570`, neprobat. Detalii: jurnal.
-- 2026-12-21 10:35 RO — **P6-569** (starea cozii spune ce OS a citit rândul și de unde a pornit), **P6-568** (meniul Start pe categorii). Detalii: jurnal.
 - **2026-12-21 08:35 RO** — sesiune programată, fără Adrian. Dimineața: OS-ul e pe Kingston și pornește fără stick (C-203 p. 4 GATA); „da” la 1.9 și la firmware pe SSD.
   **P6-564** (`02b8f7a` [candidat]): faza pe bucăți lăsată pe placă; reparat: `punct-nou` din listă ar fi oprit faza a doua. **P6-565**: `instaleaza-os firmware`. **P6-566**: „Kronos (conversație)”
   spune pe ecran de ce nu pornește. **P6-567**: semnul releului (`<nume>[:port]/<semn>`). QEMU 10 / 10. Predicțiile și pragurile probei 1.9: `docs/plans/P6-564.md`. Rândurile:
