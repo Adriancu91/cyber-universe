@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-579**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-580**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -76,6 +76,8 @@ Reguli:
 - [x] **P6-577** (C-206 pasul 1; „da” Adrian 22 dec 12:09) puntea Claude pornește singură la fiecare pornire, când `punte.cheie` și `telecomanda.releu` sunt pe stick
   sau pe disc; fără cheie, nimic. Jurnalul spune `pornita singura la pornire`; Setări > Pornire are rândul „puntea Claude” (se poate opri). Nu pornește cât rulează o listă
   automată (lista e înainte). QEMU `punte`, `punte-tine`, `setari`, `servicii`: 4 / 4. **Pe Kingston fără stick:** cheia și adresa nu sunt pe disc — aștept „da”. Plan: `docs/plans/P6-577.md`.
+- [x] **P6-579** (C-199, a patruzecea PREDARE Navigator, hub `b2f9db04e`) `pagina/` = codul predat, la octet (19 fișiere; trecerile de vedere, scriptul JSON cu codarea
+  elementului); `js/` neschimbat. Teste proprii 189, construirea pentru nucleu. Nelegat de `web/`. Plan: `docs/plans/P6-579.md`.
 - [x] **P6-578** (C-206 pasul 2; „da” Adrian 22 dec 12:13) prin punte, unelte noi `reporneste` (în OS sau, cu cheia `permite-windows-o-data`, o dată în Windows) și
   `opreste-calculatorul` (ACPI S5, nou în nucleu); refuzate cât lucrează placa, în primul minut al unei versiuni noi, înainte de confirmarea gărzii și într-un ciclu de probe.
   Fapta vine după răspuns, cu rândul ei în jurnal și discurile golite. QEMU `punte`, `punte-tine`, `punte-reporneste`, `punte-opreste`: 4 / 4. Plan: `docs/plans/P6-578.md`.

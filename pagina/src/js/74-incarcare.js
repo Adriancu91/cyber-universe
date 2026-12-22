@@ -337,11 +337,11 @@ const credentialsOf = (s, cors) => (cors === null ? 'include' : lower(cors) === 
 
 if (!frame) hOn('importStops', (w) => S(w).worker === 'service');
 if (!frame) hOn('bring', (id, kind, url, a, b, el, tag, by) => {
-  // (`or` = the encoding when neither the file nor its type say it.)
+  // (`or` = the encoding when neither the file nor its type say it. Only modules and JSON that is not a classic script are always UTF-8.)
   const give = (ok, x, or = '') => {
     if (!ok) { hGot(id, false); return; }
     const m = typeOf(x.headers);
-    return hGot(id, true, x.url, m?.essence ?? '', kind === 'module' || /^(application|text)\/json$|\+json$/.test(m?.essence ?? '') ? 'only utf-8' : m?.params.get('charset') ?? '', x.bytes.slice().buffer, or);
+    return hGot(id, true, x.url, m?.essence ?? '', kind === 'module' || (kind !== 'script' && /^(application|text)\/json$|\+json$/.test(m?.essence ?? '')) ? 'only utf-8' : m?.params.get('charset') ?? '', x.bytes.slice().buffer, or);
   };
   if (kind === 'frame') {
     const f = X.frames.get(a);

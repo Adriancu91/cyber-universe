@@ -280,7 +280,10 @@ function usePen(pen) { mouse.kind = pen === null ? 'mouse' : 'pen'; mouse.pen = 
 function deepHit(x, y) {
   let d = frontDoc(), n = null;
   for (let i = 0; i < 50; i++) {
-    const id = drawnHits(hHitIn(d.id, x, y), x, y).find((e) => hKind(e) === ELEMENT && !maybeInert(S(wrap(e))));
+    // (The pseudo-elements of a view transition, over the page: 94-priviri.js.)
+    const over = transitionHits?.(d, x, y) ?? null;
+    if (over?.only) return over.only[0];
+    const id = drawnHits(hHitIn(d.id, x, y), x, y).find((e) => hKind(e) === ELEMENT && !maybeInert(S(wrap(e))) && !over?.skip.has(e));
     if (id === undefined) return n ?? d.self.documentElement;
     n = wrap(areaAt(id, x, y));
     const s = S(n);

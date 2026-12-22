@@ -1173,6 +1173,22 @@ fn animations_of_scripts() {
     assert_eq!(shown.last().map(String::as_str), Some("opacity: 1; transform: translateX(100px)"));
 }
 
+/// View transitions: the names in the style, the pseudo-elements with the sheet of the browser, their animations, the end.
+#[test]
+fn view_transitions() {
+    let mut tree = Arbore::new(true);
+    tree.world.url = "https://exemplu.ro/pagina.html".into();
+    tree.world.now_ms = Some(now);
+    (tree.world.styled, tree.world.laid) = (true, true);
+    tree.open("<style>#t { width: 10px; height: 10px; view-transition-name: tinta } ::view-transition-group(tinta) { animation-duration: 40ms }</style><div id=t></div><script>\
+        const g = (x, k) => getComputedStyle(document.documentElement, x)[k]; t.style.viewTransitionName = 'default'; console.log(t.style.viewTransitionName === '', g('::view-transition', 'position'), g('::view-transition-group(root)', 'animationDuration'));\
+        const v = document.startViewTransition(() => { t.style.width = '20px'; }); v.ready.then(() => { const l = document.getAnimations().map(a => a.effect.pseudoElement + ' ' + a.animationName); console.log(l.length, l[0], g('::view-transition-group(tinta)', 'width'), t.getBoundingClientRect().width); });\
+        v.finished.then(() => console.log('gata', document.activeViewTransition, document.getAnimations().length));</script>");
+    let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+    p.load();
+    assert_eq!(lines(&mut p), ["true absolute 0.25s", "10 ::view-transition-group(root) -ua-view-transition-group-anim-root 10px 20", "gata null 0"]);
+}
+
 /// SVG seen from scripts: lengths, lists, transforms, boxes, paths, matrices; a link in a picture.
 #[test]
 fn svg_objects() {

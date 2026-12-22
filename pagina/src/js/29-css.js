@@ -258,7 +258,7 @@ function defineGrammar() {
   says('align-tracks justify-tracks box-shadow color-scheme content cursor dynamic-range-limit font-family font-feature-settings font-variation-settings grid-template-columns grid-template-rows initial-letter ' +
     'mask-border mask-position object-position offset-anchor offset-position perspective-origin position-anchor position-area position-try-fallbacks position-try-order reading-flow row-rule-break ' +
     'scroll-initial-target scroll-marker-group scroll-target-group scroll-timeline-axis scroll-timeline-name scrollbar-color text-box-edge text-shadow transform-origin view-timeline-axis ' +
-    'view-timeline-inset view-timeline-name view-transition-class view-transition-name view-transition-group -webkit-box-align -webkit-box-direction -webkit-box-flex -webkit-box-ordinal-group ' +
+    'view-timeline-inset view-timeline-name view-transition-class view-transition-name view-transition-group view-transition-scope -webkit-box-align -webkit-box-direction -webkit-box-flex -webkit-box-ordinal-group ' +
     '-webkit-box-orient -webkit-box-pack -webkit-box-reflect -webkit-font-smoothing -webkit-locale -webkit-mask-box-image -webkit-mask-box-image-outset -webkit-mask-box-image-repeat -webkit-mask-box-image-slice -webkit-mask-box-image-source -webkit-mask-box-image-width -webkit-rtl-ordering -webkit-text-combine ' +
     '-webkit-text-orientation -webkit-text-security -webkit-user-drag -webkit-user-modify -webkit-app-region app-region', 'any');
 }
@@ -790,6 +790,7 @@ function longhandValue(k, v) {
   if (POSITIONED.has(k)) return placeValue(k, l, v);
   if (k === 'box-shadow' || k === 'text-shadow') { const s = l === 'none' ? null : cssParts(v); return s === null ? (l === 'none' ? l : null) : /\b(?:var|env)\(/.test(l) ? anyValue(k, v) : shadowText(s, k === 'box-shadow' ? 4 : 3, k === 'box-shadow'); }
   if (k === 'cursor' && /^-?[a-z-]+$/.test(l) && !CURSORS.has(l)) return null;
+  if (k in TRANSITION_NAME_WORDS) return transitionNameValue(k, v);
   if (g === null || g.any) return k === 'aspect-ratio' ? ratioText(anyValue(k, v)) : anyValue(k, v);
   const parts = cssParts(v);
   if (parts === null || parts.length === 0) return null;
@@ -842,6 +843,24 @@ const ratioText = (t) => {
   return m[1] !== undefined || m[4] !== undefined ? `auto${r && ` ${r}`}` : r;
 };
 const CURSORS = new Set('auto default none context-menu help pointer progress wait cell crosshair text vertical-text alias copy move no-drop not-allowed grab grabbing e-resize n-resize ne-resize nw-resize s-resize se-resize sw-resize w-resize ew-resize ns-resize nesw-resize nwse-resize col-resize row-resize all-scroll zoom-in zoom-out hand -webkit-grab -webkit-grabbing -webkit-zoom-in -webkit-zoom-out'.split(' '));
+/** The names of view transitions (CSS View Transitions 1 and 2): their own keywords, else custom identifiers (one, or for
+ *  `view-transition-class` several), never `default` nor one of their keywords; null = wrong. */
+const TRANSITION_NAME_WORDS = { 'view-transition-name': ['none', 'auto', 'match-element'], 'view-transition-class': ['none'], 'view-transition-group': ['normal', 'contain', 'nearest', 'none'], 'view-transition-scope': ['none', 'auto'] };
+function transitionNameValue(k, v) {
+  const p = cssParts(v), words = TRANSITION_NAME_WORDS[k];
+  if (p === null || p.length === 0) return /\b(?:var|env)\(/i.test(v) ? anyValue(k, v) : null;
+  if (p.some((x) => /^(?:var|env)\(/i.test(x))) return anyValue(k, v);
+  const out = [];
+  for (const x of p) {
+    const [type, text] = cssPart(x), l = lower(text);
+    if (type !== 'ident' || l === 'default' || WIDE.has(l)) return null;
+    if (words.includes(l)) { if (p.length > 1) return null; return l; }
+    if (k === 'view-transition-scope') return null;
+    out.push(text);
+  }
+  if (out.length > 1 && k !== 'view-transition-class') return null;
+  return out.join(' ');
+}
 /** One position: always two values, the horizontal one first. */
 const POSITIONED = new Set(['object-position', 'offset-anchor', 'offset-position', 'perspective-origin', 'transform-origin', 'mask-position']);
 function placeValue(k, l, v) {

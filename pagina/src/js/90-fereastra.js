@@ -82,11 +82,13 @@ function beforeFrame(f) {
   const now = hNow(), at = Math.round((Math.floor(now / 16) + 1) * 16) - 0.5, id = addTimer(() => { X.early = at - 0.25; try { f(); } finally { X.early = undefined; } }, at - now, false, []), t = timers.get(id);
   if (t) { t.at = at; planTimer(at, t); }
 }
+/** The page of a view transition is not drawn while its function changes it ("rendering suppression", CSS View Transitions 1). */
+const changing = (d) => { const v = d.viewing; return v !== undefined && v !== null && v.phase === 'waiting' && v.old !== undefined && v.result === undefined; };
 function runTimer() {
   const t = nextTimer(), now = hNow();
   if (t === null || t.at > now) return false;
   // Nothing is drawn while the page waits for its styles.
-  if (t.frame && renderBlocked(S(S(t.win).api.document))) { t.at = now + 16; planTimer(t.at, t); return true; }
+  if (t.frame && (renderBlocked(S(S(t.win).api.document)) || changing(S(S(t.win).api.document)))) { t.at = now + 16; planTimer(t.at, t); return true; }
   if (t.repeat) { t.nested++; t.at = now + Math.max(t.ms, t.nested > 5 ? 4 : 0); planTimer(t.at, t); } else timers.delete(t.id);
   X.nesting = t.nested + 1;
   X.turn = (X.turn ?? 0) + 1;

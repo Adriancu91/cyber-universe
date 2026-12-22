@@ -502,11 +502,16 @@ function areaAt(id, x, y) {
   return id;
 }
 /** The elements at a point, as the tree of `root` sees them: those inside other shadow trees are shown by their hosts. */
+/** (94-priviri.js) What the pseudo-elements of a view transition cover: { only: [elements] } or { skip: ids not hit }. */
+let transitionHits = null;
 function hitsFrom(root, x, y) {
   x = finite(x); y = finite(y);
   const out = [], [w, h] = viewOfState(root);
   if (x < 0 || y < 0 || x > w || y > h) return out;
-  for (const id of drawnHits(hHitIn(docState(root).id, x, y), x, y)) { const w = wrap(areaAt(id, x, y)), n = X.shadowsUsed ? retarget(w, root.self) : w; if (n !== null && branded(n) && S(n).k === ELEMENT && !out.includes(n) && !maybeInert(S(n))) out.push(n); }
+  const over = transitionHits?.(docState(root), x, y) ?? null;
+  if (over?.only) return over.only;
+  for (const id of drawnHits(hHitIn(docState(root).id, x, y), x, y)) {
+    if (over?.skip.has(id)) continue; const w = wrap(areaAt(id, x, y)), n = X.shadowsUsed ? retarget(w, root.self) : w; if (n !== null && branded(n) && S(n).k === ELEMENT && !out.includes(n) && !maybeInert(S(n))) out.push(n); }
   return out;
 }
 class ShadowRoot extends DocumentFragment {
@@ -752,23 +757,31 @@ function pseudoName(t) {
   if (!p.startsWith(':')) return null;
   const m = /^::?(before|after|first-line|first-letter)$/i.exec(p);
   if (m !== null) return `::${lower(m[1])}`;
+  // (The name of a view transition is said as it is written.)
+  const n = /^::(view-transition-(?:group|image-pair|old|new))\(\s*(\*|(?:-?-?(?:[a-zA-Z_]|\\.)(?:[\w-]|\\.)*))\s*\)$/i.exec(p);
+  if (n !== null) return `::${lower(n[1])}(${n[2]})`;
   return /^::(?:marker|backdrop|selection|placeholder|file-selector-button|target-text|spelling-error|grammar-error|checkmark|picker-icon|details-content|cue|scroll-marker(?:-group)?|-webkit-[a-z-]+|search-text|view-transition|picker\(\s*select\s*\)|highlight\(\s*-?-?[a-z_][\w-]*\s*\)|view-transition-(?:group|image-pair|old|new)\(\s*(?:\*|-?-?[a-z_][\w-]*)\s*\))$/i.test(p) ? lower(p).replace(/\s+/g, '') : '';
 }
 /** The value for a pseudo-element; the page engine says it, or there is none. */
 function pseudoValue(s, k) {
   if (s.pseudo === '') return '';
   const moved = s.computed.pseudoMoves?.(s.computed, k, s.pseudo).get(k);
-  if (moved !== undefined) return moved;
+  if (moved !== undefined) return k === 'transform' && moved !== 'none' ? matrixText(s.computed, moved) : moved;
   const ask = (p) => hPseudoStyle(s.computed.id, s.pseudo, p), v = ask(k);
   if (v !== null) return v;
   const x = SHORTHANDS.get(k);
+  // (Those of a view transition always are: what the page engine does not know has its first value.)
+  const vt = s.pseudo.startsWith('::view-transition');
+  if (x === undefined && vt) return startValue(s.computed, k);
   if (x === undefined) return k === 'content' && /^::(?:before|after)$/.test(s.pseudo) ? 'none' : '';
-  const l = x.parts.map((p) => ask(p) ?? '');
+  const l = x.parts.map((p) => ask(p) ?? (vt ? startValue(s.computed, p) : ''));
   return l.includes('') ? '' : x.write(l);
 }
 /** (What the page engine leaves as a calculation is worked out here.) */
 function computedValue(el, k) {
   let v = computedText(el, k);
+  // (While an element has a transition of its own, it keeps its names to itself: CSS View Transitions 2.)
+  if (k === 'view-transition-scope' && el.viewing && el.viewing.phase !== 'done' && (v === 'none' || v === '')) return 'all';
   if (typeof v === 'string' && v !== '') {
     if (k === 'line-height' && /^[\d.]+$/.test(v)) v = `${+(+v * (parseFloat(styleAsNow(el, 'font-size')) || 16)).toPrecision(6)}px`;
     else if (/^stroke-(?:dash|width)/.test(k) && /\d(?![\w.%])/.test(v) && !v.includes('(')) v = v.replace(/(^|[\s,])([+-]?[\d.]+)(?=$|[\s,])/g, '$1$2px');

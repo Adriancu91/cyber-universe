@@ -309,5 +309,12 @@ Model de urmat: `src/arbore.rs` (arborele de probă) și `examples/pagina.rs`.
 - **Evenimentele:** `window.event` și erorile unui ascultător merg în fereastra funcției lui; ascultătorii nodurilor unui document scos (cadru închis sau plecat) nu mai rulează, nici dacă documentul e scos chiar de un ascultător.
 - `cyber_js` **nu s-a schimbat** în sesiunea asta.
 
+### Sesiunea 43 (22 dec 2026)
+- **O funcție nouă în `Pagina`:** `set_view_transition(element, nume, css)`. Când începe o trecere de vedere (`startViewTransition`), legătura strânge elementele cu nume, le ține măsurile și face foaia „dinamică” a standardului (`@keyframes -ua-view-transition-group-anim-…`, mărimile și locul fiecărui grup). Gazda o primește aici, cu numele (și clasele lor, și ce poze are fiecare: veche / nouă), și **trebuie** să deseneze pseudo-elementele `::view-transition`, `-group(nume)`, `-image-pair`, `-old`, `-new`, să răspundă `pseudo_style` pentru ele cu foaia standardului **sub** regulile paginii (în `src/stil.rs` e felul nostru, pentru arborele de probă) și să le lase animațiile în `css_motion`. `names` = "-": trecerea a început (elementul ei se numește „root” dacă pagina nu-i dă alt nume); "" = s-a terminat. Cine nu o face: paginile merg ca înainte, doar trecerea se termină imediat.
+- **Cât timp funcția paginii schimbă pagina** în timpul unei treceri, nu se desenează nimic: cadrele (`requestAnimationFrame`) așteaptă, ca în standard.
+- **Stilul:** `view-transition-name`, `-class`, `-group` refuză valorile greșite; `view-transition-scope` e cunoscut; după pseudo-elementele trecerii nu mai stă nicio pseudo-clasă (afară de `:only-child`). În arborele de probă, `revert` și `revert-layer` merg ca `unset` (nu avem foaia browserului).
+- **Un script clasic** cu tipul `application/json` se citește cu codarea din răspuns, apoi cu cea a elementului (`<script charset="utf-16">`); doar modulele rămân mereu UTF-8.
+- `cyber_js` **nu s-a schimbat** în sesiunea asta.
+
 ## Construire și teste
 `cargo test` · `cargo build --release --lib --target x86_64-unknown-none` · `cargo run --release --example pagina -- pagina.html` · analizorul de HTML față de html5lib: `cargo run --release --example html5lib -- <copia WPT>/html/syntax/parsing/resources` · măsurătoarea WPT: `PROGRES.md`.

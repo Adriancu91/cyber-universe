@@ -163,7 +163,8 @@ function keyframesFor(el, name) {
     if (k !== undefined) return k;
     if (!root.host) break;
   }
-  return null;
+  // (Those of the browser for view transitions, 94-priviri.js.)
+  return name.startsWith('-ua-') ? docState(el).uaFrames?.get(name) ?? null : null;
 }
 /** The keyframes of a rule, in order. */
 function framesOfRule(rule, easing) {

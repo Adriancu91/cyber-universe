@@ -76,6 +76,8 @@ pub(crate) struct Styles {
     meant: BTreeMap<(Node, String), String>,
     /// How many `var()` stand in one another now.
     deep: u32,
+    /// `Pagina::set_view_transition`: for each element that has one, its names with their classes, and the dynamic sheet.
+    pub transitions: BTreeMap<Node, (Vec<(String, Vec<String>, bool, bool)>, String)>,
 }
 
 /// Cuts at `at` outside quotes, brackets and comments; with `blocks`, `{…}` counts as a bracket.
@@ -398,11 +400,15 @@ fn rules_in(t: &str, above: &str, starting: bool, out: &mut Vec<Rule>, depth: u3
                         _ => Place::Here,
                     };
                     let own = &on.tail()[(place != Place::Here) as usize..];
-                    // (Nobody points at a pseudo-element here.)
-                    if own.iter().any(|t| !t.after.is_empty()) {
+                    // (Nobody points at a pseudo-element here; only the place of those of a view transition is known.)
+                    let only = |t: &crate::selectors::Pseudo| t.text.starts_with("::view-transition-") && t.after.iter().all(|a| matches!(a, Simple::Only { same_type: false }));
+                    if own.iter().any(|t| !t.after.is_empty() && !only(t)) {
                         continue;
                     }
-                    let pseudo = own.iter().map(|t| t.text.as_str()).collect();
+                    let mut pseudo: String = own.iter().map(|t| t.text.as_str()).collect();
+                    if own.iter().any(|t| !t.after.is_empty()) {
+                        pseudo.push_str(":only-child");
+                    }
                     out.push(Rule { weight: on.weight(), on, place, pseudo, decls: decls.clone(), starting });
                 }
             }
@@ -430,6 +436,13 @@ const FROM_ATTRS: &[&str] = &[
     "stroke-linejoin", "stroke-miterlimit", "stroke-opacity", "stroke-width", "text-anchor", "text-decoration", "text-rendering", "unicode-bidi", "vector-effect", "visibility", "white-space",
     "word-spacing", "writing-mode",
 ];
+/// The "global view transition user agent style sheet" of CSS View Transitions 1 (section 7), as the standard writes it
+/// (only the lengths of 0 with their unit, as they are read back).
+const TRANSITION_SHEET: &str = ":root::view-transition { position: absolute; inset: 0px; }
+:root::view-transition-group(*) { position: absolute; top: 0px; left: 0px; animation-duration: 0.25s; animation-fill-mode: both; }
+:root::view-transition-image-pair(*) { position: absolute; inset: 0px; }
+:root::view-transition-old(*), :root::view-transition-new(*) { position: absolute; inset-block-start: 0px; inline-size: 100%; block-size: auto; }
+:root::view-transition-image-pair(*), :root::view-transition-old(*), :root::view-transition-new(*) { animation-duration: inherit; animation-fill-mode: inherit; animation-delay: inherit; animation-timing-function: inherit; animation-iteration-count: inherit; animation-direction: inherit; animation-play-state: inherit; }";
 const INHERITED: &[&str] = &[
     "clip-rule", "color-interpolation", "dominant-baseline", "fill", "fill-opacity", "fill-rule", "image-rendering", "marker-end", "marker-mid", "marker-start", "paint-order", "shape-rendering",
     "stroke", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-opacity", "stroke-width", "text-anchor", "text-rendering", "word-spacing", "writing-mode",
@@ -647,6 +660,9 @@ impl Styles {
 
     /// The style of a pseudo-element, `None` = no rule makes it.
     pub fn pseudo<P: Pagina>(&mut self, p: &P, el: Node, pseudo: &str, property: &str) -> Option<String> {
+        if let Some(rest) = pseudo.strip_prefix("::view-transition") {
+            return self.transition_pseudo(p, el, rest, property, 0);
+        }
         let starting = self.starting == Some(el);
         let found = self.matching(p, el, &|r: &Rule| r.pseudo == pseudo && (!r.starting || starting));
         let (mut best, mut any): (Option<((bool, (u32, u32, u32)), &str)>, bool) = (None, false);
@@ -664,6 +680,127 @@ impl Styles {
             _ if !any => None,
             None if !INHERITED.contains(&property) && !property.starts_with("--") => if property == "display" { Some("inline".into()) } else { initial(p, el, property) },
             _ => self.computed(p, el, property),
+        }
+    }
+
+    /// A pseudo-element of a view transition (CSS View Transitions 1, 3.2 and 7): `kind` is what follows `::view-transition`
+    /// (`""`, `-group(name)` …). The page's rules, then those of the standard's sheet and of the dynamic one; what is not
+    /// said and inherits comes from the pseudo-element above it, the last one from the element.
+    fn transition_pseudo<P: Pagina>(&mut self, p: &P, el: Node, kind: &str, property: &str, deep: u32) -> Option<String> {
+        let (level, name) = match kind.split_once('(') {
+            None if kind.is_empty() => (0, ""),
+            Some((k, n)) => (
+                match k {
+                    "-group" => 1,
+                    "-image-pair" => 2,
+                    "-old" | "-new" => 3,
+                    _ => return None,
+                },
+                n.strip_suffix(')')?,
+            ),
+            None => return None,
+        };
+        let classes: Vec<String> = self.transitions.get(&el).and_then(|t| t.0.iter().find(|x| x.0 == name)).map(|x| x.1.clone()).unwrap_or_default();
+        // Does the pseudo-element of a rule stand for this one? `Some(true)` = with `*`, which weighs nothing.
+        // `:only-child`: of the groups, when there is one name; of the pictures, when the other one is missing.
+        let alone = {
+            let l = self.transitions.get(&el).map(|t| &t.0);
+            let me = l.and_then(|l| l.iter().find(|x| x.0 == name));
+            match kind.split_once('(').map(|x| x.0) {
+                Some("-group") => l.is_some_and(|l| l.len() == 1),
+                Some("-image-pair") => true,
+                Some("-old") => me.is_some_and(|x| !x.3),
+                Some("-new") => me.is_some_and(|x| !x.2),
+                _ => false,
+            }
+        };
+        let fits = |r: &str| -> Option<bool> {
+            let r = match r.strip_suffix(":only-child") {
+                Some(r) if alone => r,
+                Some(_) => return None,
+                None => r,
+            };
+            let rest = r.strip_prefix("::view-transition")?;
+            if level == 0 {
+                return rest.is_empty().then_some(false);
+            }
+            let (k, arg) = rest.split_once('(')?;
+            if k != kind.split_once('(')?.0 {
+                return None;
+            }
+            let mut parts = arg.strip_suffix(')')?.split('.');
+            let head = parts.next()?;
+            if head != "*" && head != name {
+                return None;
+            }
+            parts.all(|c| classes.iter().any(|x| x == c)).then_some(head == "*")
+        };
+        let weigh = |w: (u32, u32, u32), star: bool| if star { (w.0, w.1, w.2.saturating_sub(1)) } else { w };
+        let mut best: Option<((bool, (u32, u32, u32)), String)> = None;
+        let found = self.matching(p, el, &|r: &Rule| !r.starting && fits(&r.pseudo).is_some());
+        for (at, r) in found.iter().map(|f| (f.0, &f.1[f.2])) {
+            let star = fits(&r.pseudo) == Some(true);
+            for d in r.decls.iter().filter(|d| d.0 == property) {
+                let w = (d.2, strength((at.0, weigh(at.1, star)), d.2));
+                if best.as_ref().is_none_or(|b| w >= b.0) {
+                    best = Some((w, d.1.clone()));
+                }
+            }
+        }
+        // The sheets of the browser, if the page says nothing (or nothing important over them).
+        if best.as_ref().is_none_or(|b| !b.0.0) {
+            let view = self.view;
+            let mut ua = alloc::vec![self.sheet(TRANSITION_SHEET, view)];
+            if let Some(t) = self.transitions.get(&el).map(|t| t.1.clone()).filter(|t| !t.is_empty()) {
+                ua.push(self.sheet(&t, view));
+            }
+            let cx = Ctx::new(None, None, &self.pointed);
+            let mut own: Option<((bool, (u32, u32, u32)), String)> = None;
+            for r in ua.iter().flat_map(|s| s.iter()) {
+                let Some(star) = fits(&r.pseudo) else { continue };
+                // (`:root`, or the element of a transition on a part of the page.)
+                if !r.on.matches(p, el, &cx) && !self.transitions.contains_key(&el) {
+                    continue;
+                }
+                for d in r.decls.iter().filter(|d| d.0 == property) {
+                    let w = (d.2, weigh(r.weight, star));
+                    if own.as_ref().is_none_or(|b| w >= b.0) {
+                        own = Some((w, d.1.clone()));
+                    }
+                }
+            }
+            if let Some(o) = own.filter(|o| best.is_none() || o.0.0) {
+                best = Some(o);
+            }
+        }
+        let up = |me: &mut Self| -> Option<String> {
+            if level == 0 || deep > 4 {
+                return me.computed(p, el, property);
+            }
+            let above = match level {
+                1 => String::new(),
+                2 => format!("-group({name})"),
+                _ => format!("-image-pair({name})"),
+            };
+            me.transition_pseudo(p, el, &above, property, deep + 1)
+        };
+        let inherits = INHERITED.contains(&property) || property.starts_with("--");
+        match best.map(|b| b.1) {
+            Some(v) if v.eq_ignore_ascii_case("initial") => initial(p, el, property),
+            Some(v) if v.eq_ignore_ascii_case("inherit") || (inherits && (v.eq_ignore_ascii_case("unset") || v.eq_ignore_ascii_case("revert"))) => up(self),
+            Some(v) if v.eq_ignore_ascii_case("unset") || v.eq_ignore_ascii_case("revert") || v.eq_ignore_ascii_case("revert-layer") => initial(p, el, property),
+            Some(v) => Some(value(property, &v)),
+            None if inherits => up(self),
+            None if property == "display" => Some("block".into()),
+            // (Its resolved size: over the whole window while there is a transition, `inset: 0`.)
+            None if level == 0 && (property == "width" || property == "height") => Some(match self.transitions.get(&el) {
+                Some(_) => {
+                    let v = p.viewport();
+                    format!("{}px", if property == "width" { v.0 } else { v.1 })
+                }
+                None => "auto".into(),
+            }),
+            None => initial(p, el, property),
         }
     }
 
@@ -824,7 +961,9 @@ impl Styles {
             };
             match full.as_deref().or(best.map(|b| b.1)) {
                 Some("initial") => return initial(p, x, property),
-                Some("unset") if !inherits => return initial(p, x, property),
+                // (No sheet of the browser is known here: going back to it is going back to nothing said.)
+                Some("unset" | "revert" | "revert-layer") if !inherits => return initial(p, x, property),
+                Some("revert" | "revert-layer") => {}
                 Some(v) if v.eq_ignore_ascii_case("inherit") || (asked == "color" && v.eq_ignore_ascii_case("currentcolor")) || (inherits && v.eq_ignore_ascii_case("unset")) => {}
                 Some(v) if self.said && v.eq_ignore_ascii_case("currentcolor") => return Some("currentcolor".into()),
                 // (currentcolor)
@@ -873,6 +1012,8 @@ impl Styles {
                 }
                 None if inherits => {}
                 None if above => return initial(p, x, property),
+                // (The sheet of the browser names the element of a transition "root": CSS View Transitions 2, as in Chromium.)
+                None if property == "view-transition-name" && self.transitions.contains_key(&el) => return Some("root".into()),
                 None => return initial(p, el, property),
             }
             at = self.up(p, x);
@@ -929,6 +1070,8 @@ pub(crate) fn initial<P: Pagina>(p: &P, el: Node, property: &str) -> Option<Stri
     Some(
         match property {
             "color" => "rgb(0, 0, 0)",
+            // (The sheet of the browser: `:root { view-transition-name: root }`.)
+            "view-transition-name" if p.parent(el).and_then(|d| p.kind(d)) == Some(NodeKind::Document) => "root",
             "background-color" => "rgba(0, 0, 0, 0)",
             "background-image" | "transform" | "float" => "none",
             "direction" => if selectors::right_to_left(p, el) { "rtl" } else { "ltr" },

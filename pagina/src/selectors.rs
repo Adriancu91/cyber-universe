@@ -162,6 +162,8 @@ enum After {
     Slotted,
     Scrollbar,
     Transition,
+    /// `::view-transition` itself.
+    TransitionRoot,
     /// What is made up by the style.
     Made,
 }
@@ -729,6 +731,9 @@ impl Parser<'_> {
                 "view-transition-group" | "view-transition-image-pair" | "view-transition-old" | "view-transition-new" | "view-transition-group-children" if first => {
                     // `*` or a name, then classes.
                     let mut t = if self.eat('*') { "*".to_string() } else if self.ident_ahead() { ident_text(&self.name()) } else { String::new() };
+                    if matches!(t.to_ascii_lowercase().as_str(), "default" | "initial" | "inherit" | "unset" | "revert" | "revert-layer") {
+                        return Err(());
+                    }
                     while self.eat('.') {
                         t.push_str(&format!(".{}", ident_text(&self.ident()?)));
                     }
@@ -757,6 +762,7 @@ impl Parser<'_> {
             "part" | "details-content" => After::Part,
             "slotted" => After::Slotted,
             _ if n.starts_with("-webkit-scrollbar") || n == "-webkit-resizer" => After::Scrollbar,
+            "view-transition" => After::TransitionRoot,
             _ if n.starts_with("view-transition") => After::Transition,
             _ => After::Made,
         };
@@ -785,7 +791,9 @@ impl Parser<'_> {
             After::Part => !STRUCTURAL.contains(&n),
             After::Slotted => false,
             After::Scrollbar => BY_USER.contains(&n) || OF_SCROLLBARS.contains(&n),
-            After::Transition => BY_USER.contains(&n) || n == "only-child",
+            // (Only `:only-child`, and only on those that have a name: CSS View Transitions 1, 3.1.)
+            After::Transition => n == "only-child",
+            After::TransitionRoot => false,
             After::Made => BY_USER.contains(&n) || matches!(n, "target-current" | "target-before" | "target-after" | "current" | "enabled" | "disabled" | "window-inactive"),
         };
         if !fine || (logical && self.after == After::Slotted) {

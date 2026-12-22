@@ -589,6 +589,12 @@ pub trait Pagina {
     fn computed_style(&mut self, _el: Node, _property: &str) -> Option<String> {
         None
     }
+    /// A view transition (CSS View Transitions 1 and 2) of `scope` (the root element, for one of the whole page) has made its
+    /// pseudo-elements: in `names` one line for each name, `name<TAB>classes<TAB>old<TAB>new` (the classes split by spaces;
+    /// old / new = "1" when there is that picture), and in `css` its "dynamic view transition style sheet". `names` = "-": it
+    /// has begun, nothing is captured yet (from now on `scope` has the name "root" if the page gives it none); "": it is over. The page engine draws them and answers `pseudo_style` for them with the sheet of the
+    /// standard (user-agent origin) under the page's own rules; it also lets their animations move (`css_motion`).
+    fn set_view_transition(&mut self, _scope: Node, _names: &str, _css: &str) {}
     /// The same for a pseudo-element (`pseudo` = `::before`, `::after`, `::marker`…); `None` = it has none.
     fn pseudo_style(&mut self, _el: Node, _pseudo: &str, _property: &str) -> Option<String> {
         None

@@ -385,6 +385,9 @@ impl Arbore {
     }
     /// Does any sheet or attribute of the document speak of transitions or animations?
     fn stirs(&mut self, doc: Node) -> bool {
+        if !self.styles.transitions.is_empty() {
+            return true;
+        }
         let moves = |t: &str| t.contains("transition") || t.contains("animation");
         if self.items.iter().any(|i| i.kind == NodeKind::Element && i.attrs.iter().any(|a| &*a.local == "style" && moves(&a.value))) {
             return true;
@@ -1197,6 +1200,22 @@ impl Pagina for Arbore {
         self.version += 1;
         self.styles.given.insert(owner, (then, css.to_string()));
     }
+    fn set_view_transition(&mut self, scope: Node, names: &str, css: &str) {
+        self.version += 1;
+        if names.is_empty() {
+            self.styles.transitions.remove(&scope);
+            return;
+        }
+        // ("-": it has begun, nothing is captured yet.)
+        let names = if names == "-" { "" } else { names };
+        let l = names.lines().filter_map(|x| {
+            let mut f = x.split('\t');
+            let n = f.next().filter(|n| !n.is_empty())?.to_string();
+            let classes = f.next().unwrap_or("").split_ascii_whitespace().map(String::from).collect();
+            Some((n, classes, f.next() == Some("1"), f.next() == Some("1")))
+        });
+        self.styles.transitions.insert(scope, (l.collect(), css.to_string()));
+    }
     fn forbid_style(&mut self, el: Node, forbidden: bool) {
         self.version += 1;
         self.styles.forbidden.retain(|x| *x != el);
@@ -1277,6 +1296,10 @@ impl Pagina for Arbore {
             }
             a.styles = styles;
         }
+        // (The pseudo-elements of a view transition move by the sheet of the browser.)
+        if !now.styles.transitions.is_empty() {
+            names.extend(["animation-name", "animation-duration", "animation-delay", "animation-fill-mode", "animation-timing-function", "animation-iteration-count", "animation-direction", "animation-play-state"].map(String::from));
+        }
         if names.iter().any(|n| n.starts_with("transition") || n.starts_with("animation")) {
             let seen: BTreeSet<Node> = before.as_mut().map(|b| b.shown(doc).into_iter().filter(|x| b.motion_value(*x, "", "display", false).as_deref() != Some("none")).collect()).unwrap_or_default();
             let moves = |a: &mut Arbore, el: Node, pseudo: &str| {
@@ -1285,12 +1308,23 @@ impl Pagina for Arbore {
             };
             let there = |a: &mut Arbore, el: Node, pseudo: &str| pseudo.is_empty() || (pseudo == "::marker" && a.motion_value(el, "", "display", false).as_deref() == Some("list-item")) || (pseudo == "::backdrop" && a.at(el).is_some_and(|i| i.marks.split(' ').any(|m| m == "modal" || m == "popover-open")) && a.motion_value(el, "", "display", false).as_deref() != Some("none")) || (a.motion_value(el, pseudo, "content", false).is_some_and(|c| c != "none" && c != "normal") && a.motion_value(el, "", "display", false).as_deref() != Some("none"));
             for el in shown {
-                for pseudo in ["", "::marker", "::backdrop", "::before", "::after"] {
-                    if !there(&mut now, el, pseudo) {
+                let mut pseudos: Vec<String> = ["", "::marker", "::backdrop", "::before", "::after"].map(String::from).to_vec();
+                let made = |a: &Arbore| a.styles.transitions.get(&el).map(|t| t.0.iter().flat_map(|(n, _, old, new)| {
+                    let mut l = alloc::vec![format!("::view-transition-group({n})"), format!("::view-transition-image-pair({n})")];
+                    if *old { l.push(format!("::view-transition-old({n})")); }
+                    if *new { l.push(format!("::view-transition-new({n})")); }
+                    l
+                }).chain(core::iter::once("::view-transition".to_string())).collect::<Vec<_>>()).unwrap_or_default();
+                let fresh_made = made(&now);
+                let old_made = before.as_ref().map(|b| made(b)).unwrap_or_default();
+                pseudos.extend(fresh_made.iter().cloned());
+                for pseudo in pseudos.iter().map(String::as_str) {
+                    let vt = pseudo.starts_with("::view-transition");
+                    if vt { if !fresh_made.iter().any(|x| x == pseudo) { continue; } } else if !there(&mut now, el, pseudo) {
                         continue;
                     }
                     let mut old = before.as_mut();
-                    if !(seen.contains(&el) && old.as_mut().is_some_and(|b| there(b, el, pseudo))) {
+                    if !(seen.contains(&el) && old.as_mut().is_some_and(|b| if vt { old_made.iter().any(|x| x == pseudo) } else { there(b, el, pseudo) })) {
                         old = None;
                     }
                     if !moves(&mut now, el, pseudo) && !old.as_mut().is_some_and(|b| moves(b, el, pseudo)) {
