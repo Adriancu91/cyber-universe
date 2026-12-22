@@ -18197,6 +18197,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-288 (centrul de comanda, 30 nov 04:35): when each step ended (the OS clock of the window), to count the steps
     // inside the max-speed window.
     let mut step_ends: Vec<u64> = Vec::new();
+    // P6-574 (C-205 p. 2, Kronos's request in `stare/kronos.md`, 22 Dec): the mean loss of the steps that ended in the
+    // minutes 5, 30, 120 and 240 of the recipe's clock; four sums, no allocation during the steps.
+    let mut minutes = Minutes513::new(clock_base_s);
     // P6-291 (C-170 U1 a, `--viteza-513`): the max-speed request sent again after half the steps, so the same steps run
     // outside the window (before) and inside it (after); (after which step, accepted?, how long the RM call took in µs).
     let boost_lent = super::gpu_tur::step_boost_513_lent();
@@ -18613,6 +18616,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
             losses.push(loss);
             norms.push(norm);
+            // P6-574: the step's minute on the recipe's clock (only with `--rata-kronos`: without it the clock does not run).
+            if clock_t0.get().is_some() {
+                minutes.add(run_secs(), loss);
+            }
             // P6-410: the group norms of this step (steps 1-10, nothing in flight: the next step was not sent ahead).
             if let (Some(groups), true) = (probe_groups.as_ref(), k < GROUP_NORM_STEPS_513) {
                 let div = if mixed { scale as f64 } else { 1.0 };
@@ -18929,6 +18936,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     if long {
         lines.extend(long_513_lines(p, tag, &losses, &norms, steps));
         lines.push(long_513_windows_line(p, tag, &losses));
+        // P6-574 (C-205 p. 2): the mean loss per minute at minutes 5, 30, 120, 240, for Kronos.
+        lines.push(minutes.line(p, tag, lr_clock.is_some(), run_secs()));
         // P6-463 (C-200): the run ended by the emergency stop from the hub (level 1), not by the budget.
         if urgent_stop.get() {
             lines.push(format!(
@@ -19948,6 +19957,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let ll_ok = long_513_self_test()
             && crate::shell::antrenare_mini::real_positions_long_self_test()
             && long_513_windows_self_test()
+            && minutes_513_self_test()
             && crate::shell::capture_self_test()
             && crate::syscall::kronos_fit_self_test();
         // P6-410: the group norms and the cause line, checked on their own numbers.
@@ -20297,6 +20307,88 @@ fn long_513_windows_line(p: &str, tag: &str, losses: &[f32]) -> String {
         "{}: kronos --gpu: {}: pierderea medie pe ferestre de {} pasi (P6-431, C-197 b): prima (pasii {}-{}) {:.4}, ultima (pasii {}-{}) {:.4}, schimbarea {:+.4}; toate: {}",
         p, tag, w, first.0, first.1, first.2, last.0, last.1, last.2, last.2 - first.2, all
     )
+}
+
+/// P6-574 (C-205 p. 2, Kronos 22 Dec): the minutes of the recipe's clock whose mean loss the report gives.
+const MINUTES_513: [u32; 4] = [5, 30, 120, 240];
+
+/// P6-574: the mean loss of the steps that ended inside minute m of the recipe's clock, i.e. at a clock in
+/// [(m - 1) × 60, m × 60) s — the clock of `--rata-kronos` (Kronos's: the time of the checkpoints left out, P6-435 h),
+/// which a resumed run carries on from the checkpoint (`from_s`); minutes before that are not known in this power-on.
+struct Minutes513 {
+    sums: [f64; 4],
+    counts: [usize; 4],
+    from_s: f64,
+}
+
+impl Minutes513 {
+    fn new(from_s: f64) -> Minutes513 {
+        Minutes513 { sums: [0.0; 4], counts: [0; 4], from_s }
+    }
+
+    /// One step that ended at `secs` on the clock with the loss `loss`.
+    fn add(&mut self, secs: f64, loss: f32) {
+        if !secs.is_finite() || secs < 0.0 {
+            return;
+        }
+        for (k, m) in MINUTES_513.iter().enumerate() {
+            let (a, b) = ((*m as f64 - 1.0) * 60.0, *m as f64 * 60.0);
+            if secs >= a && secs < b {
+                self.sums[k] += loss as f64;
+                self.counts[k] += 1;
+            }
+        }
+    }
+
+    /// The report's line; `clock` = the run had the recipe's clock, `end_s` = the clock at the end.
+    fn line(&self, p: &str, tag: &str, clock: bool, end_s: f64) -> String {
+        let head = format!("{}: kronos --gpu: {}: pierderea medie pe minut (P6-574, C-205 p. 2, cererea Kronos; ceasul retetei, minutul m = pasii terminati intre (m-1) x 60 si m x 60 s)", p, tag);
+        if !clock {
+            return format!("{}: NESOCOTITA: fara --rata-kronos ceasul retetei nu merge", head);
+        }
+        let parts: Vec<String> = MINUTES_513
+            .iter()
+            .enumerate()
+            .map(|(k, m)| {
+                let (a, b) = ((*m as f64 - 1.0) * 60.0, *m as f64 * 60.0);
+                if self.counts[k] > 0 {
+                    format!("minutul {} {:.4} ({} pasi)", m, self.sums[k] / self.counts[k] as f64, self.counts[k])
+                } else if self.from_s >= b || (self.from_s > a && self.from_s < b) {
+                    format!("minutul {} inainte de reluare (ceasul reluat la {:.1} s)", m, self.from_s)
+                } else if end_s < a || end_s.is_nan() {
+                    format!("minutul {} neatins (ceasul la sfarsit {:.1} s)", m, end_s)
+                } else {
+                    format!("minutul {} niciun pas terminat in el", m)
+                }
+            })
+            .collect();
+        format!("{}: {}", head, parts.join(", "))
+    }
+}
+
+/// P6-574: the minutes checked on written numbers: a step every 2 s from 0 to 14 400 s (each minute = 30 steps, the
+/// loss = the minute's number), a resumed run from 1 900 s, a short run, a run without the recipe's clock.
+fn minutes_513_self_test() -> bool {
+    let mut m = Minutes513::new(0.0);
+    let mut t = 2.0;
+    while t < 14_400.0 {
+        m.add(t, (t / 60.0) as u32 as f32 + 1.0);
+        t += 2.0;
+    }
+    m.add(f64::NAN, 9.0);
+    let full = m.line("t", "t", true, 14_400.0);
+    let mut r = Minutes513::new(1_900.0);
+    r.add(1_901.0, 2.0);
+    r.add(7_150.0, 3.0);
+    let resumed = r.line("t", "t", true, 7_200.0);
+    let mut s = Minutes513::new(0.0);
+    s.add(250.0, 4.0);
+    let short = s.line("t", "t", true, 400.0);
+    full.ends_with("minutul 5 5.0000 (30 pasi), minutul 30 30.0000 (30 pasi), minutul 120 120.0000 (30 pasi), minutul 240 240.0000 (30 pasi)")
+        && resumed.contains("minutul 5 inainte de reluare (ceasul reluat la 1900.0 s), minutul 30 inainte de reluare")
+        && resumed.contains("minutul 120 3.0000 (1 pasi), minutul 240 neatins (ceasul la sfarsit 7200.0 s)")
+        && short.ends_with("minutul 5 4.0000 (1 pasi), minutul 30 neatins (ceasul la sfarsit 400.0 s), minutul 120 neatins (ceasul la sfarsit 400.0 s), minutul 240 neatins (ceasul la sfarsit 400.0 s)")
+        && Minutes513::new(0.0).line("t", "t", false, 0.0).ends_with("NESOCOTITA: fara --rata-kronos ceasul retetei nu merge")
 }
 
 /// P6-431 (C-197 a): the long run's part of the verdict: every step ran, every loss and norm is a number.
