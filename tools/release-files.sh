@@ -65,6 +65,19 @@ if [[ -n "${CHEIE_SEMNARE_ACTUALIZARI:-}" ]]; then
     openssl dgst -sha256 -sign "$KEYF" -out "$OUT/SHA256SUMS.sig" "$OUT/SHA256SUMS"
     rm -f "$KEYF"
     echo "[release] SHA256SUMS semnat"
+    # P6-573: the signature must check out with the public key the OS carries (boot/initrd/etc/cheie-actualizari.pub),
+    # otherwise every OS would refuse this release: a secret and a key that do not match stop the release here.
+    PUBF="$ROOT/boot/initrd/etc/cheie-actualizari.pub"
+    if [[ -f "$PUBF" ]]; then
+        PEMF="$(mktemp)"
+        python3 "$ROOT/tools/cheie-pem.py" "$PUBF" > "$PEMF"
+        if ! openssl dgst -sha256 -verify "$PEMF" -signature "$OUT/SHA256SUMS.sig" "$OUT/SHA256SUMS" > /dev/null; then
+            rm -f "$PEMF"
+            echo "[release] EROARE: semnatura nu se potriveste cu cheia publica din OS ($PUBF)"; exit 1
+        fi
+        rm -f "$PEMF"
+        echo "[release] semnatura verificata cu cheia publica din OS"
+    fi
 else
     echo "[release] atentie: fara cheia de semnare (secretul CHEIE_SEMNARE_ACTUALIZARI), versiunea nu e semnata"
 fi

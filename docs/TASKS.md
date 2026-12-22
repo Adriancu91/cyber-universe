@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-572**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-574**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -77,6 +77,8 @@ Reguli:
   pe Kingston, cu suma verificată înainte și după; un fișier altfel pe disc nu se scrie peste. QEMU `instaleaza-os`, `auto`: 2 / 2. **Așteaptă:** rândul în lista centrului. Plan: `docs/plans/P6-571.md`.
 - [x] **P6-572** (cererea centrului 22 dec 03:05, C-205 pasul 1) rândurile exacte pentru OS-ul 1.9 și Kronos pe Kingston: o listă pe `cand-795b`, de pe stick, cu `hub/permite-disc`
   (`instaleaza-os`, `scrie`, `kronos` de două ori). Nimic nou în cod; `cand-795b` = `cand-795a` + doar `instaleaza-os kronos`. QEMU `instaleaza-os`: 1 / 1. Plan: `docs/plans/P6-572.md`.
+- [x] **P6-573** (C-205, nota laboratorului 22 dec 10:20) cheia publică de semnare a lui Adrian unită în `main` (`/etc/cheie-actualizari.pub`); CI-ul oprește Release-ul
+  dacă semnătura nu se potrivește cu ea; testul cozii care presupunea un OS fără cheie o scoate și o pune la loc. QEMU 4 / 4. Plan: `docs/plans/P6-573.md`.
 - [ ] **Paznicul și examenele lungi din listă** — așteaptă Adrian (nota centrului 16 dec 02:55: deocamdată nu se schimbă). În listă, paznicul pe nucleu armat de un
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:

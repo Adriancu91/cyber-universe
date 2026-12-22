@@ -21,6 +21,8 @@ de acum, repornește în cea nouă și, după ce se confirmă, scrie `GATA` cu c
 - **Îi trebuie:** cheia de semnare în OS (`/etc/cheie-actualizari.pub`, făcută doar de Adrian: `tools/cheie-actualizari.py nou` pe TUF) și fișierul
   `/usb/hub/coada-reporneste` (se pune după ce BIOS-ul pornește întâi OS-ul). Lipsește ceva = `ASTEAPTA`, nu eșec.
 - Prima versiune care are cheia în ea ajunge pe stick pusă de centru, ca până acum; de la ea încolo merge singur.
+- **Cheia lui Adrian e în OS din 22 dec 2026** (P6-573, făcută pe TUF): `boot/initrd/etc/cheie-actualizari.pub`. CI-ul semnează cu secretul
+  `CHEIE_SEMNARE_ACTUALIZARI` și oprește Release-ul dacă semnătura nu se potrivește cu cheia din OS.
 - **Odată cheia în OS, din rețea intră doar versiuni semnate** (`os-<N>`). Candidații bancului (`cand-…`) nu sunt semnați: îi pune centrul pe stick;
   rândurile cozii care cer candidatul aflat deja pe stick merg mai departe.
 - Nucleul e mereu de același fel cu cel de pe stick: cel care lucrează cu placa video (`kernel-gpu-scrie`) rămâne de acest fel.

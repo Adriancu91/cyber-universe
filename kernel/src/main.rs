@@ -10380,6 +10380,9 @@ fn test_ghpush() {
         // starts, only signed, and the update stops here (the stick is not marked). Found at boot, even 3 h late, it says how
         // the update ended (here no release on the stick), runs nothing and never goes back to the old version.
         let update = |id: u32| alloc::format!("- Q-{id} \u{b7} os-42 \u{b7} actualizare\n");
+        // P6-573: a real build carries the project's key in the initrd; the test takes it away and puts it back at the end.
+        let real_key = fs::read_all("/etc/cheie-actualizari.pub").ok();
+        let _ = fs::remove("/etc/cheie-actualizari.pub");
         queue_is(&update(27), "# Starea\n");
         shell::coada::round();
         shell::coada::round();
@@ -10399,6 +10402,9 @@ fn test_ghpush() {
         let st = state_now();
         assert!(!shell::ciclu::in_progress() && st.contains("Q-29 \u{b7} ESUAT") && st.contains("pe stick nu e os-42") && !st.contains("timp depasit"), "test: capatul actualizarii: {}", st);
         let _ = fs::remove("/etc/cheie-actualizari.pub");
+        if let Some(k) = real_key {
+            put("/etc/cheie-actualizari.pub", &k);
+        }
         let _ = fs::remove("/etc/hub/coada-reporneste");
         info!("test: coada OS (P6-550): randul actualizare asteapta cheia si repornirea, porneste doar semnat, capatul dupa repornire OK");
         let _ = fs::remove("/etc/hub/coada-pornita");
