@@ -5,17 +5,17 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-22 00:35 RO** — sesiune programată, fără Adrian. **1.9 pasul 2 TRECE** (Q-14: română 1,3100 ≤ 1,3288); pasul 3 (Q-15) rulează de la 19:24 pe `cand-795a`, de pe stick.
+- **2026-12-22 04:35 RO** — sesiune programată, fără Adrian. **1.9 TRECE ÎNTREG** (Q-15 + Q-16: română 1,244087 ≤ 1,2601, toate cinci notele sub limite). Cererea centrului (03:05):
+  rândurile pentru OS-ul 1.9 și Kronos pe Kingston = **P6-572** (doar documente): o listă pe `cand-795b`, de pe stick, cu `hub/permite-disc` pus:
+  `ceas 30` / `instaleaza-os` / `instaleaza-os scrie` / `instaleaza-os kronos` / `instaleaza-os kronos`. De ce nu din coadă: `cand-795a` nu știe `kronos`, iar altă versiune = repornire în Windows.
+  `cand-795b` = `cand-795a` + doar `instaleaza-os kronos` (drumul 1.9 același cod). QEMU `instaleaza-os`: 1 / 1. Plan: `docs/plans/P6-572.md`.
+- 2026-12-22 00:35 RO — sesiune programată, fără Adrian. **1.9 pasul 2 TRECE** (Q-14: română 1,3100 ≤ 1,3288); pasul 3 (Q-15) rulează de la 19:24 pe `cand-795a`, de pe stick.
   **P6-571** (`8f474c0` [candidat], C-205 p. 1, „da” Adrian 21 dec 22:36): `instaleaza-os kronos` pune pe Kingston `kronos/` (modelele de conversație), textele notelor
   (`antrenare/validare`, `examen_bpb`, `martori`) și `antrenare/pachete`, cu suma verificată înainte și după; nu scrie peste un fișier altfel pe disc. QEMU `instaleaza-os`, `auto`: 2 / 2.
   Rândul pentru listă (fără alte cuvinte): `instaleaza-os kronos`. Rândul pasului 3, neschimbat, de două ori:
   `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 124810 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati`
 - 2026-12-21 14:35 RO — 1.9 pasul 1 TRECE (Q-12: 93,6 ms pe pas, 68 °C, firmware-ul pe Kingston); `os-795` = GATA DE TEST; **P6-570** pe `wip/P6-570`, neprobat. Detalii: jurnal.
-- **2026-12-21 10:35 RO** — sesiune programată, fără Adrian. **P6-569**: proba 1.9 (Q-9, Q-10) a pornit de pe Kingston (`os-786`), nu de pe stick (`cand-787a`), deci rândurile noi au fost
-  refuzate. Starea cozii spune acum ce OS a citit rândul și de unde a pornit; pornit de pe Kingston, pachetul de antrenare se ia și de pe stick. QEMU 3 / 3. Rândul probei scurte, neschimbat:
-  `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 400 --punct-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati`
-  **P6-568**: meniul Start pe categorii, cu iconițe; programele de consolă se deschid în terminal. QEMU 8 / 8. Candidatul `e54a1f3` a picat pe TUF din cauza pregătirii unui test
-  (dosar deja existent pe stick-ul de probă al plăcii), nu a OS-ului: reparat; `gpu-tur` trece.
+- 2026-12-21 10:35 RO — **P6-569** (starea cozii spune ce OS a citit rândul și de unde a pornit), **P6-568** (meniul Start pe categorii). Detalii: jurnal.
 - **2026-12-21 08:35 RO** — sesiune programată, fără Adrian. Dimineața: OS-ul e pe Kingston și pornește fără stick (C-203 p. 4 GATA); „da” la 1.9 și la firmware pe SSD.
   **P6-564** (`02b8f7a` [candidat]): faza pe bucăți lăsată pe placă; reparat: `punct-nou` din listă ar fi oprit faza a doua. **P6-565**: `instaleaza-os firmware`. **P6-566**: „Kronos (conversație)”
   spune pe ecran de ce nu pornește. **P6-567**: semnul releului (`<nume>[:port]/<semn>`). QEMU 10 / 10. Predicțiile și pragurile probei 1.9: `docs/plans/P6-564.md`. Rândurile:
@@ -64,7 +64,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (1) CI-ul și candidatul TUF ale lui `8f474c0` (P6-571); (2) Q-15 / Q-16 (1.9 pasul 3: română ≤ 1,2601) în `placa/coada-os-stare.md`; (3) P6-570 așteaptă
+  **Sesiunea următoare:** (1) rezultatul listei P6-572 (Kingston cu `cand-795b` + Kronos) în raportul din `rezultate/os-automat/`; (2) 1.9 a trecut întreg (română 1,2441); (3) P6-570 așteaptă
   „da” pentru proba în PowerShell sau proba centrului; (4) C-205 p. 2 (Kronos antrenat în OS) așteaptă planul lui Kronos; în Coadă nu e niciun rând liber de cod.
   C-203 p. 1, 2, 4 și 5 dovedite pe placă; p. 3 așteaptă cheia de semnare și BIOS-ul; **p. 6 (C-202)**: releul e pornit, versiunea cu semnul există (`cand-795a`), așteaptă fișierele
   puse de Adrian; p. 7 e la laborator și la centru. Un cuvânt nou în coadă trece abia când **rulează** versiunea care îl știe.

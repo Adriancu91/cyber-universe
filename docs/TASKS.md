@@ -75,6 +75,8 @@ Reguli:
   stick. Cod pe `wip/P6-570`, **neprobat** (proba în PowerShell, oprită de modul automat). **Așteaptă:** „da” pentru probă sau proba centrului pe workstation. Plan: `docs/plans/P6-570.md`.
 - [x] **P6-571** (C-205 pasul 1; „da” Adrian 21 dec 22:36) `instaleaza-os kronos`: modelele de conversație (`kronos/`), textele notelor și pachetele cerute după nume, de pe stick
   pe Kingston, cu suma verificată înainte și după; un fișier altfel pe disc nu se scrie peste. QEMU `instaleaza-os`, `auto`: 2 / 2. **Așteaptă:** rândul în lista centrului. Plan: `docs/plans/P6-571.md`.
+- [x] **P6-572** (cererea centrului 22 dec 03:05, C-205 pasul 1) rândurile exacte pentru OS-ul 1.9 și Kronos pe Kingston: o listă pe `cand-795b`, de pe stick, cu `hub/permite-disc`
+  (`instaleaza-os`, `scrie`, `kronos` de două ori). Nimic nou în cod; `cand-795b` = `cand-795a` + doar `instaleaza-os kronos`. QEMU `instaleaza-os`: 1 / 1. Plan: `docs/plans/P6-572.md`.
 - [ ] **Paznicul și examenele lungi din listă** — așteaptă Adrian (nota centrului 16 dec 02:55: deocamdată nu se schimbă). În listă, paznicul pe nucleu armat de un
   `test-placa` rămâne armat după el (`tco::end_cycle` e chemat doar de ciclu), iar hrănirea cere un rând de jurnal la cel mult 30 de
   minute; ieșirea unui program nu se numără. Un rând lung pe procesor după un test (1.5) poate fi tăiat de o repornire. Ocolire de azi:
