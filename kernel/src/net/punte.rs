@@ -3,7 +3,9 @@
 //! be asked is decided in `punte/` (the folders, the secrets, the limits); this file gives it the network, the files and the
 //! journal. The form of the link: `punte/src/legatura.rs`.
 //!
-//! Off unless someone starts it at the console (`punte porneste`): no start at boot, not in the automatic list, not from the hub.
+//! It starts at the console (`punte porneste`) or, P6-577 (C-206 p. 1, Adrian 22 Dec 12:09 "da"), by itself at boot when both the
+//! key and the address are on the stick or the disk ([`start_at_boot`]); Settings > Pornire can turn the boot start off
+//! (`pornire_punte = "oprit"`). Never from the automatic list or the hub.
 //! It needs `punte.cheie` (the key shared with the relay, kernel-only) and the relay's address, the same `telecomanda.releu` the
 //! remote screen uses; the two links are separate and may run together. Neither the key nor the address is ever logged.
 //!
@@ -70,6 +72,32 @@ fn read_key() -> Result<(Vec<u8>, &'static str), String> {
 
 /// Starts calling the relay. The text says what happened (for the console), never the address.
 pub fn start() -> Result<String, String> {
+    start_from("pornita de la consola")
+}
+
+/// P6-577 (C-206 p. 1): at boot, with the key and the address both on the stick or the disk, the bridge calls the relay
+/// with nobody at the keyboard. Without the key: nothing (the bridge was never set up here). `true` if it was asked.
+#[cfg_attr(all(feature = "qemu-test", not(feature = "test-punte")), allow(dead_code))]
+pub fn start_at_boot() -> bool {
+    let present = |files: &[&str]| files.iter().any(|p| fs::kind(p).is_ok());
+    let asked = present(KEY_FILES) && present(releu::FILES);
+    if asked {
+        sched::spawn(|| {
+            // Without a network address yet it starts all the same: the calls go on until the network is there.
+            super::wait_ready(30_000);
+            match start_from("pornita singura la pornire") {
+                Ok(_) => {}
+                Err(why) => {
+                    crate::warn!("{}", why);
+                    note(&format!("nu a pornit singura la pornire: {}", why));
+                }
+            }
+        });
+    }
+    asked
+}
+
+fn start_from(how: &str) -> Result<String, String> {
     let refuse = |why: String| format!("punte: {} (nu pornesc)", why);
     let (target, _) = releu::read_target().map_err(|why| format!("punte: {}", why))?;
     let (key, key_from) = read_key().map_err(refuse)?;
@@ -84,7 +112,7 @@ pub fn start() -> Result<String, String> {
     for dir in ["/disk/raport", cale::WRITE_DIR, "/usb/punte"] {
         let _ = fs::create_dirs(dir);
     }
-    note(&format!("pornita de la consola (cheia din {})", key_from));
+    note(&format!("{} (cheia din {})", how, key_from));
     sched::spawn_with_stack(service, STACK);
     Ok(String::from("punte: porneste; `punte stare` arata legatura, `punte opreste` o opreste"))
 }

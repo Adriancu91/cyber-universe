@@ -170,13 +170,14 @@ pub fn power(text: &str) -> usize {
 /// other line kept. Returns the length, or None when `out` is too small.
 /// P6-TUF-40: what starts with the OS (the same names as `kernel/src/servicii.rs`): name, what it is, may be turned
 /// off. The settings key is `pornire_<name>`; `"oprit"` = off, anything else (or no line) = on.
-pub const SERVICES: [(&str, &str, bool); 8] = [
+pub const SERVICES: [(&str, &str, bool); 9] = [
     ("desktop", "desktopul grafic (oprit = consola text)", true),
     ("actualizari", "verificarea actualizarilor, in fundal", true),
     ("consola", "consola de la distanta (cu remote.porneste)", true),
     ("hub", "comenzile din hub (cu hub/la-pornire)", true),
     ("seif", "fereastra seifului la pornire", true),
     ("copii", "copiile de rezerva programate", true),
+    ("punte", "puntea Claude (cu punte.cheie)", true),
     ("teste-automate", "lista automata de teste", false),
     ("revenire", "revenirea la versiunea veche", false),
 ];

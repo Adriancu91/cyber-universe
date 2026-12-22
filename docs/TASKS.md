@@ -73,6 +73,11 @@ Reguli:
   celelalte procesoare pornesc la cerere. QEMU 8 / 8. **Așteaptă:** părerea lui Adrian, la prima pornire cu versiunea nouă. Plan: `docs/plans/P6-568.md`.
 - [x] **P6-576** (C-199, a treizeci și noua PREDARE Navigator, hub `f3eeb608f`; cuprinde și predările 25–38, neunite din 18 dec) `js/` și `pagina/` = codul predat,
   la octet (doar `js/README.md` e al nostru); 81 de fișiere noi, niciunul șters. Teste proprii 54 + 188, construirea pentru nucleu, test262 48 954 / 48 974. Nelegat de `web/`. Plan: `docs/plans/P6-576.md`.
+- [x] **P6-577** (C-206 pasul 1; „da” Adrian 22 dec 12:09) puntea Claude pornește singură la fiecare pornire, când `punte.cheie` și `telecomanda.releu` sunt pe stick
+  sau pe disc; fără cheie, nimic. Jurnalul spune `pornita singura la pornire`; Setări > Pornire are rândul „puntea Claude” (se poate opri). Nu pornește cât rulează o listă
+  automată (lista e înainte). QEMU `punte`, `punte-tine`, `setari`, `servicii`: 4 / 4. **Pe Kingston fără stick:** cheia și adresa nu sunt pe disc — aștept „da”. Plan: `docs/plans/P6-577.md`.
+- [ ] **C-206 pasul 2** (DA 12:13) repornire (în OS sau în Windows) și oprire prin punte, doar după ce nicio rulare Kronos nu e în curs.
+- [ ] **C-206 pașii 3, 6, 5, 4** (în ordinea asta): listele și coada prin punte (verificate cu `lista-verifica`); oprirea de urgență; citirea dosarelor, temperaturi, placa; actualizarea semnată pe Kingston.
 - [x] **P6-575** (C-202, întrebarea laboratorului 22 dec 14:36) jurnalul punții `/disk/raport/punte.txt` are acum căderile (cât a stat legată), refuzurile la sunat și fiecare
   legare din nou (cât a stat nelegată); `punte stare` spune de cât e nelegată. Răspuns: după o cădere puntea sună singură din nou (5 s … cel mult 5 min), dar nu după o repornire a OS-ului.
   QEMU `punte`, `punte-tine`: 2 / 2; nimic nou pentru placă. Plan: `docs/plans/P6-575.md`.

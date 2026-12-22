@@ -219,6 +219,9 @@ extern "C" fn kernel_main() -> ! {
                 net::remote::start_if_asked(); // P6-49: `remote.porneste` next to the key = the remote console at boot
             }
             net::telecomanda_releu::start_at_boot(); // P6-492: `telecomanda.releu` on the stick = the remote screen's relay
+            if servicii::enabled("punte") {
+                net::punte::start_at_boot(); // P6-577 (C-206 p. 1): `punte.cheie` + `telecomanda.releu` = the Claude bridge at boot
+            }
             if servicii::enabled("hub") {
                 shell::hubcmd::start_if_asked(); // P6-64: `/usb/hub/la-pornire` = run Adrian's commands from the hub
             }
@@ -4634,6 +4637,20 @@ fn test_punte() {
     // Stopped at the console, in the middle of the calls.
     p::start().expect("test: puntea nu a pornit din nou");
     assert!(p::running() && p::stop(), "test: puntea trebuia sa mearga");
+    wait("oprirea", 30, &|| !p::running());
+    // P6-577 (C-206 p. 1): as at a boot with the key and the address on the disk: no command. Without the key: nothing.
+    assert!(crate::servicii::enabled("punte"), "test: punte: pornirea la boot trebuia sa fie pornita implicit");
+    let key_now = fs::read_all("/disk/punte.cheie").expect("test: punte: cheia");
+    fs::remove("/disk/punte.cheie").expect("test: punte: cheia");
+    assert!(!p::start_at_boot(), "test: punte: a cerut pornirea fara cheie");
+    sched::sleep_ms(500);
+    assert!(!p::running(), "test: punte: a pornit singura fara cheie");
+    put("/disk/punte.cheie", &key_now);
+    assert!(p::start_at_boot(), "test: punte: cheia si adresa trebuiau gasite la pornire");
+    wait("nu a pornit singura", 40, &|| p::running());
+    assert!(journal().contains("pornita singura la pornire (cheia din /disk/punte.cheie)"), "test: punte: lipseste din jurnal pornirea singura");
+    info!("test: punte: pornita singura la pornire, fara comanda");
+    assert!(p::stop(), "test: punte: trebuia sa mearga");
     wait("oprirea", 30, &|| !p::running());
     let _ = proc::kill(desktop);
     info!("test: punte: gata; {} cereri; {}", requests, p::status());
