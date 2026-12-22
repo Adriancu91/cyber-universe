@@ -140,6 +140,11 @@ pub fn header_at(phys: u64) -> Option<SdtHeader> {
     header(phys).map(|(h, _)| h)
 }
 
+/// P6-578: the table at `phys` (checksum verified), whole: for the DSDT, which is not in the XSDT.
+pub fn table_at(phys: u64) -> Option<(SdtHeader, *const u8)> {
+    header(phys)
+}
+
 /// Finds a table by its 4-letter signature; returns a pointer to its header and its length.
 pub fn find(signature: &[u8; 4]) -> Option<(*const u8, usize)> {
     // SAFETY: written once during boot, read-only afterwards.

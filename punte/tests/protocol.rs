@@ -6,6 +6,7 @@ struct Small {
     wrote: Vec<(String, Vec<u8>)>,
     calls: std::cell::Cell<u32>,
     now: u64,
+    power: Vec<Power>,
 }
 impl Host for Small {
     fn now_s(&self) -> u64 { self.now }
@@ -33,6 +34,7 @@ impl Host for Small {
     fn rename(&mut self, _: &str, to: &str) -> Result<(), String> { self.wrote.last_mut().unwrap().0 = to.into(); Ok(()) }
     fn remove_unfinished(&mut self, _: &str) -> Result<(), String> { self.wrote.pop(); Ok(()) }
     fn check_row(&self, r: &str, _list: &str) -> Result<(), String> { if r == "paznic" { Ok(()) } else { Err("nu".into()) } }
+    fn power(&mut self, what: Power) -> Result<String, String> { self.power.push(what); Ok("repornesc".into()) }
 }
 impl Small {
     fn bytes(&self, p: &str) -> Vec<u8> {
@@ -44,7 +46,7 @@ impl Small {
     }
 }
 
-fn small() -> Small { Small { wrote: vec![], calls: 0.into(), now: 0 } }
+fn small() -> Small { Small { wrote: vec![], calls: 0.into(), now: 0, power: vec![] } }
 const JSON: (&str, &str) = ("Content-Type", "application/json; charset=utf-8");
 
 fn send(h: &mut Small, headers: &[(&str, &str)], body: &str) -> Response {
@@ -80,7 +82,7 @@ fn the_2025_opening() {
     }
     assert_eq!(old(&mut h, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#), Response { status: 202, body: "".into(), journal: None });
     assert_eq!(old(&mut h, r#"{"jsonrpc":"2.0","id":"123","method":"ping"}"#).body, r#"{"jsonrpc":"2.0","id":"123","result":{}}"#);
-    assert_eq!(result(&old(&mut h, r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)).get("tools").unwrap().as_array().unwrap().len(), 6);
+    assert_eq!(result(&old(&mut h, r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)).get("tools").unwrap().as_array().unwrap().len(), 8);
     assert_eq!(code(&old(&mut h, r#"{"jsonrpc":"2.0","id":2,"method":"resources/list"}"#)), (200, -32601));
     assert_eq!(code(&send(&mut h, &[JSON, ("MCP-Protocol-Version", "1900-01-01")], r#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#)), (400, -32022));
 }
@@ -206,8 +208,10 @@ fn the_shown_table_is_the_checked_one() {
         let args: Vec<String> = props.iter().map(|(k, p)| format!(r#""{k}":{}"#, if s(p, "type") == "integer" { "0" } else { r#""x""# })).collect();
         let (v, _) = call(&mut h, s(t, "name"), &format!("{{{}}}", args.join(",")));
         assert!(!text(&v, 0).contains("argument"), "{}", s(t, "name"));
-        let writes = ["scrie", "copiaza"].contains(&s(t, "name"));
+        let power = ["reporneste", "opreste-calculatorul"].contains(&s(t, "name"));
+        let writes = power || ["scrie", "copiaza"].contains(&s(t, "name"));
         assert_eq!(t.get("annotations").unwrap().get("readOnlyHint").unwrap().as_bool(), Some(!writes));
+        assert_eq!(t.get("annotations").unwrap().get("destructiveHint").unwrap().as_bool(), Some(power), "{}", s(t, "name"));
     }
 }
 
@@ -274,4 +278,39 @@ fn damaged_requests_never_write() {
         fine += (r.status == 200) as u32;
     }
     assert!(h.wrote.is_empty() && fine > 5_000, "{fine}");
+}
+
+/// P6-578: `reporneste` and `opreste-calculatorul`: the arguments decide what is asked, a wrong one asks nothing.
+#[test]
+fn restart_and_switch_off_through_the_protocol() {
+    let mut h = small();
+    for (args, want) in [
+        ("{}", Power::Os),
+        (r#"{"unde":"os"}"#, Power::Os),
+        (r#"{"unde":"windows"}"#, Power::Windows { minutes: 60 }),
+        (r#"{"unde":"windows","minute":30}"#, Power::Windows { minutes: 30 }),
+    ] {
+        let (v, journal) = call(&mut h, "reporneste", args);
+        assert!(!failed(&v) && text(&v, 0) == "repornesc", "{args}");
+        assert_eq!(h.power.pop(), Some(want), "{args}");
+        assert!(journal.unwrap().starts_with("reporneste \u{b7} "));
+    }
+    let (v, journal) = call(&mut h, "opreste-calculatorul", "{}");
+    assert!(!failed(&v) && h.power.pop() == Some(Power::Off));
+    assert_eq!(journal.unwrap(), "opreste-calculatorul \u{b7} - \u{b7} gata, pregatit");
+    for (tool, args, why) in [
+        ("reporneste", r#"{"unde":"bios"}"#, "unde: os sau windows"),
+        ("reporneste", r#"{"unde":"Windows"}"#, "unde: os sau windows"),
+        ("reporneste", r#"{"minute":30}"#, "minute merge doar cu unde=windows"),
+        ("reporneste", r#"{"unde":"windows","minute":5}"#, "minute: intre 10 si 960"),
+        ("reporneste", r#"{"unde":"windows","minute":961}"#, "minute: intre 10 si 960"),
+        ("reporneste", r#"{"unde":"windows","minute":-1}"#, "un numar trebuie sa fie intreg si pozitiv"),
+        ("reporneste", r#"{"cand":"acum"}"#, "argument necunoscut"),
+        ("opreste-calculatorul", r#"{"unde":"os"}"#, "argument necunoscut"),
+    ] {
+        let (v, journal) = call(&mut h, tool, args);
+        assert!(failed(&v) && text(&v, 0).ends_with(why), "{args}: {}", text(&v, 0));
+        assert!(journal.unwrap().contains("REFUZAT"));
+    }
+    assert!(h.power.is_empty(), "a wrong request asked for something");
 }

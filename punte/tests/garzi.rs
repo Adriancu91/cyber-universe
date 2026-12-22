@@ -17,6 +17,9 @@ struct Mem {
     grows: Option<String>,
     reads: Cell<u64>,
     changes: usize,
+    /// P6-578: what was asked of the machine, and its refusal when set.
+    power: Vec<Power>,
+    power_no: Option<&'static str>,
 }
 
 const SECRETS: &[&str] = &["github.token", "claude.key", "live.cheie", "punte.cheie"];
@@ -120,6 +123,13 @@ impl Host for Mem {
     }
     fn check_row(&self, row: &str, _list: &str) -> Result<(), String> {
         if row == "paznic" || row.starts_with("ceas ") { Ok(()) } else { Err("nu e pe lista alba".into()) }
+    }
+    fn power(&mut self, what: Power) -> Result<String, String> {
+        if let Some(why) = self.power_no {
+            return Err(why.into());
+        }
+        self.power.push(what);
+        Ok("repornesc in 3 s".into())
     }
 }
 
@@ -316,7 +326,7 @@ fn the_journal_has_one_line_and_no_content() {
 
 #[test]
 fn every_tool_says_whether_it_changes_something() {
-    for (c, r) in [(Call::Status, true), (rd("/"), true), (Call::CheckList { text: "".into() }, true), (wr("/", ""), false), (cp("/", "/"), false)] {
+    for (c, r) in [(Call::Status, true), (rd("/"), true), (Call::CheckList { text: "".into() }, true), (wr("/", ""), false), (cp("/", "/"), false), (Call::Power(Power::Os), false), (Call::Power(Power::Off), false)] {
         assert_eq!(c.read_only(), r, "{}", c.tool());
     }
 }
@@ -344,4 +354,31 @@ fn no_glued_path_gets_out() {
         if p.copy_target() { assert!(plain.starts_with("/disk/punte") || plain.starts_with("/usb/punte"), "{s:?}"); }
     }
     assert!(accepted > 2_000, "{accepted}");
+}
+
+/// P6-578 (C-206 p. 2): never while the card works; the machine's own refusal goes back as it is; a good one is asked once.
+#[test]
+fn restart_and_switch_off_wait_for_the_card() {
+    let mut m = Mem::new();
+    m.busy = true;
+    for p in [Power::Os, Power::Windows { minutes: 60 }, Power::Off] {
+        let (r, line) = Bridge::new().run(&mut m, &Call::Power(p));
+        assert_eq!(r, Err(Refusal::Busy));
+        assert!(line.contains("REFUZAT: placa lucreaza") && line.contains("oprirea curata a rularii"), "{line}");
+    }
+    assert!(m.power.is_empty());
+    m.busy = false;
+    m.power_no = Some("garda pornirii nu a confirmat inca");
+    let (r, line) = Bridge::new().run(&mut m, &Call::Power(Power::Os));
+    assert_eq!(r, Err(Refusal::Refused("garda pornirii nu a confirmat inca".into())));
+    assert_eq!(line, "reporneste \u{b7} os \u{b7} REFUZAT: refuzat: garda pornirii nu a confirmat inca");
+    m.power_no = None;
+    assert_eq!(ask(&mut m, Call::Power(Power::Windows { minutes: 9 })), Err(Refusal::BadRequest("minute: intre 10 si 960")));
+    assert!(m.power.is_empty());
+    let (r, line) = Bridge::new().run(&mut m, &Call::Power(Power::Windows { minutes: 120 }));
+    assert_eq!(r, Ok(Reply::Power("repornesc in 3 s".into())));
+    assert_eq!(line, "reporneste \u{b7} windows 120 min \u{b7} gata, pregatit");
+    assert_eq!(ask(&mut m, Call::Power(Power::Off)), Ok(Reply::Power("repornesc in 3 s".into())));
+    assert_eq!(m.power, [Power::Windows { minutes: 120 }, Power::Off]);
+    assert_eq!(m.changes, 0);
 }

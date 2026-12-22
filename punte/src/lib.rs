@@ -4,6 +4,8 @@
 //! decides WHAT may be asked. It reaches the machine only through [`Host`], so the same code runs against a pretend file
 //! system in the tests and against the kernel's in the OS. There is no tool that deletes, formats, changes rights or runs a
 //! command, and starting a list on the card is not here either (the plan's §4: it comes last, with Adrian's own key).
+//! P6-578 (C-206 p. 2, Adrian 22 Dec 12:13 "da"): the machine may be restarted (into the OS, or once into Windows) or switched
+//! off, never while the card works; the host only prepares it, the kernel does it once the answer has left.
 #![no_std]
 extern crate alloc;
 
@@ -27,6 +29,22 @@ pub const ROWS_MAX: usize = 200;
 pub const PER_MINUTE: usize = 30;
 /// Free space always left on a volume (a full disk would stop a training run from saving).
 pub const SPACE_KEPT: u64 = 1 << 30;
+/// P6-578: how long a trip to Windows may last, as the queue's `windows` row (`shell/coada.rs`).
+pub const WINDOWS_MIN: u32 = 10;
+pub const WINDOWS_MAX: u32 = 960;
+/// When `minute` is not given.
+pub const WINDOWS_DEFAULT: u32 = 60;
+
+/// P6-578: what `reporneste` and `opreste-calculatorul` ask for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Power {
+    /// Restart into Cyber Universe.
+    Os,
+    /// Restart once into Windows, back after `minutes` through the Windows script.
+    Windows { minutes: u32 },
+    /// Switch the machine off.
+    Off,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -60,6 +78,9 @@ pub trait Host {
     fn remove_unfinished(&mut self, path: &str) -> Result<(), String>;
     /// The automatic list's own check of one row of `list` (some rows need another one beside them): `Err(why)` = refused.
     fn check_row(&self, row: &str, list: &str) -> Result<(), String>;
+    /// P6-578: checks what only the machine knows and PREPARES the restart or the switch-off; the kernel does it after the
+    /// answer has left. `Ok(what will happen)`, `Err(why not)`; nothing is prepared on an error.
+    fn power(&mut self, what: Power) -> Result<String, String>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,6 +91,8 @@ pub enum Call {
     Write { path: String, text: String },
     Copy { from: String, to: String },
     CheckList { text: String },
+    /// P6-578.
+    Power(Power),
 }
 
 impl Call {
@@ -81,12 +104,14 @@ impl Call {
             Call::Write { .. } => "scrie",
             Call::Copy { .. } => "copiaza",
             Call::CheckList { .. } => "lista-verifica",
+            Call::Power(Power::Off) => "opreste-calculatorul",
+            Call::Power(_) => "reporneste",
         }
     }
 
     /// Changes nothing on any disk.
     pub fn read_only(&self) -> bool {
-        !matches!(self, Call::Write { .. } | Call::Copy { .. })
+        !matches!(self, Call::Write { .. } | Call::Copy { .. } | Call::Power(_))
     }
 
     /// Allowed while the card works.
@@ -113,6 +138,8 @@ pub enum Reply {
     Stored { bytes: u64, sha256: [u8; 32] },
     /// One verdict for every row that is not empty or a comment; the hash names exactly this text.
     Checked { rows: Vec<(String, Result<(), String>)>, sha256: [u8; 32] },
+    /// P6-578: prepared; what will happen.
+    Power(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,6 +154,8 @@ pub enum Refusal {
     TooMany,
     NoSpace,
     Failed(String),
+    /// P6-578: the machine said no (its own words).
+    Refused(String),
 }
 
 impl Refusal {
@@ -136,10 +165,11 @@ impl Refusal {
             Refusal::Exists => "exista deja; puntea nu scrie peste un fisier".into(),
             Refusal::TooBig => "prea mare".into(),
             Refusal::BadRequest(why) => format!("cerere gresita: {}", why),
-            Refusal::Busy => "placa lucreaza: acum merg doar stare, listeaza si citeste".into(),
+            Refusal::Busy => "placa lucreaza: acum merg doar stare, listeaza si citeste (repornirea si oprirea, dupa oprirea curata a rularii)".into(),
             Refusal::TooMany => format!("prea multe cereri (cel mult {} pe minut)", PER_MINUTE),
             Refusal::NoSpace => "nu e loc destul pe disc".into(),
             Refusal::Failed(why) => format!("eroare: {}", why),
+            Refusal::Refused(why) => format!("refuzat: {}", why),
         }
     }
 }
@@ -185,6 +215,14 @@ fn execute(host: &mut dyn Host, call: &Call) -> Result<Reply, Refusal> {
         Call::Write { path, text } => write(host, path, text),
         Call::Copy { from, to } => copy(host, from, to),
         Call::CheckList { text } => check_list(host, text),
+        Call::Power(what) => {
+            if let Power::Windows { minutes } = what
+                && !(WINDOWS_MIN..=WINDOWS_MAX).contains(minutes)
+            {
+                return Err(Refusal::BadRequest("minute: intre 10 si 960"));
+            }
+            host.power(*what).map(Reply::Power).map_err(Refusal::Refused)
+        }
     }
 }
 
@@ -370,12 +408,16 @@ fn journal(call: &Call, result: &Result<Reply, Refusal>) -> String {
         Call::Status | Call::CheckList { .. } => String::from("-"),
         Call::List { path, .. } | Call::Read { path, .. } | Call::Write { path, .. } => shown(path),
         Call::Copy { from, to } => format!("{} -> {}", shown(from), shown(to)),
+        Call::Power(Power::Os) => String::from("os"),
+        Call::Power(Power::Windows { minutes }) => format!("windows {} min", minutes),
+        Call::Power(Power::Off) => String::from("-"),
     };
     let end = match result {
         Ok(Reply::Status(_)) => String::from("gata"),
         Ok(Reply::List { entries, total }) => format!("gata, {} din {}", entries.len(), total),
         Ok(Reply::Read { data, .. }) => format!("gata, {} octeti", data.len()),
         Ok(Reply::Stored { bytes, .. }) => format!("gata, {} octeti", bytes),
+        Ok(Reply::Power(_)) => String::from("gata, pregatit"),
         Ok(Reply::Checked { rows, .. }) => format!("gata, {} primite, {} refuzate", rows.iter().filter(|r| r.1.is_ok()).count(), rows.iter().filter(|r| r.1.is_err()).count()),
         Err(e) => format!("REFUZAT: {}", e.text()),
     };

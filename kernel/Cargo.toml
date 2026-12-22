@@ -100,6 +100,8 @@ test-telecomanda-releu = ["qemu-test"]
 test-punte = ["qemu-test"]
 # P6-562 (C-202): the bridge only held open, for the lab's relay on TUF (in CI: tools/punte-test.py --tine).
 test-punte-tine = ["qemu-test"]
+# P6-578 (C-206 p. 2): `reporneste` / `opreste-calculatorul` through the bridge (tools/punte-test.py --fapta); the machine must restart or switch off.
+test-punte-putere = ["qemu-test"]
 # P6-458 (PLAN-OS 2.4): the screen's load in A / B blocks beside "steps" pinned to a reserved processor (run with -smp 4).
 test-ecran-antrenare = ["qemu-test", "test-smp-all"]
 # P5-05: /bin/fetch and /bin/udp against tools/before-appnet.sh (web server + UDP echo).

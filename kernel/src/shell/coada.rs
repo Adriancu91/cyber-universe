@@ -361,8 +361,8 @@ pub fn note_end(id: &str, body: &str) -> String {
     }
 }
 
-/// P6-461: whether the OS may leave for Windows now: Adrian's key on the stick and the board free.
-fn windows_ready() -> Result<(), String> {
+/// P6-461: whether the OS may leave for Windows now: Adrian's key on the stick and the board free. P6-578: the bridge too.
+pub fn windows_ready() -> Result<(), String> {
     let key = format!("{}/{}", hubcmd::dir(), WINDOWS_KEY);
     if fs::kind(&key).is_err() {
         return Err(format!("lipseste {} (cheia lui Adrian: fara ea OS-ul nu pleaca singur in Windows)", key));

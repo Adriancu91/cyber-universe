@@ -163,3 +163,42 @@ pub fn reboot(only: Option<Method>) -> ! {
     crate::warn!("reboot: metoda nu a repornit calculatorul");
     crate::arch::x86_64::halt_forever()
 }
+
+/// P6-578 (C-206 p. 2): switches the machine off (ACPI S5): ACPI on first when the firmware asks for it (`SMI_CMD` <-
+/// `ACPI_ENABLE`, until `SCI_EN`), then `SLP_TYPx | SLP_EN` in PM1a (and PM1b) control (ACPI 6.5 §4.8.3.2.1, §16.1.6).
+/// Returns only if the machine is still on 3 s later, with why.
+pub fn power_off() -> Result<(), alloc::string::String> {
+    use crate::arch::x86_64::{inw, outw};
+    const SCI_EN: u16 = 1;
+    const SLP_EN: u16 = 1 << 13;
+    const SLP_TYP: u16 = 7 << 10;
+    let Some(s) = crate::acpi::fadt::sleep_s5() else {
+        return Err("ACPI fara _S5_ sau fara PM1a_CNT: OS-ul nu stie sa opreasca acest calculator".into());
+    };
+    // SAFETY: the FADT names these ports as the PM1 control blocks; reading them has no side effect.
+    if unsafe { inw(s.pm1a_cnt) } & SCI_EN == 0 {
+        if let Some((port, on)) = s.smi {
+            // SAFETY: the FADT names `port` as SMI_CMD and `on` as the value that switches ACPI on (§5.2.9).
+            unsafe { outb(port, on) };
+            let mut waited = 0;
+            // SAFETY: as above.
+            while unsafe { inw(s.pm1a_cnt) } & SCI_EN == 0 && waited < 300 {
+                delay_us(1000);
+                waited += 1;
+            }
+        }
+    }
+    crate::info!("oprire: ACPI S5 (SLP_TYP {} / {})", s.typ_a, s.typ_b);
+    // SAFETY: writing SLP_TYP with SLP_EN to PM1x control is the documented way into the sleep state named by `\_S5`;
+    // the other bits are kept as read.
+    unsafe {
+        let a = inw(s.pm1a_cnt) & !(SLP_TYP | SLP_EN);
+        if s.pm1b_cnt != 0 {
+            let b = inw(s.pm1b_cnt) & !(SLP_TYP | SLP_EN);
+            outw(s.pm1b_cnt, b | u16::from(s.typ_b) << 10 | SLP_EN);
+        }
+        outw(s.pm1a_cnt, a | u16::from(s.typ_a) << 10 | SLP_EN);
+    }
+    delay_us(3_000_000);
+    Err("calculatorul nu s-a oprit dupa 3 s".into())
+}

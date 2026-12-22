@@ -418,6 +418,8 @@ fn run_tests() -> ! {
     test_punte();
     #[cfg(feature = "test-punte-tine")]
     test_punte_tine();
+    #[cfg(feature = "test-punte-putere")]
+    test_punte_putere();
     #[cfg(feature = "test-telecomanda-fereastra")]
     net::telecomanda::window_self_test();
     #[cfg(feature = "test-ram-513")]
@@ -4698,6 +4700,21 @@ fn test_punte_tine() {
     info!("test: punte-tine: gata; {} legaturi, {} cereri in {} s", links, requests, secs);
 }
 
+/// P6-578 (C-206 p. 2): a restart or a switch-off asked through the bridge. tools/punte-test.py --fapta plays the relay and
+/// claude.ai: the refusals first, then one good request; the machine must then restart or switch off by itself (QEMU ends:
+/// `reset`). Here: the bridge only starts and waits.
+#[cfg(feature = "test-punte-putere")]
+fn test_punte_putere() {
+    use net::punte as p;
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    assert!(acpi::fadt::sleep_s5().is_some(), "test: punte-putere: QEMU are _S5_, dar nu a fost citit");
+    p::start().unwrap_or_else(|why| panic!("test: punte-putere: puntea nu a pornit: {}", why));
+    info!("test: punte-putere: pornita, astept cererea");
+    sched::sleep_ms(150_000);
+    panic!("test: punte-putere: calculatorul nu s-a repornit / oprit ({})", p::status());
+}
+
 /// Programs on the network (P5-05): /bin/fetch downloads the test page over TCP, /bin/udp talks to the UDP
 /// echo server (both started by tools/before-appnet.sh); their output goes to the serial port.
 #[cfg(feature = "test-appnet")]
@@ -4823,7 +4840,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-punte", feature = "test-punte-tine", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide", feature = "test-email-deschide-capcane", feature = "test-email-clic-capcane", feature = "test-email-agrafa"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-punte", feature = "test-punte-tine", feature = "test-punte-putere", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide", feature = "test-email-deschide-capcane", feature = "test-email-clic-capcane", feature = "test-email-agrafa"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;

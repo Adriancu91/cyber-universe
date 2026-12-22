@@ -267,6 +267,8 @@ phase2 34
 phase4 34
 punte 150
 punte-tine 90
+punte-reporneste 60
+punte-opreste 60
 ram-513 45
 raport 43
 reboot 12

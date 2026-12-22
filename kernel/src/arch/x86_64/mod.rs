@@ -42,6 +42,28 @@ pub unsafe fn inb(port: u16) -> u8 {
     value
 }
 
+/// Writes one 16-bit word to an I/O port (P6-578: ACPI PM1 control).
+///
+/// # Safety
+/// As [`outb`].
+#[inline]
+pub unsafe fn outw(port: u16, value: u16) {
+    // SAFETY: the caller guarantees the port write is valid for the device.
+    unsafe { asm!("out dx, ax", in("dx") port, in("ax") value, options(nomem, nostack, preserves_flags)) }
+}
+
+/// Reads one 16-bit word from an I/O port.
+///
+/// # Safety
+/// As [`inb`].
+#[inline]
+pub unsafe fn inw(port: u16) -> u16 {
+    let value: u16;
+    // SAFETY: the caller guarantees the port read is valid for the device.
+    unsafe { asm!("in ax, dx", out("ax") value, in("dx") port, options(nomem, nostack, preserves_flags)) }
+    value
+}
+
 /// Reads the CPU time-stamp counter.
 #[inline]
 pub fn rdtsc() -> u64 {

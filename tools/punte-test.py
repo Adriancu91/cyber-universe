@@ -3,6 +3,8 @@
 Started by tools/before-punte.sh; tools/after-punte.sh checks the log.   punte-test.py <key file> <log file> [--tine <s>]
 With --tine (P6-562, the `punte-tine` scenario): one good link only, held for <s> seconds with read calls every two seconds,
 one write and one copy, as the lab's relay and claude.ai would; then the OS must close by itself.
+With --fapta <tool> (P6-578, the `punte-reporneste` / `punte-opreste` scenarios): the refusals of `reporneste` and
+`opreste-calculatorul`, then one good request of <tool>; the OS must answer, close the link and restart / switch off.
 TLS 1.3 with the test certificate (tls/tests/data) on 127.0.0.1:18449 (the guest's 10.0.2.2:18449); the link's form is the one in
 punte/src/legatura.rs, written here a second time from its description.
 What the OS meets, one call after another: 409; a relay with another key; a relay that refuses the OS's proof; a whole good link
@@ -24,12 +26,14 @@ PORT = 18449
 REQUEST = b"GET /punte HTTP/1.1\r\nHost: test.cyber.local\r\nUpgrade: cyber-punte/1\r\nConnection: Upgrade\r\n\r\n"
 OK = b"HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: cyber-punte/1\r\n\r\n"
 NEW, OLD = "2026-07-28", "2025-11-25"
+TOOLS = ["stare", "listeaza", "citeste", "scrie", "copiaza", "lista-verifica", "reporneste", "opreste-calculatorul"]
 
 
 def main():
     with open(sys.argv[1], "rb") as f:
         key = f.read().strip()
     hold = int(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[3] == "--tine" else None
+    deed = sys.argv[4] if len(sys.argv) > 4 and sys.argv[3] == "--fapta" else None
     log = open(sys.argv[2], "w", buffering=1)
     problems = []
 
@@ -124,6 +128,9 @@ def main():
     if hold is not None:
         held(Os, key, hold, check, log, problems)
         return
+    if deed is not None:
+        power(Os, key, deed, check, log, problems)
+        return
 
     # 1. Another OS holds the place.
     link = Os()
@@ -155,9 +162,11 @@ def main():
     meta = {"io.modelcontextprotocol/protocolVersion": NEW, "io.modelcontextprotocol/clientCapabilities": {}}
     status, body = link.http({"jsonrpc": "2.0", "id": "a", "method": "tools/list", "params": {"_meta": meta}}, [f"MCP-Protocol-Version: {NEW}", "Mcp-Method: tools/list"])
     names = [t["name"] for t in json.loads(body)["result"]["tools"]]
-    check(status == 200 and names == ["stare", "listeaza", "citeste", "scrie", "copiaza", "lista-verifica"], f"tools/list (2026-07-28): {names}")
+    check(status == 200 and names == TOOLS, f"tools/list (2026-07-28): {names}")
+    hints = {t["name"]: t["annotations"]["destructiveHint"] for t in json.loads(body)["result"]["tools"]}
+    check([n for n, d in hints.items() if d] == ["reporneste", "opreste-calculatorul"], f"destructiveHint: {hints}")
     status, body = link.http({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}, [f"MCP-Protocol-Version: {OLD}", "Mcp-Method: tools/list"])
-    check(status == 200 and len(json.loads(body)["result"]["tools"]) == 6, "tools/list (2025-11-25, cu Mcp-Method)")
+    check(status == 200 and len(json.loads(body)["result"]["tools"]) == len(TOOLS), "tools/list (2025-11-25, cu Mcp-Method)")
     status, body = link.http(b"", method="GET")
     check((status, body) == (405, b""), "GET = 405")
     status, _ = link.http(b"{}", ["Origin: https://alt.exemplu"])
@@ -194,6 +203,13 @@ def main():
     check(not bad and [r.split()[0] for r in rows[2:]] == ["PRIMIT", "PRIMIT", "REFUZAT", "REFUZAT", "REFUZAT", "REFUZAT"] and "ore-max" in rows[5] and len(t[0]) < 3000, f"lista-verifica: {t[0]!r}")
     bad, t = link.tool("lista-verifica", text="ore-max 5\ntest-placa --baza --lot-513 6 --pasi-513 72819 --punct-513 2000")
     check(not bad and "2 primite, 0 refuzate" in t[0], f"lista-verifica cu ore-max: {t[0]!r}")
+    # P6-578: what is refused before anything is asked of the machine (a good one is the `punte-reporneste` scenario).
+    for args, why in [({"unde": "bios"}, "unde: os sau windows"), ({"minute": 30}, "minute merge doar cu unde=windows"),
+                      ({"unde": "windows", "minute": 5}, "minute: intre 10 si 960")]:
+        bad, t = link.tool("reporneste", **args)
+        check(bad and t[0].endswith(why), f"reporneste {args}: {t}")
+    bad, t = link.tool("reporneste", unde="windows")
+    check(bad and "permite-windows-o-data" in t[0], f"reporneste in Windows fara cheia lui Adrian: {t}")
     bad, t = link.tool("scrie", cale="/disk/punte/gata.txt", text="gata")
     check(not bad, "gata.txt")
 
@@ -206,6 +222,9 @@ def main():
     check(not bad, "cat lucreaza placa, citirea merge")
     bad, t = link.tool("scrie", cale="/disk/punte/ocupat.txt", text="x")
     check(bad and "placa lucreaza" in t[0], f"cat lucreaza placa, scrierea nu: {t}")
+    for name in ("reporneste", "opreste-calculatorul"):
+        bad, t = link.tool(name)
+        check(bad and "placa lucreaza" in t[0], f"cat lucreaza placa, {name} nu: {t}")
     for _ in range(31):
         bad, t = link.tool("stare")
         if bad:
@@ -247,7 +266,7 @@ def held(Os, key, seconds, check, log, problems):
     status, body = link.http({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": OLD, "capabilities": {}, "clientInfo": {"name": "proba", "version": "1"}}})
     check(status == 200, "initialize")
     status, body = link.http({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, [f"MCP-Protocol-Version: {OLD}"])
-    check(status == 200 and len(json.loads(body)["result"]["tools"]) == 6, "tools/list: sase unelte")
+    check(status == 200 and len(json.loads(body)["result"]["tools"]) == len(TOOLS), f"tools/list: {len(TOOLS)} unelte")
     bad, t = link.tool("scrie", cale="/disk/punte/tine.txt", text="tinut de proba\n")
     check(not bad, f"scrie: {t[0][:80]}")
     bad, t = link.tool("copiaza", din="/disk/punte/tine.txt", **{"in": "/disk/punte/tine-copie.txt"})
@@ -276,6 +295,23 @@ def held(Os, key, seconds, check, log, problems):
     check(time.time() < end, f"OS-ul inchide singur la capatul timpului ({pings} ping-uri dupa ultima cerere)")
     check(time.time() - began >= seconds - 10, f"legatura a tinut {time.time() - began:.0f} s din {seconds}")
     log.write("PUNTE-TINE: TOATE VERIFICARILE AU TRECUT\n" if not problems else f"PUNTE-TINE: {len(problems)} verificari esuate\n")
+
+
+def power(Os, key, deed, check, log, problems):
+    """--fapta (P6-578): the refusals, then the one good request; the OS answers, closes, restarts or switches off."""
+    link = Os()
+    check(link.prove(key), "dovada OS-ului e buna")
+    bad, t = link.tool("opreste-calculatorul", unde="os")
+    check(bad and "argument necunoscut" in t[0], f"opreste-calculatorul cu un argument: {t}")
+    bad, t = link.tool("reporneste", unde="windows", minute=30)
+    check(bad and "permite-windows-o-data" in t[0], f"reporneste in Windows fara cheia lui Adrian: {t}")
+    bad, t = link.tool("stare")
+    check(not bad, "dupa refuzuri, puntea merge mai departe")
+    bad, t = link.tool(deed)
+    want = "opresc calculatorul" if deed == "opreste-calculatorul" else "repornesc in Cyber Universe"
+    check(not bad and t[0].startswith(want), f"{deed}: {t}")
+    check(link.ended(20), f"dupa {deed}, OS-ul inchide legatura")
+    log.write("PUNTE-FAPTA: TOATE VERIFICARILE AU TRECUT\n" if not problems else f"PUNTE-FAPTA: {len(problems)} verificari esuate\n")
 
 
 if __name__ == "__main__":

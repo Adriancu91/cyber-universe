@@ -305,6 +305,11 @@ fn confirm_line(dir: &str, how: &str) {
     }
 }
 
+/// P6-578: the boot guard has not confirmed yet: a restart now would start Windows (the default until then).
+pub fn guard_pending() -> bool {
+    GUARD_DIR.lock().is_some()
+}
+
 /// The system reached the shell / desktop (called by `main`): with the guard armed, confirms after the delay.
 pub fn system_ready() {
     if GUARD_DIR.lock().is_some() {

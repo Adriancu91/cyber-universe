@@ -10,6 +10,11 @@
 //! remote screen uses; the two links are separate and may run together. Neither the key nor the address is ever logged.
 //!
 //! Every request leaves one line (tool, path, bytes, result; never content) in the log and in `/disk/raport/punte.txt`.
+//!
+//! P6-578 (C-206 p. 2, Adrian 22 Dec 12:13 "da"): `reporneste` and `opreste-calculatorul`. [`Machine::power`] only checks and
+//! prepares ([`PENDING`]); once the answer has left, the link is closed, the journal gets its line, the disks are flushed and the
+//! machine restarts or switches off ([`act`]). Never while the card works (`punte/`), nor in the first minute of a new version,
+//! nor before the boot guard confirmed (a restart would end in Windows), nor during a cycle of tests.
 
 use super::telecomanda;
 use super::telecomanda_releu::{self as releu, PONG_MS, SILENCE_MS, now_ms, redial_s, span};
@@ -21,7 +26,7 @@ use alloc::{format, string::String, vec::Vec};
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use cyber_crypto::ct_eq;
 use cyber_punte::legatura::{self, Reader, Said};
-use cyber_punte::{Bridge, Host, Kind, cale, mcp};
+use cyber_punte::{Bridge, Host, Kind, Power, cale, mcp};
 
 /// Where the key is looked for, in order.
 const KEY_FILES: &[&str] = &["/usb/punte.cheie", "/disk/punte.cheie"];
@@ -46,6 +51,10 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);
 static START: Mutex<Option<(releu::Target, Vec<u8>)>> = Mutex::new(None);
 static STATE: Mutex<State> = Mutex::new(State { linked_since: None, unlinked_since: 0, links: 0, requests: 0, wrong: 0, last_error: String::new() });
+/// P6-578: a restart or a switch-off asked through the bridge, done once its answer has left.
+static PENDING: Mutex<Option<Power>> = Mutex::new(None);
+/// How long after the answer: the relay passes it on to claude.ai meanwhile.
+const ACT_AFTER_MS: u64 = 2_000;
 /// For the bar: 0 = off, 1 = started, 2 = linked.
 static SHOWN: AtomicU32 = AtomicU32::new(0);
 
@@ -199,6 +208,9 @@ fn service() {
             since.map(|t| now_ms().saturating_sub(t))
         };
         SHOWN.store(1, Ordering::Release);
+        if let Some(what) = PENDING.lock().take() {
+            act(what);
+        }
         if STOP.load(Ordering::Acquire) {
             break;
         }
@@ -334,7 +346,11 @@ fn serve(link: &mut Link, said: &mut Reader, bridge: &mut Bridge) -> String {
                 Said::Ping => link.send_within(b"pong\n", SEND_MS),
                 Said::Request { number, head, body } => {
                     let (status, body) = answer(bridge, version.trim(), &head, &body);
-                    link.send_within(&legatura::answer(number, status, &body), SEND_MS)
+                    let sent = link.send_within(&legatura::answer(number, status, &body), SEND_MS);
+                    if sent.is_ok() && PENDING.lock().is_some() {
+                        return String::from("repornire / oprire ceruta prin punte");
+                    }
+                    sent
                 }
                 Said::Pong | Said::Other => Ok(()),
                 Said::Wait(_) | Said::Relay(_) | Said::WrongKey => return String::from("releul a reluat dovezile"),
@@ -380,6 +396,49 @@ fn answer(bridge: &mut Bridge, version: &str, head: &[u8], body: &[u8]) -> (u16,
         note(line);
     }
     (r.status, r.body)
+}
+
+/// P6-578: the restart or the switch-off asked through the bridge (its answer has left, the link is closed).
+fn act(what: Power) {
+    let (doing, how) = match what {
+        Power::Os => ("repornesc acum", "reporneste"),
+        Power::Windows { .. } => ("repornesc acum in Windows", "reporneste"),
+        Power::Off => ("opresc calculatorul acum", "opreste"),
+    };
+    note(&format!("{} (cerut prin punte)", doing));
+    sched::sleep_ms(ACT_AFTER_MS);
+    let flushed = fs::flush_all();
+    crate::info!("punte: {}: {}", how, flushed);
+    match what {
+        Power::Off => {
+            if let Err(why) = crate::power::power_off() {
+                note(&format!("nu s-a oprit: {}; puntea suna din nou", why));
+            }
+        }
+        _ => crate::power::reboot(None),
+    }
+}
+
+/// P6-578: why a restart or a switch-off cannot be prepared now (besides the card, which `punte/` checks).
+fn power_refused(what: Power) -> Option<String> {
+    if crate::revenire::confirming("/usb") {
+        return Some(String::from("versiunea noua e in primul ei minut (inca neconfirmata); incearca peste un minut"));
+    }
+    if crate::shell::ciclu::in_progress() {
+        return Some(String::from("ruleaza un ciclu de probe; dupa capatul lui"));
+    }
+    if what == Power::Os && crate::pornire::guard_pending() {
+        return Some(String::from("garda pornirii nu a confirmat inca (primul minut): o repornire acum ar intra in Windows; incearca peste un minut"));
+    }
+    if what == Power::Off && crate::acpi::fadt::sleep_s5().is_none() {
+        return Some(String::from("acest calculator nu se poate opri din OS (ACPI fara _S5_); `reporneste` merge"));
+    }
+    if let Power::Windows { .. } = what
+        && let Err(why) = crate::shell::coada::windows_ready()
+    {
+        return Some(why);
+    }
+    None
 }
 
 /// This computer, as the bridge's tools see it.
@@ -471,6 +530,30 @@ impl Host for Machine {
 
     fn check_row(&self, row: &str, list: &str) -> Result<(), String> {
         auto::check_row(row, list)
+    }
+
+    fn power(&mut self, what: Power) -> Result<String, String> {
+        if let Some(why) = power_refused(what) {
+            return Err(why);
+        }
+        let mut pending = PENDING.lock();
+        if pending.is_some() {
+            return Err(String::from("o repornire / oprire e deja ceruta"));
+        }
+        let text = match what {
+            Power::Os => String::from(
+                "repornesc in Cyber Universe dupa acest raspuns (cateva secunde); legatura se inchide si puntea suna din nou dupa pornire. \
+Daca firmware-ul porneste intai alt disc (de ex. Windows), calculatorul ajunge acolo.",
+            ),
+            Power::Windows { minutes } => {
+                // The queue's own way (P6-461): the request on the stick, the guard disarmed, "Windows" the default.
+                crate::pornire::leave_for_windows("/usb", 0, minutes)?;
+                format!("repornesc in Windows dupa acest raspuns, cererea Q-0 pentru {} min; intoarcerea o face bucla-automata.ps1 inapoi", minutes)
+            }
+            Power::Off => String::from("opresc calculatorul dupa acest raspuns (cateva secunde); porneste din nou doar de la buton sau din BIOS"),
+        };
+        *pending = Some(what);
+        Ok(text)
     }
 }
 
