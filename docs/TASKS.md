@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-580**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-582**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -84,6 +84,8 @@ Reguli:
 - [x] **P6-580** (C-206 pasul 3; „da” Adrian 22 dec 12:09–12:13) prin punte, unelte noi `lista-porneste` (exact textul verificat cu `lista-verifica`, cu SHA-256-ul lui, toate rândurile
   PRIMIT, doar cu cheia lui Adrian `permite-punte-lista`, cu coada oprită și nimic altceva în lucru; rulează ca o listă găsită la pornire), `coada-opreste` (merge și cât lucrează placa)
   și `coada-porneste` (ridică doar oprirea pusă prin punte). `stare` arată coada. QEMU `punte` (lista `ceas 5 / ramai / hw` pornită prin punte, rulată, închisă). Plan: `docs/plans/P6-580.md`.
+- [x] **P6-581** (nota centrului 23 dec 00:07, K-C1, C-205 p. 2) un pachet cu `index.json` în `SHA256SUMS` își aduce șirul de date (W2 + conversație): indexul din pachet,
+  bucățile noi lângă pachet (copiate de `antrenare copiaza-pachet`), cele W2 din `/disk/antrenare/date`; `index.json` W2 neatins. QEMU 5 / 5. Plan: `docs/plans/P6-581.md`.
 - [ ] **C-206 pașii 6, 5, 4** (în ordinea asta): oprirea de urgență (și a unei liste care rulează); citirea dosarelor, temperaturi, placa (predarea Cyber-GPU `2c9524d`); actualizarea semnată pe Kingston.
 - [x] **P6-575** (C-202, întrebarea laboratorului 22 dec 14:36) jurnalul punții `/disk/raport/punte.txt` are acum căderile (cât a stat legată), refuzurile la sunat și fiecare
   legare din nou (cât a stat nelegată); `punte stare` spune de cât e nelegată. Răspuns: după o cădere puntea sună singură din nou (5 s … cel mult 5 min), dar nu după o repornire a OS-ului.

@@ -179,7 +179,8 @@ fn package(dir: &str) -> Result<(Windows, String), String> {
 /// `w2` = the data must be W2 (the board). Returns the batches and the line of the report.
 pub fn package_batches_513(dir: &str, w2: bool, numar: usize, context: usize, per_step: usize, steps: usize, tokens: bool) -> Result<(am::Loturi513, String), String> {
     let (w, line) = package(dir)?;
-    let (ix, what) = am::windows_data_513(w2)?;
+    // P6-581: the package's own sequence when its `SHA256SUMS` lists `index.json`, otherwise the data folder (W2 on the board).
+    let (ix, what) = am::package_data_513(dir, w2)?;
     let k = w.k;
     let l = if tokens {
         am::windows_batches_513(&w, ix, numar, context, per_step, steps, &what, k)?
@@ -233,9 +234,105 @@ fn proba_package(w: &Windows, list: &[u8], ix: &Index, context: usize, steps: us
     Ok(format!("{}: proba: pachetul cu K = 4 citit de pe disc pentru --faza-bucati: {} loturi pe bucati si {} pe simboluri = lista, ACEIASI BITI; refuzate: lista schimbata, prea putini pasi", NAME, steps * 4, steps * 4))
 }
 
+/// P6-581 (K-C1): a package that brings its own sequence (`index.json` in `SHA256SUMS`, as Kronos's `S218_kc1_t304`): the
+/// data's chunks + one new chunk next to the package (`bucata_sir.bin`, the first 1 000 symbols backwards). Read: the
+/// index of the package, the old chunks from the data folder, the new one from the package, the whole sequence checked;
+/// the windows = the list's, ACEIASI BITI; refused: `index.json` changed after `SHA256SUMS`, the new chunk changed. The
+/// data folder's own `index.json` is not touched (its SHA-256 before = after).
+fn proba_stream(w: &Windows, list: &[u8], ix: &Index, context: usize, steps: usize) -> Result<String, String> {
+    use cyber_crypto::{sha2::Sha256, Digest};
+    const DIR: &str = "/tmp/pachet-sir";
+    const NEW: &str = "bucata_sir.bin";
+    let sha = super::antrenare::sha256_hex;
+    let put = |n: &str, b: &[u8]| -> Result<(), String> {
+        use crate::fs::{self, FsError, Kind};
+        let path = format!("{}/{}", DIR, n);
+        let made = match fs::create(&path, Kind::File) {
+            Err(FsError::AlreadyExists) => fs::truncate(&path, 0),
+            r => r,
+        };
+        made.and_then(|_| fs::write(&path, 0, b).map(|_| ())).map_err(|e| format!("{}: {}", path, e.message()))
+    };
+    let w2_index = |ix: &Index| crate::fs::read_all(&format!("{}/index.json", ix.dir)).map(|b| sha(&b)).map_err(|e| format!("index.json al datelor: {}", e.message()));
+    let before = w2_index(ix)?;
+    // The new chunk: symbols of the data, backwards, in the data's width.
+    let n = 1000u64.min(ix.total);
+    let mut syms = date_bucati::slice(ix, 0, n)?;
+    syms.reverse();
+    let mut chunk = Vec::with_capacity((n * ix.width) as usize);
+    for v in &syms {
+        if ix.width == 2 { chunk.extend_from_slice(&(*v as i16).to_le_bytes()) } else { chunk.extend_from_slice(&(*v as i32).to_le_bytes()) }
+    }
+    // The whole sequence's SHA-256: the data's chunks in order, then the new one.
+    let mut all = Sha256::new();
+    let mut rows = Vec::new();
+    for c in &ix.chunks {
+        date_bucati::sha256_file(&c.path, Some(&mut all))?;
+        rows.push(format!("{{\"fisier\": \"{}\", \"inceput\": {}, \"simboluri\": {}, \"sha256\": \"{}\"}}", c.file, c.start, c.symbols, c.sha256));
+    }
+    all.update(&chunk);
+    let mut tot = [0u8; 32];
+    all.finish_into(&mut tot);
+    let tot: String = tot.iter().map(|b| format!("{:02x}", b)).collect();
+    rows.push(format!("{{\"fisier\": \"{}\", \"inceput\": {}, \"simboluri\": {}, \"sha256\": \"{}\"}}", NEW, ix.total, n, sha(&chunk)));
+    let tok = ix.tokenizer_sha256.as_ref().map_or(String::new(), |t| format!(", \"tokenizer\": {{\"sha256\": \"{}\"}}", t));
+    let index = format!(
+        "{{\"versiune\": 1, \"tip\": \"{}\", \"ordine_octeti\": \"little\", \"simboluri_total\": {}, \"sha256_tot\": \"{}\"{}, \"bucati\": [{}]}}\n",
+        ix.type_name, ix.total + n, tot, tok, rows.join(", ")
+    );
+    let recipe = super::antrenare_reteta::FIXTURE.as_bytes();
+    let _ = crate::fs::create_dirs(DIR);
+    put("reteta.json", recipe)?;
+    put("ferestre.bin", list)?;
+    put(NEW, &chunk)?;
+    put("index.json", index.as_bytes())?;
+    put("SHA256SUMS", format!("{}  ferestre.bin\n{}  index.json\n{}  reteta.json\n", sha(list), sha(index.as_bytes()), sha(recipe)).as_bytes())?;
+    let (got, line) = am::package_data_513(DIR, false)?;
+    if !line.contains("1 langa pachet") || got.total != ix.total + n {
+        return Err(format!("sirul pachetului: nu e citit din pachet: {}", line));
+    }
+    if date_bucati::slice(&got, ix.total, ix.total + n)? != syms || date_bucati::slice(&got, 0, n)? != date_bucati::slice(ix, 0, n)? {
+        return Err(String::from("sirul pachetului: simbolurile citite nu sunt ale bucatilor"));
+    }
+    let (patches, _) = package_batches_513(DIR, false, 6, context, 4, steps, false)?;
+    let (tokens, _) = package_batches_513(DIR, false, 6, context, 4, steps, true)?;
+    for k in 0..steps * 4 {
+        let (p, t) = (patches.batch(k)?.0, tokens.batch(k)?);
+        for j in 0..6 {
+            let s = w.start(k * 6 + j).map_or(0, |s| s as u64);
+            let data = date_bucati::slice(ix, s, s + context as u64 + 4)?;
+            if p[j * (context + 4)..(j + 1) * (context + 4)] != data[..] || t.0[j * context..(j + 1) * context] != data[..context] || t.1[j * context..(j + 1) * context] != data[1..context + 1] {
+                return Err(format!("sirul pachetului: lotul {}, fereastra {} nu e cea din lista", k, j));
+            }
+        }
+    }
+    // Refused: index.json changed after SHA256SUMS; the new chunk changed (the whole check).
+    let mut bad = index.clone().into_bytes();
+    let at = bad.len() - 1;
+    bad[at] = b' ';
+    put("index.json", &bad)?;
+    let bad_index = am::package_data_513(DIR, false).is_err();
+    put("index.json", index.as_bytes())?;
+    let mut bad = chunk.clone();
+    bad[0] ^= 1;
+    put(NEW, &bad)?;
+    let bad_chunk = am::package_data_513(DIR, false).is_err();
+    put(NEW, &chunk)?;
+    if !bad_index || !bad_chunk {
+        return Err(format!("sirul pachetului: primit gresit (index schimbat refuzat: {}, bucata schimbata refuzata: {})", bad_index, bad_chunk));
+    }
+    if w2_index(ix)? != before {
+        return Err(String::from("sirul pachetului: index.json al datelor s-a schimbat"));
+    }
+    Ok(format!(
+        "{}: proba: sirul pachetului (P6-581): {} bucati din dosarul datelor + 1 langa pachet, {} simboluri, verificate; loturile = lista, ACEIASI BITI; refuzate: index.json schimbat, bucata schimbata; index.json al datelor neatins",
+        NAME, ix.chunks.len(), ix.total + n
+    ))
+}
+
 fn run(dir: &str, at: Option<usize>) -> Result<Vec<String>, String> {
     let (w, line) = package(dir)?;
-    let (ix, what) = am::windows_data_513(true)?;
+    let (ix, what) = am::package_data_513(dir, true)?;
     let mut out = alloc::vec![line, format!("{}: {}", NAME, what)];
     out.extend(check(&w, &ix, &what, at.unwrap_or(w.steps as usize / 2))?);
     out.push(format!("{}: TRECE", NAME));
@@ -279,6 +376,7 @@ fn proba() -> Result<Vec<String>, String> {
     let mut out = check(&w, &ix, &what, 2)?;
     out.push(format!("{}: proba: refuzate {} din {}; lot 6 x 4 = lot 12 x 2, {} pasi, ACEIASI BITI", NAME, refused.iter().filter(|r| **r).count(), refused.len(), STEPS));
     out.push(proba_package(&w, &write(4, &starts)?, &ix, CONTEXT, STEPS)?);
+    out.push(proba_stream(&w, &write(4, &starts)?, &ix, CONTEXT, STEPS)?);
     out.push(format!("{}: proba: TRECE", NAME));
     Ok(out)
 }

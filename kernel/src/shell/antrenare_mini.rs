@@ -1312,6 +1312,46 @@ pub fn windows_data_513(w2: bool) -> Result<(date_bucati::Index, String), String
     Ok((ix, format!("datele din {} (index.json SHA-256 {}...{}, verificate ca la Kronos)", dir, &isha[..16], if w2 { " = W2" } else { "" })))
 }
 
+/// P6-581 (K-C1, C-205 p. 2; Kronos's answer: one mixed sequence, hub `integrare/kronos/ANTRENARI_OS.md` § K-C1): the
+/// data a package's windows point into. When the package's `SHA256SUMS` lists `index.json`, the package brings its own
+/// sequence: that `index.json` (its SHA-256 = the line in `SHA256SUMS`) is the index, each chunk read from the package
+/// folder when it is there (the new ones, copied by `antrenare copiaza-pachet`), otherwise from the data folders
+/// ([`date_bucati::DIRS`]: W2's chunks, already on the disk), then the whole sequence checked as Kronos checks it. W2's own
+/// `index.json` is neither read nor changed. Without `index.json` in `SHA256SUMS`: the data folder, W2 when `w2` (as before).
+pub fn package_data_513(dir: &str, w2: bool) -> Result<(date_bucati::Index, String), String> {
+    use super::antrenare_pachet as pk;
+    let sums_b = crate::fs::read_all(&format!("{}/SHA256SUMS", dir)).map_err(|e| format!("nu pot citi {}/SHA256SUMS: {}", dir, e.message()))?;
+    let list = pk::sums(core::str::from_utf8(&sums_b).map_err(|_| String::from("SHA256SUMS nu e text"))?)?;
+    let Some((want, _)) = list.iter().find(|(_, n)| n == "index.json") else {
+        return windows_data_513(w2);
+    };
+    let ib = crate::fs::read_all(&format!("{}/index.json", dir)).map_err(|e| format!("sirul pachetului: nu pot citi {}/index.json: {}", dir, e.message()))?;
+    let isha = super::antrenare::sha256_hex(&ib);
+    if &isha != want {
+        return Err(format!("sirul pachetului: {}/index.json: SHA-256 {}... nu e cel din SHA256SUMS ({}...)", dir, &isha[..16], want.get(..16).unwrap_or(want)));
+    }
+    let ix = date_bucati::read_index_in(dir, &date_bucati::DIRS).map_err(|e| format!("sirul pachetului: {}", e))?;
+    let c = date_bucati::check(&ix, None);
+    if !c.ok() {
+        let (f, why) = &c.wrong[0];
+        return Err(format!("sirul pachetului din {} nu trece verificarea lui Kronos ({} probleme; prima: {}: {})", dir, c.wrong.len(), f, why));
+    }
+    let here = ix.chunks.iter().filter(|c| c.path.starts_with(dir) && c.path[dir.len()..].starts_with('/')).count();
+    let mut elsewhere: Vec<&str> = Vec::new();
+    for c in &ix.chunks {
+        if let Some(d) = date_bucati::DIRS.iter().find(|d| c.path.starts_with(*d) && c.path[d.len()..].starts_with('/')) {
+            if !elsewhere.contains(d) {
+                elsewhere.push(d);
+            }
+        }
+    }
+    let line = format!(
+        "sirul pachetului (P6-581): {}/index.json SHA-256 {}... = SHA256SUMS, {} bucati ({} langa pachet, {} din {}), {} simboluri, sha256_tot {}..., verificate ca la Kronos; index.json din dosarul de date neatins",
+        dir, &isha[..16], ix.chunks.len(), here, ix.chunks.len() - here, if elsewhere.is_empty() { String::from("-") } else { elsewhere.join(", ") }, ix.total, ix.sha256_tot.get(..16).unwrap_or("?")
+    );
+    Ok((ix, line))
+}
+
 /// P6-435 c (the board): the windows of the package in [`PACHET_513_DIR`]: `SHA256SUMS` lists `reteta.json` and
 /// `ferestre.bin`, both match it, the recipe has no patch phase, the list's header = the recipe's
 /// (`KronosArgs::check_windows`), the data = W2; then [`windows_batches_513`].
@@ -1343,7 +1383,7 @@ pub fn package_windows_513(numar: usize, context: usize, per_step: usize, steps:
     let w = gpu_compute::kfe1::Windows::parse(&f).map_err(|e| format!("ferestre.bin: {:?}", e))?;
     drop(f);
     k.check_windows(&w).map_err(|e| format!("ferestre.bin nu e al retetei: {:?}", e))?;
-    let (ix, what) = windows_data_513(true)?;
+    let (ix, what) = package_data_513(d, true)?;
     let l = windows_batches_513(&w, ix, numar, context, per_step, steps, &what, 1)?;
     let line = format!(
         "ferestrele din pachetul Kronos {} (--ferestre-pachet, P6-435 c): ferestre.bin SHA-256 {}... = SHA256SUMS, {} pasi x adunare {} x lot {} x context {}, K 1 = ale retetei {} (fara faza pe bucati); in locul tragerii generatorului",

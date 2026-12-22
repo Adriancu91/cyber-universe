@@ -30,6 +30,8 @@ const BLOCK: usize = 1 << 20;
 #[derive(Clone, Debug)]
 pub struct Chunk {
     pub file: String,
+    /// P6-581: where the chunk is read from: next to the index, or (`read_index_in`) in another folder.
+    pub path: String,
     pub start: u64,
     pub symbols: u64,
     pub sha256: String,
@@ -84,9 +86,24 @@ pub fn read_index(dir: &str) -> Result<Index, String> {
         if file.contains('/') || file.contains('\\') || file == ".." || file.is_empty() {
             return Err(format!("index.json: numele bucatii {} nu e un nume simplu: {}", k, file));
         }
-        chunks.push(Chunk { file, start, symbols, sha256 });
+        chunks.push(Chunk { path: format!("{}/{}", dir, file), file, start, symbols, sha256 });
     }
     Ok(Index { dir: String::from(dir), width, type_name, total, sha256_tot, partial, tokenizer_sha256, chunks })
+}
+
+/// P6-581 (K-C1, C-205 p. 2): `<dir>/index.json`, each chunk read from `dir` when it is there, otherwise from the first of
+/// `others` that has a file of that name (W2's chunks of a package's own sequence stay in W2's folder, not copied twice).
+/// Which file is the right one is still decided by [`check`]: every chunk's size and SHA-256, the whole sequence's SHA-256.
+pub fn read_index_in(dir: &str, others: &[&str]) -> Result<Index, String> {
+    let mut ix = read_index(dir)?;
+    for c in ix.chunks.iter_mut() {
+        if crate::fs::size(&c.path).is_err() {
+            if let Some(p) = others.iter().map(|d| format!("{}/{}", d, c.file)).find(|p| crate::fs::size(p).is_ok()) {
+                c.path = p;
+            }
+        }
+    }
+    Ok(ix)
 }
 
 fn hex(d: &[u8; 32]) -> String {
@@ -142,7 +159,7 @@ pub fn check(ix: &Index, tokenizer: Option<&str>) -> Check {
     let mut expected = 0u64;
     let mut bytes = 0u64;
     for c in &ix.chunks {
-        let path = format!("{}/{}", ix.dir, c.file);
+        let path = c.path.clone();
         if c.start != expected {
             bad(&c.file, format!("incepe la {}, trebuia {}", c.start, expected));
         }
@@ -204,9 +221,9 @@ pub fn slice(ix: &Index, a: u64, b: u64) -> Result<Vec<u32>, String> {
         if lo >= hi {
             continue;
         }
-        let path = format!("{}/{}", ix.dir, c.file);
+        let path = &c.path;
         let mut buf = vec![0u8; ((hi - lo) * ix.width) as usize];
-        let got = crate::fs::read(&path, (lo - c.start) * ix.width, &mut buf).map_err(|e| format!("{}: {}", path, e.message()))?;
+        let got = crate::fs::read(path, (lo - c.start) * ix.width, &mut buf).map_err(|e| format!("{}: {}", path, e.message()))?;
         if got != buf.len() {
             return Err(format!("{}: citire scurta", path));
         }
