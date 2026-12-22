@@ -5,6 +5,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-22 16:35 RO** — sesiune programată, fără Adrian. **P6-576** (`8e85212`, C-199): a 39-a predare Navigator (hub `f3eeb608f`, cuprinde 25–38, neunite din 18 dec) în `js/` + `pagina/`,
+  la octet; teste 54 + 188, construirea pentru nucleu, test262 48 954 / 48 974. Nelegat de `web/`, nimic pentru placă. CI 805 pornit (a anulat-o pe 804, `db0df83`, o acoperă).
 - **2026-12-22 14:35 RO** — sesiune programată, fără Adrian. **`os-801`** (CI 801, `898b777` = codul lui `cand-795b`) anunțat GATA DE TEST, trecut în `RELEASES_PASTRATE.md`.
   **P6-575** (`db0df83`, C-202, întrebarea laboratorului): jurnalul punții pe disc are căderile, refuzurile și legările din nou; răspuns: după o cădere sună singură, după o repornire nu. QEMU 2 / 2.
 - **2026-12-22 12:35 RO** — sesiune programată, fără Adrian. **P6-574** (C-205 p. 2, cererea Kronos din `stare/kronos.md`): raportul oricărei rulări lungi #513 are rândul
@@ -18,8 +20,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **2026-12-22 04:35 RO** — sesiune programată, fără Adrian. **1.9 TRECE ÎNTREG** (Q-15 + Q-16: română 1,244087 ≤ 1,2601, toate cinci notele sub limite). Cererea centrului (03:05):
   rândurile pentru OS-ul 1.9 și Kronos pe Kingston = **P6-572** (doar documente): o listă pe `cand-795b`, de pe stick, cu `hub/permite-disc` pus:
   `ceas 30` / `instaleaza-os` / `instaleaza-os scrie` / `instaleaza-os kronos` / `instaleaza-os kronos`. De ce nu din coadă: `cand-795a` nu știe `kronos`, iar altă versiune = repornire în Windows.
-  `cand-795b` = `cand-795a` + doar `instaleaza-os kronos` (drumul 1.9 același cod). QEMU `instaleaza-os`: 1 / 1. Plan: `docs/plans/P6-572.md`.
-- 2026-12-22 00:35 RO — 1.9 pasul 2 trece (Q-14); **P6-571** (`8f474c0` [candidat]): `instaleaza-os kronos`. Rândurile pasului 3: jurnal; 21 dec 14:35: 1.9 pasul 1 TRECE (Q-12), `os-795` GATA DE TEST, **P6-570** pe `wip/P6-570`. Detalii: jurnal.
+  `cand-795b` = `cand-795a` + doar `instaleaza-os kronos` (drumul 1.9 același cod). QEMU 1 / 1. 00:35: **P6-571** (`8f474c0`); **P6-570** pe `wip/P6-570`. Detalii: jurnal.
 - **2026-12-21 08:35 RO** — sesiune programată, fără Adrian. Dimineața: OS-ul e pe Kingston și pornește fără stick (C-203 p. 4 GATA); „da” la 1.9 și la firmware pe SSD.
   **P6-564** (`02b8f7a` [candidat]): faza pe bucăți lăsată pe placă; reparat: `punct-nou` din listă ar fi oprit faza a doua. **P6-565**: `instaleaza-os firmware`. **P6-566**: „Kronos (conversație)”
   spune pe ecran de ce nu pornește. **P6-567**: semnul releului (`<nume>[:port]/<semn>`). QEMU 10 / 10. Predicțiile și pragurile probei 1.9: `docs/plans/P6-564.md`. Rândurile:
@@ -29,8 +30,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **2026-12-21 02:35 RO** — sesiune programată, fără Adrian. **P6-563** (C-202): puntea primește și un client cu versiunea 2025-11-25 care trimite `Mcp-Method` (găsit de laborator).
   Gazdă 27 / 27, QEMU `punte` + `punte-tine`: 2 / 2. Nimic nou pentru placă. CI-ul lui `7be2071` e verde. **K-1 TRECE** (20 dec 14:45, `os-786`): română 1,3309, cinci note din cinci.
   Rândul lui K-1, neschimbat: `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 36446 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
-- 2026-12-17 18:35 RO — **P6-530**, unită **P6-TUF-106** + **P6-531**, **P6-519 pasul 4**; CI 758 verde. Detalii: jurnal. Rândul lui 1.7:
-  `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 72819 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet`
+- 2026-12-17 18:35 RO — **P6-530**, **P6-TUF-106** + **P6-531**, **P6-519 pasul 4**; rândul lui 1.7: jurnal.
 - **2026-12-16 02:35 RO** — **P6-488** (`575cf331`), CI roșu 726 / 727 reparat (`println!` într-un singur apel). **`os-726` NU există** (403 la publicare,
   foarte probabil `ci.yml` schimbat pe `main` în timpul rulării). **Nu împinge `.github/workflows` cât lucrează o rulare `schedule` / la cerere.**
   Paznicul și examenele lungi: nu se schimbă, hotărăște Adrian.
@@ -77,7 +77,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   C-201 (punctele OS) gata. Noaptea lungă în OS:
   după proba P6-470 (CERERE DE PROBĂ în hub), decizia centrului. C-198 următorul: **4.5** (construiește și testează din OS; depinde și de 3.5) sau
   **4.6** (hub-ul din OS: stările, deciziile, o notă scrisă din OS — după 4.1, deci liber); **3.5** după 3.1 (centrul). P6-465 (scurgerea #513) gata în cod. **C-200 gata în cod** (P6-463 / P6-464;
-  proba pe placă o pornește centrul). **C-199 unită** (P6-479, `js/` = hub `271017eb`); o predare nouă a Navigatorului
+  proba pe placă o pornește centrul). **C-199 unită** (P6-576, `js/` + `pagina/` = hub `f3eeb608f`; fiecare `PREDARE → cyber-universe` din `stare/navigator.md` se ia la prima sesiune); o predare nouă a Navigatorului
   = aceeași copiere (`git archive <commit> navigator/js`, păstrezi `js/README.md`) + test262 o dată.
   C-198: 2.4, 3.2, 3.3 gata în cod,
   2.7 a + b gata. **2.3 c și d** gata (P6-491 / P6-492); partea OS din 2.6 gata (P6-496). Următorul din „Pe sesiuni”:
