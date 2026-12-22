@@ -5,6 +5,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-23 00:35 RO** — sesiune programată, fără Adrian. Nota centrului din `placa/COADA.md` (00:07): **P6-581** (`0bd3ca7` [candidat], K-C1): un pachet cu `index.json` în `SHA256SUMS`
+  își aduce șirul de date (indexul din pachet; bucățile noi lângă pachet, copiate de `antrenare copiaza-pachet`; cele W2 din `/disk/antrenare/date`; `index.json` W2 neatins). Răspunsurile pentru centru:
+  `stare/cyber-universe.md` din hub (K-C1 pe candidatul lui `0bd3ca7` sau mai nou; întoarcerea fără punte = urgența C-200 + `porneste os --o-data`). **P6-582** (`c5b28b0` [candidat], C-206 p. 6):
+  `opreste-urgent` prin punte (nivelurile 1 / 2 ale C-200, merge cât lucrează placa, la capăt repornire). QEMU 5 + 5; cargo `punte` 32.
+  Rândul K-C1 (al lui Kronos, neschimbat; `tools/verifica-rand.py`: PRIMIT): `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati`
 - **2026-12-22 22:35 RO** — sesiune programată, fără Adrian. **P6-580** (`[candidat]`, C-206 p. 3): unelte noi în punte, `lista-porneste` (exact textul verificat cu `lista-verifica`,
   cu `sha256`-ul lui; toate rândurile PRIMIT; doar cu cheia lui Adrian `/usb/hub/permite-punte-lista`, coada oprită, nimic altceva în lucru; lista rulează într-un fir al ei, cu codul listei de la
   pornire), `coada-opreste` (și cât lucrează placa; fișierul `/usb/hub/coada-oprita-prin-punte`) și `coada-porneste` (ridică doar oprirea punții). `stare` arată coada.
@@ -24,12 +29,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   rândurile pentru OS-ul 1.9 și Kronos pe Kingston = **P6-572** (doar documente): o listă pe `cand-795b`, de pe stick, cu `hub/permite-disc` pus:
   `ceas 30` / `instaleaza-os` / `instaleaza-os scrie` / `instaleaza-os kronos` / `instaleaza-os kronos`. De ce nu din coadă: `cand-795a` nu știe `kronos`, iar altă versiune = repornire în Windows.
   `cand-795b` = `cand-795a` + doar `instaleaza-os kronos` (drumul 1.9 același cod). QEMU 1 / 1. 00:35: **P6-571** (`8f474c0`); **P6-570** pe `wip/P6-570`. Detalii: jurnal.
-- **2026-12-21 08:35 RO** — sesiune programată, fără Adrian. Dimineața: OS-ul e pe Kingston și pornește fără stick (C-203 p. 4 GATA); „da” la 1.9 și la firmware pe SSD.
-  **P6-564** (`02b8f7a` [candidat]): faza pe bucăți lăsată pe placă; reparat: `punct-nou` din listă ar fi oprit faza a doua. **P6-565**: `instaleaza-os firmware`. **P6-566**: „Kronos (conversație)”
-  spune pe ecran de ce nu pornește. **P6-567**: semnul releului (`<nume>[:port]/<semn>`). QEMU 10 / 10. Predicțiile și pragurile probei 1.9: `docs/plans/P6-564.md`. Rândurile:
-  proba scurtă `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 400 --punct-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati`
-  2 h, S171, de două ori `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 65663 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati`
-  noapte, S174, de două ori `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 124810 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati`
 - **2026-12-16 02:35 RO** — **P6-488** (`575cf331`), CI roșu 726 / 727 reparat (`println!` într-un singur apel). **`os-726` NU există** (403 la publicare,
   foarte probabil `ci.yml` schimbat pe `main` în timpul rulării). **Nu împinge `.github/workflows` cât lucrează o rulare `schedule` / la cerere.**
   Paznicul și examenele lungi: nu se schimbă, hotărăște Adrian.
@@ -62,7 +61,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
-  **Sesiunea următoare:** (00) **C-206 p. 6** (oprirea de urgență prin punte, și a unei liste care rulează), apoi p. 5 (citirea + placa: predarea Cyber-GPU `2c9524d`), p. 4; p. 1, 2, 3 așteaptă probele pe stick (p. 3 cere cheia `permite-punte-lista` de la Adrian); (0) CI-ul lui P6-574 (după CI 802, `4807f65`) și primul Release semnat: dacă Release-ul pică la „semnatura nu se potriveste”, secretul nu e perechea cheii — scrie-o la Blocaje pentru Adrian / laborator; (1) rezultatul listei P6-572 (Kingston cu `cand-795b` + Kronos) în raportul din `rezultate/os-automat/`; (2) 1.9 a trecut întreg (română 1,2441); (3) P6-570 așteaptă
+  **Sesiunea următoare:** (00) **C-206 p. 5** (citirea + temperaturi + placa: predarea Cyber-GPU `2c9524d`, `integrare/cyber-gpu/C-206/`), apoi p. 4; p. 1, 2, 3, 6 așteaptă probele pe stick (p. 3 cere cheia `permite-punte-lista` de la Adrian); K-C1 (P6-581) așteaptă centrul; (0) CI-ul lui P6-574 (după CI 802, `4807f65`) și primul Release semnat: dacă Release-ul pică la „semnatura nu se potriveste”, secretul nu e perechea cheii — scrie-o la Blocaje pentru Adrian / laborator; (1) rezultatul listei P6-572 (Kingston cu `cand-795b` + Kronos) în raportul din `rezultate/os-automat/`; (2) 1.9 a trecut întreg (română 1,2441); (3) P6-570 așteaptă
   „da” pentru proba în PowerShell sau proba centrului; (4) C-205 p. 2: P6-574 gata; dacă Kronos alege șirul amestecat (W2 + conversație), sarcina OS = indexul datelor trecut în `SHA256SUMS` al pachetului (P6-574 „Răspunsul”); altfel nimic liber.
   C-203 p. 1, 2, 4 și 5 dovedite pe placă; p. 3: cheia e în OS din 22 dec (P6-573), așteaptă BIOS-ul și prima versiune semnată; **p. 6 (C-202)**: releul e pornit, versiunea cu semnul există (`cand-795a`), așteaptă fișierele
   puse de Adrian; p. 7 e la laborator și la centru. Un cuvânt nou în coadă trece abia când **rulează** versiunea care îl știe.
