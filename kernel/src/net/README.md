@@ -75,6 +75,6 @@ cheilor greșite. Scenariul `telecomanda-releu`: `tools/telecomanda-releu-test.p
 **`punte.rs` (P6-560, C-202):** puntea Claude: OS-ul sună același releu (`GET /punte` + `Upgrade: cyber-punte/1`), cele două părți își
 dovedesc cheia (`punte.cheie`, doar pentru nucleu; nu circulă), apoi cererile din claude.ai primesc răspuns, una câte una. Ce are voie o
 cerere hotărăște `punte/`. Doar din consolă: `punte porneste | opreste | stare`; oprită implicit, fără pornire la boot. Fiecare cerere = un
-rând în jurnal și în `/disk/raport/punte.txt`, fără conținut. 10 chei greșite la rând o opresc. Scenariul `punte`: `tools/punte-test.py`.
+rând în jurnal și în `/disk/raport/punte.txt`, fără conținut. 10 chei greșite la rând o opresc. P6-575: căderile (cât a stat legată), refuzurile la sunat (rărite) și fiecare legare din nou (cât a stat nelegată) intră și ele în `punte.txt`; după o cădere sună singură din nou (5 s … cel mult 5 min), dar după o repornire a OS-ului doar cu `punte porneste`. Scenariul `punte`: `tools/punte-test.py`.
 
 **Surse:** RFC 854 (Telnet, doar ideea de protocol pe rânduri, pentru `remote`), RFC 768 (UDP), RFC 2131 și 2132 (DHCP), RFC 1034/1035 (DNS), RFC 9293 (TCP), RFC 6298 (retransmisie), RFC 826 (ARP), RFC 791 (IPv4), RFC 792 (ICMP), RFC 1071 (suma de control). Cod propriu.

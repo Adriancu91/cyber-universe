@@ -4627,7 +4627,7 @@ fn test_punte() {
     assert!(!p::stop() && p::shown() == 0, "test: puntea merge dupa oprire");
     let text = journal();
     assert!(!text.contains("SECRET") && !text.contains("Raport de") && !text.contains("cyber.local"), "test: punte: jurnalul arata prea mult: {}", text);
-    for want in ["pornita de la consola", "scrie \u{b7} /disk/punte/gata.txt \u{b7} gata", "citeste \u{b7} /disk/raport/github.token \u{b7} REFUZAT: nu exista", "copiaza \u{b7} ", "prea multe cereri", "3 chei gresite la rand", "oprita"] {
+    for want in ["pornita de la consola", "scrie \u{b7} /disk/punte/gata.txt \u{b7} gata", "citeste \u{b7} /disk/raport/github.token \u{b7} REFUZAT: nu exista", "copiaza \u{b7} ", "prea multe cereri", "3 chei gresite la rand", "oprita", "legatura 1: legata dupa ", "legatura 2: legata dupa ", "legatura a cazut (cerere prea mare) dupa "] {
         assert!(text.contains(want), "test: punte: lipseste din jurnal `{}`: {}", want, text);
     }
     assert!(fs::list("/disk/punte").unwrap().iter().all(|(n, _)| !n.ends_with(".punte-nou")), "test: punte: a ramas un fisier neterminat");

@@ -71,6 +71,9 @@ Reguli:
   pornit de pe Kingston pachetul se ia și de pe stick. QEMU 3 / 3; candidatul `e54a1f3` picat din cauza pregătirii testului (`tools/build.sh`), reparat. **Așteaptă:** pornirea de pe stick (centrul, cu acordul lui Adrian). Plan: `docs/plans/P6-569.md`.
 - [x] **P6-568** (Adrian, 21 dec 08:30) meniul Start pe șapte categorii, cu iconițe și nume în română; merge și din taste; programele de consolă se deschid în terminal. „Despre” spune că
   celelalte procesoare pornesc la cerere. QEMU 8 / 8. **Așteaptă:** părerea lui Adrian, la prima pornire cu versiunea nouă. Plan: `docs/plans/P6-568.md`.
+- [x] **P6-575** (C-202, întrebarea laboratorului 22 dec 14:36) jurnalul punții `/disk/raport/punte.txt` are acum căderile (cât a stat legată), refuzurile la sunat și fiecare
+  legare din nou (cât a stat nelegată); `punte stare` spune de cât e nelegată. Răspuns: după o cădere puntea sună singură din nou (5 s … cel mult 5 min), dar nu după o repornire a OS-ului.
+  QEMU `punte`, `punte-tine`: 2 / 2; nimic nou pentru placă. Plan: `docs/plans/P6-575.md`.
 - [~] **P6-570** (nota centrului 21 dec 13:46) scriptul din Windows alege pornirea după partiția stick-ului, nu după nume sau după un identificator vechi, și nu mai ia Kingston-ul drept
   stick. Cod pe `wip/P6-570`, **neprobat** (proba în PowerShell, oprită de modul automat). **Așteaptă:** „da” pentru probă sau proba centrului pe workstation. Plan: `docs/plans/P6-570.md`.
 - [x] **P6-571** (C-205 pasul 1; „da” Adrian 21 dec 22:36) `instaleaza-os kronos`: modelele de conversație (`kronos/`), textele notelor și pachetele cerute după nume, de pe stick

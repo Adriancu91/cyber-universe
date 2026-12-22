@@ -43,12 +43,14 @@ const STACK: usize = 128 * 1024;
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);
 static START: Mutex<Option<(releu::Target, Vec<u8>)>> = Mutex::new(None);
-static STATE: Mutex<State> = Mutex::new(State { linked_since: None, links: 0, requests: 0, wrong: 0, last_error: String::new() });
+static STATE: Mutex<State> = Mutex::new(State { linked_since: None, unlinked_since: 0, links: 0, requests: 0, wrong: 0, last_error: String::new() });
 /// For the bar: 0 = off, 1 = started, 2 = linked.
 static SHOWN: AtomicU32 = AtomicU32::new(0);
 
 struct State {
     linked_since: Option<u64>,
+    /// P6-575: since when there is no link (the start, or the last fall), for the journal and `punte stare`.
+    unlinked_since: u64,
     links: u32,
     requests: u32,
     /// Failed proofs in a row.
@@ -75,7 +77,7 @@ pub fn start() -> Result<String, String> {
         return Err(String::from("punte: merge deja (`punte stare`)"));
     }
     *START.lock() = Some((target, key));
-    *STATE.lock() = State { linked_since: None, links: 0, requests: 0, wrong: 0, last_error: String::new() };
+    *STATE.lock() = State { linked_since: None, unlinked_since: now_ms(), links: 0, requests: 0, wrong: 0, last_error: String::new() };
     STOP.store(false, Ordering::Release);
     SHOWN.store(1, Ordering::Release);
     // The only folders anything may be written in. Without them `scrie` and `copiaza` just say "nu exista".
@@ -114,7 +116,7 @@ pub fn status() -> String {
     let s = STATE.lock();
     let what = match s.linked_since {
         Some(t) => format!("legata de {}", span(now_ms().saturating_sub(t))),
-        None => String::from("nelegata (sun din nou singura)"),
+        None => format!("nelegata de {} (sun din nou singura, la cel mult {} min)", span(now_ms().saturating_sub(s.unlinked_since)), redial_s(u32::MAX) / 60),
     };
     format!("punte: {}; cereri: {}, legaturi: {}; ultima eroare: {}", what, s.requests, s.links, if s.last_error.is_empty() { "niciuna" } else { &s.last_error })
 }
@@ -160,15 +162,24 @@ fn service() {
     let mut last = String::new();
     while !STOP.load(Ordering::Acquire) {
         let end = tls_link::with_tls(&target.host, target.address, target.port, |link| talk(link, &target.host, &key, &mut bridge)).unwrap_or_else(End::Refused);
-        STATE.lock().linked_since = None;
+        let linked_for = {
+            let mut s = STATE.lock();
+            let since = s.linked_since.take();
+            if since.is_some() {
+                s.unlinked_since = now_ms();
+            }
+            since.map(|t| now_ms().saturating_sub(t))
+        };
         SHOWN.store(1, Ordering::Release);
         if STOP.load(Ordering::Acquire) {
             break;
         }
+        let mut fell = false;
         let why = match end {
             End::Fell(why) => {
                 fails = 0;
                 last.clear();
+                fell = true;
                 format!("legatura a cazut ({})", why)
             }
             End::Refused(why) => {
@@ -192,9 +203,13 @@ fn service() {
             }
         };
         let wait = redial_s(fails.max(1));
-        // The same refusal for hours (the laptop is off): after the first ones, about one line an hour.
-        if why != last || fails <= 7 || fails % 12 == 0 {
-            crate::warn!("punte: {}; refac in {} s (incercarea {})", why, wait, fails.max(1));
+        // The same refusal for hours (the laptop is off): after the first ones, about one line an hour. P6-575: in the journal
+        // on the disk too, so a fall and the calls after it are still there after a restart.
+        if fell {
+            let held = linked_for.map(|ms| format!(" dupa {} legata", span(ms))).unwrap_or_default();
+            note(&format!("{}{}; refac in {} s (incercarea {})", why, held, wait, fails.max(1)));
+        } else if why != last || fails <= 7 || fails % 12 == 0 {
+            note(&format!("{}; refac in {} s (incercarea {})", why, wait, fails.max(1)));
         }
         last.clone_from(&why);
         STATE.lock().last_error = why;
@@ -223,15 +238,17 @@ fn talk(link: &mut Link, host: &str, key: &[u8], bridge: &mut Bridge) -> End {
     if let Err(end) = prove(link, &mut said, key) {
         return end;
     }
-    {
+    let (links, unlinked) = {
         let mut s = STATE.lock();
         s.wrong = 0;
         s.links += 1;
         s.linked_since = Some(now_ms());
-    }
+        (s.links, now_ms().saturating_sub(s.unlinked_since))
+    };
     SHOWN.store(2, Ordering::Release);
     let (dns, tcp, tls) = link.times;
     crate::info!("punte: legata (DNS {} ms, TCP {} ms, TLS {} ms, certificat si cheie verificate)", dns, tcp, tls);
+    note(&format!("legatura {}: legata dupa {} fara releu", links, span(unlinked)));
     End::Fell(serve(link, &mut said, bridge))
 }
 
