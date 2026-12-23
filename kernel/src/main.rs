@@ -486,6 +486,8 @@ fn run_tests() -> ! {
     test_tables(); // P6-TUF-52
     #[cfg(feature = "test-documente")]
     test_documents(); // P6-TUF-53
+    #[cfg(feature = "test-foi")]
+    test_sheets_round_trip(); // P6-TUF-122
     #[cfg(feature = "test-navigator")]
     test_navigator(); // P6-TUF-51
     #[cfg(feature = "test-navigator-stil")]
@@ -3953,6 +3955,18 @@ fn test_office_std() {
     serial_println!("test: office-std: foaie cu formule, .docx, PDF si PDF cu stampila scrise si recitite");
     serial_println!("{}", fs::flush_all());
     serial_println!("test: office-std OK");
+}
+
+/// P6-TUF-122 (lab row L1, plan 5.2), scenario `foi`: the K.G.B. test workbooks (`office/kgb/testdata/etapa3/files/xlsx`,
+/// on the test disk in /disk/foi) opened and saved through kgb-sheets' save path in the OS: the 6 good ones keep every
+/// value, formula and package part; the 4 broken ones are refused (office-std `foi`, P6-TUF-122).
+#[cfg(feature = "test-foi")]
+fn test_sheets_round_trip() {
+    let id = proc::spawn_path("/bin/office-std", &["office-std", "foi", "/disk/foi", "/disk/foi-salvate"]).expect("test: /bin/office-std");
+    let code = proc::wait(id);
+    assert!(code == 0, "test foi: o foaie se schimba la salvare (cod {})", code);
+    serial_println!("{}", fs::flush_all());
+    serial_println!("test: foi OK");
 }
 
 /// P6-TUF-81: the guest mode (on from the very start in this build) writes nothing on the test disk nor on the stick,

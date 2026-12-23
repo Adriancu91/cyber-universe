@@ -140,6 +140,7 @@ test-diacritice = ["qemu-test"] # P6-TUF-49: ă â î ș ț typed in the apps
 test-f1 = ["qemu-test"] # P6-TUF-50: F1 opens the manual at the page of the program in front
 test-tabele = ["qemu-test"] # P6-TUF-52: the CSV table viewer
 test-documente = ["qemu-test"] # P6-TUF-53: the simple document editor
+test-foi = ["qemu-test"] # P6-TUF-122: .xlsx opened and saved through kgb-sheets without loss
 test-navigator = ["qemu-test"] # P6-TUF-51: the window browser on the test site
 test-navigator-stil = ["qemu-test"] # P6-TUF-90: the browser v2: styles, tables in columns, tabs
 test-navigator-n1 = ["qemu-test"] # P6-TUF-92: the browser on our own web engine (N1)
