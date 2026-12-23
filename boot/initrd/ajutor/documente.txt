@@ -1,5 +1,5 @@
 # Documente (scrisori, rapoarte)
-cuvinte: document scrisoare raport word titlu subtitlu lista aldin export text office redactare
+cuvinte: document scrisoare raport word titlu subtitlu lista aldin export text office redactare suita sdoc
 program: documente
 
 Un document nou se face in /usb/documente (document.md, document-2.md...); documente <fisier.md> deschide unul.
@@ -8,3 +8,8 @@ Titlu, Subtitlu, Text, Lista (cu puncte), 1. Lista (numerotata). Intr-o lista En
 Enter pe un punct gol inchide lista. Aldin (Ctrl+B) porneste / opreste literele groase pentru ce scrii.
 Salveaza (Ctrl+S) pastreaza documentul; Export text (Ctrl+E) face langa el un .txt simplu, bun de trimis.
 Esc inchide; daca ceva nu e salvat, intreaba o data. Fisierul e Markdown, se poate citi si in Editor.
+
+Documentele suitei office (.sdoc) se deschid tot aici: documente <fisier.sdoc>. Se scriu textul, titlurile si
+aldinul; celelalte parti (tabele, poze, liste, cuprinsul, textul cu alte stiluri) se vad cu gri si se pastreaza
+neschimbate la salvare. Un fisier care nu e document al suitei nu se deschide, ca sa nu fie scris peste.
+Proba fara pierderi: documente --verifica <fisier.sdoc> (deschide, salveaza in memorie si compara).
