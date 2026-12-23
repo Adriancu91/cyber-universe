@@ -716,6 +716,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-editor-cod")]
     test_editor_code();
 
+    #[cfg(feature = "test-editor-anulare")]
+    test_editor_undo();
+
     #[cfg(feature = "test-terminal2")]
     test_terminal_tabs();
 
@@ -2693,7 +2696,7 @@ fn test_editor_code() {
     ctrl('g');
     keys("4\n");
     key(Key::End);
-    keys("\n    x0 = 0");
+    keys("\nx0 = 0"); // P6-TUF-119: the 4 spaces after `def main():` come by themselves
     ctrl('d');
     sched::sleep_ms(800);
     serial_println!("EDITOR-COD: captura");
@@ -2708,6 +2711,93 @@ fn test_editor_code() {
     assert!(proc::wait(ed) == 0, "test editor-cod: editorul nu iese cu 0");
     fs::flush("/disk").expect("test: golirea discului");
     serial_println!("test: editor-cod OK");
+}
+
+/// P6-TUF-119, scenario `editor-anulare`: the editor's second lot: Enter keeps the indent (4 more after `{`), a `}`
+/// typed on an empty line goes back to its `{`; Ctrl+A + Ctrl+C copies all the text, typing over the selection replaces
+/// it and Ctrl+Z twice brings it back (unchanged again: one Ctrl+Q is enough); Ctrl+K + Down selects lines, Tab and
+/// Ctrl+U indent them, Ctrl+X cuts them, Ctrl+V pastes them elsewhere; Ctrl+Z four times gives the saved text back.
+#[cfg(feature = "test-editor-anulare")]
+fn test_editor_undo() {
+    use drivers::keyboard::{Key, push_key};
+    let text = |p: &str| alloc::string::String::from_utf8(fs::read_all(p).unwrap_or_default()).unwrap_or_default();
+    assert!(text("/disk/cod/a.rs") == "fn main() {\n    let x = 1;\n}\n", "test editor-anulare: a.rs lipseste");
+    let ed = proc::spawn_path("/bin/editor", &["editor", "/disk/cod/a.rs", "/disk/cod/Cargo.toml"]).expect("test: /bin/editor");
+    let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+    while !ui::top_window().is_some_and(|(o, _)| o == ed) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test editor-anulare: fereastra nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(500);
+    let key = |k: Key| {
+        push_key(k);
+        sched::sleep_ms(150);
+    };
+    let keys = |s: &str| {
+        for c in s.chars() {
+            push_key(if c == '\n' { Key::Enter } else { Key::Char(c) });
+            sched::sleep_ms(20);
+        }
+        sched::sleep_ms(300);
+    };
+    let ctrl = |c: char| {
+        push_key(Key::Ctrl(c));
+        sched::sleep_ms(400);
+    };
+    // The indent: only the letters are typed, the spaces come by themselves.
+    ctrl('g');
+    keys("2\n");
+    key(Key::End);
+    keys("\nif x {\ny()\n}");
+    ctrl('s');
+    let typed = "fn main() {\n    let x = 1;\n    if x {\n        y()\n    }\n}\n";
+    assert!(text("/disk/cod/a.rs") == typed, "test editor-anulare: indentarea: {:?}", text("/disk/cod/a.rs"));
+    // All of it copied, replaced by one letter, then brought back.
+    ctrl('a');
+    ctrl('c');
+    assert!(ui::clip::get() == typed.as_bytes(), "test editor-anulare: Ctrl+A Ctrl+C: {:?}", ui::clip::get());
+    keys("z");
+    ctrl('z');
+    ctrl('z');
+    ctrl('s');
+    assert!(text("/disk/cod/a.rs") == typed, "test editor-anulare: dupa Ctrl+Z: {:?}", text("/disk/cod/a.rs"));
+    // Lines 3-5 selected, indented and back, cut, pasted before line 2.
+    ctrl('g');
+    keys("3\n");
+    ctrl('k');
+    key(Key::Down);
+    key(Key::Down);
+    key(Key::Down);
+    key(Key::Tab);
+    ctrl('s');
+    assert!(text("/disk/cod/a.rs") == typed.replace("    if x {\n        y()\n    }", "        if x {\n            y()\n        }"), "test editor-anulare: Tab: {:?}", text("/disk/cod/a.rs"));
+    ctrl('u');
+    ctrl('x');
+    ctrl('g');
+    keys("2\n");
+    ctrl('v');
+    // The picture: a selection from the end of line 2 and the pair of the bracket at the cursor.
+    ctrl('g');
+    keys("2\n");
+    key(Key::End);
+    ctrl('k');
+    key(Key::Down);
+    serial_println!("EDITOR-ANULARE: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    key(Key::Escape);
+    ctrl('s');
+    let moved = "fn main() {\n    if x {\n        y()\n    }\n    let x = 1;\n}\n";
+    assert!(text("/disk/cod/a.rs") == moved, "test editor-anulare: taiat si lipit: {:?}", text("/disk/cod/a.rs"));
+    for _ in 0..4 {
+        ctrl('z');
+    }
+    ctrl('s');
+    assert!(text("/disk/cod/a.rs") == typed, "test editor-anulare: dupa 4 x Ctrl+Z: {:?}", text("/disk/cod/a.rs"));
+    // Saved and nothing changed since: one Ctrl+Q closes.
+    ctrl('q');
+    assert!(proc::wait(ed) == 0, "test editor-anulare: editorul nu iese cu 0");
+    fs::flush("/disk").expect("test: golirea discului");
+    serial_println!("test: editor-anulare OK");
 }
 
 /// P6-TUF-21, scenario `terminal2`: the terminal with two tabs (each its own shell), the history kept on the disk from an
@@ -8994,8 +9084,8 @@ fn test_editor_files() {
     serial_println!("test: editor-fisiere: salvarea peste a.txt pune varianta veche in cos (o data) OK");
     // 2. Ctrl+O: Tab to the stick (none here) and back, `scr` + Enter goes into scrisori/, `c` + Enter opens c.txt.
     ctrl('o');
-    keys("\t");
-    keys("\t");
+    key(Key::Tab);
+    key(Key::Tab);
     keys("documente/scr\n");
     keys("c\n");
     sched::sleep_ms(300);
