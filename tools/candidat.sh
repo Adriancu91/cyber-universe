@@ -174,17 +174,22 @@ if (( PUBLISH )); then
     # P6-412 (C191-3, SG-3): a candidate whose probe still waits is never deleted. Kept: the newest 3, every `cand-` in
     # docs/RELEASES_PASTRATE.md, every candidate of an open `CERERE DE PROBĂ` in the hub state. The choice is made by
     # tools/candidati-de-sters.py; if the hub state or the list cannot be read, nothing is deleted.
+    # P6-TUF-120: also kept, the candidates the board queue needs (placa/coada-os.md + coada-os-stare.md in the hub): the one
+    # the board last started, the newest row's, every unfinished row's. On 23 Dec `cand-801d` was deleted under a running board.
     # P6-485: newest PUBLISHED first, whatever order GitHub lists them in (on 15 Dec the candidate just published was
     # gone minutes later, while two older ones and a draft stayed); a draft takes no place among the 3 and is never deleted here.
     keep_dir="$(mktemp -d)"
     if gh api "repos/$hub/contents/stare/cyber-universe.md" -H "Accept: application/vnd.github.raw" > "$keep_dir/stare.md" 2>> "$LOG" \
+        && gh api "repos/$hub/contents/placa/coada-os.md" -H "Accept: application/vnd.github.raw" > "$keep_dir/coada.md" 2>> "$LOG" \
+        && gh api "repos/$hub/contents/placa/coada-os-stare.md" -H "Accept: application/vnd.github.raw" > "$keep_dir/coada-stare.md" 2>> "$LOG" \
         && git -C "$WORK/repo" show "origin/main:docs/RELEASES_PASTRATE.md" > "$keep_dir/pastrate.md" 2>> "$LOG" \
         && gh api "repos/$repo/releases?per_page=100" \
             --jq '[.[] | select(.draft | not) | select(.tag_name | startswith("cand-"))] | sort_by(.published_at) | reverse | .[] | "\(.tag_name) \(.target_commitish)"' > "$keep_dir/cand.txt" 2>> "$LOG"; then
-        "$HERE/tools/candidati-de-sters.py" --stare "$keep_dir/stare.md" --pastrate "$keep_dir/pastrate.md" < "$keep_dir/cand.txt" |
+        "$HERE/tools/candidati-de-sters.py" --stare "$keep_dir/stare.md" --pastrate "$keep_dir/pastrate.md" \
+            --coada "$keep_dir/coada.md" --coada-stare "$keep_dir/coada-stare.md" < "$keep_dir/cand.txt" |
             while read -r old; do gh release delete "$old" --repo "$repo" --yes --cleanup-tag >> "$LOG" 2>&1 && say "sters $old (nu e printre ultimii 3, nici pastrat, nici cu proba in asteptare)"; done
     else
-        say "starea din hub / lista pastrata / lista candidatilor nu s-a putut citi: nu sterg niciun candidat"
+        say "starea din hub / coada placii / lista pastrata / lista candidatilor nu s-a putut citi: nu sterg niciun candidat"
     fi
     rm -rf "$keep_dir"
 fi
