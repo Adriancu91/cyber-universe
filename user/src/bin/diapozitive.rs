@@ -5,6 +5,14 @@
 //!   diapozitive text <fisier.pptx> [n]             the text of all slides (or of slide n), with the notes
 //!   diapozitive poza <fisier.pptx> <n> <iesire.png> [latime]   slide n drawn into a new PNG (1280 wide by default;
 //!                                                  never over an existing file)
+//!   diapozitive forme <fisier.pptx> <n>            slide n's own shapes: number, kind, name, place (cm), text
+//!   diapozitive editeaza <fisier.pptx> <iesire.pptx> <schimbare>...   (P6-TUF-126) the changes in order, saved into a
+//!                                                  new file (never over one); everything not changed stays byte for byte:
+//!       text <n> <forma> <text>    the text of a shape (a '|' starts a new paragraph)
+//!       muta <n> <forma> <x> <y>   a shape to x, y (cm from the top left corner)
+//!       copie <n>                  a copy of slide n, put after it
+//!       sterge <n>                 slide n taken away (with its speaker notes)
+//!   diapozitive compara <a.pptx> <b.pptx>         the parts that differ
 //! Keys in the show: Right, n, Space, Enter or a click = next; Left, p, Backspace = previous;
 //! Home / End = first / last; o = the speaker notes on / off; Esc or q = end. Hidden slides are skipped in the show
 //! (as presentation programs do) and marked in `info` / `text`. The number and title show at the bottom for 3 s.
@@ -35,6 +43,8 @@ mod font;
 #[path = "../pptx.rs"]
 #[allow(dead_code)]
 mod pptx;
+#[path = "../pptx_edit.rs"]
+mod pptx_edit;
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -284,6 +294,126 @@ fn show(path: &str) -> i64 {
     0
 }
 
+/// EMU (914 400 an inch) as centimetres, one decimal.
+fn cm(emu: i64) -> String {
+    let t = (emu * 10 + if emu >= 0 { 180_000 } else { -180_000 }) / 360_000;
+    format!("{}{},{}", if t < 0 { "-" } else { "" }, t.abs() / 10, t.abs() % 10)
+}
+
+fn shapes(path: &str, n: usize) -> i64 {
+    let r = poze::read_file(path).and_then(|d| pptx_edit::Pptx::open(&d)).and_then(|p| p.shapes(n));
+    match r {
+        Ok(list) => {
+            println!("diapozitive: diapozitiva {}: {} forme", n, list.len());
+            for (k, s) in list.iter().enumerate() {
+                let at = s.at.map_or(String::from("locul din aspect"), |(x, y)| format!("{} x {} cm", cm(x), cm(y)));
+                let text = s.text.as_deref().map_or(String::new(), |t| format!(" „{}”", t.replace('\n', " | ")));
+                println!("diapozitive:   {}. {} „{}”, {}{}", k + 1, s.kind, s.name, at, text);
+            }
+            0
+        }
+        Err(e) => {
+            println!("diapozitive: {}: {}", path, e);
+            1
+        }
+    }
+}
+
+fn number(w: &str) -> Result<usize, String> {
+    w.parse().map_err(|_| format!("„{}” nu e un numar", w))
+}
+
+/// Centimetres ("2,5" or "2.5") as EMU.
+fn emu(w: &str) -> Result<i64, String> {
+    let w = w.replace(',', ".");
+    let (i, f) = w.split_once('.').unwrap_or((&w, ""));
+    let neg = i.starts_with('-');
+    let i: i64 = i.trim_start_matches('-').parse().map_err(|_| format!("„{}” nu e o lungime in cm", w))?;
+    let mut frac = 0i64;
+    let mut scale = 360_000i64;
+    for c in f.chars().take(5) {
+        let d = c.to_digit(10).ok_or_else(|| format!("„{}” nu e o lungime in cm", w))? as i64;
+        scale /= 10;
+        frac += d * scale;
+    }
+    let v = i * 360_000 + frac;
+    Ok(if neg { -v } else { v })
+}
+
+fn edit(input: &str, out: &str, ops: &[&str]) -> i64 {
+    let run = || -> Result<usize, String> {
+        let data = poze::read_file(input)?;
+        let mut p = pptx_edit::Pptx::open(&data)?;
+        let mut i = 0;
+        let mut done = 0;
+        while i < ops.len() {
+            let need = match ops[i] {
+                "text" => 3,
+                "muta" => 4,
+                "copie" | "sterge" => 1,
+                o => return Err(format!("schimbare necunoscuta: {}", o)),
+            };
+            let w = ops.get(i + 1..i + 1 + need).ok_or_else(|| format!("{}: lipsesc argumente", ops[i]))?;
+            match ops[i] {
+                "text" => {
+                    p.set_text(number(w[0])?, number(w[1])?, &w[2].replace('|', "\n"))?;
+                    println!("diapozitive: diapozitiva {}, forma {}: text nou", w[0], w[1]);
+                }
+                "muta" => {
+                    p.move_to(number(w[0])?, number(w[1])?, emu(w[2])?, emu(w[3])?)?;
+                    println!("diapozitive: diapozitiva {}, forma {}: mutata la {} x {} cm", w[0], w[1], w[2], w[3]);
+                }
+                "copie" => {
+                    let k = p.duplicate(number(w[0])?)?;
+                    println!("diapozitive: copia diapozitivei {} e diapozitiva {}", w[0], k);
+                }
+                _ => {
+                    p.delete(number(w[0])?)?;
+                    println!("diapozitive: diapozitiva {} stearsa", w[0]);
+                }
+            }
+            i += 1 + need;
+            done += 1;
+        }
+        let bytes = p.save()?;
+        // What was saved must read back, as a package and as a presentation.
+        pptx_edit::Pptx::open(&bytes)?;
+        pptx::read(&bytes).map_err(|e| format!("fisierul facut nu se reciteste: {}", e))?;
+        write_new(out, &bytes)?;
+        Ok(done)
+    };
+    match run() {
+        Ok(n) => {
+            println!("diapozitive: {} schimbari salvate in {}", n, out);
+            0
+        }
+        Err(e) => {
+            println!("diapozitive: {} (nimic scris)", e);
+            1
+        }
+    }
+}
+
+fn compare(a: &str, b: &str) -> i64 {
+    match poze::read_file(a).and_then(|x| poze::read_file(b).and_then(|y| pptx_edit::differences(&x, &y))) {
+        Ok(d) if d.is_empty() => {
+            println!("diapozitive: la fel (toate partile)");
+            0
+        }
+        Ok(d) => {
+            for l in &d {
+                println!("diapozitive: {}", l);
+            }
+            println!("diapozitive: {} parti diferite", d.len());
+            0
+        }
+        Err(e) => {
+            println!("diapozitive: {}", e);
+            1
+        }
+    }
+}
+
 fn main() -> i64 {
     let args: Vec<String> = cyber_user::args().skip(1).map(|a| a.to_string()).collect();
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -293,9 +423,12 @@ fn main() -> i64 {
         ["text", f, n] => text(f, Some(n.parse().unwrap_or(0))),
         ["poza", f, n, out] => picture(f, n.parse().unwrap_or(0), out, 1280),
         ["poza", f, n, out, w] => picture(f, n.parse().unwrap_or(0), out, w.parse().unwrap_or(1280)),
-        [f] if !matches!(*f, "info" | "text" | "poza") => show(f),
+        ["forme", f, n] => shapes(f, n.parse().unwrap_or(0)),
+        ["editeaza", f, out, ops @ ..] if !ops.is_empty() => edit(f, out, ops),
+        ["compara", x, y] => compare(x, y),
+        [f] if !matches!(*f, "info" | "text" | "poza" | "forme" | "editeaza" | "compara") => show(f),
         _ => {
-            println!("folosire: diapozitive <fisier.pptx> | info <fisier> | text <fisier> [n] | poza <fisier> <n> <iesire.png> [latime]");
+            println!("folosire: diapozitive <fisier.pptx> | info <fisier> | text <fisier> [n] | poza <fisier> <n> <iesire.png> [latime] | forme <fisier> <n> | editeaza <fisier> <iesire.pptx> (text n forma text | muta n forma x y | copie n | sterge n)... | compara <a> <b>");
             1
         }
     }

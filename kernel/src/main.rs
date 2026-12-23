@@ -506,6 +506,8 @@ fn run_tests() -> ! {
     test_slideshow(); // P6-TUF-57
     #[cfg(feature = "test-diapozitive")]
     test_slides_pptx();
+    #[cfg(feature = "test-diapozitive-editare")]
+    test_slides_edit(); // P6-TUF-126
     #[cfg(feature = "test-email")]
     test_email(); // P6-TUF-97
     #[cfg(feature = "test-email-fereastra")]
@@ -6258,6 +6260,36 @@ fn test_slideshow() {
     key(Key::Escape, 0);
     assert!(proc::wait(app) == 0, "test prezentare: nu s-a inchis cu Esc");
     serial_println!("test: prezentare OK");
+}
+
+/// P6-TUF-126 (TUF lab queue L4), scenario `diapozitive-editare`: /bin/diapozitive edits the .pptx of the view's test
+/// (tools/pptx-proba.py): the shapes of a slide, then in one go a new title, a shape moved, a slide copied and one
+/// deleted (the one with the table and the notes), saved into a new file that reads back; the parts that differ; a
+/// file never written over; a shape that takes its place from the layout is not moved; a missing slide is refused.
+#[cfg(feature = "test-diapozitive-editare")]
+fn test_slides_edit() {
+    let f = "/disk/prezentari/proba.pptx";
+    let out = "/disk/prezentari/editat.pptx";
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/diapozitive", args).expect("test: /bin/diapozitive");
+        proc::wait(app)
+    };
+    assert!(run(&["diapozitive", "forme", f, "3"]) == 0, "test diapozitive-editare: forme");
+    let edit = [
+        "diapozitive", "editeaza", f, out, "text", "1", "1", "Cyber Universe OS (editat)", "text", "2", "2", "Primul rând nou|Al doilea & <trei>",
+        "muta", "3", "3", "5", "10,5", "copie", "2", "sterge", "5",
+    ];
+    assert!(run(&edit) == 0, "test diapozitive-editare: editarea");
+    assert!(run(&["diapozitive", "info", out]) == 0, "test diapozitive-editare: info pe fisierul editat");
+    assert!(run(&["diapozitive", "text", out, "3"]) == 0, "test diapozitive-editare: textul copiei");
+    assert!(run(&["diapozitive", "forme", out, "4"]) == 0, "test diapozitive-editare: forma mutata");
+    assert!(run(&["diapozitive", "compara", f, out]) == 0, "test diapozitive-editare: compara");
+    serial_println!("test: diapozitive-editare: text, mutat, copiat, sters, salvat si recitit");
+    assert!(run(&["diapozitive", "editeaza", f, out, "copie", "1"]) == 1, "test diapozitive-editare: a scris peste editat.pptx");
+    assert!(run(&["diapozitive", "editeaza", f, "/disk/prezentari/x.pptx", "muta", "1", "1", "0", "0"]) == 1, "test diapozitive-editare: a mutat un loc din aspect");
+    assert!(run(&["diapozitive", "editeaza", f, "/disk/prezentari/x.pptx", "sterge", "9"]) == 1, "test diapozitive-editare: a 9-a diapozitiva");
+    assert!(fs::kind("/disk/prezentari/x.pptx").is_err(), "test diapozitive-editare: a scris x.pptx dupa o greseala");
+    serial_println!("test: diapozitive-editare OK");
 }
 
 /// P6-TUF-96 (row 7 of the TUF lab queue, 5.3), scenario `diapozitive`: a .pptx made on the host (tools/pptx-proba.py)

@@ -148,6 +148,7 @@ test-navigator-public = ["qemu-test"] # P6-TUF-90: the browser v2 on three publi
 test-dispozitive = ["qemu-test"] # P6-TUF-54: the device manager
 test-prezentare = ["qemu-test"] # P6-TUF-57: the slideshow
 test-diapozitive = ["qemu-test"] # P6-TUF-96: PowerPoint presentations (.pptx) shown
+test-diapozitive-editare = ["qemu-test"] # P6-TUF-126: PowerPoint presentations (.pptx) edited and saved without loss
 test-email = ["qemu-test"] # P6-TUF-97: e-mail over IMAP + SMTP with TLS, against tools/email-test-server.py
 test-email-fereastra = ["qemu-test"] # P6-TUF-98: the e-mail window, against the same server
 test-email-dosare = ["qemu-test"] # P6-TUF-99: e-mail folders and search, against the same server
