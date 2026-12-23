@@ -309,6 +309,9 @@ pub enum Cut {
     BeforeIndex,
     /// The index written, the old generation's chunks not yet removed.
     AfterIndex,
+    /// P6-594 (Z4-1): one byte of the one-file form changed on disk after its write, before the read-back (a write that
+    /// came out wrong without an error).
+    OneFileByte,
 }
 
 /// The error text of a simulated cut.
@@ -354,20 +357,37 @@ fn save_inner(path: &str, c: &Checkpoint, chunk: u64, cut: Option<Cut>) -> Resul
             bytes.extend_from_slice(b);
             Ok(())
         })?;
-        let w = bucati::write_safe_parts(path, &bytes).map_err(|e| fe("scrierea", e))?;
+        // P6-594 (e25-revizie-os Z4-1): the new version is read back at `path.nou`, BEFORE the old one leaves; a bad
+        // read-back drops `path.nou` and the old checkpoint stays whole at `path` (before: it was already removed).
+        bucati::write_new(path, &bytes).map_err(|e| fe("scrierea", e))?;
         drop(bytes);
         let (m1, t) = ms_since(t);
-        // The data = encoding + SHA-256 + the write; the flush (+ renames); the old version removed counts with the end.
-        ms[1] = m1.saturating_sub(w[1] + w[2]);
-        ms[2] = w[1];
-        ms[4] = w[2];
-        let back = load(path)?;
-        if !same_bits(c, &back) {
-            return Err(format!("{}: recitit, dar diferit de ce s-a scris", path));
+        // The data = encoding + SHA-256 + the write + its flush; the read-back; the renames; the old version removed
+        // counts with the end.
+        ms[1] = m1;
+        let new = bucati::new_name(path);
+        if cut == Some(Cut::OneFileByte) {
+            let mut byte = [0u8; 1];
+            let at = total / 2;
+            crate::fs::read(&new, at, &mut byte).map_err(|e| fe("citirea", e))?;
+            crate::fs::write(&new, at, &[byte[0] ^ 0x10]).map_err(|e| fe("scrierea", e))?;
+            let _ = crate::fs::flush(&new);
         }
-        drop(back);
+        let checked = match load(&new) {
+            Ok(back) if same_bits(c, &back) => Ok(()),
+            Ok(_) => Err(format!("{}: recitit, dar diferit de ce s-a scris", path)),
+            Err(e) => Err(format!("{}: recitit: {}", path, e)),
+        };
+        if let Err(e) = checked {
+            let _ = bucati::drop_new(path);
+            return Err(e);
+        }
         let (m3, t) = ms_since(t);
         ms[3] = m3;
+        let w = bucati::commit_new(path).map_err(|e| fe("inlocuirea", e))?;
+        ms[2] = w[0];
+        ms[4] = w[1];
+        let (_, t) = ms_since(t);
         // Leftovers of the chunked form (the old generation, and a cut write of the next one).
         if old != 0 {
             let _ = bucati::remove_chunked(&chunk_base(path, old));
@@ -847,6 +867,17 @@ fn proba_bucati_inner(dir: &str, rows: &mut Vec<String>) -> Result<(), String> {
         return Err(String::from("punctul mic nu e intr-un singur fisier"));
     }
     leftovers(1)?;
+    // P6-594 (Z4-1): in one file, a new version that reads back wrong leaves the old one whole (and no leftover).
+    let small2 = make("mic2", 9, 1000);
+    match save_cut(&path, &small2, CHUNK, Cut::OneFileByte) {
+        Err(e) if e.contains("recitit") => {}
+        other => return Err(format!("un fisier, octet stricat: astept refuzul la recitire, am {:?}", other.map(|x| x.bytes))),
+    }
+    if !load(&path).is_ok_and(|x| same_bits(&x, &small)) {
+        return Err(String::from("un fisier, octet stricat: punctul vechi nu mai e intreg"));
+    }
+    leftovers(1)?;
+    rows.push(format!("{}: un fisier, un octet stricat dupa scriere: REFUZAT la recitire, punctul vechi ramane INTREG", pre));
     let s2 = save_with(&path, &a, CHUNK)?;
     if which(&path)? != "A" {
         return Err(String::from("inapoi in bucati: nu se citeste A"));

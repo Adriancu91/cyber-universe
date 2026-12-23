@@ -113,7 +113,7 @@ pub fn remove_chunked(base: &str) -> Result<usize, FsError> {
     Ok(c.len())
 }
 
-fn new_name(path: &str) -> String {
+pub fn new_name(path: &str) -> String {
     format!("{}.nou", path)
 }
 
@@ -128,8 +128,8 @@ pub fn write_safe(path: &str, data: &[u8]) -> Result<(), FsError> {
     write_safe_parts(path, data).map(|_| ())
 }
 
-/// P6-442: `write_safe`, saying where the time went (ms): [0] the new content written, [1] its flush + the renames +
-/// their flush, [2] the old version removed + the last flush (0 when the clock gives nothing).
+/// P6-442: `write_safe`, saying where the time went (ms): [0] the new content written and flushed (P6-594), [1] the
+/// renames + their flush, [2] the old version removed + the last flush (0 when the clock gives nothing).
 pub fn write_safe_parts(path: &str, data: &[u8]) -> Result<[u64; 3], FsError> {
     let mut ms = [0u64; 3];
     let mut mark = crate::time::since_boot_us();
@@ -138,8 +138,19 @@ pub fn write_safe_parts(path: &str, data: &[u8]) -> Result<[u64; 3], FsError> {
         ms[i] = mark.zip(now).map_or(0, |(a, b)| b.saturating_sub(a) / 1000);
         mark = now;
     };
+    write_new(path, data)?;
+    lap(0, &mut ms);
+    let [m1, m2] = commit_new(path)?;
+    ms[1] = m1;
+    ms[2] = m2;
+    Ok(ms)
+}
+
+/// P6-594 (e25-revizie-os Z4-1): the first half of `write_safe` — the new content at `path.nou`, written and flushed;
+/// `path` is not touched yet. The caller may read `path.nou` back and then call `commit_new`, or `drop_new`.
+pub fn write_new(path: &str, data: &[u8]) -> Result<(), FsError> {
     recover(path)?;
-    let (new, old) = (new_name(path), old_name(path));
+    let new = new_name(path);
     if super::kind(&new).is_ok() {
         super::remove(&new)?;
     }
@@ -147,20 +158,43 @@ pub fn write_safe_parts(path: &str, data: &[u8]) -> Result<[u64; 3], FsError> {
     if super::write(&new, 0, data)? != data.len() {
         return Err(FsError::NoSpace);
     }
-    lap(0, &mut ms);
-    super::flush(&new)?;
+    super::flush(&new)
+}
+
+/// P6-594: a `path.nou` that did not read back well is removed; the old `path` stays as it was.
+pub fn drop_new(path: &str) -> Result<(), FsError> {
+    let new = new_name(path);
+    if super::kind(&new).is_ok() {
+        super::remove(&new)?;
+        super::flush(path)?;
+    }
+    Ok(())
+}
+
+/// P6-594: the second half of `write_safe` — `path.nou` (written by `write_new`) takes the place of `path`: the old file
+/// becomes `path.vechi`, `path.nou` becomes `path`, a flush, `path.vechi` removed, a last flush. Returns the ms of
+/// [the renames + their flush, the old version removed + the last flush].
+pub fn commit_new(path: &str) -> Result<[u64; 2], FsError> {
+    let mut ms = [0u64; 2];
+    let mut mark = crate::time::since_boot_us();
+    let mut lap = |i: usize, ms: &mut [u64; 2]| {
+        let now = crate::time::since_boot_us();
+        ms[i] = mark.zip(now).map_or(0, |(a, b)| b.saturating_sub(a) / 1000);
+        mark = now;
+    };
+    let (new, old) = (new_name(path), old_name(path));
     let had_old = super::kind(path).is_ok();
     if had_old {
         super::rename(path, &old)?;
     }
     super::rename(&new, path)?;
     super::flush(path)?;
-    lap(1, &mut ms);
+    lap(0, &mut ms);
     if had_old {
         super::remove(&old)?;
         super::flush(path)?;
     }
-    lap(2, &mut ms);
+    lap(1, &mut ms);
     Ok(ms)
 }
 
