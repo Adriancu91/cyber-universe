@@ -630,6 +630,12 @@ pub static STATE_RAM_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atom
 /// no 752 MiB were left there; the state must then come from above 4 GiB. Set by `gpu stare-ram-sim jos`. Off by default.
 pub static STATE_RAM_LOW_FULL: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-597 (C-210 nota 18:40 p. 4, M-2 "P comun", cyber-gpu `253b531`): the shared-P probe after the RAM ↔ VRAM probe (only
+/// if it passed): 12 × 768 at 6 × 4 with a P per layer (the reference) and with the shared P (`Plan::new_p_only_tiles3`),
+/// then 26 × 768 at 3 × 8 with the shared P, nothing in RAM; a probe of its own, not beside M-1. Set only by the cycle
+/// (`test-placa … --ram-vram [--adam-ram] --p-comun`) and, in the test build, by `gpu p-comun-sim on`. Off by default.
+pub static P_ONLY_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-164 (C-161, command-center note of 23 Nov 18:16): the whole training step of `antrenare mini` (Kronos's vocabulary,
 /// the small model, batch 2 × 32) done by the board's list on the board, after `kronos --gpu`'s texts and every other
 /// probe, with Cyber-GPU's CPU oracle beside it at every step. Set only by the cycle (`test-placa … --antrenare-mini`)
@@ -1239,9 +1245,10 @@ pub static BOARD_SYNTH_BATCHES_IN_CYCLE: core::sync::atomic::AtomicBool = core::
 /// and, in the test build, by `gpu antrenare-mini-sim vram-ram`. Off by default.
 pub static TRAIN_MINI_RAM_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
-/// P6-163: the copy object is needed (the RAM ↔ VRAM probe, the m, v in RAM step or, P6-589, the state-in-RAM probe).
+/// P6-163: the copy object is needed (the RAM ↔ VRAM probe, the m, v in RAM step or, P6-589, the state-in-RAM probe;
+/// P6-597, the shared-P probe).
 pub fn copy_engine_wanted() -> bool {
-    RAM_VRAM_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) || ADAM_RAM_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) || STATE_RAM_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst)
+    RAM_VRAM_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) || ADAM_RAM_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) || STATE_RAM_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) || P_ONLY_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst)
 }
 
 /// P6-101: set only for the FLR trial's second chain (`test-placa --flr-proba`, `gpu lant --flr-proba`); taken by

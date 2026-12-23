@@ -128,6 +128,9 @@ const STATE_RAM_SIM_VOCAB: usize = 512;
 const STATE_RAM_STEPS_BOARD: usize = 50;
 /// P6-589 step 2b: optimizer steps of each form of the large shapes on the board (PROBE-1: 200).
 const STATE_RAM_STEPS_LARGE: usize = 200;
+/// P6-597 (C-210 M-2): the journal values of the shared-P probe.
+const KT_P_ONLY_PASS: &str = "kt p-comun verdict (1/0)";
+const KT_P_ONLY_PERMILLE: &str = "kt p-comun viteza fata de un P pe strat (promile)";
 /// P6-164: `test-placa --antrenare-mini` (the whole training step of `antrenare mini` on the board, beside the oracle).
 const KT_MINI_STEPS: &str = "kt antrenare-mini pasi terminati pe placa";
 const KT_MINI_US: &str = "kt antrenare-mini us pe pas placa (median, din inregistrari)";
@@ -3548,6 +3551,15 @@ fn kronos_job<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 lines.push(format!("{}: kronos --gpu: starea de antrenare in RAM (M-1): oprita: {}", p, e));
             }
         }
+        // P6-597 (C-210 M-2 "P comun"): the shared P beside a P per layer, a probe of its own, only when the cycle's list
+        // asks for it (`test-placa … --ram-vram [--adam-ram] --p-comun`) and only after the RAM ↔ VRAM probe passed.
+        if super::gpu_tur::P_ONLY_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
+            if !rv_ok {
+                lines.push(format!("{}: kronos --gpu: P comun (M-2): NU A RULAT: proba RAM <-> VRAM nu a trecut in aceasta pornire; nimic trimis", p));
+            } else if let Err(e) = p_only_probe(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, &ctx) {
+                lines.push(format!("{}: kronos --gpu: P comun (M-2): oprita: {}", p, e));
+            }
+        }
         // P6-164 (C-161, command-center note of 23 Nov 18:16): the whole training step of `antrenare mini` on the
         // board, only when the cycle's list asks for it (`test-placa … --antrenare-mini`), last; its failure is a line.
         if super::gpu_tur::TRAIN_MINI_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
@@ -4242,6 +4254,7 @@ fn state_ram_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
         tl,
         n: N,
         tiles3: false,
+        p_only: false,
         lr: 1e-3,
         forms: alloc::vec![State::Board, State::V, State::Mv],
         steps,
@@ -4259,6 +4272,7 @@ fn state_ram_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     tl: mm::CTX,
                     n,
                     tiles3: true,
+                    p_only: false,
                     lr: 5e-5,
                     forms,
                     steps: STATE_RAM_STEPS_LARGE,
@@ -4278,6 +4292,7 @@ fn state_ram_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 tl: 64,
                 n: N,
                 tiles3: true,
+                p_only: false,
                 lr: 5e-5,
                 forms: alloc::vec![State::Board, State::V],
                 steps: 1,
@@ -4287,7 +4302,7 @@ fn state_ram_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
             Err(e) => say(lines, format!("drumul mare: NU A RULAT: datele ({})", e)),
         }
     }
-    let results = match state_ram_run(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx, &shapes, label)? {
+    let results = match state_ram_run(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx, &shapes, label, tag)? {
         Ok(r) => r,
         Err(why) => {
             say(lines, format!("{}; proba oprita, fara reincercare", why));
@@ -4372,6 +4387,198 @@ fn state_ram_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
     Ok(pass)
 }
 
+/// P6-597 (C-210 nota 18:40 p. 4, M-2 "P comun", cyber-gpu `253b531`): the shared P of the attention
+/// (`Plan::new_p_only_tiles3`: one P, rebuilt on the way back with `attn_p_tile`, a program the board already runs)
+/// beside a P per layer (`Plan::new_tiles3`), a probe of its own (not beside M-1), through the pieces of the state-in-RAM
+/// probe (`state_ram_run`: one arena uploaded piece by piece, the lists in parts, the weights / m / v by SHA-256), every
+/// form with the state on the board, nothing in RAM. Before anything is mapped, the gate of the shapes (`model_mare::gate`,
+/// `choose_form`), written. On the board: the small model (50 steps), then 12 × 768 at 6 × 4 with a P per layer and with
+/// the shared P (200 steps each, the same start and batches), then 26 × 768 at 3 × 8 with the shared P (200 steps); the
+/// rule M2-a…M2-c read by `model_mare::judge_p_only_probe` (a missing line = NEDECIS). In SIMULARE the large path is
+/// the small model in the shape of the tiled attention (as M-1's), a P per layer and the shared P, one step: the
+/// mechanism only (the same bits), no M-2 answer.
+#[allow(clippy::too_many_arguments)]
+fn p_only_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
+    p: &str,
+    vbar: &mut V,
+    clock: &mut K,
+    journal: &mut Journal,
+    st: &mut GpuState,
+    l: &mut Launched,
+    permit: Option<&HardwareWritePermit>,
+    lines: &mut Vec<String>,
+    doorbell: &mut Bell<'_, V>,
+    subs: &mut u32,
+    ctx: &CopyCtx,
+) -> GpuResult<bool> {
+    use crate::shell::antrenare_mini as am;
+    use nvidia_ga104::c197_verdict::Answer;
+    use nvidia_ga104::model_mare::{self as mm, Fit, ProbeRun, State};
+    use nvidia_ga104::train_step as ts;
+    const NB: usize = 12;
+    let board = permit.is_some();
+    let label = if board { "placa" } else { "SIMULARE" };
+    let tag = "P comun (M-2)";
+    let say = |lines: &mut Vec<String>, s: String| lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, s));
+    journal.push(Event::Value { what: KT_P_ONLY_PASS, value: 0 });
+    let (free, largest) = st.mem.vram_free();
+    let free_mib = largest >> 20;
+    let fit = |f: Fit| match f {
+        Fit::Fits { margin_mib } => format!("INCAPE (+{} MiB peste rezerva)", margin_mib),
+        Fit::AtLimit { margin_mib } => format!("LA LIMITA (+{} MiB peste rezerva)", margin_mib),
+        Fit::NoFit { missing_mib } => format!("NU INCAPE (lipsesc {} MiB)", missing_mib),
+    };
+    for (layers, batch, n, p_only) in [(12usize, 6usize, 4usize, false), (12, 6, 4, true), (26, 3, 8, false), (26, 3, 8, true)] {
+        let f = mm::Form { layers, batch, n, shared: true, state: State::Board, p_only };
+        let line = match mm::gate(&f, free_mib) {
+            Ok((b, ft)) => format!(
+                "poarta {}: pe placa {} MiB, RAM {} MiB: {} (VRAM liber {} MiB, cea mai lunga bucata {} MiB; DEDUS)",
+                f.words(), b.total().div_ceil(1 << 20), b.ram >> 20, fit(ft), free >> 20, free_mib
+            ),
+            Err(e) => format!("poarta {}: REFUZATA ({})", f.words(), e),
+        };
+        say(lines, line);
+    }
+    say(lines, match mm::choose_form(26, free_mib)? {
+        Some((f, b)) => format!("alegerea pentru 26 de straturi: {}, {} MiB pe placa, RAM {} MiB (DEDUS)", f.words(), b.total().div_ceil(1 << 20), b.ram >> 20),
+        None => String::from("alegerea pentru 26 de straturi: nicio forma nu incape (DEDUS)"),
+    });
+    if st.copy_obj.is_none() {
+        say(lines, String::from("NU A RULAT: motorul de copiere nu e alocat pe canal; nimic trimis"));
+        return Err(bad("p-comun: lipseste obiectul motorului de copiere"));
+    }
+    let (bsz, tl) = (2usize, 32usize);
+    let data = match am::board_batches(bsz, tl, NB) {
+        Ok(d) => d,
+        Err(e) => {
+            say(lines, format!("NU A RULAT: {}; nimic trimis", e));
+            return Err(bad("p-comun: datele"));
+        }
+    };
+    if ts::check_programs().is_err() || sha256_hex(nvidia_ga104::mm_tc::MM_TC) != nvidia_ga104::mm_tc::MM_TC_SHA256 {
+        say(lines, String::from("SHA-256 al unui program nu e cel din nota: nimic trimis"));
+        return Err(bad("p-comun: SHA-256 gresit"));
+    }
+    let modulo = |d: &[(Vec<u32>, Vec<u32>)], vocab: usize| -> Vec<(Vec<u32>, Vec<u32>)> {
+        d.iter().map(|(x, y)| {
+            let m = |v: &Vec<u32>| v.iter().map(|&t| t % vocab as u32).collect::<Vec<u32>>();
+            (m(x), m(y))
+        }).collect()
+    };
+    let a = am::arch(if board { am::VOCAB } else { STATE_RAM_SIM_VOCAB }, tl);
+    // The small model first (the path runs before anything large is uploaded); the state on the board only.
+    let mut shapes = alloc::vec![StateShape {
+        name: String::from("modelul mic"),
+        a,
+        bsz,
+        tl,
+        n: STATE_RAM_N,
+        tiles3: false,
+        p_only: false,
+        lr: 1e-3,
+        forms: alloc::vec![State::Board],
+        steps: if board { STATE_RAM_STEPS_BOARD } else { 2 },
+        batches: modulo(&data.batches, a.vocab),
+        source: data.source.clone(),
+    }];
+    // (name of the reference, name of the shared P, name of the large shape)
+    let names: (String, String, String);
+    if board {
+        let a12 = mm::arch(12);
+        let a26 = mm::arch(26);
+        names = (format!("12 x {}", a12.n_emb), format!("12 x {} P comun", a12.n_emb), format!("26 x {} P comun", a26.n_emb));
+        match am::board_batches(6, mm::CTX, NB) {
+            Ok(d) => {
+                for (name, p_only) in [(&names.0, false), (&names.1, true)] {
+                    shapes.push(StateShape { name: name.clone(), a: a12, bsz: 6, tl: mm::CTX, n: 4, tiles3: true, p_only, lr: 5e-5, forms: alloc::vec![State::Board], steps: mm::M2_STEPS, batches: modulo(&d.batches, a12.vocab), source: d.source.clone() });
+                }
+            }
+            Err(e) => say(lines, format!("12 x {}: NU A RULAT: datele ({}); nimic trimis pentru ea", a12.n_emb, e)),
+        }
+        match am::board_batches(3, mm::CTX, NB) {
+            Ok(d) => shapes.push(StateShape { name: names.2.clone(), a: a26, bsz: 3, tl: mm::CTX, n: 8, tiles3: true, p_only: true, lr: 5e-5, forms: alloc::vec![State::Board], steps: mm::M2_STEPS, batches: modulo(&d.batches, a26.vocab), source: d.source }),
+            Err(e) => say(lines, format!("{}: NU A RULAT: datele ({}); nimic trimis pentru ea", names.2, e)),
+        }
+    } else {
+        let a2 = gpu_compute::train::Arch { n_emb: 128, heads: 2, ..am::arch(STATE_RAM_SIM_VOCAB, 64) };
+        names = (String::from("drumul mare (SIMULARE: E 128, 2 capete, 64 de pozitii)"), String::from("drumul mare P comun (SIMULARE: E 128, 2 capete, 64 de pozitii)"), String::new());
+        match am::board_batches(1, 64, NB) {
+            Ok(d) => {
+                for (name, p_only) in [(&names.0, false), (&names.1, true)] {
+                    shapes.push(StateShape { name: name.clone(), a: a2, bsz: 1, tl: 64, n: STATE_RAM_N, tiles3: true, p_only, lr: 5e-5, forms: alloc::vec![State::Board], steps: 1, batches: modulo(&d.batches, a2.vocab), source: d.source.clone() });
+                }
+            }
+            Err(e) => say(lines, format!("drumul mare: NU A RULAT: datele ({})", e)),
+        }
+    }
+    let results = match state_ram_run(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx, &shapes, label, tag)? {
+        Ok(r) => r,
+        Err(why) => {
+            say(lines, format!("{}; proba oprita, fara reincercare", why));
+            say(lines, String::from("NU A TERMINAT (vezi randul de mai sus)"));
+            return Err(GpuError::Timeout { waited_us: WAIT_US });
+        }
+    };
+    let find = |name: &str| results.iter().find(|(n, _)| n == name).and_then(|(_, runs)| runs.first());
+    let (r, q, big) = (find(&names.0), find(&names.1), find(&names.2));
+    // The shared P beside a P per layer: the same bits (informative beside M2-a), the speed.
+    let mut same = false;
+    if let (Some(r), Some(q)) = (r, q) {
+        let differ = q.differs(r);
+        same = differ.is_none();
+        let (u0, u1) = (median_us(&r.ns), median_us(&q.ns));
+        say(lines, format!(
+            "{} fata de un P pe fiecare strat: {}; viteza {} % ({} us fata de {} us pe pas; M2-b: >= 90 %)",
+            names.1,
+            match differ {
+                None => String::from("IDENTICE bit cu bit (pierderile, normele; greutatile, m, v prin SHA-256)"),
+                Some(what) => format!("DIFERA ({} nu sunt aceiasi biti)", what),
+            },
+            if u1 > 0 { u0 * 100 / u1 } else { 0 },
+            u1,
+            u0
+        ));
+        journal.push(Event::Value { what: KT_P_ONLY_PERMILLE, value: if u1 > 0 { (u0 * 1000 / u1) as u32 } else { 0 } });
+    }
+    let run = |x: Option<&StateRun>| match x {
+        Some(x) => (x.losses.clone(), Some(x.free_mib.max(0) as u64), Some(median_us(&x.ns) as f64 / 1000.0)),
+        None => (Vec::new(), None, None),
+    };
+    let (rl, rf, rs) = run(r);
+    let (ql, qf, qs) = run(q);
+    let (bl, bf, bs) = run(big);
+    let v = mm::judge_p_only_probe(&ProbeRun { losses: &rl, free_mib: rf, step_ms: rs }, &ProbeRun { losses: &ql, free_mib: qf, step_ms: qs }, &ProbeRun { losses: &bl, free_mib: bf, step_ms: bs });
+    let word = |x: Answer| match x {
+        Answer::Yes => "DA",
+        Answer::No => "NU",
+        _ => "NEDECIS",
+    };
+    if let Some(b) = big {
+        say(lines, format!(
+            "M2-c ({}): liber pe placa {} MiB (>= {}), pierderea {:?} -> {:?}, RAM {} MiB",
+            names.2, b.free_mib, mm::M2_FREE_MIB, b.losses.first().copied().unwrap_or(f32::NAN), b.losses.last().copied().unwrap_or(f32::NAN), b.ram_mib
+        ));
+    }
+    say(lines, format!(
+        "verdictul M-2 ({}): M2-a {}, M2-b {}, M2-c {}{}",
+        label,
+        word(v.m2a),
+        word(v.m2b),
+        word(v.m2c),
+        if board { "" } else { " (SIMULARE: doar mecanismul; cifrele pe placa)" }
+    ));
+    let pass = if board { v.passes == Answer::Yes } else { same };
+    journal.push(Event::Value { what: KT_P_ONLY_PASS, value: u32::from(pass) });
+    say(lines, String::from(match (board, v.passes, same) {
+        (false, _, true) => "TRECE (SIMULARE: P comun = un P pe fiecare strat, bit cu bit; M2-a / M2-b / M2-c pe placa)",
+        (false, _, false) => "NU TRECE (SIMULARE: P comun nu sunt aceiasi biti, vezi randurile de mai sus)",
+        (true, Answer::Yes, _) => "TRECE (M2-a, M2-b, M2-c: toate DA)",
+        (true, Answer::No, _) => "NU TRECE (vezi randurile de mai sus)",
+        _ => "NEDECIS (lipseste o linie; vezi randurile de mai sus)",
+    }));
+    Ok(pass)
+}
+
 /// P6-589 step 2b: the M-1 answers of one probe (`None` = not measured in it).
 #[derive(Default)]
 struct M1 {
@@ -4390,6 +4597,9 @@ struct StateShape {
     n: usize,
     /// `Plan::new_tiles3` (the attention of today's #513) instead of `Plan::new`.
     tiles3: bool,
+    /// P6-597 (M-2): `Plan::new_p_only_tiles3` (one shared P, rebuilt with `attn_p_tile`) instead of `Plan::new_tiles3`;
+    /// only with `tiles3`.
+    p_only: bool,
     lr: f64,
     forms: Vec<nvidia_ga104::model_mare::State>,
     steps: usize,
@@ -4472,6 +4682,7 @@ fn state_ram_run<V: Mmio + ?Sized, K: Clock + ?Sized>(
     ctx: &CopyCtx,
     shapes: &[StateShape],
     label: &str,
+    tag: &str,
 ) -> GpuResult<Result<Vec<(String, Vec<StateRun>)>, String>> {
     use cyber_crypto::{sha2::Sha256, Digest};
     use gpu_compute::train::{AdamW, Recipe};
@@ -4481,7 +4692,6 @@ fn state_ram_run<V: Mmio + ?Sized, K: Clock + ?Sized>(
     use nvidia_ga104::train_step::{self as ts, MixedLaunch, Plan};
     const RESERVE: u64 = 256 << 20;
     let board = permit.is_some();
-    let tag = "starea de antrenare in RAM (M-1)";
     let say = |lines: &mut Vec<String>, s: String| lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, s));
     let s = ts::LOSS_SCALE;
     let round_page = |x: u64| x.next_multiple_of(PAGE);
@@ -4507,7 +4717,12 @@ fn state_ram_run<V: Mmio + ?Sized, K: Clock + ?Sized>(
     };
     let lay = |sh: &StateShape, base: u64| -> GpuResult<Lay> {
         let (x0, _) = sh.batches.first().ok_or(bad("stare-ram: niciun lot"))?;
-        let (pb, pr) = if sh.tiles3 {
+        let (pb, pr) = if sh.p_only {
+            if !sh.tiles3 {
+                return Err(bad("stare-ram: P comun doar cu atentia pe placi"));
+            }
+            (Plan::new_p_only_tiles3(sh.a, sh.bsz, sh.tl, x0, base)?.resident()?, Plan::new_p_only_tiles3_mv_ram(sh.a, sh.bsz, sh.tl, x0, base)?.resident()?)
+        } else if sh.tiles3 {
             (Plan::new_tiles3(sh.a, sh.bsz, sh.tl, x0, base)?.resident()?, Plan::new_tiles3_mv_ram(sh.a, sh.bsz, sh.tl, x0, base)?.resident()?)
         } else {
             (Plan::new(sh.a, sh.bsz, sh.tl, x0, base)?.resident()?, Plan::new_mv_ram(sh.a, sh.bsz, sh.tl, x0, base)?.resident()?)
@@ -4753,7 +4968,7 @@ fn state_ram_run<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let opt = AdamW { lr: sh.lr, beta1: 0.9, beta2: 0.999, eps: 1e-8, weight_decay: 0.1, t: 0, m: Vec::new(), v: Vec::new() };
         say(lines, format!(
             "({}) {}: vocabular {}, E {}, {} straturi ({} greutati), lot {} x {} x {} micro-loturi (zonele comune, copia acc = g dupa micro-lotul 0), pasul mixt (mm_tc{}), AdamW lr {:e}; {} pasi pe forma, din acelasi start pe aceleasi loturi ({}): {}",
-            label, sh.name, sh.a.vocab, sh.a.n_emb, sh.a.layers, n_params, sh.bsz, sh.tl, sh.n, if sh.tiles3 { ", atentia pe placi ca #513" } else { "" }, sh.lr, sh.steps, sh.source,
+            label, sh.name, sh.a.vocab, sh.a.n_emb, sh.a.layers, n_params, sh.bsz, sh.tl, sh.n, if sh.p_only { ", atentia pe placi ca #513, P comun: un singur P refacut cu attn_p_tile" } else if sh.tiles3 { ", atentia pe placi ca #513" } else { "" }, sh.lr, sh.steps, sh.source,
             sh.forms.iter().map(|f| f.word()).collect::<Vec<&str>>().join(", ")
         ));
         let mut runs: Vec<StateRun> = Vec::new();
