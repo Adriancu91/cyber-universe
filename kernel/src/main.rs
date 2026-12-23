@@ -2793,6 +2793,9 @@ fn test_editor_undo() {
     }
     ctrl('s');
     assert!(text("/disk/cod/a.rs") == typed, "test editor-anulare: dupa 4 x Ctrl+Z: {:?}", text("/disk/cod/a.rs"));
+    // The TOML tab is drawn with its colours (the editor must still be alive after it).
+    ctrl('t');
+    ctrl('t');
     // Saved and nothing changed since: one Ctrl+Q closes.
     ctrl('q');
     assert!(proc::wait(ed) == 0, "test editor-anulare: editorul nu iese cu 0");
