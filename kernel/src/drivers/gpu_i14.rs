@@ -19092,7 +19092,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let ln_v = am::ln(a.vocab as f64);
     let first = losses.first().copied().unwrap_or(f32::NAN) as f64;
     let last = losses.last().copied().unwrap_or(f32::NAN) as f64;
-    let start_ok = ((first - ln_v) / ln_v).abs() <= 0.02;
+    // P6-588 (Q-17, C-205): with `--start-pachet` the start may be a model already trained (K-C1: the 1.9 night's model), so
+    // only a fresh start is held to ln V; see `start_513_ok`.
+    let start_ok = start_513_ok(first, ln_v, pkg_start);
     let falls = steps < 2 || last < first;
     lines.push(format!(
         "{}: kronos --gpu: {}: pierderea la pornire {:.4} (ghicit la intamplare: ln {} = {:.4}), la ultimul pas {:.4}; greutatile la sfarsit: {} citite, {} care nu sunt numere",
@@ -19904,10 +19906,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     // P6-435 b: S141 (and Q3) start from #513's golden-step weights; a run from the package's start is judged by its
     // loss at the start (ln V, as every fresh start) and by whole, finite steps.
-    if pkg_start && real && board {
+    // P6-588 (Q-17): the package's start may be a trained model, so the start passes when its loss is a number no worse
+    // than a random guess (ln V + 2 %); the old rule (within 2 % of ln V, a fresh start) is shown beside it.
+    if pkg_start && board {
         lines.push(format!(
-            "{}: kronos --gpu: {}: --start-pachet (P6-435 b): oracolul S141 nu se aplica (porneste din greutatile #513); pasul 1 judecat prin pierderea la pornire fata de ln {} = {:.4} (cel mult 2 %): {:.4}, {}",
-            p, tag, a.vocab, ln_v, first, if start_ok { "DA" } else { "NU" }
+            "{}: kronos --gpu: {}: --start-pachet (P6-435 b, P6-588){}; pasul 1 judecat prin pierderea la pornire, cel mult ghicitul la intamplare ln {} = {:.4} + 2 % (startul poate fi un model deja antrenat): {:.4}, {} (pornire de la zero, in 2 % de ln V: {})",
+            p, tag, if real { ": oracolul S141 nu se aplica (porneste din greutatile #513)" } else { "" }, a.vocab, ln_v, first,
+            if start_ok { "DA" } else { "NU" }, if ((first - ln_v) / ln_v).abs() <= 0.02 { "da" } else { "nu, model antrenat" }
         ));
     }
     // P6-435 d: S141's batches are one lot per step; with `--adunare-loturi` it does not judge (whole, finite steps do).
@@ -20006,6 +20011,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             "{}: kronos --gpu: {}: regula LL a probei lungi si tragerea lunga (P6-409), verificate pe numerele lor: {}",
             p, tag, if ll_ok { "MERGE" } else { "GRESIT" }
         ));
+        let start_rule = start_513_self_test();
+        lines.push(format!(
+            "{}: kronos --gpu: {}: pierderea la pornire, regula startului (P6-588: din pachet <= ln V + 2 %, de la zero in 2 % de ln V), verificata pe numerele K-C1: {}",
+            p, tag, if start_rule { "MERGE" } else { "GRESIT" }
+        ));
+        let ll_ok = ll_ok && start_rule;
         let dash_ok = ll_ok && super::gpu_golden::dash_summary_self_test();
         lines.push(format!(
             "{}: kronos --gpu: {}: rezumatul tabloului (P6-192), verificat pe numerele lui: {}",
@@ -20427,6 +20438,31 @@ fn minutes_513_self_test() -> bool {
 }
 
 /// P6-431 (C-197 a): the long run's part of the verdict: every step ran, every loss and norm is a number.
+/// P6-588 (Q-17, C-205): the start check of a #513 run. A fresh start must begin within 2 % of ln V (a random guess); a
+/// start from Kronos's package may be a model already trained, so its first loss must only be a number no worse than
+/// ln V + 2 % (it is usually far below).
+fn start_513_ok(first: f64, ln_v: f64, pkg_start: bool) -> bool {
+    if !first.is_finite() || !(ln_v > 0.0) {
+        false
+    } else if pkg_start {
+        first <= ln_v * 1.02
+    } else {
+        ((first - ln_v) / ln_v).abs() <= 0.02
+    }
+}
+
+/// P6-588: `start_513_ok` on written numbers (K-C1 of 23 Dec: 7.3839 from a trained start, ln 16384 = 9.7041).
+pub(crate) fn start_513_self_test() -> bool {
+    let lv = 9.7041_f64;
+    start_513_ok(7.3839, lv, true)
+        && !start_513_ok(7.3839, lv, false)
+        && start_513_ok(9.75, lv, false)
+        && start_513_ok(9.75, lv, true)
+        && !start_513_ok(9.99, lv, true)
+        && !start_513_ok(f64::NAN, lv, true)
+        && !start_513_ok(f64::INFINITY, lv, true)
+}
+
 fn long_513_whole(losses: &[f32], norms: &[f32], steps: usize) -> bool {
     losses.len() == steps && norms.len() == steps && losses.iter().chain(norms.iter()).all(|x| x.is_finite())
 }
