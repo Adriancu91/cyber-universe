@@ -76,8 +76,8 @@ Reguli:
 - [x] **P6-577** (C-206 pasul 1; „da” Adrian 22 dec 12:09) puntea Claude pornește singură la fiecare pornire, când `punte.cheie` și `telecomanda.releu` sunt pe stick
   sau pe disc; fără cheie, nimic. Jurnalul spune `pornita singura la pornire`; Setări > Pornire are rândul „puntea Claude” (se poate opri). Nu pornește cât rulează o listă
   automată (lista e înainte). QEMU `punte`, `punte-tine`, `setari`, `servicii`: 4 / 4. **Pe Kingston fără stick:** cheia și adresa nu sunt pe disc — aștept „da”. Plan: `docs/plans/P6-577.md`.
-- [ ] **P6-589** (C-210 M-1 pasul 2, PREDAREA Cyber-GPU `1599999`) proba scurtă „starea în RAM” în `test-placa` (`--stare-ram`, oprită implicit): 12 × 768 referința / V / MV,
-  apoi 26 × 768 3 × 8 cu V, 200 de pași fiecare; verdictul M-1a/b/c după PROBE-1. Plan: `docs/plans/P6-589.md` (codul de la sesiunea următoare).
+- [~] **P6-589** (C-210 M-1 pasul 2, PREDAREA Cyber-GPU `1599999`) proba scurtă „starea în RAM” în `test-placa` (`--stare-ram`, oprită implicit): 12 × 768 referința / V / MV,
+  apoi 26 × 768 3 × 8 cu V, 200 de pași fiecare; verdictul M-1a/b/c după PROBE-1. Pasul 1 gata (`679c43f`: bibliotecile la `1599999`, QEMU 2 / 2); urmează pașii 2–6. Plan: `docs/plans/P6-589.md`.
 - [x] **P6-588** (C-205, Q-17, nota centrului 23 dec 11:24) „NU TRECE” la K-C1 = regula pornirii de la zero (pierderea pasului 1 în 2 % de ln V), greșită pentru un start din
   modelul antrenat al pachetului: din pachet trece acum cu pierderea cel mult ln V + 2 %; regula veche afișată lângă. Doar verdictul; nimic nou pentru placă. QEMU `kronos-gpu-antrenare-513-pasi` 1 / 1. Plan: `docs/plans/P6-588.md`.
 - [x] **P6-587** (C-210, nota centrului 23 dec 09:13: „jurnalul pierderii pe fereastră, ca harta să se strângă din mers”; PROBE-1 E-1) `--pierderi-ferestre` la capătul rândului
