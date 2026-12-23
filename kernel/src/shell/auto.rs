@@ -834,6 +834,14 @@ fn board_test_sim(line: &str) -> Option<Result<String, String>> {
         Some(r) => (r, true),
         None => (rest, false),
     };
+    // Z5-2 (e25-revizie-os): `--sim-raport-refuz` = one write of a report refused, then a stick that refuses them all.
+    let (rest, refuse) = match rest.trim_end().strip_suffix("--sim-raport-refuz") {
+        Some(r) => (r, true),
+        None => (rest, false),
+    };
+    if refuse {
+        sim_report_refused();
+    }
     SIM_HANG.store(hang, Ordering::SeqCst);
     SIM_ROWS.store(rows || hang, Ordering::SeqCst);
     SIM_FAIL.store(fail, Ordering::SeqCst);
@@ -854,6 +862,35 @@ static SIM_HANG: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool
 static SIM_ROWS: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 #[cfg(feature = "test-auto")]
 static SIM_E10: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Z5-2 (e25-revizie-os), test builds: a report with one write refused keeps its rows and `REZULTAT`; with every write
+/// refused it stops after `REPORT_FAILS_MAX` tries (the list goes on). The answers go to the list's report as `pe parcurs`.
+#[cfg(feature = "test-auto")]
+fn sim_report_refused() {
+    let path = format!("{}/z52-o-scriere-refuzata.txt", DIR);
+    let mut r = Report::create(&path);
+    r.add("randul 1\n");
+    TEST_REPORT_REFUSE.store(1, Ordering::SeqCst);
+    r.add("randul 2\n");
+    r.add("randul 3\n");
+    r.add("REZULTAT: proba Z5-2\n");
+    let text = fs::read_all(&path).map(|d| String::from_utf8_lossy(&d).into_owned()).unwrap_or_default();
+    let whole = text == "randul 1\nrandul 2\nrandul 3\nREZULTAT: proba Z5-2\n";
+    progress(&format!("Z5-2: o scriere a raportului refuzata: randurile de dupa ea si REZULTAT sunt in raport: {}", if whole { "DA" } else { "NU" }));
+    let dead = format!("{}/z52-stick-mort.txt", DIR);
+    let mut r = Report::create(&dead);
+    TEST_REPORT_REFUSE.store(u8::MAX, Ordering::SeqCst);
+    let mut tries = 0;
+    for k in 1..=6 {
+        if !r.ok {
+            break;
+        }
+        tries += 1;
+        r.add(&format!("randul {}\n", k));
+    }
+    TEST_REPORT_REFUSE.store(0, Ordering::SeqCst);
+    progress(&format!("Z5-2: stick mort: raportul se opreste dupa {} incercari (cel mult {}): {}", tries, REPORT_FAILS_MAX, if tries == REPORT_FAILS_MAX as usize && !r.ok { "DA" } else { "NU" }));
+}
 
 /// The pretend test of `test-placa-sim`: says which path the n-th test takes and what the real one would answer.
 #[cfg(feature = "test-auto")]
@@ -882,9 +919,24 @@ fn sim_chain(i9: &str, nth: usize) -> (String, String) {
             "gpu0: kronos --gpu: antrenare #513 (SIMULARE): procesorul in pasul {} (us): pregatit aici 0, partile lui trimise aici 0, pasul urmator pregatit 21988, asteptarea partilor 67839, partile urmatoare trimise 5688, tabloul sub sarcina 59, rezultatele + jurnalul + randul 47, tabloul dupa pas 55; alocatorul a parcurs 0 noduri", s
         )));
         rows.push(String::from("gpu0: kronos --gpu: antrenare #513 (SIMULARE): rularea lunga incheiata"));
+        // Z5-1 (e25-revizie-os): two checkpoints before the end put the rows so far on the own disk (appended).
+        for upto in [2000, 4000] {
+            if let Some(why) = super::randuri::draft(true, &rows[..upto]) {
+                progress(&format!("#513: {}", why));
+            }
+            if let Some((path, n)) = super::randuri::draft_now() {
+                let on_disk = fs::read_all(&path).map(|d| d.iter().filter(|&&b| b == b'\n').count()).unwrap_or(0);
+                progress(&format!("#513: Z5-1: punctul de control dupa {} randuri: {} randuri pe disc in {} (asteptat {}): {}", upto, on_disk, path, n, if on_disk == upto && n == upto { "DA" } else { "NU" }));
+            }
+        }
+        let draft = super::randuri::draft_now().map(|(p, _)| p);
         for saved in super::randuri::save(true, &rows) {
             progress(&format!("#513: {}", saved));
             rows.push(saved);
+        }
+        if let Some(d) = draft {
+            let gone = matches!(fs::kind(&d), Err(FsError::NotFound));
+            progress(&format!("#513: Z5-1: fisierul intreg e pe disc, cel pe parcurs sters: {}", if gone { "DA" } else { "NU" }));
         }
         progress(&format!("#513: rezumatul gata ({} randuri); eliberez memoria pasilor", rows.len()));
         drop(rows);
@@ -1117,7 +1169,18 @@ pub(super) struct Report {
     path: String,
     offset: u64,
     ok: bool,
+    /// Z5-2 (e25-revizie-os): the text a failed write left out; the next `add` writes it first.
+    pending: Vec<u8>,
+    /// Z5-2: failed writes in a row (at `REPORT_FAILS_MAX` the report stops, as a dead stick would only make every row wait).
+    fails: u8,
 }
+
+/// Z5-2 (e25-revizie-os): after this many failed writes in a row the report gives up (before: after the first one).
+const REPORT_FAILS_MAX: u8 = 3;
+
+/// Z5-2, test builds: the next N writes of a report are refused (`u8::MAX` = every one from now on, a dead stick).
+#[cfg(feature = "test-auto")]
+static TEST_REPORT_REFUSE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 
 impl Report {
     pub(super) fn create(path: &str) -> Report {
@@ -1125,12 +1188,12 @@ impl Report {
         if !ok {
             say(&format!("auto: raportul {} nu s-a putut crea (stick doar citire? lipseste cyber.rw)\n", path));
         }
-        Report { path: String::from(path), offset: 0, ok }
+        Report { path: String::from(path), offset: 0, ok, pending: Vec::new(), fails: 0 }
     }
 
     pub(super) fn open(path: &str) -> Report {
         match fs::size(path) {
-            Ok(n) => Report { path: String::from(path), offset: n, ok: true },
+            Ok(n) => Report { path: String::from(path), offset: n, ok: true, pending: Vec::new(), fails: 0 },
             Err(_) => Report::create(path),
         }
     }
@@ -1142,11 +1205,27 @@ impl Report {
         let clean = raport::hide_secrets(text, &raport::secrets());
         // P6-444: always at the end of the file — `progress` may have added `pe parcurs` rows since the last `add`.
         self.offset = fs::size(&self.path).unwrap_or(self.offset).max(self.offset);
-        match fs::write(&self.path, self.offset, clean.as_bytes()) {
-            Ok(n) => self.offset += n as u64,
+        self.pending.extend_from_slice(clean.as_bytes());
+        #[cfg(feature = "test-auto")]
+        let refused = TEST_REPORT_REFUSE
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| if n == 0 { None } else if n == u8::MAX { Some(n) } else { Some(n - 1) })
+            .is_ok();
+        #[cfg(not(feature = "test-auto"))]
+        let refused = false;
+        let done = if refused { Err(FsError::Io) } else { fs::write(&self.path, self.offset, &self.pending) };
+        match done {
+            Ok(n) => {
+                self.offset += n as u64;
+                self.pending.drain(..n.min(self.pending.len()));
+                self.fails = 0;
+            }
             Err(e) => {
-                say(&format!("auto: scrierea raportului a esuat: {}\n", e.message()));
-                self.ok = false;
+                // Z5-2: the text waits for the next row; only several failures in a row stop the report.
+                self.fails += 1;
+                say(&format!("auto: scrierea raportului a esuat ({} din {}): {}\n", self.fails, REPORT_FAILS_MAX, e.message()));
+                if self.fails >= REPORT_FAILS_MAX {
+                    self.ok = false;
+                }
                 return;
             }
         }

@@ -1860,6 +1860,20 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu punct513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N --punct-513 M)\n");
         }
+        Some("loc513-sim") => {
+            // Z4-2 (e25-revizie-os): test build only: the free room (MiB) of the checkpoint disk for the next #513 runs
+            // (0 = the real one). On the board the check uses the disk's own free room.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).and_then(|n| n.parse::<u64>().ok()) {
+                Some(n) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_FREE_MIB.store(n, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu loc513-sim: locul liber pentru punctele #513 = {} MiB (0 = cel adevarat)\n", n);
+                }
+                _ => out!("folosire: gpu loc513-sim <MiB>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu loc513-sim: exista doar in build-ul de test (pe placa: locul adevarat al discului)\n");
+        }
         Some("proba513-sim") => {
             // P6-471 (C-201 p.1 b): test build only: a long #513 run of at most N steps is a probe (`punct-proba.ck`, no
             // model at its end); 0 = none (the test build's default). On the board: N <= 26000 steps.

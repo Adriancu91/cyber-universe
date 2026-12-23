@@ -17666,6 +17666,34 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
         }
     }
+    // Z4-2 (e25-revizie-os): room on the disk for the checkpoints before the first step. A checkpoint in one file is
+    // written next to the one in place (both at once until the old one goes); the model at the end comes on top of them.
+    if ckpt_on {
+        let ck = 12 * plan0.n_params as u64 + (1 << 20);
+        let model = if probe { 0 } else { 4 * plan0.n_params as u64 + (1 << 20) };
+        let there = crate::fs::size(ckpt_path).unwrap_or(0).min(ck);
+        let need = 2 * ck - there + model + (256 << 20);
+        // Without a known size (`/tmp` in SIMULARE) nothing is checked; the test build may pretend one.
+        let known = crate::fs::space(ckpt_dir).ok().flatten().map(|(_, free)| free);
+        #[cfg(feature = "test-gpu-sim")]
+        let known = match crate::drivers::gpu_tur::TRAIN_513_FREE_MIB.load(core::sync::atomic::Ordering::SeqCst) {
+            0 => known,
+            mib => Some(mib << 20),
+        };
+        if let Some(free) = known {
+            if free < need {
+                lines.push(format!(
+                    "{}: kronos --gpu: {}: punctele de control (Z4-2): REFUZAT inainte de primul pas: pe disc sunt {} MiB liberi, punctele de control si modelul cer {} MiB; nimic trimis la placa",
+                    p, tag, free >> 20, need >> 20
+                ));
+                return Ok(false);
+            }
+            lines.push(format!(
+                "{}: kronos --gpu: {}: punctele de control (Z4-2): loc pe disc {} MiB liberi, punctele de control si modelul cer {} MiB",
+                p, tag, free >> 20, need >> 20
+            ));
+        }
+    }
     let start = resume.as_ref().map_or(0, |r| r.done);
     let w_vas: Vec<u64> = (0..params0.len()).map(|i| plan0.t(plan0.w, i)).collect();
     let u = |v: &[u32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
@@ -19591,6 +19619,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     ));
                     // P6-473 (C-201 p.2 b): the watchdog on its own core, armed or not and fed since the last row.
                     crate::shell::auto::progress(&format!("#513 pasul {}: {}", step, crate::hw::paznic_nucleu::checkpoint_line()));
+                    // Z5-1 (e25-revizie-os): the rows so far on the own disk at every checkpoint, so a cut run keeps them.
+                    if let Some(row) = crate::shell::randuri::draft(board, lines) {
+                        crate::shell::auto::progress(&format!("#513: {}", row));
+                    }
                 }
                 // The checkpoint is not part of the next step's time; the list's clock sees progress.
                 prev_done = crate::time::since_boot_us();

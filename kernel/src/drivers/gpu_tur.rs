@@ -709,6 +709,10 @@ pub static TRAIN_513_BATCH: core::sync::atomic::AtomicUsize = core::sync::atomic
 /// (checked against `loturi.i64`) and the oracle; the later steps go on with the same generator (seed 1134). Set only by
 /// the cycle and, in the test build, by `gpu pasi513-sim <N>` (SIMULARE runs at most `SIM_STEPS_513_MAX` of them).
 pub static TRAIN_513_STEPS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+/// Z4-2 (e25-revizie-os), test build only: the free room (MiB) the checkpoint disk pretends to have (0 = its real one;
+/// in SIMULARE `/tmp` has none, so nothing is checked). Set by `gpu loc513-sim <MiB>`.
+#[cfg(feature = "test-gpu-sim")]
+pub static TRAIN_513_FREE_MIB: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
 /// P6-410 (C191-2b, SG-1 a: the F7 cause probe, note Cyber-GPU C-192_F7_pachet): after each of #513's steps 1-10, the
 /// gradient buffer (before clipping) copied back to RAM and its norm on each of the 75 groups (`f7_long::grad_groups`)

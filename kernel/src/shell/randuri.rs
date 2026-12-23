@@ -28,6 +28,11 @@ const CPU_ROW: &str = "procesorul in pas";
 
 /// The file of signs of the run going on now; None = no long run between its rows and its report.
 static SIGNS: crate::sched::Mutex<Option<String>> = crate::sched::Mutex::new(None);
+/// Z5-1 (e25-revizie-os): the file of the rows so far of the run going on now (the own disk) and how many rows are in it;
+/// every checkpoint appends the new ones (never a rewrite: a cut in the middle of one keeps what was there).
+static DRAFT: crate::sched::Mutex<Option<(String, usize)>> = crate::sched::Mutex::new(None);
+/// What the name of that file has after `MARK`.
+const DRAFT_MARK: &str = "-pe-parcurs";
 /// The stick refused the rows: until the run's report, `progress` leaves it alone (every try may wait 5 s and more).
 static STICK_FAILED: AtomicBool = AtomicBool::new(false);
 
@@ -76,6 +81,7 @@ fn cpu_path(path: &str) -> String {
 pub fn save(board: bool, lines: &[String]) -> Vec<String> {
     const WHAT: &str = "randurile rularii, scrise inainte de eliberarea memoriei (P6-507)";
     end_signs();
+    let draft = DRAFT.lock().take();
     let text = lines.join("\n") + "\n";
     let base = format!("ciclu-auto-{}{}", auto::date_stamp(), MARK);
     if !board || !fs::own_disk_writable() {
@@ -107,6 +113,10 @@ pub fn save(board: bool, lines: &[String]) -> Vec<String> {
     let cpu_on_disk = cpu.as_ref().filter(|_| on_disk.is_ok()).map(|(_, t, to)| put(to, t.as_bytes()));
     let first = match &on_disk {
         Ok(()) => {
+            // Z5-1: the whole file is in place; the one of the rows so far is only a part of it.
+            if let Some((d, _)) = &draft {
+                let _ = fs::remove(d);
+            }
             *SIGNS.lock() = Some(format!("{}-semne.txt", path.trim_end_matches(".txt")));
             format!("{}, pe discul propriu: {} ({} randuri, {} octeti, {} ms)", WHAT, path, lines.len(), text.len(), ms().saturating_sub(t0))
         }
@@ -152,6 +162,55 @@ pub fn save(board: bool, lines: &[String]) -> Vec<String> {
         out.push(cpu_row);
     }
     out
+}
+
+/// Z5-1 (e25-revizie-os): the rows of the long run so far in one file on the own disk
+/// (`ciclu-auto-<date>-randuri-513-pe-parcurs.txt`, the same name for the whole run), so a run cut by the watchdog, a
+/// panic or the list's clock keeps them; each call appends only the rows added since the last one that worked.
+/// `save` removes it once the whole file is in place, otherwise `copy_pending` takes it to the stick at the next list.
+/// Nothing without an own disk, nothing in SIMULARE without the board's road. Returns a row only when the write failed.
+pub fn draft(board: bool, lines: &[String]) -> Option<String> {
+    if !board || !fs::own_disk_writable() {
+        return None;
+    }
+    let known = DRAFT.lock().clone();
+    let (path, done) = match known {
+        Some(k) => k,
+        None => {
+            let _ = make_dir(DISK);
+            let p = auto::free_name(&format!("{}/ciclu-auto-{}{}{}", DISK, auto::date_stamp(), MARK, DRAFT_MARK));
+            match fs::create(&p, Kind::File) {
+                Ok(()) | Err(FsError::AlreadyExists) => {}
+                Err(e) => return Some(format!("randurile de pana acum NU s-au putut scrie in {} (Z5-1): {}; rularea continua", p, e.message())),
+            }
+            *DRAFT.lock() = Some((p.clone(), 0));
+            (p, 0)
+        }
+    };
+    let new = lines.get(done.min(lines.len())..).unwrap_or(&[]);
+    if new.is_empty() {
+        return None;
+    }
+    let text = raport::hide_secrets(&(new.join("\n") + "\n"), &[]);
+    let err = |e: FsError| format!("randurile de pana acum NU s-au putut scrie in {} (Z5-1): {}; rularea continua", path, e.message());
+    let at = match fs::size(&path) {
+        Ok(n) => n,
+        Err(e) => return Some(err(e)),
+    };
+    match fs::write(&path, at, text.as_bytes()).and_then(|_| fs::flush(&path)) {
+        Ok(()) => {
+            *DRAFT.lock() = Some((path, lines.len()));
+            None
+        }
+        // The rows not written wait for the next checkpoint; a part already on the disk may come twice then.
+        Err(e) => Some(err(e)),
+    }
+}
+
+/// Z5-1, test builds: the file of the rows so far of the run going on now and its rows (None = no such file).
+#[cfg(feature = "test-auto")]
+pub(super) fn draft_now() -> Option<(String, usize)> {
+    DRAFT.lock().clone()
 }
 
 /// What the run's row says about the small file (P6-534).
@@ -209,11 +268,12 @@ pub(super) fn copy_pending() -> Vec<String> {
     }
     let Ok(all) = fs::list(DISK) else { return out };
     let now = SIGNS.lock().clone();
+    let draft = DRAFT.lock().clone();
     let mut waiting: Vec<String> = all
         .iter()
         .filter(|(n, k)| *k == Kind::File && (n.contains(MARK) || n.contains(CPU_MARK)) && n.ends_with(".txt"))
         .map(|(n, _)| format!("{}/{}", DISK, n))
-        .filter(|p| Some(p) != now.as_ref())
+        .filter(|p| Some(p) != now.as_ref() && draft.as_ref().is_none_or(|(d, _)| d != p))
         .filter(|p| !all.iter().any(|(m, _)| *m == copied_mark(p).trim_start_matches(DISK).trim_start_matches('/')))
         .collect();
     waiting.sort();

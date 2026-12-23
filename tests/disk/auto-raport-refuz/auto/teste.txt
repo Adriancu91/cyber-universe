@@ -1,0 +1,3 @@
+# lista de test Z5-2 (scenariul auto-raport-refuz): o scriere a raportului refuzata, apoi un stick mort
+ceas 5
+test-placa-sim --sim-raport-refuz

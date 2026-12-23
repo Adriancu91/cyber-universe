@@ -88,7 +88,10 @@ Reguli:
   Schimbă drumul implicit → un singur lucru nou pe Release. Plan: `docs/plans/P6-593.md`.
 - [x] **P6-594** (C-210, nota 18:06 (2), Z4-1 din `e25-revizie-os`) punctul de control într-un singur fișier se recitește la `.nou`, **înainte** să plece cel vechi; o recitire
   greșită lasă punctul vechi întreg (înainte: era deja șters). QEMU `antrenare-punct-bucati` (un octet stricat după scriere). Plan: `docs/plans/P6-594.md`.
-- [ ] (C-210, nota 18:06 (2)) **Z4-2, Z5-1, Z5-2** din `echipa-25/e25-revizie-os/CONSTATARI.md` (pierdere de date), înaintea următoarei antrenări de noapte; apoi restul din „Primele 10”.
+- [x] **P6-595** (C-210, nota 18:06 (2), Z4-2 / Z5-1 / Z5-2 din `e25-revizie-os`, reparațiile lor aplicate) rularea #513 cu puncte de control e refuzată înainte de primul pas dacă discul
+  n-are loc (2 × punct − cel existent + model + 256 MiB); rândurile rulării se adaugă pe discul propriu la fiecare punct (`…-randuri-513-pe-parcurs.txt`, completat, nu rescris);
+  o scriere refuzată a raportului listei nu mai oprește raportul (oprire abia după 3 la rând). QEMU `kronos-gpu-antrenare-513-loc`, `auto-randuri`, `-blocat`, `auto-raport-refuz`. Plan: `docs/plans/P6-595.md`.
+- [ ] (C-210, nota 18:06 (2)) restul din „Primele 10” ale `e25-revizie-os` (după Z4-1 … Z5-2); Z4-2 partea a doua (oprirea la primul punct nereușit) și Z5-2 mutarea raportului pe `/disk/raport` nefăcute.
 - [ ] (C-210, nota 18:06 (3)) unirile Laboratorului: `wip/tuf-sdoc` 0018116, `wip/tuf-foi` b1476f7, `wip/tuf-docx` 24127a9, `wip/tuf-pdf-adnotari` 436b0d6.
 - [ ] (C-210, nota 17:31) legarea `echipa-25/e25-note` (`note_ec1`) și `e25-pachete` (`pachet_kronos`) în OS — după probele de pe placă de acum.
 - [x] **P6-590** (CI programat roșu 23 dec, `teste-12`) `auto-urgenta` aștepta textul vechi „limita automata” de dinainte de P6-582; acum „limita automata a listei”. QEMU 1 / 1 (`c908d5f`).
