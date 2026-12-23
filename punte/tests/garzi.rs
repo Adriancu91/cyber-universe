@@ -27,6 +27,9 @@ struct Mem {
     /// P6-582: the emergency stops asked (level 2?, reason), and the machine's refusal when set.
     stops: Vec<(bool, String)>,
     stop_no: Option<&'static str>,
+    /// P6-584: the updates asked, and the machine's refusal when set.
+    updates: Vec<String>,
+    update_no: Option<&'static str>,
 }
 
 const SECRETS: &[&str] = &["github.token", "claude.key", "live.cheie", "punte.cheie"];
@@ -161,6 +164,13 @@ impl Host for Mem {
         }
         self.stops.push((now, reason.into()));
         Ok("oprirea a inceput".into())
+    }
+    fn update(&mut self, version: &str) -> Result<String, String> {
+        if let Some(why) = self.update_no {
+            return Err(why.into());
+        }
+        self.updates.push(version.into());
+        Ok("actualizez".into())
     }
 }
 
@@ -504,4 +514,31 @@ fn the_card_is_read_while_it_works() {
     assert_eq!(m.changes, 0);
     assert!(m.power.is_empty() && m.stops.is_empty() && m.lists.is_empty());
     assert!(Refusal::Busy.text().contains("placa,"));
+}
+
+/// P6-584 (C-206 p. 4): `actualizeaza` takes only an official release's name, never while the card works, and the machine has
+/// the last word; it changes nothing through the bridge's own files.
+#[test]
+fn an_update_is_only_an_official_release_and_never_while_the_card_works() {
+    let mut m = Mem::new();
+    let (r, line) = Bridge::new().run(&mut m, &Call::Update { version: "os-812".into() });
+    assert_eq!(r, Ok(Reply::Power("actualizez".into())));
+    assert_eq!(line, "actualizeaza \u{b7} os-812 \u{b7} gata, actualizarea a inceput");
+    for bad in ["", "os-", "os-1234567", "cand-812a", "os-81x", "OS-812", " os-812", "os-812\n", "os-８１２", "../os-1"] {
+        let (r, line) = Bridge::new().run(&mut m, &Call::Update { version: bad.into() });
+        assert!(matches!(r, Err(Refusal::BadRequest(w)) if w.contains("os-<numar>")), "{bad:?}");
+        assert!(!line.contains('\n'), "{line}");
+    }
+    m.busy = true;
+    assert_eq!(ask(&mut m, Call::Update { version: "os-813".into() }), Err(Refusal::Busy));
+    m.busy = false;
+    m.update_no = Some("OS-ul nu are cheia de semnare a proiectului");
+    let (r, line) = Bridge::new().run(&mut m, &Call::Update { version: "os-814".into() });
+    assert_eq!(r, Err(Refusal::Refused("OS-ul nu are cheia de semnare a proiectului".into())));
+    assert!(line.ends_with("REFUZAT: refuzat: OS-ul nu are cheia de semnare a proiectului"), "{line}");
+    assert_eq!(m.updates, ["os-812"]);
+    assert_eq!(m.changes, 0);
+    assert!(!Call::Update { version: "os-1".into() }.read_only());
+    assert!(cyber_punte::release_ok("os-1") && cyber_punte::release_ok("os-999999") && !cyber_punte::release_ok("os-0x1"));
+    assert!(Refusal::Busy.text().contains("actualizarea"));
 }

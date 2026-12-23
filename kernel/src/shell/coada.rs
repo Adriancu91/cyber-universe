@@ -468,7 +468,14 @@ fn board_free(r: &Row) -> bool {
 /// P6-550: whether an `actualizare` row may start now: the signing key in the OS, a restart that comes back into the OS,
 /// nothing long running. If not: ASTEAPTA, once.
 fn update_free(r: &Row) -> bool {
-    let (why, next) = if fs::kind(SIGN_KEY).is_err() {
+    let Some((why, next)) = update_blocked() else { return true };
+    wait(r, &why, next);
+    false
+}
+
+/// P6-550, P6-584 (C-206 p. 4, the bridge's `actualizeaza` too): why a signed update cannot start now, and what follows.
+pub fn update_blocked() -> Option<(String, &'static str)> {
+    Some(if fs::kind(SIGN_KEY).is_err() {
         (String::from("OS-ul nu are cheia de semnare a proiectului"), "o face doar Adrian (tools/cheie-actualizari.py nou)")
     } else if !may_restart() {
         (format!("lipseste {}/{}", hubcmd::dir(), RESTART_KEY), "o repornire ar duce in Windows cat BIOS-ul nu porneste intai OS-ul")
@@ -477,10 +484,8 @@ fn update_free(r: &Row) -> bool {
     } else if crate::net::telecomanda::board_running() {
         (String::from("ruleaza o comanda pe placa video"), "actualizez dupa ea")
     } else {
-        return true;
-    };
-    wait(r, &why, next);
-    false
+        return None;
+    })
 }
 
 /// P6-569: which OS read the queue, for the state file. A row is checked by the version that RUNS, before the one it asks for

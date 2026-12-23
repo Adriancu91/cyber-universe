@@ -1425,6 +1425,23 @@ pub fn start_row(id: &str, tag: &str, row: &str) -> String {
     begin(State { phase: Phase::Update, id: String::from(id), tag: String::from(tag), i9: String::from(I9_DEFAULT), row: Some(String::from(row)), started: rtc_secs() })
 }
 
+/// P6-584 (C-206 p. 4): the id of an update asked through the bridge (`actualizeaza`). Its cycle is the queue's `actualizare`
+/// row (signed only, nothing run, the card untouched), but its end goes into the bridge's journal, not into the hub.
+pub const BRIDGE_ID: &str = "punte";
+
+/// P6-584: the bridge's `actualizeaza` (every check done by `net::punte`): the signed release `tag` on the disk the OS
+/// started from, then a restart into it. Returns the text when nothing was put in place (it never returns otherwise).
+pub fn start_bridge(tag: &str) -> String {
+    begin(State {
+        phase: Phase::Update,
+        id: String::from(BRIDGE_ID),
+        tag: String::from(tag),
+        i9: String::from(I9_DEFAULT),
+        row: Some(String::from(super::coada::UPDATE_ROW)),
+        started: rtc_secs(),
+    })
+}
+
 fn begin(mut s: State) -> String {
     let (id, tag) = (s.id.clone(), s.tag.clone());
     let (id, tag) = (id.as_str(), tag.as_str());
@@ -1456,6 +1473,9 @@ fn begin(mut s: State) -> String {
             let o = hubcmd::Order { id: String::from(id), command: command_of(&s) };
             let _ = hubcmd::send_answer(&o, &text, None);
         }
+        if s.id == BRIDGE_ID {
+            crate::net::punte::note_from_list(&format!("actualizeaza {}: pusa pe disc si verificata; repornesc in ea (neconfirmata = revin singur la cea veche)", tag));
+        }
         crate::info!("ciclu-test {}: versiunea {} pusa; repornesc", id, tag);
         crate::sched::sleep_ms(1000);
         crate::power::reboot(None);
@@ -1483,8 +1503,17 @@ pub fn slots_for(need: usize) -> Result<(), (String, bool)> {
     slot_decision(BOARD_RUNS.load(Ordering::SeqCst) + need - 1, stuck.as_deref()).map(|_| ()).map_err(|why| (why, stuck.is_some()))
 }
 
+/// P6-584: the last line of a cycle's text that says something (its end), cut to one journal line.
+pub fn last_line(body: &str) -> String {
+    let l = body.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("fara capat");
+    l.chars().take(300).map(|c| if c == '\u{b7}' { '-' } else { c }).collect()
+}
+
 /// The hub command a cycle answers (the same words Adrian's command had).
 fn command_of(s: &State) -> String {
+    if s.id == BRIDGE_ID {
+        return format!("punte: actualizeaza {}", s.tag);
+    }
     if let Some(r) = &s.row {
         return format!("coada {}: {} ({})", s.id, r, s.tag);
     }
@@ -4993,6 +5022,12 @@ fn report(s: &State, body: &str, ms: Option<u64>) {
     ));
     if !crate::net::wait_ready(30_000) {
         crate::warn!("ciclu-test {}: reteaua nu are adresa: raportul ramane pe stick ({})", s.id, path);
+        return;
+    }
+    if s.id == BRIDGE_ID {
+        // P6-584: the bridge's update ends in the bridge's journal (Claude reads it there), with the report in the hub.
+        crate::net::punte::note_from_list(&format!("actualizeaza {}: {}", s.tag, last_line(body)));
+        raport::send_to_hub();
         return;
     }
     if s.row.is_some() {

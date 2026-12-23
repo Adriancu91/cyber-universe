@@ -15,6 +15,10 @@
 //! P6-583 (C-206 p. 5): `placa` — the video card and the processor's temperature, read only: the card from the RAM copy of the
 //! last dashboard reading a running job already made (Cyber-GPU's `gsp::card_view`, `2c9524d`), never a command or a register.
 //! Also readable now: `/usb/antrenare` (the training data and packages on the stick) and the stick's emergency journal.
+//! P6-584 (C-206 p. 4): `actualizeaza` — the signed official release `os-<N>` put in place on the disk the OS started from
+//! (the Kingston SSD, or the stick), then a restart into it; the old version comes back by itself when the new one does not
+//! confirm (`boot/vechi/`, the trial boot). Only an official release (a candidate is never signed), never while the card works;
+//! the machine checks the rest (its signing key, a restart that comes back into the OS, nothing else at work).
 #![no_std]
 extern crate alloc;
 
@@ -104,6 +108,9 @@ pub trait Host {
     /// checkpoint), else level 1 (`opreste`, the training ends at its checkpoint). Only checks and starts it; the machine
     /// restarts at its end. `Ok(what happens now)`, `Err(why not)` (e.g. nothing works, a stop already in progress).
     fn emergency(&mut self, now: bool, reason: &str) -> Result<String, String>;
+    /// P6-584: checks what only the machine knows and STARTS the signed update to `version` (already of the form `os-<N>`);
+    /// the download, the check and the restart come after the answer has left. `Ok(what happens now)`, `Err(why not)`.
+    fn update(&mut self, version: &str) -> Result<String, String>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,6 +131,8 @@ pub enum Call {
     Queue(bool),
     /// P6-582: `opreste-urgent`; `now` = level 2 (`opreste-acum`).
     Emergency { now: bool, reason: String },
+    /// P6-584: `actualizeaza`; `version` as asked (checked by [`release_ok`]).
+    Update { version: String },
 }
 
 impl Call {
@@ -142,12 +151,13 @@ impl Call {
             Call::Queue(true) => "coada-porneste",
             Call::Queue(false) => "coada-opreste",
             Call::Emergency { .. } => "opreste-urgent",
+            Call::Update { .. } => "actualizeaza",
         }
     }
 
     /// Changes nothing on any disk.
     pub fn read_only(&self) -> bool {
-        !matches!(self, Call::Write { .. } | Call::Copy { .. } | Call::Power(_) | Call::StartList { .. } | Call::Queue(_) | Call::Emergency { .. })
+        !matches!(self, Call::Write { .. } | Call::Copy { .. } | Call::Power(_) | Call::StartList { .. } | Call::Queue(_) | Call::Emergency { .. } | Call::Update { .. })
     }
 
     /// Allowed while the card works. P6-580: pausing the queue only keeps a new row from starting. P6-582: the emergency
@@ -202,7 +212,7 @@ impl Refusal {
             Refusal::Exists => "exista deja; puntea nu scrie peste un fisier".into(),
             Refusal::TooBig => "prea mare".into(),
             Refusal::BadRequest(why) => format!("cerere gresita: {}", why),
-            Refusal::Busy => "placa lucreaza: acum merg doar stare, placa, listeaza, citeste, coada-opreste si opreste-urgent (repornirea, oprirea si o lista noua, dupa oprirea curata a rularii)".into(),
+            Refusal::Busy => "placa lucreaza: acum merg doar stare, placa, listeaza, citeste, coada-opreste si opreste-urgent (repornirea, oprirea, actualizarea si o lista noua, dupa oprirea curata a rularii)".into(),
             Refusal::TooMany => format!("prea multe cereri (cel mult {} pe minut)", PER_MINUTE),
             Refusal::NoSpace => "nu e loc destul pe disc".into(),
             Refusal::Failed(why) => format!("eroare: {}", why),
@@ -269,7 +279,18 @@ fn execute(host: &mut dyn Host, call: &Call) -> Result<Reply, Refusal> {
             }
             host.emergency(*now, reason.trim()).map(Reply::Power).map_err(Refusal::Refused)
         }
+        Call::Update { version } => {
+            if !release_ok(version) {
+                return Err(Refusal::BadRequest("versiune: doar un Release oficial, os-<numar> (candidatii nu sunt semnati)"));
+            }
+            host.update(version).map(Reply::Power).map_err(Refusal::Refused)
+        }
     }
+}
+
+/// P6-584: an official release's name, `os-` and 1 to 6 digits (the CI run's number), as the queue's `actualizare` row takes.
+pub fn release_ok(version: &str) -> bool {
+    version.strip_prefix("os-").is_some_and(|n| (1..=6).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// A path the bridge may read, of the wanted kind.
@@ -475,6 +496,7 @@ fn journal(call: &Call, result: &Result<Reply, Refusal>) -> String {
         Call::Power(Power::Off) | Call::Queue(_) => String::from("-"),
         Call::StartList { sha256, .. } => format!("sha256 {}", shown(&sha256.chars().take(16).collect::<String>())),
         Call::Emergency { now, .. } => String::from(if *now { "opreste-acum" } else { "opreste" }),
+        Call::Update { version } => shown(version),
     };
     let end = match result {
         Ok(Reply::Status(_)) => String::from("gata"),
@@ -484,6 +506,7 @@ fn journal(call: &Call, result: &Result<Reply, Refusal>) -> String {
         Ok(Reply::Power(_)) => String::from(match call {
             Call::StartList { .. } => "gata, pornita",
             Call::Emergency { .. } => "gata, oprirea a inceput",
+            Call::Update { .. } => "gata, actualizarea a inceput",
             Call::Queue(_) => "gata",
             _ => "gata, pregatit",
         }),

@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-583**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-585**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -91,7 +91,9 @@ Reguli:
 - [x] **P6-583** (C-206 pasul 5; predarea Cyber-GPU `2c9524d`) prin punte, unealta `placa` (doar citire, și cât lucrează placa): placa video din copia în RAM a ultimei citiri a tabloului
   (`card_view`: LUCREAZA cu MASURAT ≤ 10 s / TABLOU MUT / ODIHNA / LIPSESTE) + temperatura procesorului; se citesc în plus `/usb/antrenare` și `/usb/hub/urgenta.txt`. Nimic nou pentru placă.
   cargo 16 + 8 + 10, QEMU `punte`, `punte-tine`, `punte-reporneste`, `punte-opreste`, `urgenta`: 5 / 5. Plan: `docs/plans/P6-583.md`.
-- [ ] **C-206 pasul 4**: actualizarea semnată pe Kingston, cu revenire la versiunea veche dacă noua nu pornește.
+- [x] **P6-584** (C-206 pasul 4) prin punte, unealta `actualizeaza` (`versiune` = `os-<număr>`, doar Release oficial semnat): Release-ul pus pe discul de pe care a pornit OS-ul (Kingston sau stick), apoi
+  repornire în el; neconfirmat = revine singur la cel vechi (`boot/vechi/`, P6-550 / P6-553). Cere cheia de semnare și `hub/coada-reporneste`; refuzat cât lucrează placa sau rulează altceva; capătul în
+  `/disk/raport/punte.txt`. cargo 17 + 8 + 10, QEMU `punte`, `punte-reporneste`, `punte-opreste`, `update`, `revenire`, `ghpush` 6 / 6. Plan: `docs/plans/P6-584.md`.
 - [x] **P6-575** (C-202, întrebarea laboratorului 22 dec 14:36) jurnalul punții `/disk/raport/punte.txt` are acum căderile (cât a stat legată), refuzurile la sunat și fiecare
   legare din nou (cât a stat nelegată); `punte stare` spune de cât e nelegată. Răspuns: după o cădere puntea sună singură din nou (5 s … cel mult 5 min), dar nu după o repornire a OS-ului.
   QEMU `punte`, `punte-tine`: 2 / 2; nimic nou pentru placă. Plan: `docs/plans/P6-575.md`.

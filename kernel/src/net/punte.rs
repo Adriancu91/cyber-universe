@@ -61,6 +61,10 @@ static START: Mutex<Option<(releu::Target, Vec<u8>)>> = Mutex::new(None);
 static STATE: Mutex<State> = Mutex::new(State { linked_since: None, unlinked_since: 0, links: 0, requests: 0, wrong: 0, last_error: String::new() });
 /// P6-578: a restart or a switch-off asked through the bridge, done once its answer has left.
 static PENDING: Mutex<Option<Power>> = Mutex::new(None);
+/// P6-584: an update asked through the bridge is under way (its thread has not returned).
+static UPDATING: AtomicBool = AtomicBool::new(false);
+/// P6-584: the release that thread puts in place.
+static UPDATE_TAG: Mutex<String> = Mutex::new(String::new());
 /// How long after the answer: the relay passes it on to claude.ai meanwhile.
 const ACT_AFTER_MS: u64 = 2_000;
 /// For the bar: 0 = off, 1 = started, 2 = linked.
@@ -595,6 +599,56 @@ Daca firmware-ul porneste intai alt disc (de ex. Windows), calculatorul ajunge a
         }
         crate::shell::urgenta::from_bridge(now, reason)
     }
+
+    fn update(&mut self, version: &str) -> Result<String, String> {
+        let mut pending = PENDING.lock();
+        if pending.is_some() {
+            return Err(String::from("o repornire / oprire e deja ceruta"));
+        }
+        if let Some(why) = update_refused() {
+            return Err(why);
+        }
+        if UPDATING.swap(true, Ordering::AcqRel) {
+            return Err(String::from("o actualizare prin punte e deja in curs"));
+        }
+        let tag = String::from(version);
+        let disk = if fs::started_from_own_disk() { "discul propriu (SSD-ul Kingston)" } else { "stick" };
+        let text = format!(
+            "actualizez la {} pe {} dupa acest raspuns: descarc, verific semnatura si fiecare fisier, apoi repornesc in ea. Daca nu se confirma la prima pornire, \
+revine singur la versiunea de acum. Capatul: /disk/raport/punte.txt (randurile `actualizeaza {}: ...`).",
+            tag, disk, tag
+        );
+        drop(pending);
+        *UPDATE_TAG.lock() = tag;
+        sched::spawn_system(update_thread);
+        Ok(text)
+    }
+}
+
+/// P6-584: the update asked through the bridge, on its own thread once the answer has left.
+fn update_thread() {
+    sched::sleep_ms(ACT_AFTER_MS);
+    let tag = UPDATE_TAG.lock().clone();
+    note(&format!("actualizeaza {}: incepe (cerut prin punte)", tag));
+    let text = crate::shell::ciclu::start_bridge(&tag); // returns only when no new version was started
+    note(&format!("actualizeaza {}: {}", tag, crate::shell::ciclu::last_line(&text)));
+    UPDATING.store(false, Ordering::Release);
+}
+
+/// P6-584 (C-206 p. 4): why the signed update cannot start now: the guards of a restart (the new version's first minute, a
+/// cycle, the boot guard), the queue's own for `actualizare` (the signing key, a restart that comes back into the OS, a job or
+/// a board command), an automatic list, an emergency stop.
+fn update_refused() -> Option<String> {
+    if let Some(why) = power_refused(Power::Os) {
+        return Some(why);
+    }
+    if crate::shell::auto::list_in_loop() {
+        return Some(String::from("ruleaza o lista automata; dupa capatul ei"));
+    }
+    if crate::shell::urgenta::stop_asked() {
+        return Some(String::from("o oprire de urgenta e in curs"));
+    }
+    crate::shell::coada::update_blocked().map(|(why, next)| format!("{} ({})", why, next))
 }
 
 /// P6-583: the text of `placa`: the card (memory only) and the processor's temperature (two sensors read, nothing written).

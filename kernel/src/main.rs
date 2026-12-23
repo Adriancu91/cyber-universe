@@ -4632,6 +4632,16 @@ fn test_punte() {
     put("/usb/hub/permite-punte-lista", b"da\n");
     wait("lista pornita prin punte", 60, &|| journal().contains("lista pornita prin punte: gata, OS-ul ramane pornit"));
     info!("test: punte: lista pornita prin punte a rulat");
+    // P6-584 (C-206 p. 4): `actualizeaza` refused without the restart key, then started with it; in QEMU the stick is not
+    // writable, so the cycle stops at once (nothing changed) and its end is in the bridge's journal, the cycle's state gone.
+    wait("actualizeaza fara cheia de repornire", 90, &|| journal().contains("actualizeaza \u{b7} os-999 \u{b7} REFUZAT: refuzat: lipseste ") && journal().contains("coada-reporneste"));
+    let restart_key = "/usb/hub/coada-reporneste"; // `hubcmd::dir()` outside the ghpush build
+    put(restart_key, b"");
+    wait("actualizarea prin punte", 90, &|| journal().contains("actualizeaza os-999: CICLU OPRIT la actualizare"));
+    assert!(journal().contains("actualizeaza \u{b7} os-999 \u{b7} gata, actualizarea a inceput") && journal().contains("actualizeaza os-999: incepe (cerut prin punte)"), "test: punte: actualizeaza: {}", journal());
+    assert!(!shell::ciclu::in_progress(), "test: punte: actualizeaza: ciclul a ramas pe stick");
+    let _ = fs::remove(restart_key);
+    info!("test: punte: actualizeaza (C-206 p. 4): candidat refuzat, fara cheia de repornire refuzat, cu ea pornit si oprit curat OK");
     // The harness has written /disk/punte/gata.txt: from here a board command runs, until a write was refused because of it.
     wait("cererile nu au ajuns", 90, &|| fs::kind("/disk/punte/gata.txt").is_ok());
     sched::sleep_ms(1500);
