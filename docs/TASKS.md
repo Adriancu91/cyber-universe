@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-588**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-591**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -77,7 +77,10 @@ Reguli:
   sau pe disc; fără cheie, nimic. Jurnalul spune `pornita singura la pornire`; Setări > Pornire are rândul „puntea Claude” (se poate opri). Nu pornește cât rulează o listă
   automată (lista e înainte). QEMU `punte`, `punte-tine`, `setari`, `servicii`: 4 / 4. **Pe Kingston fără stick:** cheia și adresa nu sunt pe disc — aștept „da”. Plan: `docs/plans/P6-577.md`.
 - [~] **P6-589** (C-210 M-1 pasul 2, PREDAREA Cyber-GPU `1599999`) proba scurtă „starea în RAM” în `test-placa` (`--stare-ram`, oprită implicit): 12 × 768 referința / V / MV,
-  apoi 26 × 768 3 × 8 cu V, 200 de pași fiecare; verdictul M-1a/b/c după PROBE-1. Pasul 1 gata (`679c43f`: bibliotecile la `1599999`, QEMU 2 / 2); urmează pașii 2–6. Plan: `docs/plans/P6-589.md`.
+  apoi 26 × 768 3 × 8 cu V, 200 de pași fiecare; verdictul M-1a/b/c după PROBE-1. Pasul 1 gata (`679c43f`: bibliotecile la `1599999`, QEMU 2 / 2). **Pasul 2a gata** (23 dec 13:45):
+  `test-placa --ram-vram --stare-ram` = mecanismul pe modelul mic (starea pe placă / V / MV la bit, ultimul micro-lot + optimizatorul într-o trimitere) + poarta 12 × 768 / 26 × 768 scrisă; QEMU `kronos-gpu-stare-ram`.
+  Urmează **2b**: aceeași probă la 12 × 768 (arena urcată pe bucăți) și 26 × 768 cu V. Plan: `docs/plans/P6-589.md`.
+- [x] **P6-590** (CI programat roșu 23 dec, `teste-12`) `auto-urgenta` aștepta textul vechi „limita automata” de dinainte de P6-582; acum „limita automata a listei”. QEMU 1 / 1 (`c908d5f`).
 - [x] **P6-588** (C-205, Q-17, nota centrului 23 dec 11:24) „NU TRECE” la K-C1 = regula pornirii de la zero (pierderea pasului 1 în 2 % de ln V), greșită pentru un start din
   modelul antrenat al pachetului: din pachet trece acum cu pierderea cel mult ln V + 2 %; regula veche afișată lângă. Doar verdictul; nimic nou pentru placă. QEMU `kronos-gpu-antrenare-513-pasi` 1 / 1. Plan: `docs/plans/P6-588.md`.
 - [x] **P6-587** (C-210, nota centrului 23 dec 09:13: „jurnalul pierderii pe fereastră, ca harta să se strângă din mers”; PROBE-1 E-1) `--pierderi-ferestre` la capătul rândului

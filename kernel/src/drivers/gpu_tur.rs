@@ -619,6 +619,12 @@ pub static RAM_VRAM_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomi
 /// by `gpu adam-ram-sim on`. Off by default.
 pub static ADAM_RAM_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-589 (C-210 M-1 p. 2a, cyber-gpu `1599999`): AdamW's state in host RAM (the forms V and MV) on the mixed step with the
+/// accumulation and the shared chain zones, beside the state on the board, after the RAM ↔ VRAM probe (only if it
+/// passed). Set only by the cycle (`test-placa … --ram-vram [--adam-ram] --stare-ram`) and, in the test build, by
+/// `gpu stare-ram-sim on`. Off by default.
+pub static STATE_RAM_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-164 (C-161, command-center note of 23 Nov 18:16): the whole training step of `antrenare mini` (Kronos's vocabulary,
 /// the small model, batch 2 × 32) done by the board's list on the board, after `kronos --gpu`'s texts and every other
 /// probe, with Cyber-GPU's CPU oracle beside it at every step. Set only by the cycle (`test-placa … --antrenare-mini`)
@@ -1224,9 +1230,9 @@ pub static BOARD_SYNTH_BATCHES_IN_CYCLE: core::sync::atomic::AtomicBool = core::
 /// and, in the test build, by `gpu antrenare-mini-sim vram-ram`. Off by default.
 pub static TRAIN_MINI_RAM_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
-/// P6-163: the copy object is needed (the RAM ↔ VRAM probe or the m, v in RAM step).
+/// P6-163: the copy object is needed (the RAM ↔ VRAM probe, the m, v in RAM step or, P6-589, the state-in-RAM probe).
 pub fn copy_engine_wanted() -> bool {
-    RAM_VRAM_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) || ADAM_RAM_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst)
+    RAM_VRAM_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) || ADAM_RAM_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) || STATE_RAM_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst)
 }
 
 /// P6-101: set only for the FLR trial's second chain (`test-placa --flr-proba`, `gpu lant --flr-proba`); taken by

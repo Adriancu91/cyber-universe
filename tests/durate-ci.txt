@@ -101,6 +101,7 @@ kronos-calcul-amd 31
 kronos-gpu 182
 kronos-gpu-24 215
 kronos-gpu-adam-ram 195
+kronos-gpu-stare-ram 700
 kronos-gpu-antrenare-513 842
 kronos-gpu-antrenare-513-100k 742
 kronos-gpu-antrenare-513-atentie-ds 824

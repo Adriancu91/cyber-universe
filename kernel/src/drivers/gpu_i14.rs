@@ -116,6 +116,16 @@ const KT_ADAM_RAM_US_TILES: &str = "kt adam-ram us pe pas planul de azi";
 const KT_ADAM_RAM_US_RAM: &str = "kt adam-ram us pe pas m v in RAM";
 /// P6-163: 1 = both plans as PyTorch and the same bits.
 const KT_ADAM_RAM_PASS: &str = "kt adam-ram verdict (1/0)";
+/// P6-589 (C-210 M-1 p. 2a): the state-in-RAM probe's verdict and the speeds of V / MV against the state on the board (‰).
+const KT_STATE_RAM_PASS: &str = "kt stare-ram verdict (1/0)";
+const KT_STATE_RAM_PERMILLE_V: &str = "kt stare-ram viteza v in RAM (promile)";
+const KT_STATE_RAM_PERMILLE_MV: &str = "kt stare-ram viteza m, v in RAM (promile)";
+/// P6-589: micro-batches per optimizer step of the probe (the shared chain zones need n > 1).
+const STATE_RAM_N: usize = 4;
+/// P6-589: the vocabulary of the probe's model in SIMULARE (on the board Kronos's 16 384).
+const STATE_RAM_SIM_VOCAB: usize = 512;
+/// P6-589: optimizer steps of each form on the board (SIMULARE: 2).
+const STATE_RAM_STEPS_BOARD: usize = 50;
 /// P6-164: `test-placa --antrenare-mini` (the whole training step of `antrenare mini` on the board, beside the oracle).
 const KT_MINI_STEPS: &str = "kt antrenare-mini pasi terminati pe placa";
 const KT_MINI_US: &str = "kt antrenare-mini us pe pas placa (median, din inregistrari)";
@@ -3526,6 +3536,16 @@ fn kronos_job<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 lines.push(format!("{}: kronos --gpu: AdamW cu m, v in RAM: oprit: {}", p, e));
             }
         }
+        // P6-589 (C-210 M-1 p. 2a): AdamW's state in host RAM on Kronos's mixed step with the shared chain zones, only when
+        // the cycle's list asks for it (`test-placa … --ram-vram [--adam-ram] --stare-ram`) and only after the RAM ↔ VRAM
+        // probe passed; its failure is a line.
+        if super::gpu_tur::STATE_RAM_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
+            if !rv_ok {
+                lines.push(format!("{}: kronos --gpu: starea de antrenare in RAM (M-1): NU A RULAT: proba RAM <-> VRAM nu a trecut in aceasta pornire; nimic trimis", p));
+            } else if let Err(e) = state_ram_probe(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, &ctx) {
+                lines.push(format!("{}: kronos --gpu: starea de antrenare in RAM (M-1): oprita: {}", p, e));
+            }
+        }
         // P6-164 (C-161, command-center note of 23 Nov 18:16): the whole training step of `antrenare mini` on the
         // board, only when the cycle's list asks for it (`test-placa … --antrenare-mini`), last; its failure is a line.
         if super::gpu_tur::TRAIN_MINI_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
@@ -4116,6 +4136,491 @@ fn adam_ram_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
     ));
     Ok(())
+}
+
+/// P6-589 (C-210 M-1 p. 2a, cyber-gpu `1599999`, hub note `integrare/cyber-gpu/C-210/nota-OS_C-210_starea_in_RAM.md`):
+/// AdamW's state in host RAM on Kronos's step — the mixed step (`mm_tc`), gradient accumulation over `STATE_RAM_N`
+/// micro-batches on one set of chain zones (C-205: micro-batch 0 followed by the copy `acc = g`), the optimizer left to
+/// `adam_ram` piece by piece — on the small model (2 layers, E 64, lot 2 × 32), three times from the same start on the
+/// same batches: (1) the state on the board (today: `Accum::new` + `micro_mixed_shared`), (2) the form **V** (only v in
+/// RAM, `RamV` + `encode_step_v`), (3) the form **MV** (m and v in RAM, `RamMv` + `encode_step`). The last micro-batch and
+/// the optimizer pieces go in **one** submission (the copy engine ↔ compute order, the only new thing for the board);
+/// `check_sync` after each. (2) and (3) are compared bit for bit with (1): the losses, the norms, the weights, m and v.
+/// Before anything is mapped, the gate of the large shapes (`check_shape_state` → `budget_state` → `preflight`,
+/// `choose_state`) on today's free VRAM: 12 × 768 and 26 × 768 (≥ 196 M), only written (step 2b runs them).
+#[allow(clippy::too_many_arguments)]
+fn state_ram_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
+    p: &str,
+    vbar: &mut V,
+    clock: &mut K,
+    journal: &mut Journal,
+    st: &mut GpuState,
+    l: &mut Launched,
+    permit: Option<&HardwareWritePermit>,
+    lines: &mut Vec<String>,
+    doorbell: &mut Bell<'_, V>,
+    subs: &mut u32,
+    ctx: &CopyCtx,
+) -> GpuResult<bool> {
+    use crate::shell::antrenare_mini as am;
+    use gpu_compute::train::{AdamW, Recipe};
+    use nvidia_ga104::adam_ram::{self as ar, RamMv, RamV};
+    use nvidia_ga104::grad_accum::Accum;
+    use nvidia_ga104::model_mare::{self as mm, Fit, State};
+    use nvidia_ga104::train_step::{self as ts, MixedLaunch, Plan};
+    const N: usize = STATE_RAM_N;
+    const NB: usize = 12;
+    let board = permit.is_some();
+    let steps: usize = if board { STATE_RAM_STEPS_BOARD } else { 2 };
+    let (bsz, tl) = (2usize, 32usize);
+    let label = if board { "placa" } else { "SIMULARE" };
+    let tag = "starea de antrenare in RAM (M-1)";
+    let say = |lines: &mut Vec<String>, s: String| lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, s));
+    journal.push(Event::Value { what: KT_STATE_RAM_PASS, value: 0 });
+    // The gate of the large shapes first, on the free VRAM of now (nothing mapped for them).
+    let (free, largest) = st.mem.vram_free();
+    let free_mib = largest >> 20;
+    let fit = |f: Fit| match f {
+        Fit::Fits { margin_mib } => format!("INCAPE (+{} MiB peste rezerva)", margin_mib),
+        Fit::AtLimit { margin_mib } => format!("LA LIMITA (+{} MiB peste rezerva)", margin_mib),
+        Fit::NoFit { missing_mib } => format!("NU INCAPE (lipsesc {} MiB)", missing_mib),
+    };
+    for (layers, batch, n) in [(12usize, 6usize, 4usize), (26, 3, 8)] {
+        for state in [State::Board, State::V, State::Mv] {
+            let a = mm::arch(layers);
+            let line = match mm::check_shape_state(&a, state).and_then(|_| mm::budget_state(a, batch, n, true, state)) {
+                Ok(b) => format!(
+                    "poarta {} x {} la {} x {}, {}: pe placa {} MiB, RAM {} MiB, pe legatura {} MiB sus / {} MiB jos pe pas: {} (VRAM liber {} MiB, cea mai lunga bucata {} MiB; DEDUS)",
+                    layers, a.n_emb, batch, n, state.word(), b.total().div_ceil(1 << 20), b.ram >> 20, b.link_up >> 20, b.link_down >> 20, fit(mm::preflight(&b.as_budget(), free_mib)), free >> 20, free_mib
+                ),
+                Err(e) => format!("poarta {} x {} la {} x {}, {}: REFUZATA ({})", layers, a.n_emb, batch, n, state.word(), e),
+            };
+            say(lines, line);
+        }
+    }
+    let chosen = mm::choose_state(26, free_mib)?;
+    say(lines, match &chosen {
+        Some(b) => format!("alegerea pentru 26 de straturi (>= 196 M greutati): {}, {} MiB pe placa, RAM {} MiB (DEDUS; proba ei: pasul 2b)", b.state.word(), b.total().div_ceil(1 << 20), b.ram >> 20),
+        None => String::from("alegerea pentru 26 de straturi (>= 196 M greutati): nicio forma nu incape (DEDUS)"),
+    });
+    if st.copy_obj.is_none() {
+        say(lines, String::from("NU A RULAT: motorul de copiere nu e alocat pe canal; nimic trimis"));
+        return Err(bad("stare-ram: lipseste obiectul motorului de copiere"));
+    }
+    let data = match am::board_batches(bsz, tl, NB) {
+        Ok(d) => d,
+        Err(e) => {
+            say(lines, format!("NU A RULAT: {}; nimic trimis", e));
+            return Err(bad("stare-ram: datele"));
+        }
+    };
+    if ts::check_programs().is_err() || sha256_hex(nvidia_ga104::mm_tc::MM_TC) != nvidia_ga104::mm_tc::MM_TC_SHA256 {
+        say(lines, String::from("SHA-256 al unui program nu e cel din nota: nimic trimis"));
+        return Err(bad("stare-ram: SHA-256 gresit"));
+    }
+    // SIMULARE: the same model with a 512-symbol vocabulary (the head of 16 384 makes one micro-batch ~3 min of CPU
+    // simulation); the symbols of the batches taken modulo 512. On the board Kronos's vocabulary.
+    let a = am::arch(if board { am::VOCAB } else { STATE_RAM_SIM_VOCAB }, tl);
+    let batches: Vec<(Vec<u32>, Vec<u32>)> = data.batches.iter().map(|(x, y)| {
+        let m = |v: &Vec<u32>| v.iter().map(|&t| t % a.vocab as u32).collect::<Vec<u32>>();
+        (m(x), m(y))
+    }).collect();
+    let s = ts::LOSS_SCALE;
+    let (x0, y0) = batches.first().ok_or(bad("stare-ram: niciun lot"))?;
+    let round_page = |x: u64| x.next_multiple_of(PAGE);
+    // The arena of all three forms at `base`: (board plan, its acc), (RAM plan, its acc), m on the board (V), v's staging
+    // place (V), the staging place of m, v (MV), the end. One arena, rebuilt for each form at the same base.
+    struct Lay {
+        pb: Plan,
+        ab: Accum,
+        pr: Plan,
+        aram: Accum,
+        m_board: u64,
+        stage_v: u64,
+        stage_mv: u64,
+        end: u64,
+    }
+    let lay = |base: u64| -> GpuResult<Lay> {
+        let pb = Plan::new(a, bsz, tl, x0, base)?.resident()?;
+        let pr = Plan::new_mv_ram(a, bsz, tl, x0, base)?.resident()?;
+        if pb.programs() != pr.programs() || pb.n_params != pr.n_params {
+            return Err(bad("stare-ram: planurile au programe sau greutati diferite"));
+        }
+        let ab = Accum::new(&pb, N)?;
+        let aram = Accum::new_ram(&pr, N)?;
+        let pieces = ar::chunks(&pr)?;
+        let max = pieces.iter().map(|c| c.n).max().unwrap_or(0) as u64;
+        let sv = (4 * max).next_multiple_of(256);
+        let p4 = 4 * pr.n_params as u64;
+        let m_board = round_page(aram.end);
+        let stage_v = round_page(m_board + p4);
+        let stage_mv = round_page(aram.end);
+        let end = ab.end.max(stage_v + sv).max(stage_mv + 2 * sv);
+        Ok(Lay { pb, ab, pr, aram, m_board, stage_v, stage_mv, end })
+    };
+    let l0 = lay(nvidia_ga104::mmu::VA_BASE)?;
+    let n_params = l0.pb.n_params;
+    let p4 = 4 * n_params as u64;
+    let arena_bytes = round_page(l0.end - nvidia_ga104::mmu::VA_BASE);
+    // The longest list of a submission and its control zone, over every batch (the segment lists depend on the batch).
+    let opt0 = AdamW::new(&am::initial(&a, 0), 1e-3, 0.9, 0.999, 1e-8, 0.1);
+    let (mut n_most, mut zone_most) = (0usize, 0u64);
+    for (x, _) in &batches {
+        let pb = l0.pb.rebatch(x)?;
+        let pr = l0.pr.rebatch(x)?;
+        for i in 0..N {
+            let lb = l0.ab.micro_mixed_shared(&pb, i, Recipe::AdamW513, &opt0, 1, s)?;
+            let (lr, _) = l0.aram.micro_mixed_shared_ram(&pr, i, &opt0, 1, s)?;
+            for list in [&lb, &lr] {
+                n_most = n_most.max(list.len());
+                zone_most = zone_most.max(list.iter().map(MixedLaunch::slot).sum());
+            }
+        }
+    }
+    let pieces = ar::chunks(&l0.pr)?.len();
+    let opt_off = zone_most.next_multiple_of(256);
+    let zone_bytes = round_page(opt_off + pieces as u64 * ts::SLOT.max(ts::SLOT_TC));
+    let n_rec = n_most + pieces + 1 + 2 * pieces;
+    if 16 * n_rec as u64 > ctx.rec.size || (n_most + pieces + 1) as u32 > STRIDE {
+        return Err(bad("stare-ram: prea putine inregistrari"));
+    }
+    let ram_bytes = round_page(p4) + round_page(p4);
+    let host_bytes = arena_bytes + zone_bytes + ram_bytes;
+    let Some(host) = ram_vram_host(host_bytes / PAGE) else {
+        say(lines, format!("NU A RULAT: nu am {} KiB RAM contigua sub 4 GiB; nimic trimis", host_bytes >> 10));
+        return Err(GpuError::OutOfMemory { requested: host_bytes });
+    };
+    say(lines, format!(
+        "({}) modelul mic: vocabular {}, E {}, {} straturi ({} greutati), lot {} x {} x {} micro-loturi (zonele comune, copia acc = g dupa micro-lotul 0), pasul mixt (mm_tc), AdamW lr 1e-3; {} pasi, de trei ori din acelasi start pe aceleasi loturi ({}): starea pe placa, v in RAM ({} KiB), m, v in RAM ({} KiB); {} bucati ale optimizatorului (tabelele, {} straturi, LayerNorm-ul final), ultimul micro-lot + bucatile intr-o singura trimitere; nou pentru placa: ordinea motor de copiere <-> calcul in aceeasi trimitere",
+        label, a.vocab, a.n_emb, a.layers, n_params, bsz, tl, N, steps, data.source, p4 >> 10, (2 * p4) >> 10, pieces, a.layers
+    ));
+    // Board memory.
+    let varena = map_vram(st, arena_bytes)?;
+    let lv = lay(varena.va)?;
+    if lv.end > varena.va + varena.size {
+        return Err(bad("stare-ram: arena iese din maparea ei"));
+    }
+    let mut progs: Vec<(ts::Prog, Mapping)> = Vec::with_capacity(lv.pb.programs().len());
+    for &prog in lv.pb.programs().iter() {
+        let pm = map_vram(st, program_map_bytes(prog.code().len() as u64))?;
+        put_bytes(st.mem.writer_mut(), pm.pa, prog.code())?;
+        progs.push((prog, pm));
+    }
+    let tc = map_vram(st, program_map_bytes(nvidia_ga104::mm_tc::MM_TC.len() as u64))?;
+    put_bytes(st.mem.writer_mut(), tc.pa, nvidia_ga104::mm_tc::MM_TC)?;
+    // Host memory: the arena's staging copy, the control zone, the state (m, v; V uses only the start).
+    let pages = |first: u64, n: u64| (first..first + n).map(|i| host + i * PAGE).collect::<Vec<u64>>();
+    let stage = st.mem.alloc_sys_mapped(&pages(0, arena_bytes / PAGE))?;
+    let ctl = st.mem.alloc_sys_mapped(&pages(arena_bytes / PAGE, zone_bytes / PAGE))?;
+    let sram = st.mem.alloc_sys_mapped(&pages((arena_bytes + zone_bytes) / PAGE, ram_bytes / PAGE))?;
+    let sram_host = host + arena_bytes + zone_bytes;
+    let mut maps = ctx.maps.clone();
+    maps.push(varena);
+    maps.push(tc);
+    maps.extend(progs.iter().map(|(_, pm)| *pm));
+    let sys = [ctx.sys.clone(), stage.clone(), ctl.clone(), sram.clone()];
+    let prog_va = |want: ts::Prog| progs.iter().find(|(q, _)| *q == want).map_or(0, |(_, pm)| pm.va);
+    // One launch of the copy program, its own submission: `len` bytes from `src` to `dst` (GPU VAs); the board time.
+    let copy = |st: &mut GpuState, vbar: &mut V, clock: &mut K, journal: &mut Journal, l: &mut Launched, doorbell: &mut Bell<'_, V>, subs: &mut u32, src: u64, dst: u64, len: u64| -> GpuResult<Option<u64>> {
+        let (cb_va, cb_pa) = (ctx.launches.va, ctx.launches.pa);
+        {
+            let w = st.mem.writer_mut();
+            put_bytes(w, cb_pa, &transfer::copy_cbuf(src, dst, len)?)?;
+            put_bytes(w, cb_pa + 256, &transfer::copy_qmd(ctx.copy_va, cb_va, len)?.to_bytes()?)?;
+            put_bytes(w, ctx.rec.pa, &[0; 32])?;
+        }
+        let first = TOKEN_FIRST + STRIDE * *subs;
+        let mut words = alloc::vec![0u32; transfer::sequence_words(1)];
+        let mut pb = PushBuf::new(&mut words);
+        transfer::encode_sequence(&mut pb, &[cb_va + 256], ctx.rec.va, first)?;
+        let nw = pb.len();
+        match run_records(vbar, clock, journal, st, l, permit, &words[..nw], ctx.rec, 2, first + 1, &maps, &sys, doorbell)? {
+            Ok(b) => {
+                *subs += 1;
+                Ok(Some(transfer::analyze_sequence(&b, 1, first)?[0]))
+            }
+            Err(_) => Ok(None),
+        }
+    };
+    // One mixed list, its own submission; the board time.
+    let send = |st: &mut GpuState, vbar: &mut V, clock: &mut K, journal: &mut Journal, l: &mut Launched, doorbell: &mut Bell<'_, V>, subs: &mut u32, list: &[MixedLaunch]| -> GpuResult<Option<u64>> {
+        let (zb, qmds) = ts::pack_mixed(list, prog_va, tc.va, ctl.va)?;
+        if zb.len() as u64 > opt_off {
+            return Err(bad("stare-ram: zona de control prea mare"));
+        }
+        ram_write_at(&ctl, 0, &zb);
+        put_bytes(st.mem.writer_mut(), ctx.rec.pa, &alloc::vec![0u8; 16 * (qmds.len() + 1)])?;
+        let first = TOKEN_FIRST + STRIDE * *subs;
+        let mut words = alloc::vec![0u32; transfer::sequence_words_fresh(qmds.len())];
+        let mut pb = PushBuf::new(&mut words);
+        transfer::encode_sequence_fresh(&mut pb, &qmds, ctx.rec.va, first)?;
+        let nw = pb.len();
+        let last = first + qmds.len() as u32;
+        match run_records(vbar, clock, journal, st, l, permit, &words[..nw], ctx.rec, qmds.len() as u64 + 1, last, &maps, &sys, doorbell)? {
+            Ok(b) => {
+                *subs += 1;
+                Ok(Some(transfer::analyze_sequence(&b, qmds.len(), first)?.iter().sum()))
+            }
+            Err(_) => Ok(None),
+        }
+    };
+    let read_vram_f32s = |st: &mut GpuState, vbar: &mut V, journal: &mut Journal, va: u64, n: usize| -> GpuResult<Vec<f32>> {
+        let GpuState { zone, .. } = &*st;
+        let mut vw = nvidia_ga104::vram_window::VramWindow::new(&mut *vbar, &mut *journal, permit, zone.vram_size, &zone.protected)?;
+        let pa = varena.pa + (va - varena.va);
+        let r = (0..n).map(|i| vw.read_u32(pa + 4 * i as u64).map(f32::from_bits)).collect::<GpuResult<Vec<f32>>>();
+        let back = vw.restore();
+        r.and_then(|v| back.map(|_| v))
+    };
+    let bits = |b: &[u8]| -> Vec<u32> { b.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect() };
+    let params0 = am::initial(&a, 0);
+    let opt = AdamW::new(&params0, 1e-3, 0.9, 0.999, 1e-8, 0.1);
+    let mut runs: Vec<StateRun> = Vec::with_capacity(3);
+    let mut stopped: Option<String> = None;
+    'forms: for form in [State::Board, State::V, State::Mv] {
+        let ram = form != State::Board;
+        let (one, acc) = if ram { (&lv.pr, &lv.aram) } else { (&lv.pb, &lv.ab) };
+        // The arena from the same start: staged in host RAM, then one copy RAM → VRAM; the state in RAM on zero.
+        {
+            let img = ram_vram_bytes(host, arena_bytes);
+            img.fill(0);
+            let mut set = one.uploads(&params0, x0, y0)?;
+            set.extend(acc.uploads(one));
+            set.extend(acc.mixed_uploads(one, s)?);
+            for (va, b) in set {
+                let at = (va - varena.va) as usize;
+                img[at..at + b.len()].copy_from_slice(&b);
+            }
+            ram_vram_bytes(sram_host, ram_bytes).fill(0);
+        }
+        if copy(st, vbar, clock, journal, l, doorbell, subs, stage.va, varena.va, arena_bytes)?.is_none() {
+            stopped = Some(format!("{}: urcarea arenei RAM -> VRAM nu s-a terminat", form.word()));
+            break;
+        }
+        let mut r = StateRun { form, ..StateRun::default() };
+        for st_i in 0..steps {
+            let step = st_i as u32 + 1;
+            let (mut sum, mut ns) = (0.0f64, 0u64);
+            for i in 0..N {
+                let (x, y) = &batches[(st_i * N + i) % NB];
+                let plan = one.rebatch(x)?;
+                if plan.w != one.w || plan.g != one.g || plan.loss_rows != one.loss_rows || plan.res != one.res {
+                    return Err(bad("stare-ram: adresele planului s-au mutat"));
+                }
+                {
+                    let w = st.mem.writer_mut();
+                    for (va, b) in plan.batch_uploads(x, y)? {
+                        put_bytes(w, varena.pa + (va - varena.va), &b)?;
+                    }
+                }
+                let last = i + 1 == N;
+                let (list, args) = if ram {
+                    acc.micro_mixed_shared_ram(&plan, i, &opt, step, s)?
+                } else {
+                    (acc.micro_mixed_shared(&plan, i, Recipe::AdamW513, &opt, step, s)?, None)
+                };
+                if args.is_some() != (ram && last) {
+                    return Err(bad("stare-ram: argumentele optimizatorului nu sunt la ultimul micro-lot"));
+                }
+                match args {
+                    None => match send(st, vbar, clock, journal, l, doorbell, subs, &list)? {
+                        Some(t) => ns += t,
+                        None => {
+                            stopped = Some(format!("{}: placa nu a terminat micro-lotul {} al pasului {}", form.word(), i, step));
+                            break 'forms;
+                        }
+                    },
+                    Some(a_opt) => {
+                        // The last micro-batch and the optimizer pieces, one submission (`adam_ram`).
+                        let (zb, before) = ts::pack_mixed(&list, prog_va, tc.va, ctl.va)?;
+                        let n = before.len();
+                        let sync_va = ctx.rec.va + 16 * (n + pieces + 1) as u64;
+                        let (opt_l, words_n) = match form {
+                            State::V => {
+                                let rv = RamV::new(one, lv.m_board, sram.va, lv.stage_v, sync_va)?;
+                                (rv.opt_launches(&a_opt)?, ar::step_words_v(n, pieces))
+                            }
+                            _ => {
+                                let rm = RamMv::new(one, sram.va, lv.stage_mv, sync_va)?;
+                                (rm.opt_launches(&a_opt)?, ar::step_words(n, pieces))
+                            }
+                        };
+                        let (oz, qp) = ts::pack(&opt_l, prog_va, ctl.va + opt_off)?;
+                        if zb.len() as u64 > opt_off || opt_off + oz.len() as u64 > zone_bytes || qp.len() != pieces {
+                            return Err(bad("stare-ram: zona de control prea mare"));
+                        }
+                        ram_write_at(&ctl, 0, &zb);
+                        ram_write_at(&ctl, opt_off, &oz);
+                        let n_all = n + pieces + 1 + 2 * pieces;
+                        put_bytes(st.mem.writer_mut(), ctx.rec.pa, &alloc::vec![0u8; 16 * n_all])?;
+                        let first = TOKEN_FIRST + STRIDE * *subs;
+                        let first_sync = first + (n + pieces) as u32;
+                        let mut words = alloc::vec![0u32; words_n];
+                        let mut pb = PushBuf::new(&mut words);
+                        match form {
+                            State::V => ar::encode_step_v(&mut pb, &RamV::new(one, lv.m_board, sram.va, lv.stage_v, sync_va)?, &before, &qp, ctx.rec.va, first, first_sync)?,
+                            _ => ar::encode_step(&mut pb, &RamMv::new(one, sram.va, lv.stage_mv, sync_va)?, &before, &qp, ctx.rec.va, first, first_sync)?,
+                        }
+                        let nw = pb.len();
+                        let want = ar::sync_payload(first_sync, pieces - 1, true);
+                        let recs = match run_records(vbar, clock, journal, st, l, permit, &words[..nw], ctx.rec, n_all as u64, want, &maps, &sys, doorbell)? {
+                            Ok(b) => b,
+                            Err(got) => {
+                                stopped = Some(format!(
+                                    "{}: placa nu a terminat pasul {} (ultima inregistrare {:#x}, asteptat {:#x}; daca lipseste, canalul a ramas la asteptarea pe semafor sau la o copiere)",
+                                    form.word(), step, got, want
+                                ));
+                                break 'forms;
+                            }
+                        };
+                        *subs += 1;
+                        let split = 16 * (n + pieces + 1);
+                        if let Err(e) = ar::check_sync(&recs[split..], pieces, first_sync) {
+                            stopped = Some(format!("{}: pasul {}: {}", form.word(), step, e));
+                            break 'forms;
+                        }
+                        ns += transfer::analyze_sequence(&recs[..split], n + pieces, first)?.iter().sum::<u64>();
+                    }
+                }
+                if i == 0 && N > 1 {
+                    let c = acc.first_copy(&plan)?;
+                    match copy(st, vbar, clock, journal, l, doorbell, subs, c.src, c.dst, c.bytes)? {
+                        Some(t) => ns += t,
+                        None => {
+                            stopped = Some(format!("{}: copia acc = g a pasului {} nu s-a terminat", form.word(), step));
+                            break 'forms;
+                        }
+                    }
+                }
+                let [(lr, ln), (nr, _)] = plan.step_reads();
+                let rows = read_vram_f32s(st, vbar, journal, lr, (ln / 4) as usize)?;
+                sum += ts::Outcome::mean_loss(&rows) as f64;
+                if last {
+                    let norm = read_vram_f32s(st, vbar, journal, nr, 1)?[0];
+                    if !norm.is_finite() {
+                        stopped = Some(format!("{}: norma gradientului nu e finita la pasul {} ({:?})", form.word(), step, norm));
+                        break 'forms;
+                    }
+                    r.norms.push(norm.to_bits());
+                }
+            }
+            r.losses.push((sum / N as f64) as f32);
+            r.ns.push(ns);
+        }
+        // The end: the weights and m (and v on the board) VRAM → RAM through the staging copy; v / m, v from RAM.
+        let back = |st: &mut GpuState, vbar: &mut V, clock: &mut K, journal: &mut Journal, l: &mut Launched, doorbell: &mut Bell<'_, V>, subs: &mut u32, va: u64| -> GpuResult<Option<Vec<u32>>> {
+            Ok(copy(st, vbar, clock, journal, l, doorbell, subs, va, stage.va, p4)?.map(|_| bits(&ram_vram_bytes(host, p4)[..])))
+        };
+        let (m_va, v_va) = match form {
+            State::Board => (Some(one.m), Some(one.v)),
+            State::V => (Some(lv.m_board), None),
+            State::Mv => (None, None),
+        };
+        let Some(w) = back(st, vbar, clock, journal, l, doorbell, subs, one.w)? else {
+            stopped = Some(format!("{}: greutatile nu s-au intors VRAM -> RAM", form.word()));
+            break;
+        };
+        r.w = w;
+        r.m = match m_va {
+            Some(va) => match back(st, vbar, clock, journal, l, doorbell, subs, va)? {
+                Some(m) => m,
+                None => {
+                    stopped = Some(format!("{}: m nu s-a intors VRAM -> RAM", form.word()));
+                    break;
+                }
+            },
+            None => bits(&ram_vram_bytes(sram_host, p4)[..]),
+        };
+        r.v = match v_va {
+            Some(va) => match back(st, vbar, clock, journal, l, doorbell, subs, va)? {
+                Some(v) => v,
+                None => {
+                    stopped = Some(format!("{}: v nu s-a intors VRAM -> RAM", form.word()));
+                    break;
+                }
+            },
+            None => bits(&ram_vram_bytes(sram_host + if form == State::Mv { round_page(p4) } else { 0 }, p4)[..]),
+        };
+        let us = median_us(&r.ns);
+        say(lines, format!(
+            "{}: pierderea la pasul {} {:?} (la pornire {:?}), timpul placii pe pas (median, {} micro-loturi + copia + optimizatorul) {} us = {} simboluri/s",
+            form.word(), steps, r.losses.last().copied().unwrap_or(f32::NAN), r.losses.first().copied().unwrap_or(f32::NAN), N, us, if us > 0 { (N * bsz * tl) as u64 * 1_000_000 / us } else { 0 }
+        ));
+        runs.push(r);
+    }
+    if let Some(why) = &stopped {
+        say(lines, format!("{}; proba oprita, fara reincercare", why));
+        say(lines, String::from("NU A TERMINAT (vezi randul de mai sus)"));
+        return Err(GpuError::Timeout { waited_us: WAIT_US });
+    }
+    let base = &runs[0];
+    let us0 = median_us(&base.ns);
+    let mut pass = true;
+    for r in &runs[1..] {
+        let differ = r.differs(base);
+        let us = median_us(&r.ns);
+        let dl = (r.losses.last().copied().unwrap_or(0.0) as f64 - base.losses.last().copied().unwrap_or(0.0) as f64).abs();
+        pass &= differ.is_none();
+        say(lines, format!(
+            "{} fata de starea pe placa: {}; |dpierdere| la pasul {} = {:.1e} (M-1a: <= 1e-5); viteza {} % din starea pe placa ({} us fata de {} us; M-1b la 12 x 768: >= 75 %, aici doar informativ)",
+            r.form.word(),
+            match differ {
+                None => String::from("IDENTICE bit cu bit (pierderile, normele, greutatile, m, v)"),
+                Some(what) => format!("DIFERA ({} nu sunt aceiasi biti)", what),
+            },
+            steps,
+            dl,
+            if us > 0 { us0 * 100 / us } else { 0 },
+            us,
+            us0
+        ));
+        journal.push(Event::Value { what: if r.form == State::V { KT_STATE_RAM_PERMILLE_V } else { KT_STATE_RAM_PERMILLE_MV }, value: if us > 0 { (us0 * 1000 / us) as u32 } else { 0 } });
+    }
+    journal.push(Event::Value { what: KT_STATE_RAM_PASS, value: u32::from(pass) });
+    say(lines, String::from(if pass {
+        "TRECE (v in RAM si m, v in RAM = starea pe placa, bit cu bit, pe modelul mic; 12 x 768 si 26 x 768: pasul 2b)"
+    } else {
+        "NU TRECE (vezi randurile de mai sus)"
+    }));
+    Ok(pass)
+}
+
+/// P6-589: what one form of the state-in-RAM probe brought back (bits).
+#[derive(Clone, Debug)]
+struct StateRun {
+    form: nvidia_ga104::model_mare::State,
+    losses: Vec<f32>,
+    norms: Vec<u32>,
+    w: Vec<u32>,
+    m: Vec<u32>,
+    v: Vec<u32>,
+    ns: Vec<u64>,
+}
+
+impl Default for StateRun {
+    fn default() -> Self {
+        Self { form: nvidia_ga104::model_mare::State::Board, losses: Vec::new(), norms: Vec::new(), w: Vec::new(), m: Vec::new(), v: Vec::new(), ns: Vec::new() }
+    }
+}
+
+impl StateRun {
+    /// The first part that is not the same bits as `o`'s, or `None`.
+    fn differs(&self, o: &StateRun) -> Option<&'static str> {
+        let lb = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<u32>>();
+        if lb(&self.losses) != lb(&o.losses) {
+            Some("pierderile")
+        } else if self.norms != o.norms {
+            Some("normele")
+        } else if self.w != o.w {
+            Some("greutatile")
+        } else if self.m != o.m {
+            Some("m")
+        } else if self.v != o.v {
+            Some("v")
+        } else {
+            None
+        }
+    }
 }
 
 /// P6-98 (C-147 stage 0 (a)): the table "time per kind of launch", longest first (median per token and per launch).

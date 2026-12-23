@@ -1742,6 +1742,25 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu adam-ram-sim: exista doar in build-ul de test (pe stick il porneste doar ciclul, test-placa --ram-vram --adam-ram)\n");
         }
+        Some("stare-ram-sim") => {
+            // P6-589 (C-210 M-1 p. 2a): test build only: the copy object right after I9 and, after the next
+            // `kronos --gpu-sim`'s texts (and after the RAM <-> VRAM probe, if on), the state-in-RAM probe (on the stick only
+            // the cycle turns it on, `test-placa … --ram-vram --stare-ram`).
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some("on") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::STATE_RAM_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu stare-ram-sim: pornit (SIMULARE: motorul de copiere pe canalul de lucru, apoi dupa texte starea de antrenare in RAM, V si MV langa starea pe placa)\n");
+                }
+                Some("off") if args.len() == 2 => {
+                    crate::drivers::gpu_tur::STATE_RAM_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu stare-ram-sim: oprit\n");
+                }
+                _ => out!("folosire: gpu stare-ram-sim on|off\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu stare-ram-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa --ram-vram --stare-ram)\n");
+        }
         Some("viteza-pas-sim") => {
             // P6-291 (C-170 U1 a): test build only: the next #513 run sends the max-speed request again after half its
             // steps and the model accepts it; on the stick it is `test-placa … --viteza-513` (with DECIZII.md's decision).
