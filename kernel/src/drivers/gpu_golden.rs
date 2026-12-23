@@ -684,6 +684,28 @@ pub(super) struct EarlyDashboard<M> {
     /// P6-438 (C-197, centre's note 11 Dec 15:30): the watch uses Cyber-GPU's C-197 rule (`Watch::observe_c197`, 0x20
     /// noted instead of an immediate stop) in place of the C-174 second reading. Taken from [`C197_ON`] at `new`.
     pub c197: bool,
+    /// P6-583 (C-206 p. 5): a dashboard of the REAL card: every reading leaves its copy for the bridge's `placa`
+    /// (`gpu_card::note`) and, while it lives and polls, `gpu_card::POLLING` is on. Off by default (the SIMULARE ones).
+    pub bridge: bool,
+}
+
+impl<M> EarlyDashboard<M> {
+    /// P6-583: marks this dashboard as the real card's (set right after `new` on the board, never in SIMULARE).
+    pub fn for_bridge(&mut self) {
+        self.bridge = true;
+        if self.start.polling() {
+            super::gpu_card::POLLING.store(true, core::sync::atomic::Ordering::Release);
+        }
+    }
+}
+
+/// P6-583: however the chain ends (finished, stopped, an error), the bridge no longer sees a polled dashboard.
+impl<M> Drop for EarlyDashboard<M> {
+    fn drop(&mut self) {
+        if self.bridge {
+            super::gpu_card::POLLING.store(false, core::sync::atomic::Ordering::Release);
+        }
+    }
 }
 
 /// P6-438: Adrian's key for the C-197 rule of the thermal watch (changing a stop rule = his separate "da",
@@ -775,7 +797,7 @@ impl<M: nvidia_ga104::gsp::rusd::RusdMem> EarlyDashboard<M> {
         use nvidia_ga104::gsp::rusd_watch::{ThermalLimits, Watch};
         let watch = Watch::new(ThermalLimits::PROPOSED, Watch::EVERY_MS_DEFAULT).ok()?;
         let c197 = C197_ON.load(core::sync::atomic::Ordering::Acquire);
-        Some(EarlyDashboard { start, plan, page, phys, watch, t0_us, before: None, last: None, mark: None, mark_since_ms: 0, c197 })
+        Some(EarlyDashboard { start, plan, page, phys, watch, t0_us, before: None, last: None, mark: None, mark_since_ms: 0, c197, bridge: false })
     }
 
     /// One reading (only when GSP-RM accepted the three commands): the dashboard, its temperature mark and the
@@ -806,6 +828,11 @@ impl<M: nvidia_ga104::gsp::rusd::RusdMem> EarlyDashboard<M> {
         };
         let v = self.observe(p, t_ms, &d, stamp, journal, lines);
         self.last = Some(v);
+        if self.bridge {
+            // The age as `age_of` would give it, without moving the mark (`read_at`'s report lines stay exactly as before).
+            let age_ms = stamp.map(|s| if self.mark == Some(s) { t_ms.saturating_sub(self.mark_since_ms) } else { 0 });
+            super::gpu_card::note(d, age_ms, matches!(v, nvidia_ga104::gsp::rusd_watch::Verdict::Stop(_)));
+        }
         lines.push(format!(
             "{}: kw tabloul {} (la {} ms): temperatura {}, ceasul nucleului {}, stare {}; ceasul termic: {}; puterea {} din limita {}, motivele incetinirii {}",
             p,
@@ -850,6 +877,9 @@ impl<M: nvidia_ga104::gsp::rusd::RusdMem> EarlyDashboard<M> {
         let v = self.observe(p, t_ms, &d, stamp, journal, lines);
         self.last = Some(v);
         let age_ms = self.age_of(stamp, t_ms);
+        if self.bridge {
+            super::gpu_card::note(d, age_ms, matches!(v, nvidia_ga104::gsp::rusd_watch::Verdict::Stop(_)));
+        }
         lines.push(format!("{}: kw tabloul {} (la {} ms): {}; ceasul termic: {}; {}", p, what, t_ms, dash_text(&d), verdict_text(v), age_text(age_ms)));
         Some(StepSample { dash: d, stop: matches!(v, nvidia_ga104::gsp::rusd_watch::Verdict::Stop(_)), verdict: verdict_text(v), age_ms })
     }

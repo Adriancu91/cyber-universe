@@ -3,9 +3,11 @@
 use alloc::string::String;
 
 /// Folders whose content may be listed and read.
-pub const READ_DIRS: &[&str] = &["/disk/raport", "/disk/punte", "/disk/antrenare", "/usb/raport", "/usb/auto"];
-/// Single files that may be read.
-pub const READ_FILES: &[&str] = &["/usb/versiune"];
+/// P6-583 (C-206 p. 5): also `/usb/antrenare` (the data and the packages on the stick).
+pub const READ_DIRS: &[&str] = &["/disk/raport", "/disk/punte", "/disk/antrenare", "/usb/raport", "/usb/auto", "/usb/antrenare"];
+/// Single files that may be read. P6-583: the emergency stop's journal on the stick (C-200; the rest of `/usb/hub` holds
+/// Adrian's keys and stays out).
+pub const READ_FILES: &[&str] = &["/usb/versiune", "/usb/hub/urgenta.txt"];
 /// The only folder `scrie` may create files in.
 pub const WRITE_DIR: &str = "/disk/punte";
 /// The folders `copiaza` may create files in.

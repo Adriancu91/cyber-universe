@@ -20,6 +20,9 @@
 //! Adrian's key `permite-punte-lista`) and `coada-opreste` / `coada-porneste` (the bridge's pause of the hub's queue).
 //!
 //! P6-582 (C-206 p. 6): `opreste-urgent` = the hub's emergency stop, levels 1 and 2 (`shell::urgenta::from_bridge`).
+//!
+//! P6-583 (C-206 p. 5): `placa` = the video card from the RAM copy of the last dashboard reading (`drivers::gpu_card`,
+//! Cyber-GPU's `card_view`) and the processor's temperature (`hw::temp`, the thermal MSRs, read only). Nothing goes to the card.
 
 use super::telecomanda;
 use super::telecomanda_releu::{self as releu, PONG_MS, SILENCE_MS, now_ms, redial_s, span};
@@ -493,6 +496,10 @@ impl Host for Machine {
         s
     }
 
+    fn card(&self) -> String {
+        card_text()
+    }
+
     fn kind(&self, path: &str) -> Option<Kind> {
         fs::kind(path).ok().map(kind)
     }
@@ -588,6 +595,14 @@ Daca firmware-ul porneste intai alt disc (de ex. Windows), calculatorul ajunge a
         }
         crate::shell::urgenta::from_bridge(now, reason)
     }
+}
+
+/// P6-583: the text of `placa`: the card (memory only) and the processor's temperature (two sensors read, nothing written).
+pub fn card_text() -> String {
+    let mut s = crate::drivers::gpu_card::bridge_text();
+    s.push('\n');
+    s.push_str(&crate::hw::temp::line());
+    s
 }
 
 fn kind(k: fs::Kind) -> Kind {

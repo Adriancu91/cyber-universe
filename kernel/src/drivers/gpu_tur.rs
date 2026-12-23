@@ -2229,6 +2229,8 @@ fn early_dashboard_hw(
         lines.push(format!("{}: kd ceasul termic: limitele propuse refuzate de biblioteca", p));
         return None;
     };
+    // P6-583 (C-206 p. 5): the real card's dashboard: its readings are what the bridge's `placa` shows.
+    e.for_bridge();
     if !e.start.polling() {
         lines.push(format!("{}: kd tabloul de bord (devreme): placa nu a acceptat toate comenzile; fara citiri", p));
         return Some(e);

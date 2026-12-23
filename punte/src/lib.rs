@@ -12,6 +12,9 @@
 //! P6-582 (C-206 p. 6): `opreste-urgent` — the emergency stop of the hub (C-200, levels 1 and 2) asked through the bridge, the
 //! only tool besides the reading ones that goes on while the card works: it ends what runs (a training at its checkpoint, a
 //! list after the row in progress), then the machine restarts. Nothing starts, nothing is written to the card.
+//! P6-583 (C-206 p. 5): `placa` — the video card and the processor's temperature, read only: the card from the RAM copy of the
+//! last dashboard reading a running job already made (Cyber-GPU's `gsp::card_view`, `2c9524d`), never a command or a register.
+//! Also readable now: `/usb/antrenare` (the training data and packages on the stick) and the stick's emergency journal.
 #![no_std]
 extern crate alloc;
 
@@ -70,6 +73,8 @@ pub trait Host {
     fn is_secret(&self, lower: &str) -> bool;
     /// Version, card, list, training, disks: the text of `stare`.
     fn status(&self) -> String;
+    /// P6-583: the text of `placa` (the video card, the processor's temperature). Must read only memory and sensors.
+    fn card(&self) -> String;
     /// `None`: no such file.
     fn kind(&self, path: &str) -> Option<Kind>;
     fn size(&self, path: &str) -> Result<u64, String>;
@@ -104,6 +109,8 @@ pub trait Host {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Call {
     Status,
+    /// P6-583: `placa`.
+    Card,
     List { path: String, from: usize },
     Read { path: String, offset: u64, len: usize },
     Write { path: String, text: String },
@@ -123,6 +130,7 @@ impl Call {
     pub fn tool(&self) -> &'static str {
         match self {
             Call::Status => "stare",
+            Call::Card => "placa",
             Call::List { .. } => "listeaza",
             Call::Read { .. } => "citeste",
             Call::Write { .. } => "scrie",
@@ -145,7 +153,7 @@ impl Call {
     /// Allowed while the card works. P6-580: pausing the queue only keeps a new row from starting. P6-582: the emergency
     /// stop is for exactly that time.
     fn while_busy(&self) -> bool {
-        matches!(self, Call::Status | Call::List { .. } | Call::Read { .. } | Call::Queue(false) | Call::Emergency { .. })
+        matches!(self, Call::Status | Call::Card | Call::List { .. } | Call::Read { .. } | Call::Queue(false) | Call::Emergency { .. })
     }
 }
 
@@ -194,7 +202,7 @@ impl Refusal {
             Refusal::Exists => "exista deja; puntea nu scrie peste un fisier".into(),
             Refusal::TooBig => "prea mare".into(),
             Refusal::BadRequest(why) => format!("cerere gresita: {}", why),
-            Refusal::Busy => "placa lucreaza: acum merg doar stare, listeaza, citeste, coada-opreste si opreste-urgent (repornirea, oprirea si o lista noua, dupa oprirea curata a rularii)".into(),
+            Refusal::Busy => "placa lucreaza: acum merg doar stare, placa, listeaza, citeste, coada-opreste si opreste-urgent (repornirea, oprirea si o lista noua, dupa oprirea curata a rularii)".into(),
             Refusal::TooMany => format!("prea multe cereri (cel mult {} pe minut)", PER_MINUTE),
             Refusal::NoSpace => "nu e loc destul pe disc".into(),
             Refusal::Failed(why) => format!("eroare: {}", why),
@@ -239,6 +247,7 @@ impl Bridge {
 fn execute(host: &mut dyn Host, call: &Call) -> Result<Reply, Refusal> {
     match call {
         Call::Status => Ok(Reply::Status(host.status())),
+        Call::Card => Ok(Reply::Status(host.card())),
         Call::List { path, from } => list(host, path, *from),
         Call::Read { path, offset, len } => read(host, path, *offset, *len),
         Call::Write { path, text } => write(host, path, text),
@@ -458,7 +467,7 @@ fn start_list(host: &mut dyn Host, text: &str, sha256: &str) -> Result<Reply, Re
 
 fn journal(call: &Call, result: &Result<Reply, Refusal>) -> String {
     let what = match call {
-        Call::Status | Call::CheckList { .. } => String::from("-"),
+        Call::Status | Call::Card | Call::CheckList { .. } => String::from("-"),
         Call::List { path, .. } | Call::Read { path, .. } | Call::Write { path, .. } => shown(path),
         Call::Copy { from, to } => format!("{} -> {}", shown(from), shown(to)),
         Call::Power(Power::Os) => String::from("os"),

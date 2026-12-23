@@ -288,15 +288,22 @@ struct Tool {
 const TOOLS: &[Tool] = &[
     Tool { name: "stare", about: "Versiunea OS-ului, placa video, lista automata, antrenarea si discurile.", args: &[], changes: false, destructive: false },
     Tool {
+        name: "placa",
+        about: "Placa video si temperaturile, doar citire: LUCREAZA (valori MASURAT, de cel mult 10 s, din ultima citire a tabloului facuta de lucrarea in curs), TABLOU MUT, ODIHNA (nicio lucrare: temperatura placii de acum nu se vede) sau LIPSESTE; plus temperatura procesorului. Nu trimite nimic placii.",
+        args: &[],
+        changes: false,
+        destructive: false,
+    },
+    Tool {
         name: "listeaza",
-        about: "Ce e intr-un dosar (cel mult 500 de nume odata). Dosare: /disk/raport, /disk/punte, /disk/antrenare, /usb/raport, /usb/auto.",
+        about: "Ce e intr-un dosar (cel mult 500 de nume odata). Dosare: /disk/raport, /disk/punte, /disk/antrenare, /usb/raport, /usb/auto, /usb/antrenare.",
         args: &[("cale", false, true, "calea intreaga a dosarului"), ("de_la", true, false, "de la al catelea nume (0 = primul)")],
         changes: false,
         destructive: false,
     },
     Tool {
         name: "citeste",
-        about: "O bucata dintr-un fisier, cel mult 65536 de octeti; `urmatorul` spune de unde continua. Fisiere din dosarele lui `listeaza` si /usb/VERSIUNE.",
+        about: "O bucata dintr-un fisier, cel mult 65536 de octeti; `urmatorul` spune de unde continua. Fisiere din dosarele lui `listeaza`, /usb/VERSIUNE si /usb/hub/urgenta.txt.",
         args: &[("cale", false, true, "calea intreaga a fisierului"), ("de_la", true, false, "primul octet (0 = inceputul)"), ("lungime", true, false, "cati octeti (implicit 65536)")],
         changes: false,
         destructive: false,
@@ -416,6 +423,7 @@ fn arguments(name: &str, given: Option<&Value>) -> Result<Call, &'static str> {
     let number = |k: &str, default: u64| find(k).and_then(Value::as_i64).map_or(default, |n| n as u64);
     Ok(match name {
         "stare" => Call::Status,
+        "placa" => Call::Card,
         "listeaza" => Call::List { path: text("cale"), from: number("de_la", 0) as usize },
         "citeste" => Call::Read { path: text("cale"), offset: number("de_la", 0), len: number("lungime", READ_MAX as u64) as usize },
         "scrie" => Call::Write { path: text("cale"), text: text("text") },

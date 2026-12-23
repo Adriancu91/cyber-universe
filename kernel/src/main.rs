@@ -4602,6 +4602,16 @@ fn test_punte() {
     put("/disk/punte.cheie", &key);
     assert!(!p::running() && p::shown() == 0, "test: puntea merge fara sa fie pornita");
     info!("test: punte: nu porneste fara adresa, fara cheie sau cu o cheie scurta");
+    // P6-583 (C-206 p. 5): `placa` without a card (QEMU): LIPSESTE, never MASURAT; the four states from made-up copies.
+    let card = p::card_text();
+    assert!(card.starts_with("placa video: LIPSESTE") && !card.contains("MASURAT") && card.contains("temperatura procesorului: necitita"), "test: punte: placa: {}", card);
+    let [missing, idle, idle_old, live, silent] = drivers::gpu_card::self_test_texts();
+    assert!(missing.starts_with("placa video: LIPSESTE"), "test: punte: placa lipsa: {}", missing);
+    assert!(idle.starts_with("placa video: ODIHNA") && idle.contains("nicio citire de la pornire") && !idle.contains("MASURAT"), "test: punte: odihna: {}", idle);
+    assert!(idle_old.starts_with("placa video: ODIHNA") && idle_old.contains("NU e de acum") && !idle_old.contains("MASURAT"), "test: punte: odihna cu citire: {}", idle_old);
+    assert!(live.starts_with("placa video: LUCREAZA") && live.contains("MASURAT") && live.contains("64 C"), "test: punte: lucreaza: {}", live);
+    assert!(silent.starts_with("placa video: TABLOU MUT") && !silent.contains("MASURAT"), "test: punte: tablou mut: {}", silent);
+    info!("test: punte: placa: LIPSESTE fara placa; ODIHNA, LUCREAZA (MASURAT) si TABLOU MUT din copii facute");
 
     fs::create_dirs("/disk/raport").expect("test: /disk/raport");
     put("/disk/raport/proba.txt", "Raport de prob\u{103}: totul bine.\n".as_bytes());

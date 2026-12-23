@@ -88,7 +88,10 @@ Reguli:
   bucățile noi lângă pachet (copiate de `antrenare copiaza-pachet`), cele W2 din `/disk/antrenare/date`; `index.json` W2 neatins. QEMU 5 / 5. Plan: `docs/plans/P6-581.md`.
 - [x] **P6-582** (C-206 pasul 6) prin punte, unealta `opreste-urgent` (nivelurile 1 și 2 ale C-200, merge și cât lucrează placa; la capăt repornire): refuzată fără lucru sau cu o oprire
   în curs; jurnalul `punte …` pe stick, hub-ul neatins. cargo 15 + 8 + 9, QEMU `urgenta`, `punte`, `punte-tine`, `punte-reporneste`, `punte-opreste`: 5 / 5. Plan: `docs/plans/P6-582.md`.
-- [ ] **C-206 pașii 5, 4** (în ordinea asta): citirea dosarelor, temperaturi, placa (predarea Cyber-GPU `2c9524d`); actualizarea semnată pe Kingston.
+- [x] **P6-583** (C-206 pasul 5; predarea Cyber-GPU `2c9524d`) prin punte, unealta `placa` (doar citire, și cât lucrează placa): placa video din copia în RAM a ultimei citiri a tabloului
+  (`card_view`: LUCREAZA cu MASURAT ≤ 10 s / TABLOU MUT / ODIHNA / LIPSESTE) + temperatura procesorului; se citesc în plus `/usb/antrenare` și `/usb/hub/urgenta.txt`. Nimic nou pentru placă.
+  cargo 16 + 8 + 10, QEMU `punte`, `punte-tine`, `punte-reporneste`, `punte-opreste`, `urgenta`: 5 / 5. Plan: `docs/plans/P6-583.md`.
+- [ ] **C-206 pasul 4**: actualizarea semnată pe Kingston, cu revenire la versiunea veche dacă noua nu pornește.
 - [x] **P6-575** (C-202, întrebarea laboratorului 22 dec 14:36) jurnalul punții `/disk/raport/punte.txt` are acum căderile (cât a stat legată), refuzurile la sunat și fiecare
   legare din nou (cât a stat nelegată); `punte stare` spune de cât e nelegată. Răspuns: după o cădere puntea sună singură din nou (5 s … cel mult 5 min), dar nu după o repornire a OS-ului.
   QEMU `punte`, `punte-tine`: 2 / 2; nimic nou pentru placă. Plan: `docs/plans/P6-575.md`.

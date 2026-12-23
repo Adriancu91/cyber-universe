@@ -9,6 +9,7 @@ pub mod gpu_i7;
 pub mod gpu_rec; // P6-74 (C-103): `gpu recupereaza`
 pub mod gpu_i8;
 pub mod gpu_golden;
+pub mod gpu_card; // P6-583 (C-206 p. 5): the bridge's `placa`, from memory only
 pub mod gpu_i10;
 pub mod gpu_i11;
 pub mod gpu_i14;

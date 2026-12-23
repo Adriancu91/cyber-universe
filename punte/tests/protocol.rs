@@ -13,6 +13,7 @@ impl Host for Small {
     fn busy(&self) -> bool { self.calls.set(self.calls.get() + 1); false }
     fn is_secret(&self, _: &str) -> bool { false }
     fn status(&self) -> String { "os-786, liber".into() }
+    fn card(&self) -> String { "placa video: LIPSESTE".into() }
     fn kind(&self, p: &str) -> Option<Kind> {
         match p {
             "/disk/punte" | "/disk/raport" => Some(Kind::Dir),
@@ -85,7 +86,7 @@ fn the_2025_opening() {
     }
     assert_eq!(old(&mut h, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#), Response { status: 202, body: "".into(), journal: None });
     assert_eq!(old(&mut h, r#"{"jsonrpc":"2.0","id":"123","method":"ping"}"#).body, r#"{"jsonrpc":"2.0","id":"123","result":{}}"#);
-    assert_eq!(result(&old(&mut h, r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)).get("tools").unwrap().as_array().unwrap().len(), 12);
+    assert_eq!(result(&old(&mut h, r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)).get("tools").unwrap().as_array().unwrap().len(), 13);
     assert_eq!(code(&old(&mut h, r#"{"jsonrpc":"2.0","id":2,"method":"resources/list"}"#)), (200, -32601));
     assert_eq!(code(&send(&mut h, &[JSON, ("MCP-Protocol-Version", "1900-01-01")], r#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#)), (400, -32022));
 }
@@ -316,4 +317,16 @@ fn restart_and_switch_off_through_the_protocol() {
         assert!(journal.unwrap().contains("REFUZAT"));
     }
     assert!(h.power.is_empty(), "a wrong request asked for something");
+}
+
+/// P6-583 (C-206 p. 5): `placa` takes no argument and gives the host's text as it is.
+#[test]
+fn the_card_tool() {
+    let mut h = small();
+    let (v, journal) = call(&mut h, "placa", "{}");
+    assert!(!failed(&v));
+    assert_eq!(text(&v, 0), "placa video: LIPSESTE");
+    assert_eq!(journal.as_deref(), Some("placa \u{b7} - \u{b7} gata"));
+    let (v, _) = call(&mut h, "placa", r#"{"x":1}"#);
+    assert!(failed(&v));
 }

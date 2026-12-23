@@ -26,7 +26,7 @@ PORT = 18449
 REQUEST = b"GET /punte HTTP/1.1\r\nHost: test.cyber.local\r\nUpgrade: cyber-punte/1\r\nConnection: Upgrade\r\n\r\n"
 OK = b"HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: cyber-punte/1\r\n\r\n"
 NEW, OLD = "2026-07-28", "2025-11-25"
-TOOLS = ["stare", "listeaza", "citeste", "scrie", "copiaza", "lista-verifica", "reporneste", "opreste-calculatorul", "lista-porneste", "coada-opreste", "opreste-urgent", "coada-porneste"]
+TOOLS = ["stare", "placa", "listeaza", "citeste", "scrie", "copiaza", "lista-verifica", "reporneste", "opreste-calculatorul", "lista-porneste", "coada-opreste", "opreste-urgent", "coada-porneste"]
 
 
 def main():
@@ -176,6 +176,11 @@ def main():
 
     bad, t = link.tool("stare")
     check(not bad and "versiunea" in t[0] and "placa video: libera" in t[0] and "/disk:" in t[0], f"stare: {t[0]!r}")
+    # P6-583 (C-206 p. 5): QEMU has no NVIDIA card: LIPSESTE, never a measured value; the processor's sensors are not seen either.
+    bad, t = link.tool("placa")
+    check(not bad and t[0].startswith("placa video: LIPSESTE") and "MASURAT" not in t[0] and "temperatura procesorului: necitita" in t[0], f"placa: {t[0]!r}")
+    bad, t = link.tool("citeste", cale="/usb/hub/permite-punte-lista")
+    check(bad and t == ["nu exista"], f"citeste o cheie a lui Adrian din /usb/hub: {t}")
     bad, t = link.tool("listeaza", cale="/disk/raport")
     check(not bad and "proba.txt" in t[0] and "punte.txt" in t[0] and "github" not in t[0], f"listeaza: raportul se vede, tokenul nu: {t[0]!r}")
     bad, t = link.tool("citeste", cale="/disk/raport/proba.txt")
@@ -267,6 +272,8 @@ def main():
     check("ocupat" in t, "stare spune ca placa lucreaza")
     bad, t = link.tool("citeste", cale="/disk/raport/proba.txt")
     check(not bad, "cat lucreaza placa, citirea merge")
+    bad, t = link.tool("placa")
+    check(not bad and t[0].startswith("placa video: "), f"cat lucreaza placa, placa merge: {t}")
     # P6-580: before the write below, which lets the kernel's test give the board back.
     bad, t = link.tool("lista-porneste", text="hw\n", sha256=hashlib.sha256(b"hw\n").hexdigest())
     check(bad and "placa lucreaza" in t[0], f"cat lucreaza placa, lista-porneste nu: {t}")

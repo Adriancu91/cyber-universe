@@ -34,7 +34,7 @@ const SECRETS: &[&str] = &["github.token", "claude.key", "live.cheie", "punte.ch
 impl Mem {
     fn new() -> Mem {
         let mut m = Mem { free: 100 << 30, ..Mem::default() };
-        for d in ["/disk", "/disk/raport", "/disk/raport/vechi", "/disk/punte", "/disk/antrenare", "/usb", "/usb/raport", "/usb/auto", "/usb/punte", "/usb/hub", "/usb/firmware"] {
+        for d in ["/disk", "/disk/raport", "/disk/raport/vechi", "/disk/punte", "/disk/antrenare", "/usb", "/usb/raport", "/usb/auto", "/usb/punte", "/usb/hub", "/usb/firmware", "/usb/antrenare"] {
             m.dirs.push(d.into());
         }
         for (p, d) in [
@@ -45,6 +45,9 @@ impl Mem {
             ("/usb/hub/live.cheie", "SECRET"),
             ("/usb/firmware/gsp.bin", "FW"),
             ("/usb/auto/teste.txt", "paznic\n"),
+            ("/usb/hub/urgenta.txt", "punte opreste incepe\n"),
+            ("/usb/hub/permite-disc", "da\n"),
+            ("/usb/antrenare/index.json", "{}"),
             ("/disk/punte/vechi.txt", "ce era"),
             ("/disk/raport-privat.txt", "altceva"),
         ] {
@@ -71,6 +74,9 @@ impl Host for Mem {
     }
     fn status(&self) -> String {
         "os-786".into()
+    }
+    fn card(&self) -> String {
+        "placa video: ODIHNA".into()
     }
     fn kind(&self, p: &str) -> Option<Kind> {
         if self.dirs.iter().any(|d| d.eq_ignore_ascii_case(p)) { Some(Kind::Dir) } else { self.key(p).map(|_| Kind::File) }
@@ -174,12 +180,13 @@ fn cp(a: &str, b: &str) -> Call {
 #[test]
 fn only_the_allowed_places_can_be_read() {
     let mut m = Mem::new();
-    for ok in ["/disk/raport/ciclu.txt", "/DISK/Raport/CICLU.TXT", "/usb/VERSIUNE", "/usb/auto/teste.txt"] {
+    for ok in ["/disk/raport/ciclu.txt", "/DISK/Raport/CICLU.TXT", "/usb/VERSIUNE", "/usb/auto/teste.txt", "/usb/hub/urgenta.txt", "/usb/antrenare/index.json"] {
         assert!(matches!(ask(&mut m, rd(ok)), Ok(Reply::Read { next: None, .. })), "{ok}");
     }
     // Secrets, files outside, tricks with the path, and a file that really is missing: the same answer.
     for bad in [
         "/usb/github.token", "/disk/raport/github.token", "/disk/raport/GitHub.Token", "/usb/hub/live.cheie", "/usb/firmware/gsp.bin",
+        "/usb/hub/permite-disc", "/usb/hub/urgenta.txt/x", "/usb/hub/../hub/urgenta.txt",
         "/disk/raport/../../usb/github.token", "/disk/raport/./ciclu.txt", "/disk//raport/ciclu.txt", "/disk/raport/ciclu.txt/", "/disk/raport/ciclu.txt.",
         "/disk/raport/ciclu.txt ", "/disk/raport\\..\\..\\usb\\github.token", "/disk/raport/a:b", "/disk/raport-privat.txt", "/disk/raportx", "disk/raport/ciclu.txt",
         "", "/", "/usb", "/disk", "/usb/versiune/x", "/disk/raport/ci\u{200b}clu.txt", "/disk/raport/a\0b", "/disk/raport/nu-e.txt",
@@ -345,13 +352,14 @@ fn the_journal_has_one_line_and_no_content() {
     assert_eq!(line(wr("/disk/punte/a.txt", "PAROLA")), "scrie \u{b7} /disk/punte/a.txt \u{b7} gata, 6 octeti");
     assert_eq!(line(rd("/disk/raport/ciclu.txt")), "citeste \u{b7} /disk/raport/ciclu.txt \u{b7} gata, 16 octeti");
     assert_eq!(line(Call::CheckList { text: "PAROLA".into() }), "lista-verifica \u{b7} - \u{b7} gata, 0 primite, 1 refuzate");
+    assert_eq!(line(Call::Card), "placa \u{b7} - \u{b7} gata");
     let evil = line(rd(&format!("/disk\n{}\u{202e}", "a".repeat(5000))));
     assert!(!evil.contains(['\n', '\u{202e}']) && evil.chars().count() < 200, "{evil}");
 }
 
 #[test]
 fn every_tool_says_whether_it_changes_something() {
-    for (c, r) in [(Call::Status, true), (rd("/"), true), (Call::CheckList { text: "".into() }, true), (wr("/", ""), false), (cp("/", "/"), false), (Call::Power(Power::Os), false), (Call::Power(Power::Off), false)] {
+    for (c, r) in [(Call::Status, true), (Call::Card, true), (rd("/"), true), (Call::CheckList { text: "".into() }, true), (wr("/", ""), false), (cp("/", "/"), false), (Call::Power(Power::Os), false), (Call::Power(Power::Off), false)] {
         assert_eq!(c.read_only(), r, "{}", c.tool());
     }
 }
@@ -483,4 +491,17 @@ fn the_emergency_stop_goes_while_the_card_works() {
     assert_eq!(m.stops.len(), 2);
     assert_eq!(m.changes, 0);
     assert!(!Call::Emergency { now: false, reason: String::new() }.read_only());
+}
+
+/// P6-583 (C-206 p. 5): `placa` answers while the card works too, and only reads (the host's own text, nothing changed).
+#[test]
+fn the_card_is_read_while_it_works() {
+    let mut m = Mem::new();
+    m.busy = true;
+    assert_eq!(ask(&mut m, Call::Card), Ok(Reply::Status("placa video: ODIHNA".into())));
+    m.busy = false;
+    assert_eq!(ask(&mut m, Call::Card), Ok(Reply::Status("placa video: ODIHNA".into())));
+    assert_eq!(m.changes, 0);
+    assert!(m.power.is_empty() && m.stops.is_empty() && m.lists.is_empty());
+    assert!(Refusal::Busy.text().contains("placa,"));
 }
