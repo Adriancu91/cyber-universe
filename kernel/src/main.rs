@@ -487,7 +487,9 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-documente")]
     test_documents(); // P6-TUF-53
     #[cfg(feature = "test-documente-suita")]
-    test_documents_suite(); // P6-TUF-121
+    test_documents_suite();
+    #[cfg(feature = "test-documente-word")]
+    test_documents_word(); // P6-TUF-121
     #[cfg(feature = "test-navigator")]
     test_navigator(); // P6-TUF-51
     #[cfg(feature = "test-navigator-stil")]
@@ -5994,6 +5996,68 @@ fn test_documents_suite() {
     assert!(proc::wait(d) == 0, "test documente-suita: Esc nu inchide un document salvat");
     assert!(run(&["documente", "--verifica", work]) == 0, "test documente-suita: documentul salvat nu se reciteste la fel");
     serial_println!("test: documente-suita OK");
+}
+
+/// P6-TUF-123 (laborator L1 p. 3), scenario `documente-word`: the five Word models of K.G.B. stay the same after a save
+/// (every part of the package), two broken files are refused and left as they were, a paragraph edited in the window
+/// changes only that block of word/document.xml, and the saved file reads back the same.
+#[cfg(feature = "test-documente-word")]
+fn test_documents_word() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test documente-word: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/documente", args).expect("test: /bin/documente");
+        proc::wait(app)
+    };
+    let good = ["/disk/word/administrativ-cerere.docx", "/disk/word/comercial-contract-servicii.docx",
+        "/disk/word/comercial-oferta.docx", "/disk/word/hr-adeverinta-salariat.docx", "/disk/word/tehnic-pv-receptie.docx"];
+    let mut args = alloc::vec!["documente", "--verifica"];
+    args.extend(good);
+    assert!(run(&args) == 0, "test documente-word: un document se schimba la salvare");
+    serial_println!("test: documente-word: {} documente Word la fel dupa salvare", good.len());
+    for bad in ["/disk/word/refuzat-nu-e-zip.docx", "/disk/word/refuzat-fara-document.docx"] {
+        assert!(run(&["documente", "--verifica", bad]) == 2, "test documente-word: {} nu e refuzat", bad);
+        let before = fs::read_all(bad).unwrap_or_default();
+        assert!(run(&["documente", bad]) == 2, "test documente-word: fereastra deschide {}", bad);
+        assert!(fs::read_all(bad).unwrap_or_default() == before, "test documente-word: {} scris peste", bad);
+    }
+    serial_println!("test: documente-word: cele 2 fisiere gresite refuzate, nescrise");
+    let work = "/disk/word/lucru.docx";
+    let original = fs::read_all(good[3]).expect("test: adeverinta");
+    let _ = fs::remove(work);
+    fs::create(work, fs::Kind::File).expect("test documente-word: lucru.docx");
+    fs::write(work, 0, &original).expect("test documente-word: scriere");
+    let d = proc::spawn_path("/bin/documente", &["documente", work]).expect("test: /bin/documente");
+    wait_for("documentele nu pornesc", &|| top_named("documente").is_some());
+    sched::sleep_ms(500);
+    push_key(Key::End);
+    for c in " (OS)".chars() {
+        push_key(Key::Char(c));
+        sched::sleep_ms(60);
+    }
+    sched::sleep_ms(300);
+    push_key(Key::Ctrl('s'));
+    wait_for("Ctrl+S nu salveaza", &|| fs::read_all(work).unwrap_or_default() != original);
+    sched::sleep_ms(300);
+    let c = run(&["documente", "--compara", good[3], work]);
+    assert!(c == 1, "test documente-word: compara -> {}", c);
+    serial_println!("test: documente-word: dupa editare doar primul paragraf difera");
+    serial_println!("DOCUMENTE-WORD: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    assert!(proc::wait(d) == 0, "test documente-word: Esc nu inchide un document salvat");
+    assert!(run(&["documente", "--verifica", work]) == 0, "test documente-word: documentul salvat nu se reciteste la fel");
+    serial_println!("test: documente-word OK");
 }
 
 /// P6-TUF-53 (coada #51), scenario `documente`: a new document typed with the keys: a title (Ctrl+T), a text paragraph

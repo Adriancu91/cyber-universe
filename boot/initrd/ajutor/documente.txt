@@ -1,5 +1,5 @@
 # Documente (scrisori, rapoarte)
-cuvinte: document scrisoare raport word titlu subtitlu lista aldin export text office redactare suita sdoc
+cuvinte: document scrisoare raport word titlu subtitlu lista aldin export text office redactare suita sdoc docx
 program: documente
 
 Un document nou se face in /usb/documente (document.md, document-2.md...); documente <fisier.md> deschide unul.
@@ -12,4 +12,6 @@ Esc inchide; daca ceva nu e salvat, intreaba o data. Fisierul e Markdown, se poa
 Documentele suitei office (.sdoc) se deschid tot aici: documente <fisier.sdoc>. Se scriu textul, titlurile si
 aldinul; celelalte parti (tabele, poze, liste, cuprinsul, textul cu alte stiluri) se vad cu gri si se pastreaza
 neschimbate la salvare. Un fisier care nu e document al suitei nu se deschide, ca sa nu fie scris peste.
-Proba fara pierderi: documente --verifica <fisier.sdoc> (deschide, salveaza in memorie si compara).
+Documentele Word (.docx) la fel: documente <fisier.docx>. Paragrafele simple se scriu; tabelele, campurile,
+pozele si paragrafele cu mai multe feluri de litera se vad cu gri si raman exact cum erau, ca si restul fisierului.
+Proba fara pierderi: documente --verifica <fisier.sdoc sau .docx> (deschide, salveaza in memorie si compara).

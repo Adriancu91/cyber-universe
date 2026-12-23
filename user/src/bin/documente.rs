@@ -4,8 +4,9 @@
 //!   documente [fisier.md]       without a name: a new document in /usb/documente (or /disk/documente)
 //!   documente fisier.sdoc        an office-suite document (P6-TUF-121, user/src/sdoc.rs): paragraphs and titles with
 //!                                bold are edited; every other block is shown in grey and written back unchanged
-//!   documente --verifica f.sdoc...   open + save in memory + compare, for each file (the "no loss" probe)
-//!   documente --compara a.sdoc b.sdoc   which blocks differ, and whether the rest of the file is the same
+//!   documente fisier.docx        a Word document (P6-TUF-123, user/src/docx.rs): the same, every part of the package kept
+//!   documente --verifica f.sdoc|f.docx...   open + save in memory + compare, for each file (the "no loss" probe)
+//!   documente --compara a b      which blocks (and, for .docx, which parts) differ
 //! Keys: typing writes; Enter = new paragraph (in a list: a new item; on an empty item: the list ends); Backspace /
 //! Delete; arrows, Home, End; Ctrl+B = bold on/off for what is typed next; Ctrl+T = the paragraph's kind (text >
 //! titlu > subtitlu > lista > lista numerotata); Ctrl+S = save; Ctrl+E = export as text (<nume>.txt); Esc or Ctrl+Q
@@ -20,6 +21,14 @@ extern crate alloc;
 mod doc;
 #[path = "../sdoc.rs"]
 mod sdoc;
+#[path = "../png.rs"]
+#[allow(dead_code)]
+mod png;
+#[path = "../arhiva.rs"]
+#[allow(dead_code)]
+mod arhiva;
+#[path = "../docx.rs"]
+mod docx;
 
 use alloc::format;
 use alloc::string::String;
@@ -96,6 +105,8 @@ struct Editor {
     status: String,
     /// P6-TUF-121: an office-suite document (`.sdoc`), kept whole; `origins` says where each paragraph came from.
     sdoc: Option<sdoc::Sdoc>,
+    /// P6-TUF-123: a Word document (`.docx`), kept whole the same way.
+    docx: Option<docx::Docx>,
     origins: Vec<sdoc::Origin>,
 }
 
@@ -156,6 +167,11 @@ impl Editor {
             self.status = String::from("blocul acesta se pastreaza neschimbat (aici se scriu doar textul, titlurile si aldinul)");
         }
         fixed
+    }
+
+    /// A document kept whole (suite or Word): only some blocks are edited, no lists.
+    fn suite(&self) -> bool {
+        self.sdoc.is_some() || self.docx.is_some()
     }
 
     fn changed(&mut self) {
@@ -266,7 +282,7 @@ impl Editor {
         if self.locked(p) {
             return;
         }
-        if self.sdoc.is_some() && kind.is_list() {
+        if self.suite() && kind.is_list() {
             self.status = String::from("listele noi in documentele suitei: in lotul urmator");
             return;
         }
@@ -286,7 +302,7 @@ impl Editor {
     }
 
     fn save(&mut self) {
-        if self.sdoc.is_some() {
+        if self.suite() {
             return self.save_sdoc();
         }
         let md = doc::to_markdown(&self.paras);
@@ -306,19 +322,40 @@ impl Editor {
 
     /// Saves a suite document, then reads the saved file back so the window's paragraphs point at its new blocks.
     fn save_sdoc(&mut self) {
-        let Some(doc) = &self.sdoc else { return };
         let pairs: Vec<(Para, sdoc::Origin)> = self.paras.iter().cloned().zip(self.origins.iter().cloned()).collect();
-        let text = doc.save(&pairs);
-        if let Err(e) = write_file(&self.path, text.as_bytes()) {
+        let bytes = match (&self.sdoc, &self.docx) {
+            (Some(doc), _) => doc.save(&pairs).into_bytes(),
+            (None, Some(doc)) => match doc.save(&pairs) {
+                Ok(b) => b,
+                Err(e) => {
+                    self.status = format!("nu pot face fisierul: {}", e);
+                    println!("documente: {}", self.status);
+                    return;
+                }
+            },
+            (None, None) => return,
+        };
+        if let Err(e) = write_file(&self.path, &bytes) {
             self.status = e;
             println!("documente: {}", self.status);
             return;
         }
-        match sdoc::Sdoc::open(text.as_bytes()) {
-            Ok((d, list)) => {
+        let text = bytes;
+        let reopened = if self.docx.is_some() {
+            docx::Docx::open(&text).map(|(d, l)| {
+                self.docx = Some(d);
+                l
+            })
+        } else {
+            sdoc::Sdoc::open(&text).map(|(d, l)| {
+                self.sdoc = Some(d);
+                l
+            }).map_err(|e| String::from(sdoc::refusal(&e)))
+        };
+        match reopened {
+            Ok(list) => {
                 let fixed = list.iter().filter(|(_, o)| matches!(o, sdoc::Origin::Fixed(_))).count();
                 (self.paras, self.origins) = list.into_iter().unzip();
-                self.sdoc = Some(d);
                 let p = self.at.0.min(self.paras.len() - 1);
                 self.at = (p, self.at.1.min(self.paras[p].text.len()));
                 self.dirty = false;
@@ -327,14 +364,14 @@ impl Editor {
                 println!("documente: salvat {} ({} blocuri, {} pastrate neschimbate, {} octeti)", self.path, self.paras.len(), fixed, text.len());
             }
             Err(e) => {
-                self.status = format!("salvat, dar nu se reciteste: {}", sdoc::refusal(&e));
+                self.status = format!("salvat, dar nu se reciteste: {}", e);
                 println!("documente: {}", self.status);
             }
         }
     }
 
     fn export(&mut self) {
-        let stem = self.path.strip_suffix(".md").or_else(|| self.path.strip_suffix(".sdoc")).unwrap_or(&self.path);
+        let stem = self.path.strip_suffix(".md").or_else(|| self.path.strip_suffix(".sdoc")).or_else(|| self.path.strip_suffix(".docx")).unwrap_or(&self.path);
         let target = format!("{}.txt", stem);
         let text = doc::to_text(&self.paras);
         self.status = match write_file(&target, text.as_bytes()) {
@@ -579,14 +616,19 @@ fn check(files: &[String]) -> i64 {
             worst = worst.max(1);
             continue;
         };
-        match sdoc::round_trip(&bytes) {
+        let result = if f.ends_with(".docx") {
+            docx::round_trip(&bytes)
+        } else {
+            sdoc::round_trip(&bytes).map_err(|e| String::from(sdoc::refusal(&e)))
+        };
+        match result {
             Ok((true, k, x)) => println!("documente: verifica {}: la fel dupa salvare ({} blocuri editabile, {} pastrate)", f, k, x),
             Ok((false, _, _)) => {
                 println!("documente: verifica {}: DIFERIT dupa salvare", f);
                 worst = worst.max(1);
             }
             Err(e) => {
-                println!("documente: verifica {}: refuzat: {}", f, sdoc::refusal(&e));
+                println!("documente: verifica {}: refuzat: {}", f, e);
                 worst = worst.max(2);
             }
         }
@@ -596,6 +638,27 @@ fn check(files: &[String]) -> i64 {
 
 /// `documente --compara <a.sdoc> <b.sdoc>`: the blocks that differ and whether the rest of the file is the same.
 fn compare(a: &str, b: &str) -> i64 {
+    if a.ends_with(".docx") {
+        let (Some(x), Some(y)) = (read_file(a), read_file(b)) else {
+            println!("documente: compara: nu pot citi amandoua documentele");
+            return 2;
+        };
+        return match docx::differences(&x, &y) {
+            Ok((parts, blocks)) => {
+                let list: Vec<String> = blocks.iter().map(|i| format!("{}", i + 1)).collect();
+                println!(
+                    "documente: compara: parti diferite: {}; blocuri diferite: {}",
+                    if parts.is_empty() { String::from("niciuna") } else { parts.join(", ") },
+                    if list.is_empty() { String::from("niciunul") } else { list.join(", ") }
+                );
+                if parts.is_empty() && blocks.is_empty() { 0 } else { 1 }
+            }
+            Err(e) => {
+                println!("documente: compara: {}", e);
+                2
+            }
+        };
+    }
     let open = |f: &str| read_file(f).and_then(|bytes| sdoc::Sdoc::open(&bytes).ok().map(|(d, _)| d));
     let (Some(x), Some(y)) = (open(a), open(b)) else {
         println!("documente: compara: nu pot deschide amandoua documentele");
@@ -623,8 +686,23 @@ fn main() -> i64 {
     }
     let path = args.first().cloned().unwrap_or_else(new_path);
     let mut suite: Option<sdoc::Sdoc> = None;
+    let mut word: Option<docx::Docx> = None;
     let mut origins = Vec::new();
     let paras = match read_file(&path) {
+        Some(bytes) if path.ends_with(".docx") => match docx::Docx::open(&bytes) {
+            Ok((d, list)) => {
+                let fixed = list.iter().filter(|(_, o)| matches!(o, sdoc::Origin::Fixed(_))).count();
+                println!("documente: deschis {} (document Word: {} blocuri, {} pastrate neschimbate)", path, list.len(), fixed);
+                word = Some(d);
+                let (p, o): (Vec<Para>, Vec<sdoc::Origin>) = list.into_iter().unzip();
+                origins = o;
+                p
+            }
+            Err(e) => {
+                println!("documente: {}: {}", path, e);
+                return 2;
+            }
+        },
         Some(bytes) if path.ends_with(".sdoc") => match sdoc::Sdoc::open(&bytes) {
             Ok((d, list)) => {
                 let fixed = list.iter().filter(|(_, o)| matches!(o, sdoc::Origin::Fixed(_))).count();
@@ -654,7 +732,7 @@ fn main() -> i64 {
     while origins.len() < paras.len() {
         origins.push(sdoc::Origin::New);
     }
-    let mut e = Editor { path, paras, at: (0, 0), bold: false, dirty: false, leaving: false, scroll: 0, status: String::from("Ctrl+T = felul paragrafului, Ctrl+B = aldin, Ctrl+S = salveaza"), sdoc: suite, origins };
+    let mut e = Editor { path, paras, at: (0, 0), bold: false, dirty: false, leaving: false, scroll: 0, status: String::from("Ctrl+T = felul paragrafului, Ctrl+B = aldin, Ctrl+S = salveaza"), sdoc: suite, docx: word, origins };
     e.follow_bold();
     let win = match Window::open("Documente", W, H) {
         Ok(w) => w,
@@ -676,7 +754,7 @@ fn main() -> i64 {
             Event::Ctrl('b') => e.toggle_bold(),
             Event::Ctrl('t') => {
                 let mut next = e.paras[e.at.0].kind.next();
-                if e.sdoc.is_some() && next.is_list() {
+                if e.suite() && next.is_list() {
                     next = Kind::Text;
                 }
                 e.set_kind(next);
