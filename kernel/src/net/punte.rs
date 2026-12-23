@@ -21,6 +21,11 @@
 //!
 //! P6-582 (C-206 p. 6): `opreste-urgent` = the hub's emergency stop, levels 1 and 2 (`shell::urgenta::from_bridge`).
 //!
+//! P6-591 (C-206, the centre's notes of 23 Dec 13:51 / 14:02): `copiaza` answers at once and copies on a thread of its own
+//! ([`copy_thread`], one piece of `COPY_PIECE` bytes, then the processor is given up), so the bridge answers meanwhile; its
+//! progress shows in `stare`, its end in the journal. One copy at a time; no restart, switch-off or update through the bridge
+//! while it runs (that cut the 392 MB copy at 88 % on 23 Dec); the emergency stop still goes.
+//!
 //! P6-583 (C-206 p. 5): `placa` = the video card from the RAM copy of the last dashboard reading (`drivers::gpu_card`,
 //! Cyber-GPU's `card_view`) and the processor's temperature (`hw::temp`, the thermal MSRs, read only). Nothing goes to the card.
 
@@ -34,7 +39,7 @@ use alloc::{format, string::String, vec::Vec};
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use cyber_crypto::ct_eq;
 use cyber_punte::legatura::{self, Reader, Said};
-use cyber_punte::{Bridge, Host, Kind, Power, cale, mcp};
+use cyber_punte::{Bridge, Call, CopyJob, Host, Kind, Power, Reply, cale, mcp};
 
 /// Where the key is looked for, in order.
 const KEY_FILES: &[&str] = &["/usb/punte.cheie", "/disk/punte.cheie"];
@@ -65,6 +70,11 @@ static PENDING: Mutex<Option<Power>> = Mutex::new(None);
 static UPDATING: AtomicBool = AtomicBool::new(false);
 /// P6-584: the release that thread puts in place.
 static UPDATE_TAG: Mutex<String> = Mutex::new(String::new());
+/// P6-591: the copy under way (taken by its thread), its progress line, and how the last one ended.
+static COPY: Mutex<Option<CopyJob>> = Mutex::new(None);
+static COPYING: AtomicBool = AtomicBool::new(false);
+static COPY_NOW: Mutex<String> = Mutex::new(String::new());
+static COPY_LAST: Mutex<String> = Mutex::new(String::new());
 /// How long after the answer: the relay passes it on to claude.ai meanwhile.
 const ACT_AFTER_MS: u64 = 2_000;
 /// For the bar: 0 = off, 1 = started, 2 = linked.
@@ -438,6 +448,9 @@ fn act(what: Power) {
 
 /// P6-578: why a restart or a switch-off cannot be prepared now (besides the card, which `punte/` checks).
 fn power_refused(what: Power) -> Option<String> {
+    if COPYING.load(Ordering::Acquire) {
+        return Some(format!("o copie prin punte e in lucru ({}); dupa capatul ei", COPY_NOW.lock().as_str()));
+    }
     if crate::revenire::confirming("/usb") {
         return Some(String::from("versiunea noua e in primul ei minut (inca neconfirmata); incearca peste un minut"));
     }
@@ -487,6 +500,7 @@ impl Host for Machine {
         if crate::shell::urgenta::stop_asked() {
             s.push_str("\noprire de urgenta: in curs (la capat calculatorul reporneste)");
         }
+        s.push_str(&copy_line());
         s.push('\n');
         s.push_str(&crate::shell::coada::state_text());
         for at in ["/disk", "/usb", "/usb2"] {
@@ -623,6 +637,69 @@ revine singur la versiunea de acum. Capatul: /disk/raport/punte.txt (randurile `
         sched::spawn_system(update_thread);
         Ok(text)
     }
+
+    fn start_copy(&mut self, job: CopyJob) -> Result<String, String> {
+        if PENDING.lock().is_some() || UPDATING.load(Ordering::Acquire) {
+            return Err(String::from("o repornire / oprire / actualizare e deja ceruta"));
+        }
+        if COPYING.swap(true, Ordering::AcqRel) {
+            return Err(format!("o copie prin punte e deja in lucru ({}); una odata", COPY_NOW.lock().as_str()));
+        }
+        let text = format!(
+            "copia a inceput: {} MiB, {} -> {}. Merge singura, bucata cu bucata; puntea raspunde intre timp. Mersul: `stare` (randul `copie prin punte`); \
+capatul: /disk/raport/punte.txt (randul `copiaza ... gata` sau `REFUZAT`).",
+            job.size() >> 20,
+            cyber_punte::shown(job.from()),
+            cyber_punte::shown(job.to())
+        );
+        *COPY_NOW.lock() = job.progress();
+        *COPY.lock() = Some(job);
+        sched::spawn_system(copy_thread);
+        Ok(text)
+    }
+}
+
+/// P6-591: the copy asked through the bridge, one piece at a time; between pieces the processor goes to the others (the
+/// bridge's own thread among them), and every file system call takes its lock on its own.
+fn copy_thread() {
+    let Some(mut job) = COPY.lock().take() else {
+        COPYING.store(false, Ordering::Release);
+        return;
+    };
+    let call = Call::Copy { from: String::from(job.from()), to: String::from(job.to()) };
+    let begun = now_ms();
+    let result = loop {
+        match job.step(&mut Machine) {
+            Ok(Some(reply)) => break Ok(reply),
+            Ok(None) => {
+                let s = now_ms().saturating_sub(begun).max(1);
+                let (done, _) = job.work();
+                *COPY_NOW.lock() = format!("{}, {} KiB/s", job.progress(), done * 1000 / 1024 / s);
+                sched::yield_now();
+            }
+            Err(e) => break Err(e),
+        }
+    };
+    let took = now_ms().saturating_sub(begun) / 1000;
+    let mut line = cyber_punte::journal(&call, &result);
+    if let Ok(Reply::Stored { sha256, .. }) = &result {
+        line.push_str(&format!(", sha256 {}..., {} s", &mcp::hex_of(sha256)[..16], took));
+    } else {
+        line.push_str(&format!(", dupa {} s", took));
+    }
+    note(&line);
+    *COPY_LAST.lock() = line;
+    COPY_NOW.lock().clear();
+    COPYING.store(false, Ordering::Release);
+}
+
+/// P6-591: the line of `stare` about the bridge's copy (empty when there never was one since the boot).
+fn copy_line() -> String {
+    if COPYING.load(Ordering::Acquire) {
+        return format!("\ncopie prin punte: in lucru, {}", COPY_NOW.lock().as_str());
+    }
+    let last = COPY_LAST.lock();
+    if last.is_empty() { String::new() } else { format!("\ncopie prin punte: nu e niciuna in lucru; ultima: {}", last.as_str()) }
 }
 
 /// P6-584: the update asked through the bridge, on its own thread once the answer has left.

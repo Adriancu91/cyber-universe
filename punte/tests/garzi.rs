@@ -30,6 +30,9 @@ struct Mem {
     /// P6-584: the updates asked, and the machine's refusal when set.
     updates: Vec<String>,
     update_no: Option<&'static str>,
+    /// P6-591: the copies handed to the machine (it runs them later, one step at a time), and its refusal when set.
+    copies: Vec<CopyJob>,
+    copy_no: Option<&'static str>,
 }
 
 const SECRETS: &[&str] = &["github.token", "claude.key", "live.cheie", "punte.cheie"];
@@ -172,10 +175,24 @@ impl Host for Mem {
         self.updates.push(version.into());
         Ok("actualizez".into())
     }
+    fn start_copy(&mut self, job: CopyJob) -> Result<String, String> {
+        if let Some(why) = self.copy_no {
+            return Err(why.into());
+        }
+        self.copies.push(job);
+        Ok("copia a inceput".into())
+    }
 }
 
+/// A copy the bridge handed to the machine is run to its end here, as the machine's thread would.
 fn ask(m: &mut Mem, c: Call) -> Result<Reply, Refusal> {
-    Bridge::new().run(m, &c).0
+    match Bridge::new().run(m, &c).0 {
+        Ok(Reply::Started { .. }) => {
+            let job = m.copies.pop().unwrap();
+            job.run(m)
+        }
+        r => r,
+    }
 }
 fn rd(p: &str) -> Call {
     Call::Read { path: p.into(), offset: 0, len: READ_MAX }
@@ -298,7 +315,7 @@ fn a_copy_is_read_back_or_leaves_nothing() {
     m.damage = true;
     assert!(matches!(ask(&mut m, go.clone()), Err(Refusal::Failed(_))));
     m.damage = false;
-    m.fail_at = Some(100_000);
+    m.fail_at = Some(0); // P6-591: this file is one piece; a failure in the middle of a bigger one: below
     assert!(matches!(ask(&mut m, go.clone()), Err(Refusal::Failed(_))));
     m.fail_at = None;
     m.grows = Some("/disk/antrenare/model.kgr".into());
@@ -541,4 +558,62 @@ fn an_update_is_only_an_official_release_and_never_while_the_card_works() {
     assert!(!Call::Update { version: "os-1".into() }.read_only());
     assert!(cyber_punte::release_ok("os-1") && cyber_punte::release_ok("os-999999") && !cyber_punte::release_ok("os-0x1"));
     assert!(Refusal::Busy.text().contains("actualizarea"));
+}
+
+/// P6-591: `copiaza` answers before anything is written; the copy goes on in pieces, its progress grows, and the bridge
+/// answers meanwhile. The machine may refuse it (another copy under way).
+#[test]
+fn a_copy_runs_on_its_own_in_pieces() {
+    let mut m = Mem::new();
+    let data: Vec<u8> = (0..(3 * COPY_PIECE + 12_345) as u32).map(|i| (i * 7 ^ i >> 9) as u8).collect();
+    m.files.insert("/disk/antrenare/model.kgr".into(), data.clone());
+    let mut b = Bridge::new();
+    let (r, line) = b.run(&mut m, &cp("/disk/antrenare/model.kgr", "/usb/punte/model.kgr"));
+    assert_eq!(r, Ok(Reply::Started { bytes: data.len() as u64, text: "copia a inceput".into() }));
+    assert!(line.starts_with("copiaza \u{b7} /disk/antrenare/model.kgr -> /usb/punte/model.kgr \u{b7} inceputa"), "{line}");
+    assert_eq!(m.changes, 0, "nothing written before the job runs");
+    let mut job = m.copies.pop().unwrap();
+    assert!(job.progress().starts_with("verific sursa"), "{}", job.progress());
+    let (mut steps, mut last) = (0, 0);
+    let end = loop {
+        steps += 1;
+        if let Some(r) = job.step(&mut m).unwrap() {
+            break r;
+        }
+        let (done, all) = job.work();
+        assert!(done > last && done <= all && all == 3 * data.len() as u64);
+        last = done;
+        // Between two pieces the bridge answers.
+        assert_eq!(b.run(&mut m, &Call::Status).0, Ok(Reply::Status("os-786".into())));
+        if steps == 5 {
+            assert!(job.progress().starts_with("scriu copia: /usb/punte/model.kgr 1 / 3 MiB"), "{}", job.progress());
+            assert!(m.files.contains_key("/usb/punte/model.kgr.punte-nou") && !m.files.contains_key("/usb/punte/model.kgr"));
+        }
+    };
+    // Four pieces each for the source, the writing and the reading back.
+    assert_eq!(steps, 12);
+    assert!(job.done() && job.step(&mut m).is_err());
+    assert_eq!(end, Reply::Stored { bytes: data.len() as u64, sha256: Sha256::digest(&data) });
+    assert_eq!(m.files["/usb/punte/model.kgr"], data);
+    assert!(!m.files.keys().any(|k| k.ends_with(".punte-nou")));
+    // A write refused in the middle (the second piece): nothing left.
+    m.fail_at = Some(COPY_PIECE as u64);
+    assert_eq!(ask(&mut m, cp("/disk/antrenare/model.kgr", "/disk/punte/d.kgr")), Err(Refusal::Failed("discul a refuzat".into())));
+    assert!(!m.files.keys().any(|k| k.starts_with("/disk/punte/d.kgr")));
+    m.fail_at = None;
+    // The machine's refusal, as it is; nothing written.
+    m.copy_no = Some("o copie prin punte e deja in lucru");
+    let before = m.changes;
+    assert_eq!(ask(&mut m, cp("/disk/antrenare/model.kgr", "/disk/punte/b.kgr")), Err(Refusal::Refused("o copie prin punte e deja in lucru".into())));
+    assert_eq!(m.changes, before);
+    // A file made meanwhile at the target: refused when the writing begins, nothing of the other one touched.
+    m.copy_no = None;
+    assert!(matches!(b.run(&mut m, &cp("/usb/VERSIUNE", "/disk/punte/c.txt")).0, Ok(Reply::Started { .. })));
+    let mut job = m.copies.pop().unwrap();
+    m.files.insert("/disk/punte/c.txt".into(), b"altul".to_vec());
+    assert_eq!(job.step(&mut m), Err(Refusal::Exists));
+    assert_eq!(m.files["/disk/punte/c.txt"], b"altul");
+    // An empty file copies too.
+    m.files.insert("/disk/antrenare/gol".into(), vec![]);
+    assert_eq!(ask(&mut m, cp("/disk/antrenare/gol", "/disk/punte/gol")), Ok(Reply::Stored { bytes: 0, sha256: Sha256::digest(b"") }));
 }

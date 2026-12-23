@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-591**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-592**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -81,6 +81,9 @@ Reguli:
   `test-placa --ram-vram --stare-ram` = mecanismul pe modelul mic (starea pe placă / V / MV la bit, ultimul micro-lot + optimizatorul într-o trimitere) + poarta 12 × 768 / 26 × 768 scrisă; QEMU `kronos-gpu-stare-ram`.
   Urmează **2b**: aceeași probă la 12 × 768 (arena urcată pe bucăți) și 26 × 768 cu V. Plan: `docs/plans/P6-589.md`.
 - [x] **P6-590** (CI programat roșu 23 dec, `teste-12`) `auto-urgenta` aștepta textul vechi „limita automata” de dinainte de P6-582; acum „limita automata a listei”. QEMU 1 / 1 (`c908d5f`).
+- [x] **P6-591** (C-206, notele centrului 23 dec 13:51 / 14:02) `copiaza` prin punte răspunde imediat și copiază pe un fir al lui, bucată cu bucată (1 MiB); puntea
+  răspunde între timp, mersul în `stare`, capătul în jurnal; o copie odată, fără repornire / actualizare cât merge. Încetineala: FAT32 parcurge tot lanțul la fiecare scriere. cargo 36, QEMU `punte`, `punte-tine`. Plan: `docs/plans/P6-591.md`.
+- [ ] **FAT32: scrierea la capătul unui fișier mare** (din P6-591): `fat32.rs` `write` parcurge lanțul de clustere de la început la fiecare apel (cost pătratic, ~0,25 MB/s la 344 MB pe stick); de ținut minte ultimul cluster.
 - [x] **P6-588** (C-205, Q-17, nota centrului 23 dec 11:24) „NU TRECE” la K-C1 = regula pornirii de la zero (pierderea pasului 1 în 2 % de ln V), greșită pentru un start din
   modelul antrenat al pachetului: din pachet trece acum cu pierderea cel mult ln V + 2 %; regula veche afișată lângă. Doar verdictul; nimic nou pentru placă. QEMU `kronos-gpu-antrenare-513-pasi` 1 / 1. Plan: `docs/plans/P6-588.md`.
 - [x] **P6-587** (C-210, nota centrului 23 dec 09:13: „jurnalul pierderii pe fereastră, ca harta să se strângă din mers”; PROBE-1 E-1) `--pierderi-ferestre` la capătul rândului

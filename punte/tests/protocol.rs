@@ -40,6 +40,7 @@ impl Host for Small {
     fn queue(&mut self, on: bool) -> Result<String, String> { Ok(if on { "merge".into() } else { "oprita".into() }) }
     fn emergency(&mut self, now: bool, _: &str) -> Result<String, String> { Ok(if now { "acum".into() } else { "sigur".into() }) }
     fn update(&mut self, v: &str) -> Result<String, String> { Ok(format!("actualizez la {v}")) }
+    fn start_copy(&mut self, job: CopyJob) -> Result<String, String> { job.run(self).map(|_| "copia a inceput".into()).map_err(|e| e.text()) }
 }
 impl Small {
     fn bytes(&self, p: &str) -> Vec<u8> {
@@ -184,7 +185,8 @@ fn every_tool_through_the_protocol() {
     let (v, _) = call(&mut h, "scrie", r#"{"cale":"/disk/punte/l.txt","text":"altceva"}"#);
     assert!(failed(&v) && text(&v, 0).contains("exista deja"));
     let (v, _) = call(&mut h, "copiaza", r#"{"din":"/usb/VERSIUNE","in":"/disk/punte/v"}"#);
-    assert!(!failed(&v));
+    assert!(!failed(&v) && text(&v, 0).contains("\"in_lucru\":\"copia a inceput\"") && text(&v, 0).contains("\"octeti\":12"), "{}", text(&v, 0));
+    assert_eq!(h.bytes("/disk/punte/v"), h.bytes("/usb/VERSIUNE"));
     let (v, _) = call(&mut h, "lista-verifica", r#"{"text":"paznic\nsterge"}"#);
     assert!(text(&v, 0).contains("PRIMIT   paznic") && text(&v, 0).contains("REFUZAT  sterge"));
     let (v, j) = call(&mut h, "citeste", r#"{"cale":"/usb/github.token"}"#);

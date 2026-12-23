@@ -111,6 +111,9 @@ pub trait Host {
     /// P6-584: checks what only the machine knows and STARTS the signed update to `version` (already of the form `os-<N>`);
     /// the download, the check and the restart come after the answer has left. `Ok(what happens now)`, `Err(why not)`.
     fn update(&mut self, version: &str) -> Result<String, String>;
+    /// P6-591: takes the copy `job` (already checked) and runs it on its own, one [`CopyJob::step`] at a time, so the bridge
+    /// answers meanwhile. `Ok(what happens now)`; `Err(why not)`, e.g. another copy is under way.
+    fn start_copy(&mut self, job: CopyJob) -> Result<String, String>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -187,6 +190,8 @@ pub enum Reply {
     Checked { rows: Vec<(String, Result<(), String>)>, sha256: [u8; 32] },
     /// P6-578: prepared; what will happen. P6-580: also what a started list or the queue does now.
     Power(String),
+    /// P6-591: the copy of `bytes` bytes has started on its own; `text` says where its progress and its end show.
+    Started { bytes: u64, text: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -373,19 +378,211 @@ fn write(host: &mut dyn Host, path: &str, text: &str) -> Result<Reply, Refusal> 
     store(host, &p, text.len() as u64, want, &mut |_, _| Ok(left.take().map(|t| t.to_vec()).unwrap_or_default()))
 }
 
+/// P6-591: only the checks; the copy itself is a [`CopyJob`] the machine runs on a thread of its own (a 392 MB copy held the
+/// whole bridge for more than 15 minutes, 23 Dec). Nothing is written before the job starts.
 fn copy(host: &mut dyn Host, from: &str, to: &str) -> Result<Reply, Refusal> {
     let src = readable(host, from, Kind::File)?;
     let dst = Path::new(to).filter(Path::copy_target).ok_or(Refusal::NotFound)?;
     let size = host.size(&src.text).map_err(Refusal::Failed)?;
-    let piece = |host: &dyn Host, at: u64| -> Result<Vec<u8>, Refusal> {
-        let mut buf = vec![0u8; READ_MAX];
-        let got = fill(host, &src.text, at, &mut buf)?;
+    room(host, &dst, size)?;
+    let job = CopyJob::new(src.text, dst.text, size);
+    host.start_copy(job).map(|text| Reply::Started { bytes: size, text }).map_err(Refusal::Refused)
+}
+
+/// P6-591: the size of one piece of a copy (one read and one write). Bigger than [`READ_MAX`]: every FAT32 write walks the
+/// file's cluster chain from its start, so fewer pieces cost much less on a large file.
+pub const COPY_PIECE: usize = 1 << 20;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    /// The source hashed on its own first: a file still being written changes between the two readings and is refused.
+    Source,
+    Write,
+    /// The copy read back from the disk.
+    Check,
+    Done,
+}
+
+/// P6-591: a copy under way, one piece per [`CopyJob::step`]: the source hashed, written beside the target as
+/// `<name>.punte-nou`, read back, then renamed. On any error [`CopyJob::step`] removes what it wrote: nothing is left at the target.
+#[derive(Clone)]
+pub struct CopyJob {
+    src: String,
+    dst: String,
+    part: String,
+    size: u64,
+    phase: Phase,
+    at: u64,
+    hasher: Sha256,
+    want: [u8; 32],
+}
+
+impl CopyJob {
+    fn new(src: String, dst: String, size: u64) -> CopyJob {
+        let part = format!("{}{}", dst, cale::UNFINISHED);
+        CopyJob { src, dst, part, size, phase: Phase::Source, at: 0, hasher: Sha256::new(), want: [0; 32] }
+    }
+
+    pub fn from(&self) -> &str {
+        &self.src
+    }
+
+    pub fn to(&self) -> &str {
+        &self.dst
+    }
+
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    pub fn done(&self) -> bool {
+        self.phase == Phase::Done
+    }
+
+    /// Bytes done of the whole work (the three readings / writings of `size` bytes each).
+    pub fn work(&self) -> (u64, u64) {
+        let before = match self.phase {
+            Phase::Source => 0,
+            Phase::Write => self.size,
+            Phase::Check => 2 * self.size,
+            Phase::Done => 3 * self.size,
+        };
+        (before + if self.phase == Phase::Done { 0 } else { self.at }, 3 * self.size)
+    }
+
+    /// One line for `stare`: the phase, MiB done of the total, the share of the whole work.
+    pub fn progress(&self) -> String {
+        let what = match self.phase {
+            Phase::Source => "verific sursa (SHA-256)",
+            Phase::Write => "scriu copia",
+            Phase::Check => "recitesc copia",
+            Phase::Done => "gata",
+        };
+        let (done, all) = self.work();
+        let share = if all == 0 { 100 } else { done * 100 / all };
+        format!("{}: {} {} / {} MiB, {} % din toata lucrarea", what, shown(&self.dst), self.at >> 20, self.size >> 20, share)
+    }
+
+    /// One piece (at most [`COPY_PIECE`] bytes). `Ok(Some(reply))` at the end, `Ok(None)` while there is more. On an error
+    /// the unfinished file is removed and the job must not be stepped again.
+    pub fn step(&mut self, host: &mut dyn Host) -> Result<Option<Reply>, Refusal> {
+        let r = self.piece(host);
+        if r.is_err() && matches!(self.phase, Phase::Write | Phase::Check) {
+            let _ = host.remove_unfinished(&self.part);
+        }
+        if r.is_err() {
+            self.phase = Phase::Done;
+        }
+        r
+    }
+
+    /// Every piece, until the end or the first error.
+    pub fn run(mut self, host: &mut dyn Host) -> Result<Reply, Refusal> {
+        loop {
+            if let Some(reply) = self.step(host)? {
+                return Ok(reply);
+            }
+        }
+    }
+
+    fn piece(&mut self, host: &mut dyn Host) -> Result<Option<Reply>, Refusal> {
+        match self.phase {
+            Phase::Source => {
+                let data = self.read(host, &self.src.clone())?;
+                self.hasher.update(&data);
+                self.at += data.len() as u64;
+                if (data.len() as u64) < self.want_len() {
+                    if self.at != self.size {
+                        return Err(Refusal::Failed("sursa s-a schimbat in timpul copierii".into()));
+                    }
+                    self.want = core::mem::replace(&mut self.hasher, Sha256::new()).finish();
+                    self.begin_write(host)?;
+                }
+                Ok(None)
+            }
+            Phase::Write => {
+                if self.at < self.size {
+                    let data = self.read(host, &self.src.clone())?;
+                    if data.is_empty() || self.at + data.len() as u64 > self.size {
+                        return Err(Refusal::Failed("sursa s-a schimbat in timpul copierii".into()));
+                    }
+                    host.append(&self.part, self.at, &data).map_err(Refusal::Failed)?;
+                    self.at += data.len() as u64;
+                }
+                if self.at >= self.size {
+                    if host.size(&self.part).map_err(Refusal::Failed)? != self.size {
+                        return Err(Refusal::Failed("recitit de pe disc, fisierul nu e acelasi".into()));
+                    }
+                    self.phase = Phase::Check;
+                    self.at = 0;
+                }
+                Ok(None)
+            }
+            Phase::Check => {
+                let data = self.read(host, &self.part.clone())?;
+                self.hasher.update(&data);
+                self.at += data.len() as u64;
+                if (data.len() as u64) < self.want_len() {
+                    let got = core::mem::replace(&mut self.hasher, Sha256::new()).finish();
+                    if self.at != self.size || got != self.want {
+                        return Err(Refusal::Failed("recitit de pe disc, fisierul nu e acelasi".into()));
+                    }
+                    host.rename(&self.part, &self.dst).map_err(Refusal::Failed)?;
+                    self.phase = Phase::Done;
+                    self.at = self.size;
+                    return Ok(Some(Reply::Stored { bytes: self.size, sha256: self.want }));
+                }
+                Ok(None)
+            }
+            Phase::Done => Err(Refusal::Failed("copia s-a terminat deja".into())),
+        }
+    }
+
+    /// A full piece is asked even at the very end: a shorter answer is how the end of a file shows.
+    fn want_len(&self) -> u64 {
+        COPY_PIECE as u64
+    }
+
+    fn read(&self, host: &dyn Host, path: &str) -> Result<Vec<u8>, Refusal> {
+        let mut buf = vec![0u8; COPY_PIECE];
+        let got = fill(host, path, self.at, &mut buf)?;
         buf.truncate(got);
         Ok(buf)
-    };
-    // The source is hashed on its own first: a file still being written changes between the two readings and is refused.
-    let want = hash(host, &src.text)?;
-    store(host, &dst, size, want, &mut |h, at| piece(h, at))
+    }
+
+    /// The checks of [`room`] once more (time passed while the source was read), then the unfinished file.
+    fn begin_write(&mut self, host: &mut dyn Host) -> Result<(), Refusal> {
+        let dst = Path::new(&self.dst).ok_or(Refusal::NotFound)?;
+        room(host, &dst, self.size)?;
+        match host.kind(&self.part) {
+            Some(Kind::Dir) => return Err(Refusal::Exists),
+            // Left by a power cut in the middle of an earlier request.
+            Some(Kind::File) => host.remove_unfinished(&self.part).map_err(Refusal::Failed)?,
+            None => {}
+        }
+        host.create(&self.part).map_err(Refusal::Failed)?;
+        self.phase = Phase::Write;
+        self.at = 0;
+        Ok(())
+    }
+}
+
+/// `dst` may be made, with `size` bytes: not a secret, its folder there, no file of that name, room left on the volume.
+fn room(host: &dyn Host, dst: &Path, size: u64) -> Result<(), Refusal> {
+    if host.is_secret(&dst.lower) {
+        return Err(Refusal::NotFound);
+    }
+    let dir = dst.text.rsplit_once('/').map_or("", |(d, _)| d);
+    if host.kind(dir) != Some(Kind::Dir) {
+        return Err(Refusal::NotFound);
+    }
+    if host.kind(&dst.text).is_some() {
+        return Err(Refusal::Exists);
+    }
+    if host.free(dir).map_err(Refusal::Failed)? < size.saturating_add(SPACE_KEPT) {
+        return Err(Refusal::NoSpace);
+    }
+    Ok(())
 }
 
 fn hash(host: &dyn Host, path: &str) -> Result<[u8; 32], Refusal> {
@@ -411,19 +608,7 @@ fn store(
     want: [u8; 32],
     next: &mut dyn FnMut(&dyn Host, u64) -> Result<Vec<u8>, Refusal>,
 ) -> Result<Reply, Refusal> {
-    if host.is_secret(&dst.lower) {
-        return Err(Refusal::NotFound);
-    }
-    let dir = dst.text.rsplit_once('/').map_or("", |(d, _)| d);
-    if host.kind(dir) != Some(Kind::Dir) {
-        return Err(Refusal::NotFound);
-    }
-    if host.kind(&dst.text).is_some() {
-        return Err(Refusal::Exists);
-    }
-    if host.free(dir).map_err(Refusal::Failed)? < size.saturating_add(SPACE_KEPT) {
-        return Err(Refusal::NoSpace);
-    }
+    room(host, dst, size)?;
     let part = format!("{}{}", dst.text, cale::UNFINISHED);
     match host.kind(&part) {
         Some(Kind::Dir) => return Err(Refusal::Exists),
@@ -486,7 +671,7 @@ fn start_list(host: &mut dyn Host, text: &str, sha256: &str) -> Result<Reply, Re
     host.start_list(text, &hex).map(Reply::Power).map_err(Refusal::Refused)
 }
 
-fn journal(call: &Call, result: &Result<Reply, Refusal>) -> String {
+pub fn journal(call: &Call, result: &Result<Reply, Refusal>) -> String {
     let what = match call {
         Call::Status | Call::Card | Call::CheckList { .. } => String::from("-"),
         Call::List { path, .. } | Call::Read { path, .. } | Call::Write { path, .. } => shown(path),
@@ -503,6 +688,7 @@ fn journal(call: &Call, result: &Result<Reply, Refusal>) -> String {
         Ok(Reply::List { entries, total }) => format!("gata, {} din {}", entries.len(), total),
         Ok(Reply::Read { data, .. }) => format!("gata, {} octeti", data.len()),
         Ok(Reply::Stored { bytes, .. }) => format!("gata, {} octeti", bytes),
+        Ok(Reply::Started { bytes, .. }) => format!("inceputa, {} octeti (capatul pe randul `copiaza ... gata` / `REFUZAT`)", bytes),
         Ok(Reply::Power(_)) => String::from(match call {
             Call::StartList { .. } => "gata, pornita",
             Call::Emergency { .. } => "gata, oprirea a inceput",
@@ -517,7 +703,7 @@ fn journal(call: &Call, result: &Result<Reply, Refusal>) -> String {
 }
 
 /// A path as the journal shows it: one line, at most 120 characters, whatever was asked.
-fn shown(path: &str) -> String {
+pub fn shown(path: &str) -> String {
     let mut s: String = path.chars().take(120).map(|c| if cale::name_ok(c.encode_utf8(&mut [0; 4])) || matches!(c, '/' | '.' | ' ') { c } else { '?' }).collect();
     if path.chars().nth(120).is_some() {
         s.push('…');

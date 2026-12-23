@@ -317,7 +317,8 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "copiaza",
-        about: "Copiaza un fisier care se poate citi in /disk/punte sau /usb/punte, recitit cu SHA-256. Nu scrie peste unul care exista.",
+        about: "Copiaza un fisier care se poate citi in /disk/punte sau /usb/punte, recitit cu SHA-256. Nu scrie peste unul care exista. \
+Raspunde imediat (`in_lucru`); copia merge singura, o copie odata: mersul in `stare` (randul `copie prin punte`), capatul in /disk/raport/punte.txt.",
         args: &[("din", false, true, "fisierul de copiat"), ("in", false, true, "calea intreaga a copiei")],
         changes: true,
         destructive: false,
@@ -490,6 +491,7 @@ fn show(call: &Call, reply: Reply) -> Vec<String> {
             vec![json(Value::object(about)), text]
         }
         Reply::Power(what) => vec![what],
+        Reply::Started { bytes, text } => vec![json(Value::object([("octeti", big(bytes)), ("in_lucru", Value::String(text))]))],
         Reply::Stored { bytes, sha256 } => vec![json(Value::object([("octeti", big(bytes)), ("sha256", Value::String(hex(&sha256)))]))],
         Reply::Checked { rows, sha256 } => {
             let refused = rows.iter().filter(|r| r.1.is_err()).count();
@@ -503,6 +505,11 @@ fn show(call: &Call, reply: Reply) -> Vec<String> {
             vec![s]
         }
     }
+}
+
+/// P6-591: the same hex, for the kernel's journal line.
+pub fn hex_of(bytes: &[u8]) -> String {
+    hex(bytes)
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {

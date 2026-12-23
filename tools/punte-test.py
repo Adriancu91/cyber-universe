@@ -195,8 +195,21 @@ def main():
     check(bad and "exista deja" in t[0], f"a doua scriere peste acelasi fisier: {t}")
     bad, t = link.tool("scrie", cale="/disk/raport/nou.txt", text="x")
     check(bad and t == ["nu exista"], f"scrie in afara dosarului ei: {t}")
+    # P6-591: `copiaza` answers at once (`in_lucru`) and copies on its own; its end shows in `stare`, then the copy reads back the same.
+    raport = "Raport de prob\u0103: totul bine.\n".encode()
     bad, t = link.tool("copiaza", din="/disk/raport/proba.txt", **{"in": "/disk/punte/copie.txt"})
-    check(not bad and json.loads(t[0])["sha256"] == hashlib.sha256("Raport de prob\u0103: totul bine.\n".encode()).hexdigest(), f"copiaza: {t}")
+    check(not bad and json.loads(t[0])["octeti"] == len(raport) and "copia a inceput" in json.loads(t[0])["in_lucru"], f"copiaza raspunde imediat: {t}")
+    for _ in range(40):
+        bad, t = link.tool("stare")
+        if "copie prin punte: nu e niciuna in lucru; ultima: copiaza" in t[0]:
+            break
+        time.sleep(0.25)
+    last = next((l for l in t[0].splitlines() if l.startswith("copie prin punte:")), "")
+    check(f"gata, {len(raport)} octeti, sha256 {hashlib.sha256(raport).hexdigest()[:16]}" in last, f"copiaza: capatul in stare: {last!r}")
+    bad, t = link.tool("citeste", cale="/disk/punte/copie.txt")
+    check(not bad and t[1].encode() == raport, f"copiaza: copia recitita e la fel ({t[0]})")
+    bad, t = link.tool("copiaza", din="/disk/raport/proba.txt", **{"in": "/disk/punte/copie.txt"})
+    check(bad and "exista deja" in t[0], f"copiaza peste o copie: {t}")
     back, at = b"", 0
     while at is not None:
         bad, t = link.tool("citeste", cale="/disk/punte/nota.txt", de_la=at)
