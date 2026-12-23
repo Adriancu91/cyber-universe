@@ -76,10 +76,12 @@ Reguli:
 - [x] **P6-577** (C-206 pasul 1; „da” Adrian 22 dec 12:09) puntea Claude pornește singură la fiecare pornire, când `punte.cheie` și `telecomanda.releu` sunt pe stick
   sau pe disc; fără cheie, nimic. Jurnalul spune `pornita singura la pornire`; Setări > Pornire are rândul „puntea Claude” (se poate opri). Nu pornește cât rulează o listă
   automată (lista e înainte). QEMU `punte`, `punte-tine`, `setari`, `servicii`: 4 / 4. **Pe Kingston fără stick:** cheia și adresa nu sunt pe disc — aștept „da”. Plan: `docs/plans/P6-577.md`.
-- [~] **P6-589** (C-210 M-1 pasul 2, PREDAREA Cyber-GPU `1599999`) proba scurtă „starea în RAM” în `test-placa` (`--stare-ram`, oprită implicit): 12 × 768 referința / V / MV,
+- [x] **P6-589** (C-210 M-1 pasul 2, PREDAREA Cyber-GPU `1599999`) proba scurtă „starea în RAM” în `test-placa` (`--stare-ram`, oprită implicit): 12 × 768 referința / V / MV,
   apoi 26 × 768 3 × 8 cu V, 200 de pași fiecare; verdictul M-1a/b/c după PROBE-1. Pasul 1 gata (`679c43f`: bibliotecile la `1599999`, QEMU 2 / 2). **Pasul 2a gata** (23 dec 13:45):
   `test-placa --ram-vram --stare-ram` = mecanismul pe modelul mic (starea pe placă / V / MV la bit, ultimul micro-lot + optimizatorul într-o trimitere) + poarta 12 × 768 / 26 × 768 scrisă; QEMU `kronos-gpu-stare-ram`.
-  Urmează **2b**: aceeași probă la 12 × 768 (arena urcată pe bucăți) și 26 × 768 cu V. Plan: `docs/plans/P6-589.md`.
+  **Pasul 2b gata** (`d662d34` [candidat], 23 dec 18:00): aceeași probă, după modelul mic, la 12 × 768 (6 × 4: referința / V / MV) și 26 × 768 (3 × 8, V), 200 de pași; arena urcată pe bucăți de
+  64 MiB, starea în RAM pe bucăți de 16 MiB sub 4 GiB, greutățile / m / v prin SHA-256, verdictul M-1a / b / c. QEMU `kronos-gpu-stare-ram` (drumul mare pe modelul mic pe plăci).
+  **Așteaptă:** proba pe placă (centrul, ~20–25 min). Plan: `docs/plans/P6-589.md`.
 - [x] **P6-590** (CI programat roșu 23 dec, `teste-12`) `auto-urgenta` aștepta textul vechi „limita automata” de dinainte de P6-582; acum „limita automata a listei”. QEMU 1 / 1 (`c908d5f`).
 - [x] **P6-591** (C-206, notele centrului 23 dec 13:51 / 14:02) `copiaza` prin punte răspunde imediat și copiază pe un fir al lui, bucată cu bucată (1 MiB); puntea
   răspunde între timp, mersul în `stare`, capătul în jurnal; o copie odată, fără repornire / actualizare cât merge. Încetineala: FAT32 parcurge tot lanțul la fiecare scriere. cargo 36, QEMU `punte`, `punte-tine`. Plan: `docs/plans/P6-591.md`.
