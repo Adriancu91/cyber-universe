@@ -352,7 +352,7 @@ function openFrame(token, ok, contentType, url, charset = undefined) {
   if (!frameWaits(f)) { f?.feed?.drop(); if (f && f.s.going === f) f.s.going = null; return null; }
   if (f.stopped) ok = false;
   const { s, answer } = f, type = ok ? f.contentType ?? contentType : 'text/html', address = f.text === null && url ? url : f.url;
-  let stays = false;
+  let stays = false, carried = null;
   if (!S(s.frame).initial) {
     stays = !!s.tab && !f.replace && !f.reload && !f.script && mayKeep(s);
     if (stays) {} else if (!f.entry && !f.replace) keepNested(s); else if (f.entry && !f.reload) keepNested(s);
@@ -362,6 +362,7 @@ function openFrame(token, ok, contentType, url, charset = undefined) {
     const leaves = S(S(s.frame).api.document), again = address === leaves.url && !f.script && f.method === 'GET' && sameOrigin(f.by, leaves);
     leaves.goesTo = ok && !answer?.crossed && (address.startsWith('about:') ? sameOrigin(f.by, leaves) : originOfUrl(address) === originOf(leaves)) ? { url: address, entry: f.entry, type: f.reload ? 'reload' : f.entry ? 'traverse' : f.replace || again ? 'replace' : 'push' } : null;
     try { unloadWindow(s.frame, stays); } finally { s.leaving = false; }
+    carried = leaves.goesTo?.params ?? null;
     f.unloads.push(hNow());
     // (Who waits for this navigation goes on waiting: it has not failed.)
     if (!S(s.frame).dead && S(s.frame).nav) S(s.frame).nav.ongoing = null;
@@ -405,6 +406,8 @@ function openFrame(token, ok, contentType, url, charset = undefined) {
   }
   if (ok && !cut && f.parting?.tried) wouldPart(s);
   const d = S(S(s.frame).api.document), first = S(old).initial && !f.entry;
+  // (Not for a page of nobody, as one in a sandbox: CSS View Transitions 2, the new page is of the same site.)
+  if (carried && ok && !opaque && !cut) d.inbound = carried;
   d.feed = f.feed;
   if (s.tab) d.coop = coop;
   d.maker = inherits ? from : address.startsWith('data:') ? f.by : undefined;
@@ -488,7 +491,11 @@ function unloadSteps(w, s, stays) {
   if (!stays && !s.worker) keepFields(w);
   const d = s.api.document, event = (name, type, init, target, ...over) => { if (s.dead) return; X.leaves = (X.leaves ?? 0) + 1; try { dispatch(S(target), target, s.api.event(name, type, init), ...over); } finally { X.leaves--; } };
   // (Told only to who listens: it was drawn for the last time.)
-  if (s.listeners?.some((l) => l.type === 'pageswap')) event('PageSwapEvent', 'pageswap', { activation: S(d).goesTo ? s.api.leavesFor(S(d).goesTo) : null }, w);
+  // (A transition to the next page of the same site, when this one asks for it in its CSS: CSS View Transitions 2.)
+  const goes = S(d).goesTo, vt = goes ? s.api.outboundView?.(goes) ?? null : null;
+  if (vt || s.listeners?.some((l) => l.type === 'pageswap')) event('PageSwapEvent', 'pageswap', { activation: goes ? s.api.leavesFor(goes) : null, viewTransition: vt?.self ?? null }, w);
+  if (vt && goes && !s.dead && vt.phase !== 'done') s.api.framesNow?.();
+  if (vt && goes && !s.dead) goes.params = s.api.outboundCapture(vt);
   event('PageTransitionEvent', 'pagehide', { bubbles: true, cancelable: true, persisted: stays }, w, d);
   s.gone = true;
   if (!tabOf(w).hidden) event('Event', 'visibilitychange', { bubbles: true }, d);

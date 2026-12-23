@@ -790,7 +790,7 @@ function computedValue(el, k) {
     // (An address as it was written: the page engine may leave it so.)
     else if (v.includes('url(') && !k.startsWith('--')) v = v.replace(/url\("([^"\\]*)"\)/g, (all, u) => { if (u === '' || u[0] === '#' || /^[a-z][a-z\d+.-]*:/i.test(u)) return all; const full = hResolve(u, baseUrl(docState(el))); return full ? `url("${full}")` : all; });
   }
- if (k.endsWith('opacity') && typeof v === 'string' && /^[+-]?[\d.]+%?$/.test(v)) return numText(inGrammar(k, grammarOf(k)?.words, readNumber(v))); return typeof v === 'string' && v.includes('(') && !k.startsWith('--') && HAS_MATH.test(v) ? mathInside(v, true, SHORTHANDS.has(k) ? '' : k) ?? v : v; }
+ if (k.endsWith('opacity') && typeof v === 'string' && /^[+-]?[\d.]+%?$/.test(v)) return numText(inGrammar(k, grammarOf(k)?.words, readNumber(v))); if (typeof v === 'string' && v.includes('(') && !k.startsWith('--') && HAS_MATH.test(v)) { v = mathInside(v, true, SHORTHANDS.has(k) ? '' : k) ?? v; if (k.startsWith('animation-range')) v = computedMotion(k, v); } return v; }
 const styleAsNow = (el, k) => el.animated?.(el, k).get(k) ?? hStyle(el.id, k) ?? '';
 const SIZED_NOW = new Set(['width', 'height', 'line-height']);
 /** (94-toate.js) */

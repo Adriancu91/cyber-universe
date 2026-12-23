@@ -201,8 +201,14 @@ function showKept(t, e, k) {
   const old = t.frame;
   t.leaving = true;
   let stays = false;
+  // (Where the page that is left goes, for `pageswap`: back or forward to a page of the same site, kept as it was.)
+  const leaves = S(S(old).api.document), back = S(S(k.w).api.document);
+  leaves.goesTo = originOf(back) === originOf(leaves) && !originOf(back).startsWith('null:') ? { url: e.url, entry: e, type: 'traverse' } : null;
   try { askLeave(old); stays = mayKeep(t); unloadWindow(old, stays); } finally { t.leaving = false; }
+  const carried = leaves.goesTo?.params ?? null;
+  leaves.goesTo = null;
   if (t.gone) return;
+  if (carried) back.inbound = carried;
   // (The entry has changed already: this one belongs to the page that is left.)
   if (stays) { const was = t.hist.findLast((x) => x.doc === S(S(old).api.document).id) ?? t.entry, now = t.entry; t.entry = was; keepPage(t); t.entry = now; } else { keepNested(t); killWindow(old); }
   // (It was in another group of windows.)
@@ -225,6 +231,6 @@ function comeBack(w) {
     if (!s.dead) dispatch(S(d), d, s.api.event('Event', 'resume', {}));
     if (!s.dead) dispatch(S(d), d, s.api.event('Event', 'visibilitychange', { bubbles: true }));
     if (!s.dead) dispatch(s, x, s.api.event('PageTransitionEvent', 'pageshow', { bubbles: true, cancelable: true, persisted: true }), d);
-    if (!s.dead && s.listeners?.some((l) => l.type === 'pagereveal')) { S(d).revealed = false; s.api.revealed(); }
+    if (!s.dead && (S(d).inbound || s.listeners?.some((l) => l.type === 'pagereveal'))) { S(d).revealed = false; s.api.revealed(); }
   }
 }

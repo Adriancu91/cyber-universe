@@ -71,6 +71,8 @@ function activateView(t) {
   if (t.phase === 'done') return;
   if (scopeGone(t)) { skipView(t, newError('InvalidStateError', 'The element cannot have a transition')); return; }
   if (visibilityOf(t.d) === 'hidden') { skipView(t, newError('InvalidStateError', 'The page is not seen')); return; }
+  // (The window of the next page has another size than that of the page left: CSS View Transitions 1, "activate view transition".)
+  if (t.size) { const v = viewOfState(t.d); if (v[0] !== t.size[0] || v[1] !== t.size[1]) { skipView(t, newError('InvalidStateError', 'The window has another size')); return; } }
   t.now = captureNames(t);
   if (t.now === null) { skipView(t, newError('InvalidStateError', 'Two elements have the same view-transition-name')); return; }
   setupPseudos(t);
@@ -255,7 +257,118 @@ member(Element, {
   },
   get activeViewTransition() { const s = E(this), d = docState(s); return (s.self === d.self.documentElement ? d : s).viewing?.self ?? null; },
 });
+// ---- transitions between documents (CSS View Transitions 2, 3 "cross-document view transitions")
+
+/** "Resolve @view-transition rule": the types of the last rule that counts (layers and conditions as the cascade has them),
+ *  or null = "skip transition". Only the sheets of the document count, not those of shadow trees. */
+function viewRuleFor(d) {
+  if (visibilityOf(d) === 'hidden') return null;
+  const index = new Map(), kids = new Map();
+  let anon = 0, order = 0, best = null;
+  // (A layer's place among its brothers is that of its first mention.)
+  const declare = (above, name) => {
+    let full = above;
+    for (const part of name === '' ? [`\u0000${anon++}`] : name.split('.').map((x) => x.trim())) {
+      const next = full === '' ? part : `${full}.${part}`;
+      if (!index.has(next)) { const n = kids.get(full) ?? 0; index.set(next, n); kids.set(full, n + 1); }
+      full = next;
+    }
+    return full;
+  };
+  const keyOf = (layer) => { const k = []; if (layer !== '') { const parts = layer.split('.'); for (let i = 1; i <= parts.length; i++) k.push(index.get(parts.slice(0, i).join('.')) ?? 0); } k.push(Infinity); return k; };
+  const wins = (a, b) => { for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i] > b[i]; return a.length >= b.length; };
+  const media = (t) => !t || S(win).api.media(t);
+  const walk = (rules, layer, depth) => {
+    if (depth > 64) return;
+    for (const r of rules) {
+      if (r.vt) { const k = keyOf(layer); order++; if (best === null || wins(k, best.k)) best = { k, vt: r.vt }; continue; }
+      if (r.statement) { for (const n of headRest(r).split(',')) declare(layer, n.trim()); continue; }
+      const name = /^@([\w-]+)/.exec(r.head ?? '')?.[1];
+      if (name === 'layer' && r.rules) walk(r.rules, declare(layer, headRest(r)), depth + 1);
+      else if (name === 'media' && r.rules) { if (media(headRest(r))) walk(r.rules, layer, depth + 1); }
+      else if (name === 'supports' && r.rules) { if (supportsText(headRest(r)) === true) walk(r.rules, layer, depth + 1); }
+      else if (r.type === 3) {
+        if (!media(r.mediaText) || (r.supports !== null && supportsText(r.supports) !== true)) continue;
+        let child = null;
+        try { child = r.self.styleSheet ? S(r.self.styleSheet) : null; } catch { child = null; }
+        if (child && !child.disabled) walk(rulesIn(child), r.layer === null ? layer : declare(layer, r.layer), depth + 1);
+      }
+    }
+  };
+  try {
+    for (const sheet of sheetsOf({ root: d })) {
+      const st = S(sheet);
+      if (st.disabled || (st.owner && !media(hAttr(st.owner.id, 'media')))) continue;
+      walk(rulesIn(st), '', 0);
+    }
+    for (const sheet of d.adopted ?? []) { const st = S(sheet); if (!st.disabled && media(st.media?.mediaText)) walk(rulesIn(st), '', 0); }
+  } catch { return null; }
+  if (best === null || best.vt.navigation !== 'auto') return null;
+  return best.vt.types ?? [];
+}
+/** "Setup cross-document view-transition" in the page that is left (null = none). `goes` = where it goes (`goesTo`). */
+S(win).api.outboundView = (goes) => {
+  const d = S(document);
+  if (!goes || goes.type === 'reload' || S(win).dead || S(win).worker) return null;
+  // ("Can initiate outbound view transition": the page has been shown, and its rule says so.)
+  if (d.revealed !== true && (d.readyState === 'loading' || renderBlocked(d))) return null;
+  const types = viewRuleFor(d);
+  if (types === null) return null;
+  if (d.viewing) skipView(d.viewing, newError('AbortError', 'The page is being left'));
+  if (!d.self.documentElement) return null;
+  const t = { d, holder: d, root: d.self.documentElement, update: null, shadows: null, called: true, phase: 'waiting', waits: 0, outbound: true, updated: Promise.withResolvers(), ready: Promise.withResolvers(), finished: Promise.withResolvers(), types: brand(oCreate(ViewTransitionTypeSet.prototype), { set: new Set(types) }) };
+  t.self = brand(oCreate(ViewTransition.prototype), t);
+  (d.transitions ??= new Set()).add(t);
+  d.viewing = t;
+  t.at = hNow();
+  return t;
+};
+/** After `pageswap`: the old state is taken, for the next page (null = the passage does not happen). The transition of this page is
+ *  over then: the page is hidden. */
+S(win).api.outboundCapture = (t) => {
+  if (!t || t.phase === 'done') return null;
+  const d = t.d, names = captureNames(t), size = viewOfState(d);
+  const params = names === null ? null : { names, size: [size[0], size[1]], at: t.at ?? hNow() };
+  t.updated.resolve(); t.result = [false];
+  quietly(t.ready.promise); quietly(t.finished.promise);
+  skipView(t, newError(names === null ? 'InvalidStateError' : 'AbortError', names === null ? 'Two elements have the same view-transition-name' : 'The page has been left'));
+  return params;
+};
+/** A frame is drawn now, out of turn: the callbacks of `requestAnimationFrame` asked for until now run (before the page that is left is
+ *  taken for a transition to the next one: CSS View Transitions 2, in "update the rendering"). */
+S(win).api.framesNow = () => {
+  const due = [...timers.values()].filter((t) => t.frame && t.win === win);
+  for (const t of due) { t.at = -Infinity; planTimer(-Infinity, t); }
+  for (let i = 0; i <= due.length; i++) { const t = nextTimer(); if (t === null || !due.includes(t)) break; runTimer(); }
+  // (Those left, held back by the page: at their place again.)
+  const next = (Math.floor(hNow() / 16) + 1) * 16;
+  for (const t of due) if (timers.get(t.id) === t && t.at === -Infinity) { t.at = next; planTimer(next, t); }
+};
+/** "Resolve inbound cross-document view-transition", when the page is shown for the first time. */
+function inboundView(d) {
+  const p = d.inbound;
+  d.inbound = null;
+  // (A page that has kept the passage waiting too long loses it: four seconds, as in Chromium.)
+  if (!p || d.viewing || hNow() - p.at > 4000) return null;
+  const types = viewRuleFor(d);
+  if (types === null || !d.self.documentElement) return null;
+  const t = { d, holder: d, root: d.self.documentElement, update: null, shadows: null, called: true, phase: 'update-callback-called', waits: 0, old: p.names, size: p.size, updated: Promise.withResolvers(), ready: Promise.withResolvers(), finished: Promise.withResolvers(), types: brand(oCreate(ViewTransitionTypeSet.prototype), { set: new Set(types) }) };
+  t.self = brand(oCreate(ViewTransition.prototype), t);
+  (d.transitions ??= new Set()).add(t);
+  d.viewing = t;
+  t.updated.resolve(); t.result = [false];
+  return t;
+}
 eventClass('PageRevealEvent', Event, [['viewTransition', 'any', null]]);
 eventClass('PageSwapEvent', Event, [['activation', 'any', null], ['viewTransition', 'any', null]]);
 /** The page is drawn for the first time (or again, when the user comes back to it): `pagereveal`. */
-S(win).api.revealed = () => { if (S(win).dead || S(win).worker || S(document).revealed === true) return; S(document).revealed = true; if (S(win).listeners?.length || win.onpagereveal) dispatch(S(win), win, makeEvent(win.PageRevealEvent, 'pagereveal', {})); };
+S(win).api.revealed = () => {
+  if (S(win).dead || S(win).worker || S(document).revealed === true) return;
+  const d = S(document);
+  // (The page is shown when nothing holds its first picture back: HTML, "render-blocking".)
+  if (renderBlocked(d)) { if (!d.revealWaits) { d.revealWaits = true; addTimer(() => { d.revealWaits = false; S(win).api.revealed(); }, 16, false, []); } return; }
+  d.revealed = true;
+  const t = d.inbound ? inboundView(d) : null;
+  if (S(win).listeners?.length || win.onpagereveal) dispatch(S(win), win, makeEvent(win.PageRevealEvent, 'pagereveal', { viewTransition: t?.self ?? null }));
+  if (t) activateView(t);
+};

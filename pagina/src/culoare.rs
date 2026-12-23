@@ -62,6 +62,18 @@ pub fn parse(text: &str, current: Color) -> Option<(Color, String)> {
     Some((ink.shown(), ink.text()))
 }
 
+/// A colour in Oklab (`[l, a, b, alpha]`, `none` as 0) and whether it was written in one of the old ways
+/// (`rgb()`, `hsl()`, `hwb()`, names, `#…`): CSS Color 4, 12.1, mixes those in sRGB and the others in Oklab.
+#[inline(never)]
+pub fn oklab(text: &str, current: Color) -> Option<([f64; 4], bool)> {
+    let t = text.to_ascii_lowercase();
+    let t = t.trim_matches([' ', '\t', '\n', '\r', '\x0c']);
+    let ink = read(t, current, 0)?;
+    let k = ink.to(Oklab);
+    let v: [f64; 3] = core::array::from_fn(|i| if k.none[i] { 0.0 } else { k.v[i] });
+    Some(([v[0], v[1], v[2], ink.a.unwrap_or(0.0)], ink.old))
+}
+
 /// As `getComputedStyle` gives it.
 pub fn computed(text: &str) -> Option<String> {
     let (c, t) = parse(text, [0.0, 0.0, 0.0, 1.0])?;
@@ -875,5 +887,20 @@ mod tests {
         }
         let deep = format!("{}red{}", "color-mix(in srgb, ".repeat(5000), ")".repeat(5000));
         assert_eq!(computed(&deep), None);
+    }
+
+    #[test]
+    fn oklab_for_mixing() {
+        let near = |t: &str, want: [f64; 4], old: bool| {
+            let (v, o) = oklab(t, [0.0, 0.0, 0.0, 1.0]).unwrap();
+            assert!(v.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3) && o == old, "{t} {v:?} {o}");
+        };
+        near("color-mix(in srgb, white 50%, currentcolor)", [0.5981, 0.0, 0.0, 1.0], false);
+        near("rgb(0, 255, 0)", [0.8664, -0.2339, 0.1795, 1.0], true);
+        near("rgba(255, 255, 255, 0.75)", [1.0, 0.0, 0.0, 0.75], true);
+        near("CurrentColor", [0.0, 0.0, 0.0, 1.0], true);
+        near("oklch(0.5 0.1 none)", [0.5, 0.1, 0.0, 1.0], false);
+        assert_eq!(oklab("rgb(1 2 3", [0.0; 4]).map(|v| v.1), Some(true));
+        assert!(oklab("nu", [0.0; 4]).is_none());
     }
 }

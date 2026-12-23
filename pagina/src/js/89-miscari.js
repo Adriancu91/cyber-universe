@@ -47,7 +47,7 @@ function recOf(el, pseudo) {
 const commas = (t) => { const out = []; let d = 0, from = 0; for (let i = 0; i <= t.length; i++) { const c = t[i]; if (c === '(') d++; else if (c === ')') d--; else if (i === t.length || (c === ',' && d === 0)) { out.push(asciiTrim(t.slice(from, i))); from = i + 1; } } return out; };
 /** The first value of a property: what the page engine does not say. */
 const firstOf = (p) => K.FIRST[p] ?? INITIAL.get(p) ?? (/^(?:margin|padding|min-|scroll-)/.test(p) ? '0px' : /^(?:top|right|bottom|left|width|height)$/.test(p) ? 'auto' : /^max-|shadow$/.test(p) ? 'none' : '');
-const NOW = 0, BEFORE = 1, STARTING = 2;
+const NOW = 0, BEFORE = 1, STARTING = 2, SAID = 3;
 const ask = (r, p, when = NOW) => hMotionStyle(r.el.id, r.pseudo, p, when) ?? firstOf(p);
 const valued = (r, p, when = NOW) => { const v = ask(r, p, when); return p.startsWith('--') ? asciiTrim(computedOwn(r.el, p, v) ?? '') : K.computedOf(r.el, p, v, () => v); };
 /** A time in milliseconds. */
@@ -98,8 +98,12 @@ function stop(a) { K.cancel(a); K.freeCss(a); }
 function valueNow(r, a) {
   if (a.css.own.has('keyframes') || a.effect === null) return K.styleFor(r.el, a.css.name, r.pseudo || null).get(a.css.name) ?? a.css.end;
   const { progress } = K.computed(a.effect);
-  return progress === null ? a.css.end : K.mix(a.css.name, a.css.from, a.css.end, progress);
+  return progress === null ? a.css.end : K.mix(a.css.name, a.css.from, a.css.end, progress, r.el);
 }
+/** `currentcolor` before and after: its computed value is the word, which has not changed, though the colour has
+ * (CSS Color 4, "resolving `<color>` values"). The host says the word only for now: before, it is taken to be the word
+ * when the value was the colour of the element. */
+const followsColor = (r, prop, before, fresh) => !fresh && prop !== 'color' && /color$|^(?:fill|stroke)$/.test(prop) && lower(asciiTrim(hMotionStyle(r.el.id, r.pseudo, prop, SAID) ?? '')) === 'currentcolor' && valued(r, 'color', BEFORE) === before;
 /** Is the property given by an animation (not by a transition)? Then the changes below it are not seen. */
 const covered = (r, prop) => [...K.live].some((a) => a.css?.rank !== 0 && a.effect?.target === r.el && (a.effect.pseudo ?? '') === r.pseudo && K.computed(a.effect).progress !== null && K.byProperty(a.effect).has(prop));
 function transitions(r, fresh, changed, hidden) {
@@ -121,7 +125,7 @@ function transitions(r, fresh, changed, hidden) {
       if (ended !== undefined && ended !== after) r.done.delete(prop);
       if (still || !changed.has(prop) || time <= 0 || ended === after) continue;
       const before = valued(r, prop, fresh ? STARTING : BEFORE);
-      if (goes(prop, before, after, m) && !covered(r, prop)) startTransition(r, prop, before, after, m);
+      if (goes(prop, before, after, m) && !covered(r, prop) && !followsColor(r, prop, before, fresh)) startTransition(r, prop, before, after, m);
       continue;
     }
     if (a.css.end === after) continue;
@@ -172,7 +176,7 @@ function framesOfRule(rule, easing) {
   for (const x of rule.rules) {
     const map = styleMap(x.decl), own = map.get('animation-timing-function')?.[0], how = map.get('animation-composition')?.[0], text = own === undefined ? easing : commas(own)[0], ease = easingOf(text), composite = how === undefined || !['replace', 'add', 'accumulate'].includes(lower(how)) ? 'auto' : lower(how);
     for (const t of x.head.split(',')) {
-      const offset = parseFloat(t) / 100;
+      const sum = /^\s*calc\(/i.test(t) ? mathOf(t.trim()) : null, offset = sum !== null ? (sum[1] === '%' ? sum[0] / 100 : NaN) : parseFloat(t) / 100;
       if (!(offset >= 0 && offset <= 1)) continue;
       let f = out.find((y) => y.offset === offset && y.ease.text === ease.text && y.composite === composite);
       if (f === undefined) out.push((f = { offset, easing: ease.text, ease, composite, values: new Map() }));
@@ -328,7 +332,7 @@ function cssEvents(a, events) {
     if (duration > 0 && active === whole && n === e.timing.iterations && iteration > 0 && Number.isInteger(n + e.timing.iterationStart)) iteration--;
   }
   if (phase === 'idle' && was === 'idle') return;
-  const when = (t) => (a.start === null || a.rate === 0 ? -Infinity : a.start + t / a.rate), from = Math.max(0, Math.min(-delay, whole)), to = whole, put = (kind, x, t) => tell(a, kind, x, when(t), events);
+  const when = (t) => (a.start === null || a.rate === 0 ? -Infinity : a.start + t / a.rate), from = Math.max(0, Math.min(-delay, whole)), to = Math.max(0, Math.min(whole + (e?.timing.endDelay ?? 0), whole)), put = (kind, x, t) => tell(a, kind, x, when(t), events);
   c.phase = phase;
   const last = c.iteration, lived = c.active;
   c.iteration = iteration; c.active = active;

@@ -316,5 +316,21 @@ Model de urmat: `src/arbore.rs` (arborele de probă) și `examples/pagina.rs`.
 - **Un script clasic** cu tipul `application/json` se citește cu codarea din răspuns, apoi cu cea a elementului (`<script charset="utf-16">`); doar modulele rămân mereu UTF-8.
 - `cyber_js` **nu s-a schimbat** în sesiunea asta.
 
+### Sesiunea 44 (23 dec 2026)
+- **Trecerile de vedere între pagini** (`@view-transition { navigation: auto }` în CSS-ul ambelor pagini ale aceluiași site): pagina care pleacă primește la `pageswap` o trecere și îi sunt prinse numele (`view-transition-name`) imediat după eveniment; pagina nouă primește la `pagereveal` trecerea care pornește din ele și o duce mai departe ca pe una făcută cu `startViewTransition`. **De la tine:** cât trecerea nu s-a terminat, poza „veche” (`::view-transition-old`) e ultimul cadru desenat al paginii plecate, deci păstrează-l până la primul cadru al paginii noi; `set_view_transition` vine acum în pagina nouă cu numele paginii vechi.
+- La Înapoi / Înainte spre o pagină ținută în memorie, trecerea merge la fel (pagina întoarsă o primește la `pagereveal`).
+- **Prima poză a paginii** (`pagereveal`) așteaptă acum ce o ține pe loc (`blocking="render"`, foile din `<head>`), ca în standard.
+- **`visible(u32::MAX, …)`** = tabul din față (pentru „fereastra mică” cerută de pagină sau de om).
+- **Trecerile CSS:** chiar înainte de `load`, legătura îți cere o dată `css_motion` (stilul „de dinainte”, ca într-un navigator care a desenat deja pagina), deci o schimbare făcută la `load` pornește trecerea. `@starting-style` cu text după nume e refuzat.
+- `cyber_js` **nu s-a schimbat** în sesiunea asta.
+
+### Sesiunea 45 (23 dec 2026)
+- **Culorile în treceri și animații** (CSS Color 4, 12.1): două culori scrise „vechi” (`rgb()`, `hsl()`, `hwb()`, nume, `#…`) se amestecă tot în sRGB și vin ca `rgb()`; dacă una din ele e scrisă nou (`color()`, `lab()`, `oklab()`, `oklch()`, `color-mix()` …), se amestecă în Oklab și `set_animated_style` dă **`oklab(L a b / A)`**. **De la tine:** gazda trebuie să citească `oklab()` în stilul animat (altfel culoarea animată nu se vede). O trecere spre sau dinspre `color-mix(… currentcolor)` pornește acum (înainte nu pornea deloc).
+- **`currentcolor`:** când o culoare care nu e `color` (fundalul, marginea, `fill` …) se schimbă, legătura întreabă și `motion_style(…, Moment::Said)`: dacă acolo spui cuvântul `currentcolor`, o schimbare a lui `color` nu mai pornește trecerea fundalului (ca în standard: valoarea lui e cuvântul, care nu s-a schimbat). Cine dă la `Said` același răspuns ca la `Now` nu are nimic de schimbat: merge ca înainte.
+- `font-style` se mișcă între `normal` și `oblique …deg`; `counter-increment` / `-reset` / `-set` doar sar (ca în standard).
+- **`animation-range`** e acum o scurtătură adevărată: `el.style.animationRange = 'entry 10% exit 90%'` pune `animation-range-start` și `animation-range-end`; ce se subînțelege nu se mai scrie (`cover 0%` = `cover`, la sfârșit `cover 100%` = `cover`); cuvintele necunoscute (`peek 50%`) și ordinea greșită (`50% cover`) sunt refuzate. `animation` pune înapoi și `animation-timeline`, `animation-range-start`, `animation-range-end`. **Pentru gazdă:** stilul scris de scripturi vine acum cu cele două părți (`animation-range-start` / `-end`) când nu se poate scrie ca scurtătură; `motion_style` le poate primi pe amândouă, ca și `animation-range` întreg.
+- Locurile din `@keyframes` pot fi scrise cu `calc()` (`calc(10%)`, `entry calc(10%)`).
+- `cyber_js` **nu s-a schimbat** în sesiunea asta.
+
 ## Construire și teste
 `cargo test` · `cargo build --release --lib --target x86_64-unknown-none` · `cargo run --release --example pagina -- pagina.html` · analizorul de HTML față de html5lib: `cargo run --release --example html5lib -- <copia WPT>/html/syntax/parsing/resources` · măsurătoarea WPT: `PROGRES.md`.

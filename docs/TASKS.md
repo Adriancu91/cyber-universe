@@ -76,6 +76,8 @@ Reguli:
 - [x] **P6-577** (C-206 pasul 1; „da” Adrian 22 dec 12:09) puntea Claude pornește singură la fiecare pornire, când `punte.cheie` și `telecomanda.releu` sunt pe stick
   sau pe disc; fără cheie, nimic. Jurnalul spune `pornita singura la pornire`; Setări > Pornire are rândul „puntea Claude” (se poate opri). Nu pornește cât rulează o listă
   automată (lista e înainte). QEMU `punte`, `punte-tine`, `setari`, `servicii`: 4 / 4. **Pe Kingston fără stick:** cheia și adresa nu sunt pe disc — aștept „da”. Plan: `docs/plans/P6-577.md`.
+- [x] **P6-586** (C-199, a patruzeci și doua PREDARE Navigator, hub `e665c9ccb`; a 41-a e cuprinsă în ea) `pagina/` = codul predat, la octet (19 fișiere schimbate): culorile animate
+  amestecate ca în Chrome (Oklab pentru culorile scrise nou, `color-mix()` cu `currentcolor`), `animation-range` citit corect; `js/` neschimbat. Teste proprii 191, construirea pentru nucleu. Nelegat de `web/`. Plan: `docs/plans/P6-586.md`.
 - [x] **P6-579** (C-199, a patruzecea PREDARE Navigator, hub `b2f9db04e`) `pagina/` = codul predat, la octet (19 fișiere; trecerile de vedere, scriptul JSON cu codarea
   elementului); `js/` neschimbat. Teste proprii 189, construirea pentru nucleu. Nelegat de `web/`. Plan: `docs/plans/P6-579.md`.
 - [x] **P6-578** (C-206 pasul 2; „da” Adrian 22 dec 12:13) prin punte, unelte noi `reporneste` (în OS sau, cu cheia `permite-windows-o-data`, o dată în Windows) și

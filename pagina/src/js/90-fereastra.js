@@ -927,7 +927,7 @@ function pageState(id, state) {
     fireOn(d.self, 'DOMContentLoaded', { bubbles: true });
     if (w && !S(w).dead) S(w).api.time('domContentLoadedEventEnd');
     if (w && !S(w).dead) addTimer(() => firstFocus(d), 0, false, []);
-    if (w && !S(w).dead && (S(w).listeners?.some((l) => l.type === 'pagereveal'))) beforeFrame(() => S(w).api.revealed());
+    if (w && !S(w).dead && (d.inbound || S(w).listeners?.some((l) => l.type === 'pagereveal'))) beforeFrame(() => S(w).api.revealed());
   }
   else {
     if (w && !S(w).dead) S(w).api.time('domComplete');
@@ -939,6 +939,8 @@ function pageState(id, state) {
     d.ends = hNow();
     S(w).api.time('loadEventStart');
     if (d.timedElements) smilBegins(d); else d.animates = true;
+    // (By now a browser has drawn the page: its style is the one from which transitions start, CSS Transitions 1, "before-change style".)
+    if (!renderBlocked(d)) styleMoves(d);
     dispatch(S(w), w, makeEvent(Event, 'load'), d.self);
     if (!S(w).dead) S(w).api.time('loadEventEnd');
     if (!S(w).dead) dispatch(S(w), w, S(w).api.event('PageTransitionEvent', 'pageshow', { bubbles: true, cancelable: true, persisted: false }), d.self);

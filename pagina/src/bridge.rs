@@ -2365,6 +2365,13 @@ fn draw(d: &mut Drawings, op: Op, n: u32, a: &[V]) -> V {
         Op::cPicture => return Picture::new(side(0), side(1), bytes(a, 2)).map_or(V::Null, |p| V::Number(d.keep(p) as f64)),
         Op::cColor => {
             let current = nums::<4>(a, 1).map(|v| v as f32);
+            // (With a sixth argument: the numbers of Oklab and whether it is written the old way.)
+            if flag(a, 5) {
+                return match crate::culoare::oklab(text(a, 0), current) {
+                    Some((c, old)) => V::List(c.iter().map(|v| V::Number(*v)).chain([V::Bool(old)]).collect()),
+                    None => V::Null,
+                };
+            }
             return match crate::culoare::parse(text(a, 0), current) {
                 Some((c, t)) => V::List(c.iter().map(|v| V::Number(*v as f64)).chain([V::String(t)]).collect()),
                 None => V::Null,
@@ -3385,7 +3392,7 @@ impl<P: Pagina + 'static> Page<P> {
     }
 
     /// The user sees the page now, or (`false`) he does not: another tab is in front, the window is small or covered. `tab` = 0 for the
-    /// page itself, else the number of the tab that it has opened (`Pagina::open_tab`). Pages stop their films and animations;
+    /// page itself, else the number of the tab that it has opened (`Pagina::open_tab`); `u32::MAX` = the tab that is in front. Pages stop their films and animations;
     /// callbacks of `requestAnimationFrame` wait until it is seen again. A new page counts as seen.
     pub fn visible(&mut self, tab: u32, on: bool) {
         self.engine.new_task();

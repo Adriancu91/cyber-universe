@@ -791,6 +791,7 @@ function longhandValue(k, v) {
   if (k === 'box-shadow' || k === 'text-shadow') { const s = l === 'none' ? null : cssParts(v); return s === null ? (l === 'none' ? l : null) : /\b(?:var|env)\(/.test(l) ? anyValue(k, v) : shadowText(s, k === 'box-shadow' ? 4 : 3, k === 'box-shadow'); }
   if (k === 'cursor' && /^-?[a-z-]+$/.test(l) && !CURSORS.has(l)) return null;
   if (k in TRANSITION_NAME_WORDS) return transitionNameValue(k, v);
+  if (k === 'animation-range-start' || k === 'animation-range-end') return cssRangeValue(k, v);
   if (g === null || g.any) return k === 'aspect-ratio' ? ratioText(anyValue(k, v)) : anyValue(k, v);
   const parts = cssParts(v);
   if (parts === null || parts.length === 0) return null;
@@ -831,6 +832,33 @@ function longhandValue(k, v) {
   if (k === 'background-size' || k === 'mask-size') for (const x of out) if (x.length === 1 && /^[-+.\dc]/.test(x[0]) && x[0] !== 'cover' && x[0] !== 'contain') x.push('auto');
   if (g.most === 2) for (const x of out) if (x[0] === x[1] && /radius$|^(?:background|mask)-(?:size|repeat)$/.test(k) && (x[0] === 'auto' || !k.endsWith('-size'))) x.pop();
   return out.map((x) => x.join(' ')).join(', ');
+}
+/** `animation-range-start` / `-end` (CSS Animations 2): `[ normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#`. */
+const CSS_RANGE_NAMES = new Set(['cover', 'contain', 'entry', 'exit', 'entry-crossing', 'exit-crossing']);
+/** One range from `l` at `i`: { name, at, n = how many parts }; null = none there. */
+function cssRangeAt(l, i) {
+  const p = l[i];
+  if (p === undefined || p === ',') return null;
+  const w = lower(p), at = (t) => { if (t === undefined || t === ',' || /^(?:auto|inherit|initial|unset|revert|revert-layer)$/i.test(t)) return null; const x = longhandValue('margin-top', t); return x === null || x === 'auto' ? null : x; };
+  if (w === 'normal') return { name: null, at: 'normal', n: 1 };
+  if (CSS_RANGE_NAMES.has(w)) { const x = at(l[i + 1]); return { name: w, at: x, n: x === null ? 1 : 2 }; }
+  const x = at(p);
+  return x === null ? null : { name: null, at: x, n: 1 };
+}
+/** As it is written back: the offset that goes without saying (0% at the start, 100% at the end) is left out. */
+const cssRangeText = (r, end) => (r.name === null ? r.at : r.at === null || r.at === (end ? '100%' : '0%') ? r.name : `${r.name} ${r.at}`);
+function cssRangeValue(k, v) {
+  const l = cssParts(v), out = [];
+  if (l === null || l.length === 0) return null;
+  for (let i = 0; i < l.length; i++) {
+    const r = cssRangeAt(l, i);
+    if (r === null) return null;
+    out.push(cssRangeText(r, k.endsWith('-end')));
+    i += r.n;
+    if (i < l.length && l[i] !== ',') return null;
+    if (i === l.length - 1) return null;
+  }
+  return out.join(', ');
 }
 /** "16" is the ratio 16 / 1. */
 /** (`auto || <ratio>`) */
@@ -908,6 +936,8 @@ function mathOf(t) {
 function computedMotion(k, v) {
   if (v === null || v === '' || WIDE.has(lower(v))) return INITIAL.get(k) ?? (k === 'animation-composition' ? 'replace' : /^animation-range/.test(k) ? 'normal' : '');
   const t = cssTaken(k, v);
+  // (A shorthand that the page engine gives whole, `animation-range`: written back as its parts say.)
+  if (Array.isArray(t) && SHORTHANDS.has(k)) return t.some((x) => x.length > 2 || x[1] === '') ? v : SHORTHANDS.get(k).write(t.map((x) => x[1]));
   if (typeof t !== 'string') return INITIAL.get(k) ?? v;
   return /-(?:duration|delay|iteration-count)$/.test(k) ? listOf(t).map((x) => { const n = /^[a-z]+$/i.test(x) ? null : mathOf(x); return n === null ? x : `${cssNumber(`${n[0]}`)}${n[1]}`; }).join(', ') : t;
 }
@@ -1218,10 +1248,35 @@ function defineShorthands() {
   // -- transitions, animations
 
   layered('transition', ['transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay', 'transition-behavior'], [1, 3, 2, 4, 0], 0);
+  // (Without its end, a range ends at the end of the same range name, else at `normal`.)
+  short('animation-range', ['animation-range-start', 'animation-range-end'], (l) => {
+    const starts = [], ends = [];
+    for (const g of layersOf(l) ?? [null]) {
+      if (g === null) return null;
+      const a = cssRangeAt(g, 0), b = a === null ? null : cssRangeAt(g, a.n);
+      if (a === null || (b === null ? a.n : a.n + b.n) !== g.length) return null;
+      starts.push(cssRangeText(a, false));
+      ends.push(b === null ? a.name ?? 'normal' : cssRangeText(b, true));
+    }
+    return [starts.join(', '), ends.join(', ')];
+  }, ([a, b]) => {
+    // (Computed values come with their sums worked out: `calc(0%)` is now `0%`, which goes without saying.)
+    const x = listOf(cssRangeValue('animation-range-start', a) ?? a), y = listOf(cssRangeValue('animation-range-end', b) ?? b);
+    if (x.length !== y.length) return '';
+    return x.map((s, i) => { const name = CSS_RANGE_NAMES.has(lower(s.split(' ')[0])) ? lower(s.split(' ')[0]) : null, e = y[i]; return e === (name ?? 'normal') || (name === null && e === '100%') ? s : `${s} ${e}`; }).join(', ');
+  });
   layered('animation', ['animation-duration', 'animation-timing-function', 'animation-delay', 'animation-iteration-count', 'animation-direction', 'animation-fill-mode', 'animation-play-state', 'animation-name'], [0, 2, 1, 3, 4, 5, 6, 7]);
+  {
+    // CSS Animations 2: `animation` also puts back `animation-timeline` and `animation-range-*`, which it cannot say
+    // ("reset-only sub-properties"); when they are not what it puts back, it cannot be written as one.
+    const a = SHORTHANDS.get('animation'), { read, write } = a, reset = ['auto', 'normal', 'normal'];
+    a.parts = [...a.parts, 'animation-timeline', 'animation-range-start', 'animation-range-end'];
+    a.read = (l, v) => { const r = read(l, v); return r === null ? null : [...r, ...reset]; };
+    a.write = (v) => (v.length > 8 && v.slice(8).some((x, i) => x !== reset[i]) ? '' : write(v.slice(0, 8)));
+  }
 
   // Shorthands that stay one piece: what they hold is kept as it was written.
-  for (const k of 'grid grid-template mask offset scroll-timeline view-timeline position-try animation-range caret corner-shape text-box rule -webkit-mask-box-image line-clamp font-palette'.split(' ')) if (!GRAMMAR.has(k)) GRAMMAR.set(k, 'any');
+  for (const k of 'grid grid-template mask offset scroll-timeline view-timeline position-try caret corner-shape text-box rule -webkit-mask-box-image line-clamp font-palette'.split(' ')) if (!GRAMMAR.has(k)) GRAMMAR.set(k, 'any');
   for (const [name, s] of SHORTHANDS) for (const k of s.parts) { if (!IN_SHORT.has(k)) IN_SHORT.set(k, []); IN_SHORT.get(k).push(name); }
   for (const l of IN_SHORT.values()) l.sort((a, b) => SHORTHANDS.get(b).parts.length - SHORTHANDS.get(a).parts.length);
 }

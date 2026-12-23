@@ -700,7 +700,8 @@ fn one(t: &str) {
                     with_jar(&mut |j| list = j.all().iter().map(jar_entry).collect::<Vec<_>>().join(","));
                     let _ = page.run_script(&format!("window.__jar = [{list}];"), "");
                 }
-                None if l.starts_with("@!visible ") => page.visible(0, l.ends_with('1')),
+                // (WebDriver works on the window in front: a popup that minimizes itself is the one hidden.)
+                None if l.starts_with("@!visible ") => page.visible(u32::MAX, l.ends_with('1')),
                 None if l.starts_with("@!read ") => {
                     let bytes = std::fs::read(&l[7..]).unwrap_or_default();
                     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();

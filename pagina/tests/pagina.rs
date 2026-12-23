@@ -1189,6 +1189,15 @@ fn view_transitions() {
     assert_eq!(lines(&mut p), ["true absolute 0.25s", "10 ::view-transition-group(root) -ua-view-transition-group-anim-root 10px 20", "gata null 0"]);
 }
 
+/// `@view-transition`: its descriptors, what is wrong left out, the rule as text.
+#[test]
+fn view_transition_rule() {
+    let mut p = open("<style>@layer a, b; @layer b { @view-transition { navigation: auto; types: x y } } @view-transition { navigation: nu; types: none } @view-transition x {}</style><script>\
+        const r = document.styleSheets[0].cssRules; console.log(r.length, r[1].cssRules[0].cssText, r[2].cssText, r[2].navigation === '', r[2].types.length, r[1].cssRules[0].types.join(), r[2].type);\
+        const t = new CSSStyleSheet(); t.replaceSync('@view-transition { types: a -ua-b }'); console.log(t.cssRules[0].cssText, t.cssRules[0] instanceof CSSViewTransitionRule);</script>");
+    assert_eq!(lines(&mut p), ["3 @view-transition { navigation: auto; types: x y; } @view-transition { types: none; } true 0 x,y 0", "@view-transition { } true"]);
+}
+
 /// SVG seen from scripts: lengths, lists, transforms, boxes, paths, matrices; a link in a picture.
 #[test]
 fn svg_objects() {

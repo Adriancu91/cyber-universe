@@ -85,7 +85,11 @@ const ruleClasses = {
 };
 /** `from`, `to` and percentages, or null. */
 function keyTexts(t) {
-  const l = t.split(',').map((x) => { const k = lower(x.trim()); if (k === 'from') return '0%'; if (k === 'to') return '100%'; const m = /^(?:(entry|exit|cover|contain|entry-crossing|exit-crossing)\s+)?([+-]?(?:\d+\.?\d*|\.\d+))%$/.exec(k); return m === null || (m[1] === undefined && (+m[2] < 0 || +m[2] > 100)) ? null : `${m[1] ? `${m[1]} ` : ''}${+m[2]}%`; });
+  const l = t.split(',').map((x) => { const k = lower(x.trim()); if (k === 'from') return '0%'; if (k === 'to') return '100%'; const m = /^(?:(entry|exit|cover|contain|entry-crossing|exit-crossing)\s+)?([+-]?(?:\d+\.?\d*|\.\d+))%$/.exec(k);
+    // (A sum that gives a percentage, CSS Animations 2: worked out when the animation is made.)
+    const c = m === null ? /^(?:(entry|exit|cover|contain|entry-crossing|exit-crossing)\s+)?(calc\(.*\))$/.exec(k) : null;
+    if (c !== null) { const x = mathText(c[2]); return x === null || !x.includes('%') ? null : `${c[1] ? `${c[1]} ` : ''}${x}`; }
+    return m === null || (m[1] === undefined && (+m[2] < 0 || +m[2] > 100)) ? null : `${m[1] ? `${m[1]} ` : ''}${+m[2]}%`; });
   return l.includes(null) ? null : l.join(', ');
 }
 class CSSKeyframeRule extends CSSRule { get keyText() { return S(this).head; } set keyText(v) { const s = S(this), t = keyTexts(str(v)); if (t === null) fail('SyntaxError', 'not a place in an animation'); s.head = t; ruleTouched(s); } }
@@ -138,6 +142,50 @@ class CSSPropertyRule extends CSSRule {
 idl(CSSPropertyRule);
 class CSSFontPaletteValuesRule extends CSSRule { get name() { return headRest(S(this)); } get fontFamily() { return declaredValue(styleMap(S(this).decl), 'font-family'); } get basePalette() { return declaredValue(styleMap(S(this).decl), 'base-palette'); } get overrideColors() { return declaredValue(styleMap(S(this).decl), 'override-colors'); } }
 idl(CSSFontPaletteValuesRule);
+// ---- `@view-transition` (CSS View Transitions 2, 3.1): a page opts in to transitions between its documents.
+class CSSViewTransitionRule extends CSSRule {
+  get navigation() { return S(this).vt.navigation ?? ''; }
+  get types() { const s = S(this); return (s.typesSelf ??= Object.freeze([...(s.vt.types ?? [])])); }
+}
+idl(CSSViewTransitionRule);
+const NOT_A_TYPE = /^(?:none|default|initial|inherit|unset|revert|revert-layer)$/i;
+/** The `types` descriptor: a list of names (`none` = an empty one), or null when it is wrong. */
+function viewTypes(v) {
+  const words = [];
+  let i = 0;
+  while (i < v.length) {
+    while (i < v.length && /\s/.test(v[i])) i++;
+    if (i >= v.length) break;
+    let raw = '', got = '';
+    while (i < v.length && !/\s/.test(v[i])) {
+      if (v[i] === '\\') {
+        const h = /^\\([0-9a-fA-F]{1,6})\s?/.exec(v.slice(i, i + 8));
+        if (h) { const n = parseInt(h[1], 16); got += n === 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff) ? '\ufffd' : String.fromCodePoint(n); raw += h[0]; i += h[0].length; continue; }
+        if (i + 1 >= v.length || v[i + 1] === '\n') return null;
+        got += v[i + 1]; raw += v.slice(i, i + 2); i += 2; continue;
+      }
+      got += v[i]; raw += v[i]; i++;
+    }
+    if (!/^(?:--|-?(?:[a-zA-Z_\u0080-\uffff]|\\))(?:[\w\u0080-\uffff-]|\\[\s\S])*$/.test(raw)) return null;
+    words.push(got);
+  }
+  if (words.length === 1 && /^none$/i.test(words[0])) return [];
+  if (words.length === 0 || words.some((w) => NOT_A_TYPE.test(w) || w.startsWith('-ua-'))) return null;
+  return words;
+}
+/** The descriptors of a `@view-transition` rule; what is wrong is left out (a later right one wins). */
+function viewRuleOf(body) {
+  const out = {};
+  for (const [h, b] of cutRules(body)) {
+    if (b !== null || h.startsWith('@')) continue;
+    const c = h.indexOf(':');
+    if (c < 0) continue;
+    const k = lower(h.slice(0, c).trim()), v = h.slice(c + 1).trim();
+    if (k === 'navigation') { if (/^(?:auto|none)$/i.test(v)) out.navigation = lower(v); } else if (k === 'types') { const t = viewTypes(v); if (t !== null) out.types = t; }
+  }
+  return out;
+}
+const viewRuleText = (vt) => { const d = [vt.navigation !== undefined ? `navigation: ${vt.navigation};` : '', vt.types !== undefined ? `types: ${vt.types.length ? vt.types.map((t) => CSS.escape(t)).join(' ') : 'none'};` : ''].filter(Boolean).join(' '); return `@view-transition { ${d}${d ? ' ' : ''}}`; };
 class CSSImportRule extends CSSRule {
   get href() { return S(this).url; }
   get media() { const s = S(this); return (s.mediaSelf ??= mediaList(s.mediaText, () => { s.mediaText = s.mediaSelf.mediaText; ruleTouched(s); })); }
@@ -207,11 +255,13 @@ function makeRule([head, body], sheet, parent, place = '') {
   if (name === 'media') { const t = mediaText(head.slice(at.length + 1)); s.head = `@media ${t}`; }
   if (GROUPS.has(name) && body !== null) {
     if (name === 'layer' && /,/.test(rest)) return null;
+    // (`@starting-style` has nothing before its block: CSS Transitions 2.)
+    if (name === 'starting-style' && rest !== '') return null;
     is(ruleClasses[name]);
     if (place === 'style') nestedBody(s, body, declarations); else inside('group');
     return s;
   }
-  if (name === 'layer') { if (!/^[^\s,]+(?:\s*,\s*[^\s,]+)*$/.test(rest)) return null; is(CSSLayerStatementRule); return s; }
+  if (name === 'layer') { if (!/^[^\s,]+(?:\s*,\s*[^\s,]+)*$/.test(rest)) return null; s.statement = true; is(CSSLayerStatementRule); return s; }
   if (name === 'import') {
     const p = body === null && place === '' ? urlHead(head.slice(at.length + 1).trim()) : null;
     if (p === null) return null;
@@ -239,6 +289,7 @@ function makeRule([head, body], sheet, parent, place = '') {
     return s;
   }
   if (name === 'charset' || name === 'invalid') return null;
+  if (name === 'view-transition') { if (body === null || rest !== '' || place === 'keyframes' || place === 'page' || place === 'style') return null; s.vt = viewRuleOf(body); is(CSSViewTransitionRule); return s; }
   if (place === 'page' && PAGE_BOXES.test(name) && body !== null) { s.type = 9; s.decl = declarations(body, { C: CSSStyleDeclaration }); is(CSSMarginRule); return s; }
   const described = { 'font-face': [CSSFontFaceRule, CSSFontFaceDescriptors], page: [CSSPageRule, CSSPageDescriptors], 'counter-style': [CSSCounterStyleRule], property: [CSSPropertyRule], 'font-palette-values': [CSSFontPaletteValuesRule] }[name];
   if (described !== undefined) {
@@ -303,6 +354,7 @@ function ruleText(s, whole = false) {
   if (s.type === 3) { const t = whole === true ? importedText(s) : null; if (t !== null) return t; }
   if (s.type === 3) return `@import url(${cssString(s.url)})${s.layer === null ? '' : s.layer === '' ? ' layer' : ` layer(${s.layer})`}${s.supports === null ? '' : ` supports(${s.supports})`}${s.mediaText ? ` ${s.mediaText}` : ''};`;
   if (s.type === 10) return `@namespace ${s.prefix ? `${CSS.escape(s.prefix)} ` : ''}url(${cssString(s.uri)});`;
+  if (s.vt) return viewRuleText(s.vt);
   if (s.decl) { const d = [styleText(s.decl), ...inner()].filter(Boolean).join(' '); return `${s.head} { ${d}${d ? ' ' : ''}}`; }
   if (s.self instanceof CSSGroupingRule || s.type === 7) return `${s.head}${s.type === 7 ? ' { ' : ' {'}\n${inner().map((x) => `  ${x}\n`).join('')}}`;
   return s.raw === null ? `${s.head};` : `${s.head} { ${s.raw} }`;

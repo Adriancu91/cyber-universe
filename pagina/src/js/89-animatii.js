@@ -148,25 +148,59 @@ function worked(v) {
     i = k + 1;
   }
 }
-/** A value as its numbers and what stands between them: [texts, numbers with units]; colours become rgba. */
+/** A value as its numbers and what stands between them: [texts, numbers with units]; colours become their numbers. */
 function partsOf(t) {
-  const texts = [], numbers = [], re = /url\((?:"[^"]*"|'[^']*'|[^()"']*)\)|#[0-9a-f]{3,8}\b|\bcalc\((?:[^()]|\([^()]*\))*\)|(?:rgba?|hsla?|hwb)\([^()]*\)|[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(%|[a-z]+)?|[a-z-]+\(?|[^]/gi;
+  const texts = [], numbers = [], re = /url\((?:"[^"]*"|'[^']*'|[^()"']*)\)|#[0-9a-f]{3,8}\b|\bcalc\((?:[^()]|\([^()]*\))*\)|[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(%|[a-z]+)?|[a-z-]+\(?|[^]/gi;
   let text = '';
-  for (const m of t.matchAll(re)) {
-    const x = m[0], first = x.charCodeAt(0);
+  for (let m; (m = re.exec(t)) !== null;) {
+    let x = m[0];
+    const first = x.charCodeAt(0);
     if ((first === 117 || first === 85) && /^url\(/i.test(x)) { text += x; continue; }
-    const color = first === 35 || /^(?:rgb|hsl|hwb)/i.test(x) || (/^[a-z]+$/i.test(x) && x !== 'none') ? hCColor(x, 0, 0, 0, 1) : null;
-    const sum = x.length > 5 && /^calc\(/i.test(x) ? linearOf(x) : null;
+    // A colour function with all that is in it, brackets in brackets too.
+    if (x.endsWith('(') && COLOR_FUNCTIONS.has(lower(x.slice(0, -1)))) {
+      let d = 1, j = re.lastIndex;
+      for (; j < t.length && d > 0; j++) if (t[j] === '(') d++; else if (t[j] === ')') d--;
+      x = t.slice(m.index, j);
+      re.lastIndex = j;
+    }
+    const color = first === 35 || (x.endsWith(')') && COLOR_FUNCTIONS.has(lower(x.slice(0, x.indexOf('('))))) || (/^[a-z]+$/i.test(x) && x !== 'none') ? colorOf(x) : null;
+    const sum = color === null && x.length > 5 && /^calc\(/i.test(x) ? linearOf(x) : null;
     if (sum !== null) { texts.push(text); numbers.push({ sum }); text = ''; }
-    else if (color !== null) { texts.push(text); numbers.push({ color: color.slice(0, 4) }); text = ''; }
+    else if (color !== null) { texts.push(text); numbers.push(color); text = ''; }
     else if (/^[+-]?[\d.]/.test(x)) { texts.push(text); let n = parseFloat(x), u = lower(m[1] ?? ''); if (Object.hasOwn(LENGTHS, u)) { n *= LENGTHS[u]; u = 'px'; } numbers.push({ n, u }); text = ''; }
     else text += x;
   }
   texts.push(text);
   return [texts, numbers];
 }
+const COLOR_FUNCTIONS = new Set(['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix', 'light-dark', 'contrast-color', 'alpha']);
+/** What `currentcolor` is in the values mixed now. */
+const BLACK = [0, 0, 0, 1];
+let current = BLACK;
+/** The colour of an element (of its parent for `color` itself), for `currentcolor`. */
+function currentOf(el, prop) {
+  let x = el;
+  if (prop === 'color') { const p = hParent(el.id); x = p === null || hKind(p) !== ELEMENT ? null : S(wrap(p)); }
+  return (x === null ? null : hCColor(styleOf(x, 'color') || '#000', 0, 0, 0, 1)?.slice(0, 4)) ?? [0, 0, 0, 1];
+}
+/** A colour: sRGB (`color`) and Oklab (`lab`); `old` = written in one of the old ways, mixed in sRGB (CSS Color 4, 12.1). */
+function colorOf(x) {
+  const c = hCColor(x, current[0], current[1], current[2], current[3]);
+  if (c === null) return null;
+  const k = hCColor(x, current[0], current[1], current[2], current[3], true);
+  return { color: c.slice(0, 4), lab: k === null ? null : k.slice(0, 4), old: k === null || k[4] === true };
+}
 const short = (n) => `${+n.toFixed(6)}`;
-function colorText([r, g, b, a]) { const c = [r, g, b].map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255)); return a >= 1 ? `rgb(${c.join(', ')})` : `rgba(${c.join(', ')}, ${+Math.max(0, a).toFixed(3)})`; }
+// (The channels come as f32 and the progress through an easing: a hair below a half still goes up.)
+function colorText([r, g, b, a]) { const c = [r, g, b].map((v) => Math.min(255, Math.round(Math.max(0, Math.min(1, v)) * 255 + 1e-3))); return a >= 1 ? `rgb(${c.join(', ')})` : `rgba(${c.join(', ')}, ${+Math.max(0, a).toFixed(3)})`; }
+const labText = ([l, a, b, al]) => `oklab(${short(Math.max(0, Math.min(1, l)))} ${short(a)} ${short(b)}${al >= 1 ? '' : ` / ${short(Math.max(0, al))}`})`;
+/** Two colours mixed with premultiplied alpha: in sRGB when both are written the old way, else in Oklab. */
+function colorBetween(p, q, k, add) {
+  const old = p.old && q.old, x = old || p.lab === null ? p.color : p.lab, y = old || q.lab === null ? q.color : q.lab;
+  const al = add ? Math.min(1, x[3] + y[3]) : Math.max(0, Math.min(1, x[3] + (y[3] - x[3]) * k));
+  const v = [0, 1, 2].map((j) => (al <= 0 ? 0 : (add ? x[j] * x[3] + y[j] * y[3] : x[j] * x[3] * (1 - k) + y[j] * y[3] * k) / al));
+  return old || p.lab === null || q.lab === null ? colorText(v.concat(al)) : labText(v.concat(al));
+}
 /** `k` = where between `a` and `b`; with `add`, `b` comes on top of `a`. null = there is nothing between them. */
 function between(a, b, k, add = false) {
   const [x, n] = partsOf(a), [y, m] = partsOf(b);
@@ -175,10 +209,8 @@ function between(a, b, k, add = false) {
   let out = y[0];
   for (let i = 0; i < n.length; i++) {
     const p = n[i], q = m[i];
-    if (p.color && q.color) {
-      const al = add ? Math.min(1, p.color[3] + q.color[3]) : p.color[3] + (q.color[3] - p.color[3]) * k;
-      out += colorText([0, 1, 2].map((j) => (al <= 0 ? 0 : (add ? p.color[j] * p.color[3] + q.color[j] * q.color[3] : p.color[j] * p.color[3] * (1 - k) + q.color[j] * q.color[3] * k) / al)).concat(al));
-    } else if (p.color || q.color) return null;
+    if (p.color && q.color) out += colorBetween(p, q, k, add);
+    else if (p.color || q.color) return null;
     else if (p.sum || q.sum || (p.u !== q.u && /^(?:px|%)$/.test(p.u) && /^(?:px|%)$/.test(q.u))) {
       const l = (z) => z.sum ?? (z.u === 'px' ? [z.n, 0, 0] : z.u === '%' ? [0, z.n, 0] : z.u === '' && z.n === 0 ? [0, 0, 0] : null), c = l(p), d = l(q);
       if (c === null || d === null) return null;
@@ -273,7 +305,7 @@ function shadowsOf(t) {
     for (const w of asciiTrim(one).split(/\s+(?![^()]*\))/)) {
       if (lower(w) === 'inset') s.inset = true;
       else if (/^[+-]?[\d.]/.test(w) || /^calc/i.test(w)) { const l = linearOf(w); if (l === null || l[1] !== 0) return null; s.l.push(l[0]); }
-      else { const c = hCColor(w, 0, 0, 0, 1); if (c === null) return null; s.color = c.slice(0, 4); }
+      else { const c = hCColor(w, current[0], current[1], current[2], current[3]); if (c === null) return null; s.color = c.slice(0, 4); }
     }
     if (s.l.length < 2) return null;
     out.push(s);
@@ -335,8 +367,14 @@ function smooth(prop, a, b, k) {
   else if (prop === 'filter' || prop === 'backdrop-filter') return filterBetween(a, b, k);
   else if (prop === 'box-shadow' || prop === 'text-shadow') return shadowBetween(a, b, k, prop === 'box-shadow' ? 4 : 3);
   else if (prop === 'vertical-align' && (lower(a) === 'baseline' || lower(b) === 'baseline')) return smooth(prop, lower(a) === 'baseline' ? '0px' : a, lower(b) === 'baseline' ? '0px' : b, k);
+  else if (prop === 'font-style') {
+    // (CSS Fonts 4: `normal` moves as `oblique 0deg`, `oblique` alone is 14deg; `italic` only jumps.)
+    const angle = (t) => { const w = lower(asciiTrim(t)); if (w === 'normal') return 0; const m = /^oblique(?:\s+([+-]?(?:\d+\.?\d*|\.\d+))deg)?$/.exec(w); return m === null ? null : m[1] === undefined ? 14 : +m[1]; };
+    const x = angle(a), y = angle(b);
+    if (x !== null && y !== null) { const v = Math.max(-90, Math.min(90, x + (y - x) * k)); return k === 0 ? a : k === 1 ? b : `oblique ${short(v)}deg`; }
+  }
   else if (prop === 'visibility') { if ((a === 'visible') !== (b === 'visible')) return k <= 0 ? a : k >= 1 ? b : 'visible'; }
-  else if (!prop.startsWith('--') && !/^(?:font-family|content|display|position|z-index|order)$/.test(prop)) {
+  else if (!prop.startsWith('--') && !/^(?:font-family|content|display|position|z-index|order|counter-(?:increment|reset|set))$/.test(prop)) {
     let v = between(a, b, k);
     if (v !== null) {
       if (prop === 'opacity') v = short(Math.max(0, Math.min(1, /%$/.test(v) ? parseFloat(v) / 100 : +v)));
@@ -709,7 +747,7 @@ function computedOf(el, prop, v, base) {
   if (word === 'initial' || word === 'unset') { const x = FIRST[prop] ?? INITIAL.get(prop); if (x !== undefined) return x; }
   if (word === 'currentcolor') { if (prop !== 'color') return styleOf(el, 'color'); const p = hParent(el.id); return p === null || hKind(p) !== ELEMENT ? 'rgb(0, 0, 0)' : styleOf(S(wrap(p)), 'color'); }
   if (prop === 'font-size' && Object.hasOwn(SIZE_WORDS, word)) { const p = hParent(el.id), k = SIZE_WORDS[word]; return k > 2 ? `${k}px` : `${short(k * (p === null || hKind(p) !== ELEMENT ? 16 : parseFloat(styleOf(S(wrap(p)), 'font-size')) || 16))}px`; }
-  if (/color$|^(?:fill|stroke)$/.test(prop)) { const c = hCColor(v, 0, 0, 0, 1); return c === null ? v : c.at(-1)[0] === '#' ? colorText(c) : c.at(-1); }
+  if (/color$|^(?:fill|stroke)$/.test(prop)) { const cur = /currentcolor/i.test(v) ? currentOf(el, prop) : [0, 0, 0, 1], c = hCColor(v, cur[0], cur[1], cur[2], cur[3]); return c === null ? v : c.at(-1)[0] === '#' ? colorText(c) : c.at(-1); }
   if (prop === 'offset-rotate' && /\d\S*\s+(?:auto|reverse)$/.test(word)) { const p = word.split(/\s+/); return `${p[1]} ${p[0]}`; }
   if (prop === 'font-weight') { if (word === 'normal') return '400'; if (word === 'bold') return '700'; if (word === 'bolder' || word === 'lighter') { const p = hParent(el.id), w = p === null || hKind(p) !== ELEMENT ? 400 : +(styleOf(S(wrap(p)), prop) || 400) || 400; return word === 'bolder' ? (w < 350 ? '400' : w < 550 ? '700' : '900') : w < 550 ? '100' : w < 750 ? '400' : '700'; } }
   if (prop.startsWith('--')) return described(prop) === null ? v : computedOwn(el, prop, v);
@@ -751,8 +789,9 @@ function valueAt(e, prop, frames, progress, iteration, under) {
   // (Colours on top of another one: the sum is not cut at white before they are mixed.)
   if (how !== 'replace' && how === (b[3] ?? e.composite) && a[1] !== null && b[1] !== null && /color$|^(?:fill|stroke)$/.test(prop)) { const x = mixValues(prop, computedOf(e.target, prop, a[1], under), computedOf(e.target, prop, b[1], under), k); return onTop(prop, under(), x, how); }
   mixing = prop === 'transform' ? e.target : null;
+  if (/currentcolor/i.test(from + to)) current = currentOf(e.target, prop);
   let v;
-  try { v = mixValues(prop, from, to, k); } finally { mixing = null; }
+  try { v = mixValues(prop, from, to, k); } finally { mixing = null; current = BLACK; }
   if (e.iterationComposite === 'accumulate' && iteration > 0 && iteration < 1e4 && l[l.length - 1][1] !== null) { const last = full(l[l.length - 1]); for (let n = 0; n < iteration; n++) v = prop === 'transform' ? onTop(prop, last, v) : between(last, v, 0, true) ?? v; }
   return v;
 }
@@ -1126,5 +1165,5 @@ function cssScroll({ source, near, subject, axis, inset }) {
 /** One of a style sheet, along a scrolled box: it is seen at once. */
 const begin = (a) => { const now = a.timeline?.scroll ? timeOf(a.timeline) : null; if (a.pending !== null && now !== null) becomeReady(a, now); };
 return { home: win, begin, clockOf, cssScroll, rangeIn, otherTimeline, otherRange, scrolled: () => { if ([...live].some((a) => a.timeline?.scroll)) { scrolledNow = true; tickSoon(); } }, order, FIRST, css: (a, b) => { cssEvents = a; cssStopped = b; }, byProperty, colorText, Animation, makeCss, freeCss, play, pause, cancel, stateOf, nowOf, computed, updateFinished, changed, smooth, computedOf, styleOf, parseEasing, live, tickSoon, animatedName, NOT_ANIMATED, activeOf, durationOf, endOf, styleFor: animatedStyle, newFrames: (e, frames) => { e.frames = frames; e.byProperty = e.logical = undefined; },
-  animate, of, under, timelineOf: (d) => { const t = new DocumentTimeline(); if (!d.view) S(t).still = true; return t; }, style: animatedStyle, show: showStyle, mix: mixValues, add: onTop };
+  animate, of, under, timelineOf: (d) => { const t = new DocumentTimeline(); if (!d.view) S(t).still = true; return t; }, style: animatedStyle, show: showStyle, mix: (prop, a, b, k, el = null) => { if (el !== null && /currentcolor/i.test(a + b)) current = currentOf(el, prop); try { return mixValues(prop, a, b, k); } finally { current = BLACK; } }, add: onTop };
 }

@@ -51,11 +51,14 @@ S(win).api.sightChanged = () => {
 /** What is drawn only for the eye waits until somebody sees it. */
 const unseenFrame = (t) => { if (outOfSight(win)) t.at = Infinity; };
 if (!frame) hOn('visible', (tab, on) => {
-  const t = [X.tab, ...X.tabs].find((x) => x.tab === tab);
+  // (u32::MAX = the tab in front.)
+  const t = tab === 4294967295 ? X.focusTab ?? X.tab : [X.tab, ...X.tabs].find((x) => x.tab === tab);
   if (!t || !t.frame || S(t.frame).dead || !!t.hidden === !on) return;
   t.hidden = !on;
   if (!on) X.slow.hidden();
   const mine = X.windows.filter((w) => !S(w).dead && tabOf(w) === t), all = new Set(mine), next = (Math.floor(hNow() / 16) + 1) * 16;
   for (const x of timers.values()) if (x.frame && all.has(x.win)) { x.at = on ? next : Infinity; if (on) planTimer(next, x); }
+  // (A page hidden before it is shown loses the passage from the page before: CSS View Transitions 2.)
+  if (!on) for (const w of mine) if (!S(w).dead) { const d = S(S(w).api.document); if (d.revealed !== true) d.inbound = null; }
   for (const w of mine) if (!S(w).dead) S(w).api.sightChanged();
 });
