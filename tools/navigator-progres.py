@@ -80,7 +80,7 @@ CHECKLISTS = {
         ("redirecționări", "scenariu:web"),
         ("HTTPS cu TLS 1.3", "scenariu:https-real"),
         ("certificatul verificat (refuzat altfel)", "scenariu:navigator"),
-        ("TLS 1.2 (site-uri mai vechi)", None),
+        ("TLS 1.2 (site-uri mai vechi)", "scenariu:navigator-retea"),
         ("HTTP/2", None),
         ("HTTP/3", None),
         ("compresie (gzip / br)", "scenariu:navigator-retea"),

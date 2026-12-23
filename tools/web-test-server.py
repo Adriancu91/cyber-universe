@@ -24,6 +24,7 @@ the guest reaches them as 10.0.2.2. Pages:
                       fresh by the Last-Modified heuristic; /retea2.css deflate, `no-store`; /retea-stare tells how
                       many requests (and how many 304) each one had. The compressors are the system's own libraries
                       (libbrotlienc, libzstd) and Python's zlib: foreign encoders for our decoders.
+  :18450 /tls12       P6-TUF-125: the same site over TLS 1.2 only (ChaCha20-Poly1305 suites), for servers without 1.3
   anything else       404
 `web-test-server.py --print PATH` prints a page (to look at it on the host)."""
 import os, socket, ssl, sys, threading
@@ -288,6 +289,7 @@ PAGES = {
     "/formular": ("200 OK", "text/html", FORMS.encode()),
     "/": ("200 OK", "text/html; charset=utf-8", INDEX.encode()),
     "/doc/pagina2.html": ("200 OK", "text/html", PAGE2.encode()),
+    "/tls12": ("200 OK", "text/html", b"<!DOCTYPE html><html><head><title>Pagina TLS 1.2</title></head><body><p>Venita prin TLS 1.2.</p></body></html>"),
     "/text.txt": ("200 OK", "text/plain", "Text simplu, fara HTML.\nRandul doi <nu e eticheta>.\n".encode()),
 }
 
@@ -412,11 +414,14 @@ def answer(conn):
     conn.sendall(head.encode() + body)
 
 
-def serve(port, tls):
+def serve(port, tls, v12=False):
     ctx = None
     if tls:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+        if v12:
+            ctx.minimum_version = ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+            ctx.set_ciphers("ECDHE-ECDSA-CHACHA20-POLY1305")
         ctx.load_cert_chain(D + "/ec.pem", D + "/ec.key")
     srv = socket.socket()
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -448,4 +453,5 @@ if len(sys.argv) == 3 and sys.argv[1] == "--print":
     sys.exit(0)
 
 threading.Thread(target=serve, args=(18448, False), daemon=True).start()
+threading.Thread(target=serve, args=(18450, True, True), daemon=True).start()
 serve(18447, True)

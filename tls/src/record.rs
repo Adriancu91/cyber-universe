@@ -1,5 +1,7 @@
 //! TLS 1.3 records (RFC 8446 §5): 5-byte header, and records protected with ChaCha20-Poly1305
 //! (nonce = iv XOR sequence number, real content type at the end of the plaintext).
+//! P6-TUF-125: TLS 1.2 records with ChaCha20-Poly1305 (RFC 7905 §2, RFC 5246 §6.2.3.3): the same nonce, the type in
+//! the header, and the sequence number, type, version and length as additional data.
 
 use cyber_crypto::aead;
 use cyber_crypto::hkdf;
@@ -86,5 +88,70 @@ impl Keys {
         // Strip the zero padding; the last non-zero byte is the real type.
         let end = ct.iter().rposition(|&b| b != 0)?;
         Some((ct[end], end))
+    }
+}
+
+/// Traffic keys of one direction in TLS 1.2 (from the key block, RFC 5246 §6.3).
+pub struct Keys12 {
+    key: [u8; 32],
+    iv: [u8; 12],
+    seq: u64,
+}
+
+impl Keys12 {
+    pub fn new(key: &[u8], iv: &[u8]) -> Keys12 {
+        Keys12 { key: key.try_into().expect("32-byte key"), iv: iv.try_into().expect("12-byte iv"), seq: 0 }
+    }
+
+    /// The nonce and the additional data of the next record (seq_num, type, version, length of the plaintext).
+    fn next(&mut self, kind: u8, len: usize) -> ([u8; 12], [u8; 13]) {
+        let mut n = self.iv;
+        for (b, s) in n[4..].iter_mut().zip(self.seq.to_be_bytes()) {
+            *b ^= s;
+        }
+        let mut ad = [0u8; 13];
+        ad[..8].copy_from_slice(&self.seq.to_be_bytes());
+        ad[8..].copy_from_slice(&[kind, 3, 3, (len >> 8) as u8, len as u8]);
+        self.seq += 1;
+        (n, ad)
+    }
+
+    /// As `Keys::seal`, but the record keeps its own type. `buf` must hold 5 + len + 16 bytes.
+    pub fn seal(&mut self, kind: u8, buf: &mut [u8], len: usize) -> usize {
+        let body = len + aead::TAG_LEN;
+        buf[..5].copy_from_slice(&[kind, 3, 3, (body >> 8) as u8, body as u8]);
+        let (nonce, ad) = self.next(kind, len);
+        let tag = aead::seal(&self.key, &nonce, &ad, &mut buf[5..5 + len]);
+        buf[5 + len..5 + body].copy_from_slice(&tag);
+        5 + body
+    }
+
+    /// Opens a protected record in place: (its type, plaintext length), or None if it was not authentic.
+    pub fn open(&mut self, head: &[u8], body: &mut [u8]) -> Option<(u8, usize)> {
+        let n = body.len().checked_sub(aead::TAG_LEN)?;
+        let (ct, tag) = body.split_at_mut(n);
+        let (nonce, ad) = self.next(head[0], n);
+        aead::open(&self.key, &nonce, &ad, ct, tag).then_some((head[0], n))
+    }
+}
+
+/// The keys of one direction, of either version.
+pub enum Prot {
+    V13(Keys),
+    V12(Keys12),
+}
+
+impl Prot {
+    pub fn seal(&mut self, kind: u8, buf: &mut [u8], len: usize) -> usize {
+        match self {
+            Prot::V13(k) => k.seal(kind, buf, len),
+            Prot::V12(k) => k.seal(kind, buf, len),
+        }
+    }
+    pub fn open(&mut self, head: &[u8], body: &mut [u8]) -> Option<(u8, usize)> {
+        match self {
+            Prot::V13(k) => k.open(head, body),
+            Prot::V12(k) => k.open(head, body),
+        }
     }
 }

@@ -22,8 +22,14 @@ const ROOT: &[u8] = include_bytes!("data/root.der");
 const OTHER_ROOT: &[u8] = include_bytes!("data/other_root.der");
 
 fn server(name: &str) -> (Child, u16) {
+    server_with(name, "")
+}
+
+/// `tls12`: an OpenSSL cipher list for a server that speaks only TLS 1.2 ("" = TLS 1.3 only).
+fn server_with(name: &str, tls12: &str) -> (Child, u16) {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests");
     let mut child = Command::new("python3")
+        .env("TLS12", tls12)
         .arg(format!("{dir}/server.py"))
         .arg(format!("{dir}/data/{name}.pem"))
         .arg(format!("{dir}/data/{name}.key"))
@@ -37,7 +43,12 @@ fn server(name: &str) -> (Child, u16) {
 
 /// Connects, sends a GET, returns the whole response (or the error).
 fn fetch(name: &str, host: &str, roots: &[&[u8]], now: u64) -> Result<Vec<u8>, Error> {
-    let (mut child, port) = server(name);
+    fetch_with(name, "", host, roots, now).map(|(page, _)| page)
+}
+
+/// Also the version the connection used.
+fn fetch_with(name: &str, tls12: &str, host: &str, roots: &[&[u8]], now: u64) -> Result<(Vec<u8>, u16), Error> {
+    let (mut child, port) = server_with(name, tls12);
     let mut io = Tcp(TcpStream::connect(("127.0.0.1", port)).unwrap());
     let mut random = [0u8; 64];
     std::fs::File::open("/dev/urandom").unwrap().read_exact(&mut random).unwrap();
@@ -56,7 +67,7 @@ fn fetch(name: &str, host: &str, roots: &[&[u8]], now: u64) -> Result<Vec<u8>, E
             page.extend_from_slice(&chunk[..n]);
         }
         tls.close(&mut io)?;
-        Ok(page)
+        Ok((page, tls.version))
     })();
     drop(io);
     let _ = child.wait();
@@ -86,4 +97,29 @@ fn refused() {
     assert_eq!(fetch("ec", "test.cyber.local", &[OTHER_ROOT], NOW), Err(Error::Certificate(x509::Error::UnknownIssuer)));
     assert_eq!(fetch("ec", "alt.cyber.local", &[ROOT], NOW), Err(Error::Certificate(x509::Error::NameMismatch)));
     assert_eq!(fetch("expired", "test.cyber.local", &[ROOT], NOW), Err(Error::Certificate(x509::Error::Expired)));
+}
+
+const CHACHA12: &str = "ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305";
+
+#[test]
+fn tls12_ecdsa_server() {
+    let (page, version) = fetch_with("ec", CHACHA12, "test.cyber.local", &[ROOT], NOW).unwrap();
+    assert_eq!(version, 0x0303);
+    check_page(&page);
+}
+
+#[test]
+fn tls12_rsa_server() {
+    let (page, version) = fetch_with("rsa", CHACHA12, "test.cyber.local", &[OTHER_ROOT, ROOT], NOW).unwrap();
+    assert_eq!(version, 0x0303);
+    check_page(&page);
+}
+
+#[test]
+fn tls12_refused() {
+    // The certificate is still checked under TLS 1.2.
+    assert_eq!(fetch_with("ec", CHACHA12, "test.cyber.local", &[OTHER_ROOT], NOW).map(|_| ()), Err(Error::Certificate(x509::Error::UnknownIssuer)));
+    assert_eq!(fetch_with("ec", CHACHA12, "alt.cyber.local", &[ROOT], NOW).map(|_| ()), Err(Error::Certificate(x509::Error::NameMismatch)));
+    // A server with only AES suites: no suite in common (handshake_failure).
+    assert_eq!(fetch_with("ec", "ECDHE-ECDSA-AES128-GCM-SHA256", "test.cyber.local", &[ROOT], NOW).map(|_| ()), Err(Error::Alert(40)));
 }

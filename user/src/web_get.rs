@@ -204,7 +204,11 @@ fn request(url: &str, method: &str, body: &[u8], address: Option<&str>, accept: 
     if url.starts_with("https://") {
         let (host, port, path) = http_client::split_url(url).ok_or("adresa de neinteles")?;
         let head = format!("Accept: {}\r\n{}{}{}", accept, ENCODINGS, cond, form_head);
-        return http_client::request("web", address, &host, port, method, &path, &head, body, max_body);
+        let r = http_client::request("web", address, &host, port, method, &path, &head, body, max_body);
+        if log() && r.is_ok() && http_client::last_tls() == 0x0303 {
+            println!("retea: TLS 1.2 cu {}:{} (serverul nu stie TLS 1.3)", host, port);
+        }
+        return r;
     }
     let rest = url.strip_prefix("http://").ok_or("doar adrese https:// si http://")?;
     let (authority, path) = match rest.find('/') {

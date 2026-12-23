@@ -1,9 +1,14 @@
 """TLS 1.3 test server (OpenSSL through Python's ssl), for tls/tests and the `https` QEMU scenario.
 Usage: server.py CHAIN.pem KEY [count] [port] [text]. Prints the port it listens on (0 = any free one), then answers
-`count` connections with an HTTP page (binary bytes at the end, or only text with `text`) and close_notify."""
-import socket, ssl, sys
+`count` connections with an HTTP page (binary bytes at the end, or only text with `text`) and close_notify.
+P6-TUF-125: with TLS12=<OpenSSL cipher list> in the environment it speaks only TLS 1.2, with those suites."""
+import os, socket, ssl, sys
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+if os.environ.get("TLS12"):
+    ctx.minimum_version = ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+    ctx.set_ciphers(os.environ["TLS12"])
+else:
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
 ctx.load_cert_chain(sys.argv[1], sys.argv[2])
 count = int(sys.argv[3]) if len(sys.argv) > 3 else 1
 srv = socket.socket()

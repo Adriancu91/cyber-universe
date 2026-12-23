@@ -9,6 +9,14 @@ use alloc::vec::Vec;
 use cyber_tls::MIN_BUFFER;
 
 static mut TLS_BUF: [u8; MIN_BUFFER] = [0; MIN_BUFFER];
+/// P6-TUF-125: the TLS version of the last connection (0x0304 = 1.3, 0x0303 = 1.2), for programs that show it.
+static mut LAST_TLS: u16 = 0;
+
+#[allow(dead_code)]
+pub fn last_tls() -> u16 {
+    // SAFETY: programs have one thread.
+    unsafe { *core::ptr::addr_of!(LAST_TLS) }
+}
 
 #[allow(dead_code)] // `location`: used by /bin/actualizeaza, not by /bin/gh-trimite
 pub struct Response {
@@ -72,6 +80,8 @@ pub fn request(
     let Some((mut io, mut tls)) = cyber_user::https::open(prog, host, port, address, buf) else {
         return Err(format!("nu m-am putut conecta la {}", host));
     };
+    // SAFETY: programs have one thread.
+    unsafe { *core::ptr::addr_of_mut!(LAST_TLS) = tls.version };
     let length = if method == "GET" { String::new() } else { format!("Content-Length: {}\r\n", body.len()) };
     let mut req = format!(
         "{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: CyberUniverse-{}\r\n{}{}Connection: close\r\n\r\n",
