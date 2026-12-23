@@ -1,9 +1,14 @@
 # PDF
-cuvinte: document carte pagini citire rezumat kronos
+cuvinte: document carte pagini citire rezumat kronos formular completare notita adnotare evidentiere
 program: pdf
 
 Arata textul fiecarei pagini la locul lui (desenele si pozele vin mai tarziu).
 Taste: n / p (sau spatiu / Backspace) = pagina urmatoare / precedenta, + / - / 0 = marire / latime,
 sagetile muta, g + numar + Enter = du-te la pagina, Esc inchide.
 k = rezumatul documentului cu Kronos, intr-o fereastra noua (vezi pagina Kronos).
-Din terminal: pdf info <fisier>, pdf text <fisier> [pagina].
+Notitele, evidentierile, legaturile si campurile de formular se vad pe pagina; a = lista lor, in dreapta.
+Formulare: Tab = campul urmator; scrii valoarea, Spatiu bifeaza o casuta, Enter sau Esc = gata cu campul.
+c + text + Enter = o notita in coltul de sus al paginii. Ctrl+S salveaza: schimbarile se adauga la sfarsitul
+fisierului, iar ce era in el ramane exact cum era (si o semnatura facuta inainte ramane valabila pe partea ei).
+Din terminal: pdf info <fisier>, pdf text <fisier> [pagina], pdf adnotari <fisier>,
+pdf completeaza <fisier> <camp>=<valoare>... [--in <nou.pdf>], pdf nota <fisier> <pagina> <text> [--in <nou.pdf>].
