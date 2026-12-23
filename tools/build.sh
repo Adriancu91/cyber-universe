@@ -80,6 +80,8 @@ OFFICE_PROGRAMS=(kgb-proba)
 STD_PROGRAMS=(hello-std)
 for p in kgb-std calc-std pdf-std office-std; do
     if [[ ",$EXTRA_FEATURES," == *",test-$p,"* ]]; then STD_PROGRAMS+=("$p"); fi
+    # P6-TUF-122: the sheets round trip (scenario `foi`) runs office-std's `foi` mode, not its tests.
+    if [[ $p == office-std && ",$EXTRA_FEATURES," == *",test-foi,"* ]]; then STD_PROGRAMS+=("$p"); fi
 done
 "$ROOT/tools/std-cyber.sh" "${STD_PROGRAMS[@]}"
 # P6-553: the starter of the OS's own disk, put there by `instaleaza-os` (/etc/pornitor.efi in the initrd).
