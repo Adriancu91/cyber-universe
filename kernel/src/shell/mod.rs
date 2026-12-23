@@ -1754,9 +1754,16 @@ fn gpu(args: &[&str]) {
                 }
                 Some("off") if args.len() == 2 => {
                     crate::drivers::gpu_tur::STATE_RAM_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::STATE_RAM_LOW_FULL.store(false, core::sync::atomic::Ordering::SeqCst);
                     out!("gpu stare-ram-sim: oprit\n");
                 }
-                _ => out!("folosire: gpu stare-ram-sim on|off\n"),
+                Some("jos") if args.len() == 2 => {
+                    // P6-596: the RAM below 4 GiB taken right before the state is asked for (the state must come from above).
+                    crate::drivers::gpu_tur::STATE_RAM_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::STATE_RAM_LOW_FULL.store(true, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu stare-ram-sim: pornit, cu RAM-ul de sub 4 GiB ocupat inaintea starii (SIMULARE)\n");
+                }
+                _ => out!("folosire: gpu stare-ram-sim on|off|jos\n"),
             }
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu stare-ram-sim: exista doar in build-ul de test (pe stick o porneste doar ciclul, test-placa --ram-vram --stare-ram)\n");

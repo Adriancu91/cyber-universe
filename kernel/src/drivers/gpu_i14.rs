@@ -4148,7 +4148,7 @@ fn adam_ram_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
 /// RAM, `RamV` + `encode_step_v`), (3) the form **MV** (m and v in RAM, `RamMv` + `encode_step`). The last micro-batch and
 /// the optimizer pieces go in **one** submission (the copy engine ↔ compute order, the only new thing for the board);
 /// `check_sync` after each. (2) and (3) are compared bit for bit with (1): the losses, the norms, the weights, m and v.
-/// Before anything is mapped, the gate of the large shapes (`check_shape_state` → `budget_state` → `preflight`,
+/// Before anything is mapped, the gate of the large shapes (P6-596: `model_mare::gate` for every form, up to 28 layers → `preflight`,
 /// `choose_state`) on today's free VRAM: 12 × 768 and 26 × 768 (≥ 196 M), written. Step 2b: then, on the board, the same
 /// probe at 12 × 768 (6 × 4: the board / V / MV) and 26 × 768 (3 × 8, V), 200 steps each, through `state_ram_run`, and the
 /// M-1a / M-1b / M-1c verdict of PROBE-1.
@@ -4186,18 +4186,20 @@ fn state_ram_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
         Fit::AtLimit { margin_mib } => format!("LA LIMITA (+{} MiB peste rezerva)", margin_mib),
         Fit::NoFit { missing_mib } => format!("NU INCAPE (lipsesc {} MiB)", missing_mib),
     };
-    for (layers, batch, n) in [(12usize, 6usize, 4usize), (26, 3, 8)] {
-        for state in [State::Board, State::V, State::Mv] {
-            let a = mm::arch(layers);
-            let line = match mm::check_shape_state(&a, state).and_then(|_| mm::budget_state(a, batch, n, true, state)) {
-                Ok(b) => format!(
-                    "poarta {} x {} la {} x {}, {}: pe placa {} MiB, RAM {} MiB, pe legatura {} MiB sus / {} MiB jos pe pas: {} (VRAM liber {} MiB, cea mai lunga bucata {} MiB; DEDUS)",
-                    layers, a.n_emb, batch, n, state.word(), b.total().div_ceil(1 << 20), b.ram >> 20, b.link_up >> 20, b.link_down >> 20, fit(mm::preflight(&b.as_budget(), free_mib)), free >> 20, free_mib
-                ),
-                Err(e) => format!("poarta {} x {} la {} x {}, {}: REFUZATA ({})", layers, a.n_emb, batch, n, state.word(), e),
-            };
-            say(lines, line);
-        }
+    // P6-596 (nota 18:40 p. 3): `gate` judges every form up to 28 layers, the state on the board at 26 too, so a form too
+    // large for the board says "NU INCAPE (lipsesc N MiB)", not "argument invalid". The last line (P comun, M-2) is only
+    // written (DEDUS); nothing of it runs in this probe.
+    let gate_forms = [(12usize, 6usize, 4usize, State::Board, false), (12, 6, 4, State::V, false), (12, 6, 4, State::Mv, false), (26, 3, 8, State::Board, false), (26, 3, 8, State::V, false), (26, 3, 8, State::Mv, false), (26, 3, 8, State::Board, true)];
+    for (layers, batch, n, state, p_only) in gate_forms {
+        let f = mm::Form { layers, batch, n, shared: true, state, p_only };
+        let line = match mm::gate(&f, free_mib) {
+            Ok((b, ft)) => format!(
+                "poarta {}: pe placa {} MiB, RAM {} MiB, pe legatura {} MiB sus / {} MiB jos pe pas: {} (VRAM liber {} MiB, cea mai lunga bucata {} MiB; DEDUS{})",
+                f.words(), b.total().div_ceil(1 << 20), b.ram >> 20, b.link_up >> 20, b.link_down >> 20, fit(ft), free >> 20, free_mib, if p_only { "; M-2, nu ruleaza aici" } else { "" }
+            ),
+            Err(e) => format!("poarta {}: REFUZATA ({})", f.words(), e),
+        };
+        say(lines, line);
     }
     let chosen = mm::choose_state(26, free_mib)?;
     say(lines, match &chosen {
@@ -4395,21 +4397,32 @@ struct StateShape {
     source: String,
 }
 
-/// P6-589 step 2b: the pages of the state in RAM, taken once per boot in runs of `run` bytes below 4 GiB (as every other
-/// memory the board reaches) and pinned; a later probe of the same boot reuses them when there are enough.
+/// P6-589 step 2b: the pages of the state in RAM, taken once per boot and pinned; a later probe of the same boot reuses
+/// them when there are enough. P6-596 (nota 18:40 p. 1): taken **above 4 GiB** first (the board's page tables take the
+/// full address, cyber-gpu `253b531` T504g), then anywhere above 16 MiB; they need not be contiguous, so a run that is
+/// not there is asked for again in halves, down to one page.
 static STATE_RAM_PAGES: crate::sched::Mutex<Vec<u64>> = crate::sched::Mutex::new(Vec::new());
 
-/// P6-589 step 2b: `bytes` of host RAM for the state, in runs of `run` bytes (both page multiples), or `None`.
-fn state_ram_pages(bytes: u64, run: u64) -> Option<Vec<u64>> {
+/// P6-589 step 2b / P6-596: `bytes` of host RAM for the state, in runs of at most `run` bytes (both page multiples), or
+/// `Err(held)` = the bytes the boot holds for it after asking for all it could get.
+fn state_ram_pages(bytes: u64, run: u64) -> Result<Vec<u64>, u64> {
+    use crate::mem::frame;
     let want = (bytes / PAGE) as usize;
     let mut held = STATE_RAM_PAGES.lock();
+    let mut n = (run / PAGE).max(1);
     while held.len() < want {
-        let n = (run / PAGE).min((want - held.len()) as u64);
-        let b = crate::mem::frame::alloc_contiguous_between(n, 16 << 20, 1 << 32)?;
-        crate::mem::frame::pin(b, n, "gpu-stare-ram");
-        held.extend((0..n).map(|i| b + i * PAGE));
+        n = n.min((want - held.len()) as u64);
+        let got = frame::alloc_contiguous_between(n, 4 << 30, u64::MAX).or_else(|| frame::alloc_contiguous_between(n, 16 << 20, u64::MAX));
+        match got {
+            Some(b) => {
+                frame::pin(b, n, "gpu-stare-ram");
+                held.extend((0..n).map(|i| b + i * PAGE));
+            }
+            None if n > 1 => n /= 2,
+            None => return Err(held.len() as u64 * PAGE),
+        }
     }
-    Some(held[..want].to_vec())
+    Ok(held[..want].to_vec())
 }
 
 /// P6-589 step 2b: the bytes of one page of the state.
@@ -4540,7 +4553,8 @@ fn state_ram_run<V: Mmio + ?Sized, K: Clock + ?Sized>(
         return Err(bad("stare-ram: prea putine inregistrari"));
     }
     let mut zone_most = 0u64;
-    let mut state_most = 0u64;
+    // P6-596 (nota 18:40 p. 2): what each form asks of the RAM for its state (shape, form, bytes).
+    let mut needs: Vec<(usize, State, u64)> = Vec::new();
     for &(k, _) in &kept {
         let sh = &shapes[k];
         let ly = lay(sh, nvidia_ga104::mmu::VA_BASE)?;
@@ -4560,11 +4574,11 @@ fn state_ram_run<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
         let p4 = round_page(4 * ly.pr.n_params as u64);
         for &f in &sh.forms {
-            state_most = state_most.max(match f {
+            needs.push((k, f, match f {
                 State::Board => 0,
                 State::V => p4,
                 State::Mv => 2 * p4,
-            });
+            }));
         }
     }
     let opt_off = zone_most.next_multiple_of(256);
@@ -4575,15 +4589,47 @@ fn state_ram_run<V: Mmio + ?Sized, K: Clock + ?Sized>(
         say(lines, format!("NU A RULAT: nu am {} KiB RAM contigua sub 4 GiB; nimic trimis", host_bytes >> 10));
         return Err(GpuError::OutOfMemory { requested: host_bytes });
     };
-    let spages = if state_most == 0 { Vec::new() } else {
-        match state_ram_pages(state_most, run) {
-            Some(v) => v,
-            None => {
-                say(lines, format!("NU A RULAT: nu am {} MiB RAM sub 4 GiB pentru stare (bucati de {} KiB); nimic trimis", state_most >> 20, run >> 10));
-                return Err(GpuError::OutOfMemory { requested: state_most });
-            }
+    // P6-596 (nota 18:40 p. 2): every form asks only for its own state; the pages are shared by the forms in turn (each
+    // starts on zero), so the probe holds the largest state that could be had. A form whose state is not there is left
+    // out by name and the others run (the small model and 12 x 768 come first). With `gpu stare-ram-sim jos` (test build
+    // only) every free frame below 4 GiB is taken first and given back after: the state must come from above.
+    let low_full = !board && crate::drivers::gpu_tur::STATE_RAM_LOW_FULL.load(core::sync::atomic::Ordering::SeqCst);
+    let mut low_taken: Vec<u64> = Vec::new();
+    if low_full {
+        while let Some(f) = crate::mem::frame::alloc_contiguous_between(1, 0, 1 << 32) {
+            low_taken.push(f);
         }
-    };
+        say(lines, format!("(SIMULARE) RAM-ul de sub 4 GiB ocupat inaintea starii: {} MiB luati, cea mai lunga bucata libera sub 4 GiB {} KiB", (low_taken.len() as u64 * PAGE) >> 20, crate::mem::frame::longest_free_run_between(0, 1 << 32) * PAGE >> 10));
+    }
+    let mut sizes: Vec<u64> = needs.iter().map(|&(_, _, b)| b).filter(|&b| b > 0).collect();
+    sizes.sort_unstable_by(|a, b| b.cmp(a));
+    sizes.dedup();
+    let mut spages: Vec<u64> = Vec::new();
+    let mut have = 0u64;
+    for &b in &sizes {
+        match state_ram_pages(b, run) {
+            Ok(v) => {
+                spages = v;
+                have = b;
+                break;
+            }
+            Err(h) => have = h,
+        }
+    }
+    low_taken.into_iter().for_each(crate::mem::frame::free_frame);
+    let state_most = if spages.is_empty() { 0 } else { spages.len() as u64 * PAGE };
+    let mut skipped: Vec<(usize, State)> = Vec::new();
+    for &(k, f, b) in &needs {
+        if b > state_most {
+            skipped.push((k, f));
+            say(lines, format!("{}, {}: SARIT (ii trebuie {} MiB RAM pentru stare, am {} MiB); celelalte forme ruleaza", shapes[k].name, f.word(), b.div_ceil(1 << 20), have.max(state_most) >> 20));
+        }
+    }
+    if needs.iter().all(|&(k, f, _)| k != 0 || skipped.contains(&(k, f))) {
+        say(lines, String::from("NU A RULAT: nicio forma a modelului mic nu are RAM pentru stare; nimic trimis"));
+        return Err(GpuError::OutOfMemory { requested: sizes.last().copied().unwrap_or(0) });
+    }
+    let high = spages.iter().filter(|&&pg| pg >= 1 << 32).count() as u64 * PAGE;
     // Board memory: the one arena, then the programs of every kept shape.
     let varena = map_vram(st, arena_bytes)?;
     let mut progs: Vec<(ts::Prog, Mapping)> = Vec::new();
@@ -4615,8 +4661,8 @@ fn state_ram_run<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     let prog_va = |want: ts::Prog| progs.iter().find(|(q, _)| *q == want).map_or(0, |(_, pm)| pm.va);
     say(lines, format!(
-        "({}) arena {} MiB in VRAM (cea mai mare forma), urcata pe bucati de {} KiB; starea in RAM {} MiB sub 4 GiB ({} bucati de {} KiB); listele in parti de cel mult {} lansari, {} bucati ale optimizatorului cel mult",
-        label, arena_bytes >> 20, piece >> 10, state_most >> 20, spages.len() as u64 * PAGE / run.max(PAGE), run >> 10, ch, pieces_most
+        "({}) arena {} MiB in VRAM (cea mai mare forma), urcata pe bucati de {} KiB; starea in RAM {} KiB, din care {} KiB peste 4 GiB (pagini de cel mult {} KiB, nu neaparat la rand; prima la {:#x}); listele in parti de cel mult {} lansari, {} bucati ale optimizatorului cel mult",
+        label, arena_bytes >> 20, piece >> 10, state_most >> 10, high >> 10, run >> 10, spages.first().copied().unwrap_or(0), ch, pieces_most
     ));
     // One launch of the copy program, its own submission: `len` bytes from `src` to `dst` (GPU VAs); the board time.
     let copy = |st: &mut GpuState, vbar: &mut V, clock: &mut K, journal: &mut Journal, l: &mut Launched, doorbell: &mut Bell<'_, V>, subs: &mut u32, src: u64, dst: u64, len: u64| -> GpuResult<Option<u64>> {
@@ -4694,6 +4740,9 @@ fn state_ram_run<V: Mmio + ?Sized, K: Clock + ?Sized>(
     for &(k, _) in &kept {
         let sh = &shapes[k];
         let lv = lay(sh, varena.va)?;
+        if sh.forms.iter().all(|&f| skipped.contains(&(k, f))) {
+            continue;
+        }
         if lv.ends.iter().zip([State::Board, State::V, State::Mv]).any(|(&e, f)| sh.forms.contains(&f) && e > varena.va + varena.size) {
             return Err(bad("stare-ram: arena iese din maparea ei"));
         }
@@ -4709,6 +4758,9 @@ fn state_ram_run<V: Mmio + ?Sized, K: Clock + ?Sized>(
         ));
         let mut runs: Vec<StateRun> = Vec::new();
         for &form in &sh.forms {
+            if skipped.contains(&(k, form)) {
+                continue;
+            }
             let ram = form != State::Board;
             let (one, acc) = if ram { (&lv.pr, &lv.aram) } else { (&lv.pb, &lv.ab) };
             let end = lv.ends[idx(form)];

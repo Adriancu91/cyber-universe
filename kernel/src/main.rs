@@ -361,8 +361,13 @@ fn run_tests() -> ! {
 
     test_frames();
     // With -m 6G (test-high-dma) touching every frame would take minutes under emulation.
+    // P6-596: the same with RAM above 4 GiB in any test build (`kronos-gpu-stare-ram-sus`, -m 3G: well over 10 minutes).
     #[cfg(not(any(feature = "test-high-dma", feature = "test-ram-513")))]
-    test_all_frames();
+    if mem::frame::top_of_ram() <= 1 << 32 {
+        test_all_frames();
+    } else {
+        info!("test: cadrele libere nescrise una cate una (RAM peste 4 GiB: ar tine minute in emulare)");
+    }
     test_paging();
     test_gpu_decode();
     shell::raport_self_test();

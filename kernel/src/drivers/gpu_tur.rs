@@ -625,6 +625,11 @@ pub static ADAM_RAM_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomi
 /// `gpu stare-ram-sim on`. Off by default.
 pub static STATE_RAM_IN_CYCLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-596 (C-210 nota 18:40 p. 4): test build only, with [`STATE_RAM_IN_CYCLE`]: right before the state of the probe is
+/// asked for, every free frame below 4 GiB is taken (and given back after), as on the workstation of 23 Dec 18:35 where
+/// no 752 MiB were left there; the state must then come from above 4 GiB. Set by `gpu stare-ram-sim jos`. Off by default.
+pub static STATE_RAM_LOW_FULL: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-164 (C-161, command-center note of 23 Nov 18:16): the whole training step of `antrenare mini` (Kronos's vocabulary,
 /// the small model, batch 2 × 32) done by the board's list on the board, after `kronos --gpu`'s texts and every other
 /// probe, with Cyber-GPU's CPU oracle beside it at every step. Set only by the cycle (`test-placa … --antrenare-mini`)

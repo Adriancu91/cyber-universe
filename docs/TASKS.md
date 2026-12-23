@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-595**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-597**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -91,6 +91,10 @@ Reguli:
 - [x] **P6-595** (C-210, nota 18:06 (2), Z4-2 / Z5-1 / Z5-2 din `e25-revizie-os`, reparațiile lor aplicate) rularea #513 cu puncte de control e refuzată înainte de primul pas dacă discul
   n-are loc (2 × punct − cel existent + model + 256 MiB); rândurile rulării se adaugă pe discul propriu la fiecare punct (`…-randuri-513-pe-parcurs.txt`, completat, nu rescris);
   o scriere refuzată a raportului listei nu mai oprește raportul (oprire abia după 3 la rând). QEMU `kronos-gpu-antrenare-513-loc`, `auto-randuri`, `-blocat`, `auto-raport-refuz`. Plan: `docs/plans/P6-595.md`.
+- [x] **P6-596** (C-210, nota 18:40 p. 1–4, M-1 reluat; PREDARE Cyber-GPU `253b531`) starea în RAM a probei `--stare-ram` se cere întâi **peste 4 GiB** (nu mai trebuie
+  să fie la rând); fiecare formă își cere doar starea ei (una fără RAM = `SARIT`, celelalte rulează); rândurile „poarta” prin `model_mare::gate` (26 × 768 cu starea pe placă = `NU INCAPE`, nu „argument invalid”).
+  QEMU `kronos-gpu-stare-ram-sus` (RAM-ul de sub 4 GiB ocupat, starea vine de sus, V / MV la bit) + `kronos-gpu-stare-ram`. Plan: `docs/plans/P6-596.md`.
+- [ ] (C-210, nota 18:40, M-2 „P comun”, PREDARE Cyber-GPU `253b531`) a patra formă în proba `--stare-ram`: `Plan::new_p_only_tiles3` la 12 × 768 (M2-a / M2-b față de referință) și 26 × 768 la 3 × 8 fără nimic în RAM (M2-c); citirea `model_mare::judge_p_only_probe`. Probă separată de M-1 reluat.
 - [ ] (C-210, nota 18:06 (2)) restul din „Primele 10” ale `e25-revizie-os` (după Z4-1 … Z5-2); Z4-2 partea a doua (oprirea la primul punct nereușit) și Z5-2 mutarea raportului pe `/disk/raport` nefăcute.
 - [ ] (C-210, nota 18:06 (3)) unirile Laboratorului: `wip/tuf-sdoc` 0018116, `wip/tuf-foi` b1476f7, `wip/tuf-docx` 24127a9, `wip/tuf-pdf-adnotari` 436b0d6.
 - [ ] (C-210, nota 17:31) legarea `echipa-25/e25-note` (`note_ec1`) și `e25-pachete` (`pachet_kronos`) în OS — după probele de pe placă de acum.
