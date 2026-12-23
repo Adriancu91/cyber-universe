@@ -14450,6 +14450,8 @@ const KT_513_FUSED_BACK_FAST: &str = "kt antrenare-513 rezidual lipit in pas rap
 const KT_513_FUSED_GELU_FAST: &str = "kt antrenare-513 gelu lipit in pas rapid (1/0)";
 /// P6-269: 1 when #513's fast mixed step ran with `mm_tc_v8r` where the rule picks v8 (`--pas-v8r`).
 const KT_513_MM_V8R: &str = "kt antrenare-513 mm_tc_v8r in pas (1/0)";
+// P6-593 (C-210 K1): the norm clipping on the mean gradient with the accumulation, x 1000 (1000 = Kronos's 1.0).
+const KT_513_CLIP_MILLI: &str = "kt antrenare-513 taierea normei pe medie x1000";
 /// P6-271: 1 when #513's fast mixed step ran with GELU's forward glued into "fc" (`--pas-gelu-inainte-lipit`).
 const KT_513_FUSED_GELU_FWD: &str = "kt antrenare-513 gelu inainte lipit in pas rapid (1/0)";
 /// P6-272: 1 when #513's fast mixed step ran with the forward residual glued into "out" / "proj" (`--pas-rezidual-inainte-lipit`).
@@ -17937,6 +17939,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     // P6-280: the first step's counts of the step per launch (set in `prepare`, written after the steps).
     let tier_counts: core::cell::Cell<Option<(u32, u32)>> = core::cell::Cell::new(None);
+    // P6-593 (C-210 K1): the first step's clipping threshold on the mean gradient (`clip_threshold`) and the norm launches checked.
+    let clip_seen: core::cell::Cell<Option<(f32, usize)>> = core::cell::Cell::new(None);
     // P6-281: the first step's counts of dW on `mm_tc_v9n_tn` / the wide `mm_tc_v9_tn`.
     let dw_counts: core::cell::Cell<Option<(u32, u32)>> = core::cell::Cell::new(None);
     // P6-282: the first step's count of the wide `mm_tc_v9_nt` under the "after filling" rule.
@@ -18146,9 +18150,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             // P6-198: the mixed list (the 1x1x1 c/S product included) and its zone. P6-226: its profile through
             // `StepProfile::from_mixed` (each `mm_tc` named after the program really chosen; the RAM copies around it).
             Some(tcm) => {
-                // P6-366 pasul 4 (c): with the accumulation (`acc2`), every step is an N = 2 step on the same batch twice:
-                // the list of `step_mixed_accum(…, S, 2)` (the optimizer on S·2, 1/(S·2) at every slot's `res + 16`). The
-                // witness is the same row without `--pas-q8-adunare-2` (the rows alternate in one start).
+                // P6-366 pasul 4 (c): with the accumulation (`acc2`), every step sums `acc_n` micro-batches (2, or 4 with
+                // `--adunare-loturi-4`): the list of `step_mixed_accum(…, S, acc_n)` (the optimizer on S·acc_n, 1/(S·acc_n) at
+                // every slot's `res + 16`, `Accum::mixed_uploads`). P6-593 (C-210 K1, e25-revizie-motor, Cyber-GPU f4cc9ec):
+                // this was a hand-written 2, so with 4 micro-batches the norm was clipped at 0.5 of the mean instead of
+                // Kronos's 1.0; `Accum::check_clip` below refuses such a list. The witness is the same row without
+                // `--pas-q8-adunare-2` (the rows alternate in one start).
                 let accum_now = acc2.is_some();
                 let mixed_list = |p: &Plan| -> GpuResult<Vec<ts::MixedLaunch>> {
                     // P6-405 (`--pas-atentie-fa`): the flash list; its attention launches still name today's tensor-core
@@ -18157,9 +18164,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     // plan and its copy with `g = acc`) take `step_mixed_flash_accum(…, S, 2)` (the optimizer on S·2); each
                     // chain gets `finish_flash` last + `splice_dsum` below, and the cut is looked up the same way.
                     if fa_on {
-                        return if accum_now { p.step_mixed_flash_accum(Recipe::AdamW513, &adam, step, scale, 2) } else { p.step_mixed_flash(Recipe::AdamW513, &adam, step, scale) };
+                        return if accum_now { p.step_mixed_flash_accum(Recipe::AdamW513, &adam, step, scale, acc_n) } else { p.step_mixed_flash(Recipe::AdamW513, &adam, step, scale) };
                     }
-                    let ml = if accum_now { p.step_mixed_accum(Recipe::AdamW513, &adam, step, scale, 2)? } else { p.step_mixed(Recipe::AdamW513, &adam, step, scale)? };
+                    let ml = if accum_now { p.step_mixed_accum(Recipe::AdamW513, &adam, step, scale, acc_n)? } else { p.step_mixed(Recipe::AdamW513, &adam, step, scale)? };
                     // P6-231: the 12 `attn_back_tile_3` launches onto `MixedLaunch::AttnTc` (nothing else changes).
                     let ml = if attn16_map.is_some() { ts::attn_tc_list(ml)? } else { ml };
                     // P6-241: and the 12 `attn_back_tile0_3` (dS) launches onto `MixedLaunch::Attn0Tc`.
@@ -18168,6 +18175,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     Ok(if fwd_map.is_some() { ts::attn_fwd_tc_list(ml)? } else { ml })
                 };
                 let ml = mixed_list(&plan)?;
+                // P6-593 (C-210 K1): the clipping this list really does, checked on the CPU before anything is sent (every
+                // `opt:norma` launch compares with S·n·1.0, n = the micro-batches really summed; otherwise "NU A RULAT") and
+                // kept for the report from the list itself (`clip_threshold`), not as a fixed "taiere 1,0".
+                if let Some(acc) = acc2.as_ref() {
+                    let k = acc.check_clip(&ml, scale)?;
+                    if clip_seen.get().is_none() {
+                        clip_seen.set(Some((nvidia_ga104::grad_accum::clip_threshold(&ml, scale, acc_n).unwrap_or(f32::NAN), k)));
+                    }
+                }
                 tc = Some(ml.iter().filter(|x| matches!(x, ts::MixedLaunch::Tc { .. })).count());
                 // P6-366 pasul 2: the chain of the step (the packing, v10 / the head / the 8-bit finishes) as one closure on
                 // (plan, list, control zone), called once here with no change; the batch accumulation calls it a second time
@@ -20265,6 +20281,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         lines.push(format!(
             "{}: kronos --gpu: {}: regula dupa umplere (--pas-v9-plin, nota Cyber-GPU C-168_P3o): {} lansari pe mm_tc_v9_nt lat (Cyber-GPU, #513 pe modelul mare: 13 V9Nt + 37 V9Tn late); Cyber-GPU (scris inainte): U5 lot 6 -1,5...-3 ms fata de dW pe v8n, U6 -0,1...-0,4 ms din qkv lat",
             p, tag, nt
+        ));
+    }
+    if let Some((thr, k)) = clip_seen.get() {
+        journal.push(Event::Value { what: KT_513_CLIP_MILLI, value: if thr.is_finite() && thr >= 0.0 { (thr * 1000.0 + 0.5) as u32 } else { u32::MAX } });
+        lines.push(format!(
+            "{}: kronos --gpu: {}: taierea normei la {} pe media celor {} micro-loturi (Cyber-GPU clip_threshold; Kronos: 1,0); check_clip: DA ({} lansari de norma)",
+            p, tag, format!("{:.3}", thr).replace('.', ","), acc_n, k
         ));
     }
     if let Some((lifted, widened)) = tier_counts.get() {
