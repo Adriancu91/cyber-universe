@@ -1,0 +1,1244 @@
+{
+ "format": "suite-doc",
+ "version": 1,
+ "content": {
+  "type": "doc",
+  "content": [
+   {
+    "type": "paragraph",
+    "attrs": {
+     "pstyle": "title"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Raport de probă"
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "attrs": {
+     "pstyle": "subtitle"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Un document inventat, cu aproape toate felurile de conținut"
+     }
+    ]
+   },
+   {
+    "type": "tableOfContents",
+    "attrs": {
+     "levels": 3,
+     "pages": true
+    }
+   },
+   {
+    "type": "heading",
+    "attrs": {
+     "level": 1,
+     "textAlign": "center"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Capitolul 1. Textul"
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     {
+      "type": "text",
+      "text": "Text "
+     },
+     {
+      "type": "text",
+      "text": "aldin",
+      "marks": [
+       {
+        "type": "bold"
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": ", "
+     },
+     {
+      "type": "text",
+      "text": "cursiv",
+      "marks": [
+       {
+        "type": "italic"
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": ", "
+     },
+     {
+      "type": "text",
+      "text": "subliniat dublu roșu",
+      "marks": [
+       {
+        "type": "underline",
+        "attrs": {
+         "style": "double",
+         "color": "#c00000"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": ", "
+     },
+     {
+      "type": "text",
+      "text": "tăiat",
+      "marks": [
+       {
+        "type": "strike"
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": ", "
+     },
+     {
+      "type": "text",
+      "text": "cod",
+      "marks": [
+       {
+        "type": "code"
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": ", H"
+     },
+     {
+      "type": "text",
+      "text": "2",
+      "marks": [
+       {
+        "type": "subscript"
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": "O și x"
+     },
+     {
+      "type": "text",
+      "text": "2",
+      "marks": [
+       {
+        "type": "superscript"
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": "."
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     {
+      "type": "text",
+      "text": "Font Georgia de 14 pt, albastru",
+      "marks": [
+       {
+        "type": "textStyle",
+        "attrs": {
+         "fontFamily": "Georgia",
+         "fontSize": "14pt",
+         "color": "#1565c0"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": " · "
+     },
+     {
+      "type": "text",
+      "text": "majuscule mici",
+      "marks": [
+       {
+        "type": "textStyle",
+        "attrs": {
+         "fontVariant": "small-caps"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": " · "
+     },
+     {
+      "type": "text",
+      "text": "litere rare",
+      "marks": [
+       {
+        "type": "textStyle",
+        "attrs": {
+         "letterSpacing": "2pt"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": " · "
+     },
+     {
+      "type": "text",
+      "text": "afișat cu majuscule",
+      "marks": [
+       {
+        "type": "textStyle",
+        "attrs": {
+         "textTransform": "uppercase"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": " · "
+     },
+     {
+      "type": "text",
+      "text": "English text",
+      "marks": [
+       {
+        "type": "textStyle",
+        "attrs": {
+         "proofLang": "en-US"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": " · "
+     },
+     {
+      "type": "text",
+      "text": "umbră",
+      "marks": [
+       {
+        "type": "textStyle",
+        "attrs": {
+         "textEffect": "shadow"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": " · "
+     },
+     {
+      "type": "text",
+      "text": "fără ligaturi",
+      "marks": [
+       {
+        "type": "textStyle",
+        "attrs": {
+         "ligatures": "none"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": " · "
+     },
+     {
+      "type": "text",
+      "text": "marcat cu galben",
+      "marks": [
+       {
+        "type": "highlight",
+        "attrs": {
+         "color": "#fef08a"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": "."
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     {
+      "type": "text",
+      "text": "Legături: "
+     },
+     {
+      "type": "text",
+      "text": "pagina exemplului",
+      "marks": [
+       {
+        "type": "link",
+        "attrs": {
+         "href": "https://exemplu.ro"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": ", "
+     },
+     {
+      "type": "text",
+      "text": "scrisoare",
+      "marks": [
+       {
+        "type": "link",
+        "attrs": {
+         "href": "mailto:nume@exemplu.ro"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": ", vezi "
+     },
+     {
+      "type": "text",
+      "text": "Capitolul 2. Tabele",
+      "marks": [
+       {
+        "type": "link",
+        "attrs": {
+         "href": "#cap2",
+         "xref": "text"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": "."
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     {
+      "type": "text",
+      "text": "Data: "
+     },
+     {
+      "type": "text",
+      "text": "23.12.2026",
+      "marks": [
+       {
+        "type": "docField",
+        "attrs": {
+         "kind": "DATE"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": " · Pagina "
+     },
+     {
+      "type": "text",
+      "text": "1",
+      "marks": [
+       {
+        "type": "docField",
+        "attrs": {
+         "kind": "PAGE"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": " din "
+     },
+     {
+      "type": "text",
+      "text": "2",
+      "marks": [
+       {
+        "type": "docField",
+        "attrs": {
+         "kind": "NUMPAGES"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": " · "
+     },
+     {
+      "type": "text",
+      "text": "▶ Salut",
+      "marks": [
+       {
+        "type": "macroBtn",
+        "attrs": {
+         "macro": "Salut"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     {
+      "type": "text",
+      "text": "O notă de subsol"
+     },
+     {
+      "type": "footnote",
+      "attrs": {
+       "text": "Textul notei de subsol, inventat."
+      }
+     },
+     {
+      "type": "text",
+      "text": " și una de final"
+     },
+     {
+      "type": "footnote",
+      "attrs": {
+       "text": "Nota de final.",
+       "end": true
+      }
+     },
+     {
+      "type": "text",
+      "text": ". Rând"
+     },
+     {
+      "type": "hardBreak"
+     },
+     {
+      "type": "text",
+      "text": "nou în același paragraf."
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "attrs": {
+     "tabStops": "8c 15d.",
+     "spaceBefore": 6,
+     "spaceAfter": 12
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Ana"
+     },
+     {
+      "type": "tabChar"
+     },
+     {
+      "type": "text",
+      "text": "Semnătura"
+     },
+     {
+      "type": "tabChar"
+     },
+     {
+      "type": "text",
+      "text": "12,50"
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "attrs": {
+     "box": true,
+     "boxLook": "tb-double-2563eb",
+     "shade": "#fef9c3",
+     "indent": 1,
+     "indentRight": 1,
+     "firstLine": -0.63,
+     "lineHeight": "1.5",
+     "keepNext": true,
+     "keepLines": true,
+     "noWidow": true,
+     "textAlign": "justify"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Paragraf cu chenar sus și jos, dublu, albastru, pe fundal galben, retras 1 treaptă, cu prima linie agățată, la 1,5 rânduri, ținut cu următorul."
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "attrs": {
+     "dropCap": true
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Letrina mare de la începutul acestui paragraf ocupă trei rânduri; textul curge pe lângă ea și continuă destul de mult ca să se vadă efectul."
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "attrs": {
+     "cstyle": "snota"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Paragraf cu stilul nou „Notă de probă”."
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "attrs": {
+     "textAlign": "right",
+     "pchange": "{\"author\": \"Autor de probă\", \"date\": \"2026-12-22T14:00:00.000Z\", \"old\": {\"type\": \"paragraph\", \"textAlign\": \"left\"}}"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Paragraf aliniat la dreapta, cu schimbarea urmărită (înainte era la stânga)."
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     {
+      "type": "text",
+      "text": "Modificări urmărite: "
+     },
+     {
+      "type": "text",
+      "text": "text adăugat",
+      "marks": [
+       {
+        "type": "insertion",
+        "attrs": {
+         "author": "Autor de probă",
+         "date": "2026-12-22T14:05:00.000Z"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": " "
+     },
+     {
+      "type": "text",
+      "text": "text șters",
+      "marks": [
+       {
+        "type": "deletion",
+        "attrs": {
+         "author": "Autor de probă",
+         "date": "2026-12-22T14:06:00.000Z"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": " "
+     },
+     {
+      "type": "text",
+      "text": "pus aldin",
+      "marks": [
+       {
+        "type": "bold"
+       },
+       {
+        "type": "formatChange",
+        "attrs": {
+         "author": "Autor de probă",
+         "date": "2026-12-22T14:07:00.000Z",
+         "ops": "[{\"op\": \"add\", \"type\": \"bold\"}]"
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": " și "
+     },
+     {
+      "type": "text",
+      "text": "un text comentat",
+      "marks": [
+       {
+        "type": "comment",
+        "attrs": {
+         "id": "c1",
+         "text": "E bine formulat?",
+         "author": "Autor de probă",
+         "date": "2026-12-22T14:10:00.000Z",
+         "replies": "[{\"author\": \"Recenzent de probă\", \"date\": \"2026-12-22T15:00:00.000Z\", \"text\": \"De acord, îl las așa.\"}]",
+         "done": ""
+        }
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": "."
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     {
+      "type": "text",
+      "text": "Formular: "
+     },
+     {
+      "type": "formCheck",
+      "attrs": {
+       "checked": true
+      }
+     },
+     {
+      "type": "text",
+      "text": " de acord; orașul "
+     },
+     {
+      "type": "formDrop",
+      "attrs": {
+       "items": "Cluj\nIași\nTimișoara",
+       "value": "Iași"
+      }
+     },
+     {
+      "type": "text",
+      "text": "; data "
+     },
+     {
+      "type": "formDate",
+      "attrs": {
+       "value": "2026-12-24"
+      }
+     },
+     {
+      "type": "text",
+      "text": "."
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     {
+      "type": "text",
+      "text": "Termen de index"
+     },
+     {
+      "type": "indexEntry",
+      "attrs": {
+       "term": "fișier",
+       "sub": "de probă"
+      }
+     },
+     {
+      "type": "text",
+      "text": ", o lege"
+     },
+     {
+      "type": "authEntry",
+      "attrs": {
+       "long": "Legea de probă nr. 1/2026",
+       "short": "Legea 1/2026",
+       "cat": 2
+      }
+     },
+     {
+      "type": "text",
+      "text": " și o citare "
+     },
+     {
+      "type": "citation",
+      "attrs": {
+       "src": "{\"id\": \"srcpopescu\", \"kind\": \"book\", \"author\": \"Popescu, Ana; Ionescu, Mihai\", \"title\": \"Cartea de probă despre fișiere\", \"year\": \"2024\", \"publisher\": \"Editura Exemplu\", \"city\": \"Cluj-Napoca\"}",
+       "page": "12",
+       "style": "apa"
+      }
+     },
+     {
+      "type": "text",
+      "text": "."
+     },
+     {
+      "type": "bookmark",
+      "attrs": {
+       "name": "sfarsit_cap1"
+      }
+     }
+    ]
+   },
+   {
+    "type": "blockquote",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Un citat inventat, pus deoparte."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "bulletList",
+    "attrs": {
+     "listStyle": "check"
+    },
+    "content": [
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Bifă unu"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Bifă doi"
+         }
+        ]
+       },
+       {
+        "type": "bulletList",
+        "content": [
+         {
+          "type": "listItem",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "sub-element"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "orderedList",
+    "attrs": {
+     "start": 3,
+     "listStyle": "lower-roman"
+    },
+    "content": [
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "al treilea"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "al patrulea"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "codeBlock",
+    "attrs": {
+     "language": "text"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "rând de cod de probă\nal doilea rând"
+     }
+    ]
+   },
+   {
+    "type": "horizontalRule"
+   },
+   {
+    "type": "pageBreak"
+   },
+   {
+    "type": "heading",
+    "attrs": {
+     "level": 2
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Capitolul 2. Tabele"
+     },
+     {
+      "type": "bookmark",
+      "attrs": {
+       "name": "cap2"
+      }
+     }
+    ]
+   },
+   {
+    "type": "table",
+    "attrs": {
+     "align": "center",
+     "bset": "outer",
+     "bstyle": "double",
+     "bcolor": "#1f3864",
+     "tableStyle": "albastru",
+     "tableOpts": "hb",
+     "altTitle": "Tabel de probă",
+     "altDesc": "Valori inventate pe luni.",
+     "pad": 0.2
+    },
+    "content": [
+     {
+      "type": "tableRow",
+      "attrs": {
+       "repeatHeader": true
+      },
+      "content": [
+       {
+        "type": "tableHeader",
+        "attrs": {
+         "backgroundColor": "#bfdbfe",
+         "colwidth": [
+          160
+         ]
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Lună"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableHeader",
+        "attrs": {
+         "backgroundColor": "#bfdbfe",
+         "colwidth": [
+          120
+         ]
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Valoare"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableRow",
+      "attrs": {
+       "rowHeight": 1.2,
+       "noSplit": true
+      },
+      "content": [
+       {
+        "type": "tableCell",
+        "attrs": {
+         "backgroundColor": "#eff6ff",
+         "colwidth": [
+          160
+         ]
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Ianuarie"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableCell",
+        "attrs": {
+         "backgroundColor": "#eff6ff",
+         "verticalAlign": "middle",
+         "cellLines": "single #c00000|||none",
+         "colwidth": [
+          120
+         ]
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "attrs": {
+           "textAlign": "right"
+          },
+          "content": [
+           {
+            "type": "text",
+            "text": "3"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableRow",
+      "content": [
+       {
+        "type": "tableCell",
+        "attrs": {
+         "colspan": 2,
+         "colwidth": [
+          160,
+          120
+         ]
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Total pe două coloane"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "attrs": {
+     "pstyle": "caption"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Tabelul 1"
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "attrs": {
+     "pstyle": "caption"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Tabelul "
+     },
+     {
+      "type": "captionNum",
+      "attrs": {
+       "label": "Tabelul",
+       "n": 1
+      }
+     },
+     {
+      "type": "text",
+      "text": ": valori de probă."
+     }
+    ]
+   },
+   {
+    "type": "image",
+    "attrs": {
+     "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAEUlEQVR4nGPQiDqBFTEMpAQABEQ94WnIgDsAAAAASUVORK5CYII=",
+     "alt": "Dreptunghi albastru",
+     "title": "Poză de probă",
+     "width": 160,
+     "align": "wrapRight",
+     "caption": "Figura 1. O poză inventată, de 8 × 6 pixeli."
+    }
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     {
+      "type": "text",
+      "text": "Textul curge pe lângă poza așezată la dreapta. Mai jos: un grafic și o ecuație, păstrate ca poze cu „rețeta” lor."
+     }
+    ]
+   },
+   {
+    "type": "image",
+    "attrs": {
+     "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAYAAAAGCAIAAABvrngfAAAAEUlEQVR4nGPQWBCAhhhoKwQAv6onYekLAIYAAAAASUVORK5CYII=",
+     "alt": "Grafic: Probe pe lună",
+     "width": 320,
+     "align": "center",
+     "chart": "{\"t\": \"col\", \"title\": \"Probe pe lună\", \"cells\": [[\"\", \"Probe\"], [\"Ian\", \"3\"], [\"Feb\", \"5\"], [\"Mar\", \"4\"]], \"leg\": \"b\", \"lab\": true}"
+    }
+   },
+   {
+    "type": "image",
+    "attrs": {
+     "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAADklEQVR4nGOoQAIMxHEASVIWgdx3xewAAAAASUVORK5CYII=",
+     "alt": "Ecuația de gradul doi",
+     "width": 200,
+     "align": "center",
+     "equation": "{\"src\": \"x = (-b ± √(b² - 4ac)) / 2a\"}"
+    }
+   },
+   {
+    "type": "textBox",
+    "attrs": {
+     "align": "wrapLeft",
+     "width": 200,
+     "border": "#2563eb",
+     "fill": "#eff6ff"
+    },
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Casetă de text, la stânga, cu text pe lângă."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "columnBreak"
+   },
+   {
+    "type": "sectionBreak",
+    "attrs": {
+     "kind": "nextPage",
+     "orient": "landscape",
+     "margin": 15,
+     "hdr": "Antetul secțiunii culcate",
+     "ftr": null
+    }
+   },
+   {
+    "type": "heading",
+    "attrs": {
+     "level": 1
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Capitolul 3. Liste generate"
+     }
+    ]
+   },
+   {
+    "type": "tableOfFigures",
+    "attrs": {
+     "label": "Figura"
+    }
+   },
+   {
+    "type": "docIndex"
+   },
+   {
+    "type": "docAuthorities",
+    "attrs": {
+     "cat": 0,
+     "passim": true
+    }
+   },
+   {
+    "type": "bibliography",
+    "attrs": {
+     "style": "apa"
+    }
+   }
+  ]
+ },
+ "page": {
+  "header": "{titlu}\t\t{data}",
+  "footer": "Document de probă",
+  "numbers": true,
+  "landscape": false,
+  "margin": 20,
+  "margins": {
+   "top": 25,
+   "bottom": 20,
+   "left": 30,
+   "right": 15
+  },
+  "lineNums": {
+   "by": 5
+  },
+  "watermark": "CIORNĂ",
+  "watermarkColor": "#1565c0",
+  "watermarkFont": "Georgia",
+  "headerImage": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAADklEQVR4nGOoQAIMxHEASVIWgdx3xewAAAAASUVORK5CYII=",
+  "hyphenate": true,
+  "background": "#fff8e7",
+  "props": {
+   "title": "Raport de probă",
+   "subject": "Formatul .sdoc",
+   "author": "Autor de probă",
+   "keywords": "probă, format",
+   "label": "general"
+  },
+  "border": "single",
+  "firstPage": {
+   "header": "",
+   "footer": "",
+   "numbers": false
+  },
+  "evenPage": {
+   "header": "Pagină pară",
+   "footer": "Subsol par"
+  },
+  "numAt": "bc",
+  "numStyle": "slash",
+  "restrict": {
+   "mode": "comments",
+   "pw": {
+    "alg": "SHA-512",
+    "hash": "LSDyYEd4/lA+7kbtd7eN1RHxvmwzhhzQ+oLS/AiK2DEjIHnIo9cLMRL3CDM5wIwC54ldGN4WGVp/Snb+3a+Qxg==",
+    "salt": "AAECAwQFBgcICQoLDA0ODw==",
+    "spin": 100000
+   }
+  },
+  "styles": {
+   "normal": {
+    "font": "Georgia",
+    "size": 12
+   },
+   "h1": {
+    "color": "#1f3864",
+    "bold": true
+   },
+   "custom": [
+    {
+     "id": "snota",
+     "name": "Notă de probă",
+     "def": {
+      "italic": true,
+      "color": "#555555"
+     }
+    }
+   ]
+  },
+  "macros": [
+   {
+    "name": "Salut",
+    "rel": true,
+    "steps": [
+     {
+      "stepType": "replace",
+      "from": 0,
+      "to": 0,
+      "slice": {
+       "content": [
+        {
+         "type": "text",
+         "text": "Salut! "
+        }
+       ]
+      }
+     }
+    ],
+    "end": [
+     7,
+     7
+    ],
+    "note": "Scrie „Salut! ” la cursor.",
+    "key": "S"
+   }
+  ]
+ },
+ "updatedAt": "2026-12-23T09:00:00.000Z"
+}

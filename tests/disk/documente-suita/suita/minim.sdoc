@@ -1,0 +1,19 @@
+{
+ "format": "suite-doc",
+ "version": 1,
+ "content": {
+  "type": "doc",
+  "content": [
+   {
+    "type": "paragraph",
+    "content": [
+     {
+      "type": "text",
+      "text": "Bună ziua! Acesta este un document de probă."
+     }
+    ]
+   }
+  ]
+ },
+ "updatedAt": "2026-12-23T09:00:00.000Z"
+}
