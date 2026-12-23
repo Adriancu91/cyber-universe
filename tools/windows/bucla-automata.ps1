@@ -36,7 +36,7 @@ param(
     # Lista de teste (un rand = o comanda). Gol = lista implicita de mai jos.
     [string]$Teste = '',
 
-    # Identificatorul de firmware al stick-ului ({...}), daca scriptul gaseste mai multe intrari USB in `bcdedit /enum firmware`.
+    # Identificatorul de firmware al stick-ului ({...}), doar daca mai multe intrari din `bcdedit /enum firmware` sunt pe stick.
     [string]$IdStick = '',
 
     # Unde pune `citeste` rapoartele.
@@ -87,12 +87,17 @@ test-placa
 function Scrie([string]$text) { Write-Host "[bucla] $text" }
 function Opreste([string]$text) { Write-Host "[bucla] OPRIT: $text" -ForegroundColor Red; exit 1 }
 
-# Stick-ul Cyber Universe: un volum FAT32 cu boot\kernel si cyber.rw in radacina. Trebuie sa fie exact unul.
+# Stick-ul Cyber Universe: un volum FAT32 cu boot\kernel si cyber.rw in radacina, pe un disc USB. Trebuie sa fie exact unul.
+# P6-570: de cand OS-ul e si pe discul Kingston, partitia lui are aceleasi fisiere; un disc intern nu e niciodata stick-ul.
 function Gaseste-Stick {
-    $gasite = @(Get-Volume | Where-Object {
+    $toate = @(Get-Volume | Where-Object {
         $_.DriveLetter -and $_.FileSystem -eq 'FAT32' -and
         (Test-Path "$($_.DriveLetter):\boot\kernel") -and (Test-Path "$($_.DriveLetter):\cyber.rw")
     })
+    $gasite = @($toate | Where-Object { "$((Get-Partition -DriveLetter $_.DriveLetter | Get-Disk).BusType)" -eq 'USB' })
+    if ($gasite.Count -eq 0 -and $toate.Count -gt 0) {
+        Opreste ('Cyber Universe e doar pe un disc intern (' + (($toate | ForEach-Object { "$($_.DriveLetter):" }) -join ', ') + '), nu pe un stick USB. E bagat stick-ul?')
+    }
     if ($gasite.Count -eq 0) { Opreste 'nu gasesc stick-ul Cyber Universe (FAT32 cu boot\kernel si cyber.rw). E bagat?' }
     if ($gasite.Count -gt 1) { Opreste ('mai multe stick-uri Cyber Universe: ' + (($gasite | ForEach-Object { "$($_.DriveLetter):" }) -join ', ') + '; lasa unul singur') }
     return "$($gasite[0].DriveLetter):"
@@ -145,28 +150,35 @@ function Copiaza-Release([string]$dosar, [string]$stick) {
     Scrie "sistemul nou e pe stick ($versiune); kronos\, firmware\ si cyber.rw au ramas neatinse"
 }
 
-# Intrarea de firmware a stick-ului, pentru `bootsequence` (pornire o singura data).
-function Gaseste-IntrareStick {
-    if ($IdStick) { return $IdStick }
-    $text = (& bcdedit /enum firmware) -join "`n"
-    $blocuri = $text -split "`n\s*`n"
-    $usb = @()
-    foreach ($b in $blocuri) {
-        # bcdedit vorbeste limba Windows-ului (identifier/identificator, description/descriere): cautam doar forma valorilor.
+# Intrarile de firmware din textul lui `bcdedit /enum firmware`: identificatorul, discul (`partition=D:`) si textul lor.
+# bcdedit vorbeste limba Windows-ului (identifier/identificator, device/dispozitiv): cautam doar forma valorilor.
+function Citeste-IntrariFirmware([string]$text) {
+    foreach ($b in (($text -replace "`r", '') -split "`n\s*`n")) {
         $id = [regex]::Match($b, '\{[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}').Value
         $primul = [regex]::Match($b, '\{[^}]+\}').Value
         if (-not $id -or $primul -ne $id) { continue }   # blocul {fwbootmgr} incepe cu {fwbootmgr}, nu cu un GUID
-        if ($b -match 'Windows Boot Manager' -or $b -notmatch 'USB|UEFI:|Removable') { continue }
-        $desc = (($b -split "`n") | Where-Object { $_ -match 'USB|UEFI:|Removable' } | Select-Object -First 1).Trim()
-        $usb += [pscustomobject]@{ Id = $id; Descriere = $desc }
+        $disc = [regex]::Match($b, '(?im)\spartition=(\S+)\s*$').Groups[1].Value
+        $desc = (($b -split "`n") | Where-Object { $_ -match 'USB|UEFI|Removable|Cyber|Boot Manager' } | Select-Object -Last 1)
+        [pscustomobject]@{ Id = $id; Disc = $disc; Descriere = "$desc".Trim() }
     }
-    if ($usb.Count -ne 1) {
-        Scrie 'intrarile de firmware gasite (bcdedit /enum firmware):'
-        $usb | ForEach-Object { Scrie "  $($_.Id)  $($_.Descriere)" }
-        Opreste 'nu e clar care intrare e stick-ul; ruleaza din nou cu -IdStick {...} (o singura data, cu Adrian)'
+}
+
+# Intrarea de firmware a stick-ului, pentru `bootsequence` (pornire o singura data).
+# P6-570: se alege dupa PARTITIA stick-ului gasit, nu dupa nume (numele se potriveste si cu discul Kingston) si nu dupa un
+# identificator tinut minte (BIOS-ul il schimba cand stick-ul se muta in alt port). Daca nu e exact una, nu porneste nimic.
+function Gaseste-IntrareStick([string]$stick) {
+    $toate = @(Citeste-IntrariFirmware ((& bcdedit /enum firmware) -join "`n"))
+    $bune = @($toate | Where-Object { $_.Disc -eq $stick })
+    if ($IdStick) { $bune = @($bune | Where-Object { $_.Id -eq $IdStick }) }
+    if ($bune.Count -ne 1) {
+        Scrie "intrarile de firmware gasite (bcdedit /enum firmware); stick-ul e $stick"
+        $toate | ForEach-Object { Scrie "  $($_.Id)  disc: $(if ($_.Disc) { $_.Disc } else { 'necunoscut' })  $($_.Descriere)" }
+        if ($IdStick) { Opreste "$IdStick nu e o intrare de pe $stick; nu pornesc alt disc in loc" }
+        if ($bune.Count -eq 0) { Opreste "nicio intrare de firmware nu e pe $stick; nu pornesc alt disc in loc (scoate si baga stick-ul, reporneste, incearca din nou)" }
+        Opreste "mai multe intrari sunt pe $stick; ruleaza din nou cu -IdStick {...}, una dintre ele"
     }
-    Scrie "intrarea stick-ului: $($usb[0].Id) ($($usb[0].Descriere))"
-    return $usb[0].Id
+    Scrie "intrarea stick-ului: $($bune[0].Id) (pe $stick; $($bune[0].Descriere))"
+    return $bune[0].Id
 }
 
 function Pregateste {
@@ -202,7 +214,7 @@ function Pregateste {
     [IO.File]::WriteAllText((Join-Path $auto 'teste.txt'), ($lista -replace "`r`n", "`n"), [Text.Encoding]::ASCII)
     Scrie "lista scrisa: $auto\teste.txt"
 
-    $id = Gaseste-IntrareStick
+    $id = Gaseste-IntrareStick $stick
     & bcdedit /set '{fwbootmgr}' bootsequence $id | Out-Host
     if ($LASTEXITCODE -ne 0) { Opreste 'bcdedit nu a putut seta pornirea o data de pe stick' }
     Scrie 'pornirea urmatoare: o singura data de pe stick; dupa ea, calculatorul revine singur in Windows'
@@ -267,7 +279,7 @@ function Inapoi {
     }
     if (Kronos-Ruleaza) { Scrie "$rand`: fereastra s-a terminat, dar Kronos ruleaza: nu repornesc (incerc la rularea urmatoare)"; return }
     if (-not (Este-Administrator)) { Opreste 'trebuie pornit ca administrator (pornirea o data de pe stick si repornirea)' }
-    $id = Gaseste-IntrareStick
+    $id = Gaseste-IntrareStick $stick
 
     # limine.conf: fara `default_entry:`, Limine porneste prima intrare = Cyber Universe. Scris alaturi, citit inapoi, apoi mutat.
     $conf = Join-Path $stick 'boot\limine\limine.conf'
