@@ -33,6 +33,13 @@ mod html;
 #[path = "../web_get.rs"]
 mod web_get;
 // P6-TUF-125: the HTTP cache and the decoders of compressed answers (written for the page's scripts, `pagina/`).
+// P6-TUF-125: HTTP/2 and its header compression.
+#[path = "../h2.rs"]
+mod h2;
+#[path = "../hpack.rs"]
+mod hpack;
+#[path = "../hpack_tabel.rs"]
+mod hpack_tabel;
 #[path = "../cache_http.rs"]
 mod cache_http;
 #[path = "../../../pagina/src/comprimare.rs"]

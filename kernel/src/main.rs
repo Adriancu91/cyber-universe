@@ -6196,7 +6196,8 @@ fn test_navigator_n2() {
 /// site (tools/web-test-server.py, `/retea...`): a gzip page with a Brotli stylesheet, a link to a Zstandard page with a
 /// deflate stylesheet; Backspace brings the first page back from the cache without asking (fresh for 10 minutes) and
 /// only checks its stylesheet (`no-cache`: 304); Reincarca checks both (304); the server's own count is then shown
-/// as a page title, which the scenario reads; last, a page from a server that speaks only TLS 1.2.
+/// as a page title, which the scenario reads; last, a page from a server that speaks only TLS 1.2 and one from a
+/// server that speaks only HTTP/2.
 #[cfg(feature = "test-navigator-retea")]
 fn test_navigator_network() {
     use drivers::keyboard::{Key, push_key};
@@ -6244,6 +6245,14 @@ fn test_navigator_network() {
         key(Key::Char(c), 20);
     }
     key(Key::Enter, 4000);
+    // A server that speaks HTTP/2 only (ALPN "h2"): the page in several frames, its stylesheet gzip.
+    serial_println!("test: navigator-retea: http/2");
+    key(Key::Ctrl('t'), 1500);
+    key(Key::Ctrl('l'), 300);
+    for c in "https://test.cyber.local:18451/h2".chars() {
+        key(Key::Char(c), 20);
+    }
+    key(Key::Enter, 5000);
     key(Key::Escape, 300);
     assert!(proc::wait(nav) == 0, "test navigator-retea: Esc nu inchide");
     serial_println!("test: navigator-retea OK");

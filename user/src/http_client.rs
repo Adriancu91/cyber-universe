@@ -75,11 +75,31 @@ pub fn request(
     body: &[u8],
     max_body: usize,
 ) -> Result<Response, String> {
-    // SAFETY: programs have one thread, and this buffer is used for one connection at a time.
-    let buf = unsafe { &mut *core::ptr::addr_of_mut!(TLS_BUF) };
-    let Some((mut io, mut tls)) = cyber_user::https::open(prog, host, port, address, buf) else {
+    let Some((mut io, mut tls)) = cyber_user::https::open(prog, host, port, address, tls_buf()) else {
         return Err(format!("nu m-am putut conecta la {}", host));
     };
+    request_on(prog, &mut io, &mut tls, host, method, path, headers, body, max_body)
+}
+
+/// The work buffer of the one TLS connection a program has open at a time.
+pub fn tls_buf() -> &'static mut [u8] {
+    // SAFETY: programs have one thread, and this buffer is used for one connection at a time.
+    unsafe { &mut *core::ptr::addr_of_mut!(TLS_BUF) }
+}
+
+/// P6-TUF-125: the HTTP/1.1 request of `request` on a connection already open (by `https::open_alpn`).
+#[allow(clippy::too_many_arguments)]
+pub fn request_on(
+    prog: &str,
+    io: &mut cyber_user::https::Tcp,
+    tls: &mut cyber_tls::Tls,
+    host: &str,
+    method: &str,
+    path: &str,
+    headers: &str,
+    body: &[u8],
+    max_body: usize,
+) -> Result<Response, String> {
     // SAFETY: programs have one thread.
     unsafe { *core::ptr::addr_of_mut!(LAST_TLS) = tls.version };
     let length = if method == "GET" { String::new() } else { format!("Content-Length: {}\r\n", body.len()) };
@@ -89,7 +109,7 @@ pub fn request(
     )
     .into_bytes();
     req.extend_from_slice(body);
-    if let Err(e) = tls.send(&mut io, &req) {
+    if let Err(e) = tls.send(io, &req) {
         return Err(format!("trimitere: {:?}", e));
     }
     drop(req);
@@ -98,7 +118,7 @@ pub fn request(
     let mut head_end = None;
     let mut expected = None; // header + body, when Content-Length is known
     loop {
-        match tls.recv(&mut io, &mut chunk) {
+        match tls.recv(io, &mut chunk) {
             Ok(0) => break,
             Ok(n) => raw.extend_from_slice(&chunk[..n]),
             Err(cyber_tls::Error::Io) => break, // closed without close_notify
@@ -124,7 +144,7 @@ pub fn request(
             return Err(format!("raspuns prea mare (peste {} KiB)", max_body >> 10));
         }
     }
-    let _ = tls.close(&mut io);
+    let _ = tls.close(io);
     let end = head_end.ok_or_else(|| format!("raspuns HTTP de neinteles ({} octeti)", raw.len()))?;
     let head = String::from_utf8_lossy(&raw[..end]).into_owned();
     let mut lines = head.split("\r\n");

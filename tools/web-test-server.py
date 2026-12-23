@@ -25,6 +25,10 @@ the guest reaches them as 10.0.2.2. Pages:
                       many requests (and how many 304) each one had. The compressors are the system's own libraries
                       (libbrotlienc, libzstd) and Python's zlib: foreign encoders for our decoders.
   :18450 /tls12       P6-TUF-125: the same site over TLS 1.2 only (ChaCha20-Poly1305 suites), for servers without 1.3
+  :18451 /h2          P6-TUF-125: HTTP/2 only (ALPN "h2"), a small server of its own (h2_answer): a PING first, the
+                      answer's headers Huffman-coded and added to the dynamic table (the stylesheet's answer then
+                      points into it), the page in several DATA frames (one padded); the title says what the request
+                      carried (method, path, Accept-Encoding), as the server decoded it
   anything else       404
 `web-test-server.py --print PATH` prints a page (to look at it on the host)."""
 import os, socket, ssl, sys, threading
@@ -369,6 +373,156 @@ def retea(conn, path, req):
     return True
 
 
+def hpack_huffman():
+    """The Huffman code of RFC 7541, read from the table our client is built with (tools/gen-hpack.py)."""
+    import re
+    src = open(sys.path[0] + "/../user/src/hpack_tabel.rs").read()
+    part = src[src.index("HUFFMAN"):]
+    return [(int(c, 16), int(n)) for c, n in re.findall(r"\(0x([0-9a-f]+), (\d+)\)", part)]
+
+
+def hpack_static():
+    import re
+    src = open(sys.path[0] + "/../user/src/hpack_tabel.rs").read()
+    part = src[src.index("pub const STATIC"):src.index("pub const HUFFMAN")]
+    return re.findall(r'\("([^"]*)", "([^"]*)"\)', part)
+
+
+def h2_answer(conn):
+    """P6-TUF-125: one HTTP/2 request on this connection (our client sends one), answered."""
+    import gzip, struct
+    huff, static = hpack_huffman(), hpack_static()
+
+    def hstr(b, use_huffman):
+        if use_huffman:
+            acc, bits, out = 0, 0, bytearray()
+            for ch in b:
+                code, n = huff[ch]
+                acc, bits = (acc << n) | code, bits + n
+                while bits >= 8:
+                    bits -= 8
+                    out.append((acc >> bits) & 0xff)
+            if bits:
+                out.append(((acc << (8 - bits)) & 0xff) | (0xff >> bits))
+            return hint(len(out), 7, 0x80) + bytes(out)
+        return hint(len(b), 7, 0) + b
+
+    def hint(v, prefix, first):
+        m = (1 << prefix) - 1
+        if v < m:
+            return bytes([first | v])
+        out, v = bytearray([first | m]), v - m
+        while v >= 128:
+            out.append((v & 0x7f) | 0x80)
+            v >>= 7
+        return bytes(out + bytearray([v]))
+
+    def frame(kind, flags, stream, payload):
+        return struct.pack(">I", len(payload))[1:] + bytes([kind, flags]) + struct.pack(">I", stream) + payload
+
+    def read_exact(n):
+        b = b""
+        while len(b) < n:
+            d = conn.recv(n - len(b))
+            if not d:
+                raise EOFError("inchis")
+            b += d
+        return b
+
+    def decode(block):
+        """Our client's HPACK: indexed static entries and literals without indexing (name indexed or new)."""
+        out, i = [], 0
+
+        def integer(prefix):
+            nonlocal i
+            m = (1 << prefix) - 1
+            v = block[i] & m
+            i += 1
+            if v == m:
+                shift = 0
+                while True:
+                    b = block[i]
+                    i += 1
+                    v += (b & 0x7f) << shift
+                    shift += 7
+                    if not b & 0x80:
+                        break
+            return v
+
+        def string():
+            nonlocal i
+            assert not block[i] & 0x80, "clientul nu foloseste Huffman"
+            n = integer(7)
+            v = block[i:i + n].decode()
+            i += n
+            return v
+        while i < len(block):
+            if block[i] & 0x80:
+                out.append(static[integer(7) - 1])
+            else:
+                assert block[i] & 0xf0 in (0x00, 0x10), "reprezentare neasteptata"
+                idx = integer(4)
+                name = static[idx - 1][0] if idx else string()
+                out.append((name, string()))
+        return dict(out)
+
+    assert read_exact(24) == b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n", "prefata"
+    conn.sendall(frame(4, 0, 0, b"") + frame(6, 0, 0, b"pingpong"))
+    block, req, pinged = b"", None, False
+    while req is None or not pinged:
+        head = read_exact(9)
+        n = int.from_bytes(head[:3], "big")
+        kind, flags, stream = head[3], head[4], int.from_bytes(head[5:], "big") & 0x7fffffff
+        payload = read_exact(n)
+        if kind == 4 and not flags & 1:
+            conn.sendall(frame(4, 1, 0, b""))
+        elif kind == 6 and flags & 1:
+            pinged = payload == b"pingpong"
+        elif kind in (1, 9) and stream == 1:
+            block += payload
+            if flags & 4:
+                req = decode(block)
+    path, coding = req[":path"], req.get("accept-encoding", "")
+    log("h2:", req[":method"], path, "accept-encoding:", coding)
+    title = f"Pagina HTTP/2: {req[':method']} {path}, gzip {'acceptat' if 'gzip' in coding else 'LIPSA'}"
+    if path == "/h2":
+        body = (f"<!DOCTYPE html><html><head><title>{title}</title><link rel=stylesheet href=/h2.css></head><body>"
+                + "<p>Text lung, venit pe bucati prin HTTP/2.</p>" * 700 + "</body></html>").encode()
+        heads = [("content-type", "text/html"), ("cache-control", "no-store")]
+    elif path == "/h2.css":
+        body = gzip.compress(("p { margin: 2px } " * 300).encode())
+        heads = [("content-type", "text/css"), ("cache-control", "no-store"), ("content-encoding", "gzip")]
+    else:
+        body, heads = b"nu exista", [("content-type", "text/plain")]
+    # :status 200 is static entry 8; the rest literal with incremental indexing (into the dynamic table) and
+    # Huffman, except that a header already in the table is sent as its index (62 = the newest).
+    found = path in ("/h2", "/h2.css")
+    hb = bytearray(hint(8 if found else 13, 7, 0x80))  # :status 200 / :status 404, both static entries
+    for k, v in heads + [("content-length", str(len(body))), ("server", "cyber-test-h2")]:
+        hb += hint(0, 6, 0x40) + hstr(k.encode(), True) + hstr(v.encode(), True)
+    # The same block twice would show the table: the second `server` header points at the entry just added.
+    hb += hint(62, 7, 0x80)
+    # HEADERS split: half in HEADERS, the rest in CONTINUATION.
+    half = len(hb) // 2
+    out = frame(1, 0, 1, bytes(hb[:half])) + frame(9, 4, 1, bytes(hb[half:]))
+    pieces = [body[i:i + 9000] for i in range(0, len(body), 9000)] or [b""]
+    for j, piece in enumerate(pieces):
+        last = 1 if j == len(pieces) - 1 else 0
+        if j == 0 and len(pieces) > 1:
+            out += frame(0, 0x8, 1, bytes([5]) + piece + b"\0" * 5)  # padded
+        else:
+            out += frame(0, last, 1, piece)
+    conn.sendall(out)
+    try:
+        while True:
+            head = read_exact(9)
+            payload = read_exact(int.from_bytes(head[:3], "big"))
+            if head[3] == 7:
+                break
+    except Exception:
+        pass
+
+
 def log(*a):
     print("web-test-server:", *a, flush=True)
 
@@ -414,11 +568,13 @@ def answer(conn):
     conn.sendall(head.encode() + body)
 
 
-def serve(port, tls, v12=False):
+def serve(port, tls, v12=False, h2=False):
     ctx = None
     if tls:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+        if h2:
+            ctx.set_alpn_protocols(["h2"])
         if v12:
             ctx.minimum_version = ctx.maximum_version = ssl.TLSVersion.TLSv1_2
             ctx.set_ciphers("ECDHE-ECDSA-CHACHA20-POLY1305")
@@ -432,7 +588,11 @@ def serve(port, tls, v12=False):
         raw.settimeout(10)
         try:
             conn = ctx.wrap_socket(raw, server_side=True) if tls else raw
-            answer(conn)
+            if h2:
+                assert conn.selected_alpn_protocol() == "h2", "clientul nu a cerut h2"
+                h2_answer(conn)
+            else:
+                answer(conn)
             if tls:
                 try:
                     conn.unwrap()
@@ -454,4 +614,5 @@ if len(sys.argv) == 3 and sys.argv[1] == "--print":
 
 threading.Thread(target=serve, args=(18448, False), daemon=True).start()
 threading.Thread(target=serve, args=(18450, True, True), daemon=True).start()
+threading.Thread(target=serve, args=(18451, True, False, True), daemon=True).start()
 serve(18447, True)

@@ -192,6 +192,25 @@ pub fn fetch(url: &str, method: &str, body: &[u8], address: Option<&str>, accept
     Ok(r)
 }
 
+/// The TLS connection as the pipe under HTTP/2.
+struct TlsPipe<'a, 'b> {
+    io: &'a mut cyber_user::https::Tcp,
+    tls: &'a mut cyber_tls::Tls<'b>,
+}
+
+impl crate::h2::Pipe for TlsPipe<'_, '_> {
+    fn send(&mut self, data: &[u8]) -> Result<(), String> {
+        self.tls.send(self.io, data).map_err(|e| format!("trimitere: {:?}", e))
+    }
+    fn recv(&mut self, out: &mut [u8]) -> Result<usize, String> {
+        match self.tls.recv(self.io, out) {
+            Ok(n) => Ok(n),
+            Err(cyber_tls::Error::Io) => Ok(0),
+            Err(e) => Err(format!("primire: {:?}", e)),
+        }
+    }
+}
+
 fn request(url: &str, method: &str, body: &[u8], address: Option<&str>, accept: &str, cond: &str, max_body: usize) -> Result<http_client::Response, String> {
     // P6-369: no control characters in the address (a CR / LF there would add lines to the request); a space is sent
     // as %20, like other browsers do.
@@ -204,11 +223,38 @@ fn request(url: &str, method: &str, body: &[u8], address: Option<&str>, accept: 
     if url.starts_with("https://") {
         let (host, port, path) = http_client::split_url(url).ok_or("adresa de neinteles")?;
         let head = format!("Accept: {}\r\n{}{}{}", accept, ENCODINGS, cond, form_head);
-        let r = http_client::request("web", address, &host, port, method, &path, &head, body, max_body);
-        if log() && r.is_ok() && http_client::last_tls() == 0x0303 {
+        // P6-TUF-125: HTTP/2 when the server chooses it (ALPN), else HTTP/1.1 on the same connection.
+        let Some((mut io, mut tls)) = cyber_user::https::open_alpn("web", &host, port, address, http_client::tls_buf(), &[b"h2", b"http/1.1"]) else {
+            return Err(format!("nu m-am putut conecta la {}", host));
+        };
+        if log() && tls.version == 0x0303 {
             println!("retea: TLS 1.2 cu {}:{} (serverul nu stie TLS 1.3)", host, port);
         }
-        return r;
+        if tls.alpn() != b"h2" {
+            return http_client::request_on("web", &mut io, &mut tls, &host, method, &path, &head, body, max_body);
+        }
+        let authority = if port == 443 { host.clone() } else { format!("{}:{}", host, port) };
+        let mut fields = crate::h2::header_lines(&head);
+        fields.push((String::from("user-agent"), String::from("CyberUniverse-web")));
+        let answer = {
+            let mut pipe = TlsPipe { io: &mut io, tls: &mut tls };
+            crate::h2::exchange(&mut pipe, method, &authority, &path, &fields, body, max_body)
+        };
+        let _ = tls.close(&mut io);
+        let a = answer?;
+        if log() {
+            println!("retea: HTTP/2 {} cu {} ({} octeti)", a.status, authority, a.body.len());
+        }
+        let h = |n: &str| crate::cache_http::find(&a.headers, n).map(String::from);
+        return Ok(http_client::Response {
+            status: a.status,
+            location: h("location"),
+            etag: h("etag"),
+            content_type: h("content-type"),
+            disposition: h("content-disposition"),
+            headers: a.headers.clone(),
+            body: a.body,
+        });
     }
     let rest = url.strip_prefix("http://").ok_or("doar adrese https:// si http://")?;
     let (authority, path) = match rest.find('/') {

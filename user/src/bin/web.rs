@@ -29,12 +29,20 @@ cyber_user::entry!(main);
 cyber_user::heap!(8 * 1024 * 1024);
 
 #[path = "../http_client.rs"]
+#[allow(dead_code)]
 mod http_client;
 #[path = "../html.rs"]
 mod html;
 #[path = "../web_get.rs"]
 #[allow(dead_code)]
 mod web_get;
+// P6-TUF-125: HTTP/2 and its header compression.
+#[path = "../h2.rs"]
+mod h2;
+#[path = "../hpack.rs"]
+mod hpack;
+#[path = "../hpack_tabel.rs"]
+mod hpack_tabel;
 #[path = "../cache_http.rs"]
 #[allow(dead_code)]
 mod cache_http;

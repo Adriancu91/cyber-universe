@@ -68,6 +68,11 @@ pub fn now() -> Option<u64> {
 /// Connects to `host`:`port` (or to `address`, when given; the name must still match the certificate) and opens
 /// TLS in `buf` (at least `cyber_tls::MIN_BUFFER` bytes). Problems are printed as "`prog`: …" and give None.
 pub fn open<'b>(prog: &str, host: &str, port: u16, address: Option<&str>, buf: &'b mut [u8]) -> Option<(Tcp, Tls<'b>)> {
+    open_alpn(prog, host, port, address, buf, &[])
+}
+
+/// P6-TUF-125: as `open`, offering the protocols in `alpn` (e.g. "h2", "http/1.1"); `Tls::alpn` says which one won.
+pub fn open_alpn<'b>(prog: &str, host: &str, port: u16, address: Option<&str>, buf: &'b mut [u8], alpn: &[&[u8]]) -> Option<(Tcp, Tls<'b>)> {
     let ip = match address {
         Some(a) => match parse_ip(a) {
             Some(ip) => ip,
@@ -100,7 +105,7 @@ pub fn open<'b>(prog: &str, host: &str, port: u16, address: Option<&str>, buf: &
             return None;
         }
     };
-    match Tls::connect(&mut io, host, &mut EtcCerts, now, &random, buf) {
+    match Tls::connect_alpn(&mut io, host, &mut EtcCerts, now, &random, buf, alpn) {
         Ok(t) => Some((io, t)),
         Err(cyber_tls::Error::Certificate(x509::Error::UnknownIssuer)) => {
             println!("{}: TLS refuzat: emitent necunoscut (nicio radacina potrivita in /etc/certs)", prog);

@@ -71,6 +71,8 @@ pub struct Tls<'b> {
     write: Prot,
     /// 0x0304 = TLS 1.3, 0x0303 = TLS 1.2.
     pub version: u16,
+    /// The protocol the server chose by ALPN (RFC 7301), e.g. "h2"; empty when none.
+    alpn: ([u8; 16], usize),
     /// Received application data not yet returned by `recv`: buf[pending.0..pending.1].
     pending: (usize, usize),
     closed: bool,
@@ -244,7 +246,17 @@ impl<'b> Tls<'b> {
     /// YYYYMMDDHHMMSS (UTC); `random` = 64 unpredictable bytes (client random, then the X25519 private key).
     /// `buf` must have at least `MIN_BUFFER` bytes.
     pub fn connect<I: Io>(io: &mut I, host: &str, roots: &mut dyn TrustStore, now: u64, random: &[u8; 64], buf: &'b mut [u8]) -> Result<Tls<'b>, Error> {
-        if buf.len() < MIN_BUFFER || host.is_empty() || host.len() > 255 {
+        Self::connect_alpn(io, host, roots, now, random, buf, &[])
+    }
+
+    /// The protocol chosen by ALPN ("h2", "http/1.1"), or empty.
+    pub fn alpn(&self) -> &[u8] {
+        &self.alpn.0[..self.alpn.1]
+    }
+
+    /// As `connect`, offering the protocols in `alpn` (RFC 7301; each at most 15 bytes) in that order.
+    pub fn connect_alpn<I: Io>(io: &mut I, host: &str, roots: &mut dyn TrustStore, now: u64, random: &[u8; 64], buf: &'b mut [u8], alpn: &[&[u8]]) -> Result<Tls<'b>, Error> {
+        if buf.len() < MIN_BUFFER || host.is_empty() || host.len() > 255 || alpn.iter().any(|p| p.is_empty() || p.len() > 15) {
             return Err(Error::BufferTooSmall);
         }
         let secret: [u8; 32] = random[32..].try_into().unwrap();
@@ -295,6 +307,17 @@ impl<'b> Tls<'b> {
         w.put(&[0, 11, 0, 2, 1, 0]);
         w.put(&[0, 23, 0, 0]);
         w.put(&[0xff, 0x01, 0, 1, 0]);
+        if !alpn.is_empty() {
+            w.u16(16);
+            let e = w.start_len(2);
+            let list = w.start_len(2);
+            for p in alpn {
+                w.u8(p.len() as u8);
+                w.put(p);
+            }
+            w.end_len(list);
+            w.end_len(e);
+        }
         // key_share: X25519
         w.put(&[0, 51, 0, 38, 0, 36]);
         w.u16(X25519);
@@ -330,6 +353,7 @@ impl<'b> Tls<'b> {
         let mut ext = Reader { b: r.vec16()? };
         let (mut version, mut server_key) = (0, None);
         let (mut ems, mut reneg) = (false, false);
+        let mut chosen = ([0u8; 16], 0usize);
         while !ext.b.is_empty() {
             let typ = ext.u16()?;
             let mut v = Reader { b: ext.vec16()? };
@@ -339,6 +363,7 @@ impl<'b> Tls<'b> {
                 11 if version == 0 => {}
                 23 if version == 0 && v.b.is_empty() => ems = true,
                 0xff01 if version == 0 && v.b == [0] => reneg = true,
+                16 if version == 0 => chosen = alpn_answer(v.b, alpn)?,
                 51 => {
                     if v.u16()? != X25519 {
                         return Err(Error::Unsupported("grupul"));
@@ -363,7 +388,7 @@ impl<'b> Tls<'b> {
             }
             transcript.update(&hs.buf[s..e]);
             let (pos, end) = (hs.pos, hs.end);
-            let hello = Hello12 { client_random: random[..32].try_into().unwrap(), server_random, suite, ems, secret, public };
+            let hello = Hello12 { client_random: random[..32].try_into().unwrap(), server_random, suite, ems, secret, public, alpn: chosen };
             return connect12(io, host, roots, now, buf, transcript, pos, end, &hello);
         }
         if version != TLS13 || suite != CHACHA20_POLY1305_SHA256 {
@@ -400,6 +425,17 @@ impl<'b> Tls<'b> {
         let (kind, s, e) = hs.next()?;
         if kind != ENCRYPTED_EXTENSIONS {
             return Err(Error::Protocol("se astepta EncryptedExtensions"));
+        }
+        {
+            let mut r = Reader { b: &hs.buf[s + 4..e] };
+            let mut ext = Reader { b: r.vec16()? };
+            while !ext.b.is_empty() {
+                let typ = ext.u16()?;
+                let v = ext.vec16()?;
+                if typ == 16 {
+                    chosen = alpn_answer(v, alpn)?;
+                }
+            }
         }
         transcript.update(&hs.buf[s..e]);
         let (kind, s, e) = hs.next()?;
@@ -495,7 +531,7 @@ impl<'b> Tls<'b> {
         let n = write.seal(record::HANDSHAKE, buf, 36);
         io.write_all(&buf[..n]).map_err(|_| Error::Io)?;
 
-        Ok(Tls { buf, read: Prot::V13(Keys::new(&s_ap)), write: Prot::V13(Keys::new(&c_ap)), version: TLS13, pending: (0, 0), closed: false })
+        Ok(Tls { buf, read: Prot::V13(Keys::new(&s_ap)), write: Prot::V13(Keys::new(&c_ap)), version: TLS13, alpn: chosen, pending: (0, 0), closed: false })
     }
 
     /// Sends application data (split into records).
@@ -571,6 +607,20 @@ struct Hello12 {
     /// Our X25519 key pair.
     secret: [u8; 32],
     public: [u8; 32],
+    alpn: ([u8; 16], usize),
+}
+
+/// The server's ALPN extension: exactly one protocol, one of those we offered (RFC 7301 §3.1).
+fn alpn_answer(ext: &[u8], offered: &[&[u8]]) -> Result<([u8; 16], usize), Error> {
+    let mut r = Reader { b: ext };
+    let mut list = Reader { b: r.vec16()? };
+    let p = list.vec8()?;
+    if !list.b.is_empty() || !r.b.is_empty() || !offered.contains(&p) {
+        return Err(Error::Protocol("ALPN neoferit"));
+    }
+    let mut out = [0u8; 16];
+    out[..p.len()].copy_from_slice(p);
+    Ok((out, p.len()))
 }
 
 /// The TLS 1.2 PRF with SHA-256 (RFC 5246 §5): P_SHA256(secret, label || seed).
@@ -764,5 +814,5 @@ fn connect12<'b, I: Io>(io: &mut I, host: &str, roots: &mut dyn TrustStore, now:
     if !hs.drained() {
         return Err(Error::Protocol("date dupa Finished"));
     }
-    Ok(Tls { buf, read, write, version: TLS12, pending: (0, 0), closed: false })
+    Ok(Tls { buf, read, write, version: TLS12, alpn: h.alpn, pending: (0, 0), closed: false })
 }
