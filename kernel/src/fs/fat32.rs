@@ -46,7 +46,16 @@ pub struct Fat32 {
     /// The next read of the same file at or after that offset walks the chain from there instead of from the start,
     /// so reading a file in pieces costs one walk in total, not one per piece. Cleared by every FAT change.
     read_at: crate::sched::Mutex<(u32, u64, u32)>,
+    /// Where the last write ended (P6-592): (first cluster of the file, clusters in its chain, its last cluster). The next
+    /// write of the same file that starts in its last cluster or after it (a file growing piece by piece: `copiaza`, a
+    /// journal) links on from there instead of walking the whole chain — before, writing a 344 MB file in 1 MiB pieces
+    /// walked ~11 000 clusters per piece (~0,25 MB/s on the stick). Checked before use (the size gives the length, the FAT
+    /// says the last cluster is the end); cleared by every change of a chain in use.
+    write_at: crate::sched::Mutex<(u32, u32, u32)>,
 }
+
+/// P6-592: clusters followed in the FAT so far (`next`); the test `fat-mare` checks a growing file is not walked again.
+pub static CHAIN_STEPS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
 /// Most bytes one disk request of `read` asks for (consecutive clusters are read together).
 const READ_RUN: usize = 64 * 1024;
@@ -139,6 +148,7 @@ impl Fat32 {
             next_free: AtomicU32::new(hint),
             fat_cache: crate::sched::Mutex::new((u64::MAX, [0; SECTOR])),
             read_at: crate::sched::Mutex::new((0, 0, 0)),
+            write_at: crate::sched::Mutex::new((0, 0, 0)),
         };
         fat.writable = fat.lookup(&[WRITE_MARKER]).is_ok_and(|e| !e.is_dir);
         Ok(fat)
@@ -169,6 +179,7 @@ impl Fat32 {
 
     /// The cluster after `cluster` in its chain, or `None` at the end (or on a damaged chain).
     fn next(&self, cluster: u32) -> Option<u32> {
+        CHAIN_STEPS.fetch_add(1, Ordering::Relaxed);
         let offset = cluster as u64 * 4;
         let lba = self.fat_start + offset / SECTOR as u64;
         let mut cache = self.fat_cache.lock();
@@ -437,7 +448,19 @@ impl Fat32 {
 
     /// Sets the FAT entry of `cluster` in every copy of the FAT (the top 4 bits are kept, as required).
     fn set_fat(&self, cluster: u32, value: u32) -> Result<(), FsError> {
-        *self.read_at.lock() = (0, 0, 0); // a chain changed: the saved read position may be wrong now
+        self.forget_positions(); // a chain changed: the saved read / write positions may be wrong now
+        self.set_fat_keep(cluster, value)
+    }
+
+    /// The saved read and write positions forgotten (a chain in use changed).
+    fn forget_positions(&self) {
+        *self.read_at.lock() = (0, 0, 0);
+        *self.write_at.lock() = (0, 0, 0);
+    }
+
+    /// `set_fat` keeping the saved positions: only for a change that leaves every live chain as it was up to its end
+    /// (P6-592: `write` linking a file's old last cluster to its new clusters, `alloc` marking a free cluster).
+    fn set_fat_keep(&self, cluster: u32, value: u32) -> Result<(), FsError> {
         let offset = cluster as u64 * 4;
         let mut sector = [0u8; SECTOR];
         for copy in 0..self.fats {
@@ -486,7 +509,7 @@ impl Fat32 {
             }
             if u32_at(&sector, (c % per_sector) as usize * 4) & 0x0FFF_FFFF == 0 {
                 self.write_cluster(c, &vec![0u8; self.cluster_bytes()])?;
-                self.set_fat(c, EOC_MARK)?;
+                self.set_fat_keep(c, EOC_MARK)?; // a free cluster: no live chain changes
                 self.next_free.store(if c + 1 < self.clusters + 2 { c + 1 } else { 2 }, Ordering::Relaxed);
                 self.update_fsinfo(-1)?;
                 return Ok(c);
@@ -527,7 +550,9 @@ impl Fat32 {
         if got.len() < n {
             return Err(FsError::NoSpace);
         }
-        *self.read_at.lock() = (0, 0, 0); // chains change: the saved read position may be wrong now
+        // P6-592: only free clusters change here (a live chain never holds one), so the saved read / write positions stay:
+        // `copiaza` reads its source and grows its copy in turns, and each piece of the copy used to send the read of the
+        // source back to the start of its chain.
         // The links, grouped by FAT sector (the clusters were found in FAT order, wrapping at most once).
         let mut links: Vec<(u32, u32)> = got.windows(2).map(|w| (w[0], w[1])).collect();
         links.push((got[n - 1], EOC_MARK));
@@ -572,7 +597,7 @@ impl Fat32 {
         if chain.is_empty() {
             return Ok(());
         }
-        *self.read_at.lock() = (0, 0, 0); // a chain changed: the saved read position may be wrong now
+        self.forget_positions(); // a chain changed: the saved read / write positions may be wrong now
         let per_sector = (SECTOR / 4) as u32;
         chain.sort_unstable();
         chain.dedup();
@@ -599,6 +624,14 @@ impl Fat32 {
             k = end;
         }
         self.update_fsinfo(chain.len() as i64)
+    }
+
+    /// P6-592: the saved end of `e`'s chain — (clusters, last cluster) — if it is this file's and still true: the length
+    /// matches the size and the FAT marks the last cluster as the end (one FAT entry read, usually from the cache).
+    fn tail(&self, e: &DirEntry, size: u64) -> Option<(u32, u32)> {
+        let (first, len, last) = *self.write_at.lock();
+        let cb = self.cluster_bytes() as u64;
+        (first != 0 && first == e.cluster && len as u64 == size.div_ceil(cb) && self.valid(last) && self.next(last).is_none()).then_some((len, last))
     }
 
     fn chain(&self, first: u32) -> Result<Vec<u32>, FsError> {
@@ -800,24 +833,33 @@ impl FileSystem for Fat32 {
         let old_size = e.size as u64;
         let new_size = end.max(old_size);
         let cb = self.cluster_bytes() as u64;
-        let mut chain = self.chain(e.cluster)?;
-        let old_len = chain.len();
+        let from = offset.min(old_size);
+        // P6-592: `chain` holds the file's clusters from number `base` on. A write that starts in the last cluster or after
+        // it begins at the saved end (when it is this file's and still true), else the whole chain is walked, as before.
+        let (mut chain, base, old_len) = match self.tail(&e, old_size) {
+            Some((len, last)) if len >= 1 && from / cb >= len as u64 - 1 => (alloc::vec![last], len as usize - 1, len as usize),
+            _ => {
+                let c = self.chain(e.cluster)?;
+                let n = c.len();
+                (c, 0, n)
+            }
+        };
         // 1. New clusters: one chain of their own, not linked to the file yet (P6-438: taken in one go, see `alloc_run`).
         let want = new_size.div_ceil(cb) as usize;
-        if want > chain.len() {
-            let fresh = self.alloc_run(want - chain.len())?;
+        if want > old_len {
+            let fresh = self.alloc_run(want - old_len)?;
             chain.extend_from_slice(&fresh);
         }
         // 2. Data: every cluster touched by the write, or by the gap between the old end and `offset`
         //    (old bytes after the old end are cleared, so the gap reads as zeros). Only the sectors in that range are
         //    read and written (P6-83: one journal line = 1–2 sectors, not a whole 32 KiB cluster each time).
-        let from = offset.min(old_size);
         let upto = end.max(from);
         let mut buf = vec![0u8; cb as usize];
         // P6-438: sectors that follow each other on the disk go out in one write (up to RUN_MAX bytes).
         let mut run: Vec<u8> = Vec::new();
         let mut run_lba = 0u64;
-        for (i, &c) in chain.iter().enumerate() {
+        for (k, &c) in chain.iter().enumerate() {
+            let i = base + k;
             let pos = i as u64 * cb;
             if pos + cb <= from || pos >= upto {
                 continue;
@@ -855,11 +897,17 @@ impl FileSystem for Fat32 {
         // 3. FAT: link the new clusters after the old ones. P6-442: `alloc_run` already linked the new clusters among
         //    themselves (and marked the last one as the end), so only the old last cluster -> the first new one is left
         //    (before: every new cluster again, one sector read + write per FAT copy each — ~4 commands per cluster).
-        if old_len >= 1 && chain.len() > old_len {
-            self.set_fat(chain[old_len - 1], chain[old_len])?;
+        //    P6-592: a link after the end of the chain changes no cluster of it before, so the saved positions stay.
+        let total = base + chain.len();
+        if old_len >= 1 && total > old_len {
+            self.set_fat_keep(chain[old_len - 1 - base], chain[old_len - base])?;
         }
         // 4. Directory entry: first cluster and size.
-        self.update_entry(&e, chain.first().copied().unwrap_or(0), new_size as u32)?;
+        let first = if base > 0 { e.cluster } else { chain.first().copied().unwrap_or(0) };
+        self.update_entry(&e, first, new_size as u32)?;
+        if let Some(&last) = chain.last() {
+            *self.write_at.lock() = (first, total as u32, last);
+        }
         Ok(data.len())
     }
 

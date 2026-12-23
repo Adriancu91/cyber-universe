@@ -1708,7 +1708,87 @@ fn test_fat_mare() {
     want.extend_from_slice(tail);
     assert!(fs::read_all(path).unwrap() == want, "test: fat mare: jurnalul final difera");
     info!("test: fat mare: {}", storage::timing_line());
+    test_fat_mare_copy();
     info!("test: fat mare OK (64 GB, clustere de 32 KiB, sincronizare refuzata tolerata)");
+}
+
+/// P6-592: a large file grown piece by piece (as `copiaza` does: read 1 MiB of the source, write it at the end of the copy)
+/// no longer walks its whole chain at every piece, and the read of the source is not sent back to its start by the writes
+/// of the copy. Then the saved end must not lie: a write in the middle, a cut, a removed file whose clusters go to a new one.
+#[cfg(feature = "test-fat-mare")]
+fn test_fat_mare_copy() {
+    use core::sync::atomic::Ordering;
+    use fs::Kind;
+    use fs::fat32::CHAIN_STEPS;
+    const MIB: usize = 1 << 20;
+    const PIECES: usize = 24;
+    let byte = |i: usize| (i.wrapping_mul(2_654_435_761) >> 13) as u8;
+    let src = "/usb/raport/sursa.bin";
+    let dst = "/usb/raport/copie.bin";
+    fs::create(src, Kind::File).expect("test: fat mare: sursa");
+    let mut piece = alloc::vec![0u8; MIB];
+    for k in 0..PIECES {
+        for (j, b) in piece.iter_mut().enumerate() {
+            *b = byte(k * MIB + j);
+        }
+        fs::write(src, (k * MIB) as u64, &piece).expect("test: fat mare: scrierea sursei");
+    }
+    fs::create(dst, Kind::File).expect("test: fat mare: copia");
+    let before = CHAIN_STEPS.load(Ordering::Relaxed);
+    for k in 0..PIECES {
+        let n = fs::read(src, (k * MIB) as u64, &mut piece).expect("test: fat mare: citirea sursei");
+        assert!(n == MIB, "test: fat mare: bucata {} citita pe jumatate ({})", k, n);
+        fs::write(dst, (k * MIB) as u64, &piece).expect("test: fat mare: scrierea copiei");
+    }
+    let steps = CHAIN_STEPS.load(Ordering::Relaxed) - before;
+    // 24 MiB = 768 clusters of 32 KiB in each file. Walked from the start at each piece (as before P6-592): ~9 000 steps
+    // for the copy alone (32 × (0 + 1 + … + 23)) and as many for the source; from the saved ends: ~2 per cluster read.
+    info!("test: fat mare: copia de {} MiB in bucati de 1 MiB: {} pasi prin FAT ({} clustere in fiecare fisier)", PIECES, steps, PIECES * MIB / (32 * 1024));
+    assert!(steps < 2_500, "test: fat mare: copia parcurge lantul de la capat ({} pasi prin FAT)", steps);
+    let check = |path: &str, len: usize, what: &str| {
+        let all = fs::read_all(path).unwrap_or_else(|e| panic!("test: fat mare: {}: {}", what, e.message()));
+        assert!(all.len() == len, "test: fat mare: {}: {} octeti in loc de {}", what, all.len(), len);
+        if let Some(i) = all.iter().enumerate().position(|(i, &b)| b != byte(i)) {
+            panic!("test: fat mare: {}: octetul {} difera", what, i);
+        }
+    };
+    check(dst, PIECES * MIB, "copia");
+    // A write in the middle (the whole chain walked), then one more piece at the end (the saved end still true).
+    let mid = piece[7..1000].to_vec(); // the last piece of the source, written over bytes 7..1000 of piece 5
+    fs::write(dst, (5 * MIB + 7) as u64, &mid).expect("test: fat mare: scriere la mijloc");
+    for (j, b) in piece.iter_mut().enumerate() {
+        *b = byte(PIECES * MIB + j);
+    }
+    fs::write(dst, (PIECES * MIB) as u64, &piece).expect("test: fat mare: inca o bucata");
+    let mut want = alloc::vec![0u8; (PIECES + 1) * MIB];
+    for (i, b) in want.iter_mut().enumerate() {
+        *b = byte(i);
+    }
+    want[5 * MIB + 7..5 * MIB + 1000].copy_from_slice(&mid);
+    assert!(fs::read_all(dst).unwrap() == want, "test: fat mare: copia dupa scrierea la mijloc difera");
+    // Cut to 3 MiB + 100 (the chain cut: the saved end forgotten), then grown again by a piece.
+    fs::truncate(dst, (3 * MIB + 100) as u64).expect("test: fat mare: taierea copiei");
+    fs::write(dst, (3 * MIB + 100) as u64, &piece).expect("test: fat mare: scriere dupa taiere");
+    want.truncate(3 * MIB + 100);
+    want.extend_from_slice(&piece);
+    assert!(fs::read_all(dst).unwrap() == want, "test: fat mare: copia dupa taiere difera");
+    // The source removed; a new file takes its clusters and grows: nothing of the old chains is used.
+    fs::remove(src).expect("test: fat mare: stergerea sursei");
+    let other = "/usb/raport/alt.bin";
+    fs::create(other, Kind::File).expect("test: fat mare: fisierul nou");
+    for k in 0..3 {
+        piece.fill(0x40 + k as u8);
+        fs::write(other, (k * MIB) as u64, &piece).expect("test: fat mare: fisierul nou, o bucata");
+        fs::write(dst, want.len() as u64, &piece[..4096]).expect("test: fat mare: copia, o bucata");
+        want.extend_from_slice(&piece[..4096]);
+    }
+    let got = fs::read_all(other).unwrap();
+    assert!(got.len() == 3 * MIB && (0..3).all(|k| got[k * MIB..(k + 1) * MIB].iter().all(|&b| b == 0x40 + k as u8)), "test: fat mare: fisierul nou difera");
+    assert!(fs::read_all(dst).unwrap() == want, "test: fat mare: copia de la urma difera");
+    fs::remove(other).expect("test: fat mare: stergerea fisierului nou");
+    fs::remove(dst).expect("test: fat mare: stergerea copiei");
+    fs::flush("/usb").expect("test: fat mare: sincronizarea de la urma");
+    info!("test: fat mare: copia pe bucati OK (scriere la mijloc, taiere, clusterele unui fisier sters luate de altul)");
 }
 
 /// Module manager on a copy of the test disk marked for writing: dependency checks, install, start
