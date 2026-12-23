@@ -9,6 +9,9 @@
 //! editor touched it in `<stick or disc>/.cos/editor/<date-time>/...`; Save as onto another existing file asks twice.
 //! P6-TUF-94 (coada #5, PLAN 4.2): colours for Python too; Ctrl+B the project's file tree, Ctrl+E search in every file of
 //! the project (Enter opens the file at that line), Ctrl+D the changes against the saved file (removed / added lines).
+//! P6-TUF-119 (PLAN 4.2, lot 2): Ctrl+Z / Ctrl+Y undo / redo (a word at a time), a selection (Ctrl+K starts it at the
+//! cursor, Ctrl+A all) that Ctrl+C / Ctrl+X / Ctrl+V and typing act on, Tab / Ctrl+U move the selected lines, Enter keeps
+//! the indent (4 more after an opening bracket), the pair of the bracket at the cursor is shown, colours for TOML / JSON.
 //! Inspiration (ideas only): the tabbed editors of desktop systems (one file per tab, a gutter of line numbers, a find
 //! bar at the bottom) and the usual colour rules for Rust and Markdown.
 #![no_std]
@@ -54,6 +57,8 @@ const CURSOR: u32 = 0x00_20_70_C0;
 const FOUND: u32 = 0x00_FF_E8_80;
 const FOUND_NOW: u32 = 0x00_FF_B0_40;
 const PROMPT_BG: u32 = 0x00_FF_F6_D8;
+const SELECTED: u32 = 0x00_C8_DC_F8;
+const PAIR: u32 = 0x00_B8_E8_C0;
 
 const KEYWORD: u32 = 0x00_8E_24_AA;
 const STRING: u32 = 0x00_2E_7D_32;
@@ -192,6 +197,8 @@ enum Lang {
     Rust,
     Markdown,
     Python,
+    Toml,
+    Json,
 }
 
 fn lang_of(path: &str) -> Lang {
@@ -202,6 +209,10 @@ fn lang_of(path: &str) -> Lang {
         Lang::Markdown
     } else if p.ends_with(".py") || p.ends_with(".pyw") {
         Lang::Python
+    } else if p.ends_with(".toml") || p.ends_with("cargo.lock") {
+        Lang::Toml
+    } else if p.ends_with(".json") {
+        Lang::Json
     } else {
         Lang::Plain
     }
@@ -237,7 +248,98 @@ fn colours(line: &[char], lang: Lang, carry: Carry) -> (Vec<u32>, Carry) {
         Lang::Rust => rust_colours(line, &mut out, carry),
         Lang::Markdown => markdown_colours(line, &mut out, carry),
         Lang::Python => python_colours(line, &mut out, carry),
+        Lang::Toml | Lang::Json => data_colours(line, &mut out, carry, lang == Lang::Toml),
     }
+}
+
+/// TOML and JSON (P6-TUF-119): strings (a TOML `"""` / `'''` string may go on over many lines), the names before
+/// `=` (TOML) or the string names before `:` (JSON), `[tables]`, numbers and dates, true / false / null, `#` comments.
+fn data_colours(l: &[char], out: &mut [u32], mut carry: Carry, toml: bool) -> (Vec<u32>, Carry) {
+    let n = l.len();
+    let first = l.iter().position(|c| !c.is_whitespace()).unwrap_or(n);
+    if toml && !carry.open && l.get(first) == Some(&'[') {
+        let end = l.iter().rposition(|&c| c == ']').map_or(n, |e| e + 1);
+        out[first..end].fill(TYPE);
+        if let Some(h) = l[end..].iter().position(|&c| c == '#') {
+            out[end + h..].fill(COMMENT);
+        }
+        return (out.to_vec(), carry);
+    }
+    // TOML: everything before the first `=` outside a string is the name.
+    let eq = if toml && !carry.open { l.iter().position(|&c| c == '=' || c == '"' || c == '\'' || c == '#').filter(|&k| l[k] == '=') } else { None };
+    if let Some(e) = eq {
+        out[first.min(e)..e].fill(KEYWORD);
+    }
+    let mut i = eq.map_or(0, |e| e + 1);
+    while i < n {
+        if carry.open {
+            let q = carry.quote;
+            let start = i;
+            while i < n {
+                if l[i] == '\\' && q == '"' {
+                    i += 2;
+                    continue;
+                }
+                if l[i] == q && l.get(i + 1) == Some(&q) && l.get(i + 2) == Some(&q) {
+                    i += 3;
+                    carry.open = false;
+                    break;
+                }
+                i += 1;
+            }
+            let end = i.min(n);
+            out[start..end].fill(STRING);
+            i = end;
+            continue;
+        }
+        let c = l[i];
+        if toml && c == '#' {
+            out[i..].fill(COMMENT);
+            break;
+        }
+        if c == '"' || toml && c == '\'' {
+            let start = i;
+            if toml && l.get(i + 1) == Some(&c) && l.get(i + 2) == Some(&c) {
+                carry.open = true;
+                carry.quote = c;
+                out[i..i + 3].fill(STRING);
+                i += 3;
+                continue;
+            }
+            i += 1;
+            while i < n && l[i] != c {
+                i += if l[i] == '\\' && c == '"' { 2 } else { 1 };
+            }
+            let end = (i + 1).min(n);
+            // JSON: a string followed by `:` is a name.
+            let name = !toml && l[end..].iter().find(|x| !x.is_whitespace()) == Some(&':');
+            out[start..end].fill(if name { KEYWORD } else { STRING });
+            i = end;
+            continue;
+        }
+        if c.is_ascii_digit() || (c == '-' || c == '+') && l.get(i + 1).is_some_and(|d| d.is_ascii_digit()) {
+            let start = i;
+            i += 1;
+            while i < n && (l[i].is_ascii_alphanumeric() || matches!(l[i], '_' | '.' | '-' | ':' | '+')) {
+                i += 1;
+            }
+            out[start..i].fill(NUMBER);
+            continue;
+        }
+        if c.is_ascii_alphabetic() {
+            let start = i;
+            while i < n && l[i].is_ascii_alphanumeric() {
+                i += 1;
+            }
+            let word: String = l[start..i].iter().collect();
+            if matches!(word.as_str(), "true" | "false" | "null" | "inf" | "nan") {
+                out[start..i].fill(MACRO);
+            }
+            continue;
+        }
+        i += 1;
+    }
+    (out.to_vec(), carry)
 }
 
 /// Python (P6-TUF-94): `#` comments, strings with one or three quotes (three may go on over many lines), numbers,
@@ -474,6 +576,63 @@ fn markdown_colours(l: &[char], out: &mut [u32], mut carry: Carry) -> (Vec<u32>,
 
 // ---- documents ----
 
+/// A place in the text: (line, column), both from 0.
+type Pos = (usize, usize);
+
+/// What one change did (P6-TUF-119): at `at`, `removed` was taken out and `inserted` put in (lines joined by '\n').
+/// Changes with the same `group` are undone together (a replace-all, an indent of many lines); `kind` lets the next
+/// typed letter or Backspace join the change before it, so Ctrl+Z takes back a word, not a letter.
+struct Change {
+    at: Pos,
+    removed: Vec<char>,
+    inserted: Vec<char>,
+    /// The cursor before the change (where Ctrl+Z puts it back).
+    before: Pos,
+    group: u64,
+    kind: Kind,
+    /// Its number: the file is unchanged when the last change applied is the one it was saved after.
+    id: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Type,
+    Back,
+    Del,
+    Other,
+}
+
+/// At most this many changes are kept for Ctrl+Z, and this many characters in all of them.
+const UNDO_MAX: usize = 1000;
+const UNDO_CHARS: usize = 2 * 1024 * 1024;
+/// How far (in lines) the pair of a bracket is looked for.
+const PAIR_LINES: usize = 2000;
+const INDENT: usize = 4;
+
+/// Where the cursor ends after `text` is put at `at`.
+fn pos_after(at: Pos, text: &[char]) -> Pos {
+    match text.iter().rposition(|&c| c == '\n') {
+        Some(i) => (at.0 + text.iter().filter(|&&c| c == '\n').count(), text.len() - i - 1),
+        None => (at.0, at.1 + text.len()),
+    }
+}
+
+fn is_open(c: char) -> bool {
+    matches!(c, '(' | '[' | '{')
+}
+
+fn pair_of(c: char) -> Option<char> {
+    Some(match c {
+        '(' => ')',
+        '[' => ']',
+        '{' => '}',
+        ')' => '(',
+        ']' => '[',
+        '}' => '{',
+        _ => return None,
+    })
+}
+
 struct Doc {
     path: String,
     lines: Vec<Vec<char>>,
@@ -485,6 +644,18 @@ struct Doc {
     lang: Lang,
     /// The file as it was before this editor first saved over it is already in the trash.
     trashed: bool,
+    /// P6-TUF-119: the other end of the selection (Ctrl+K starts it at the cursor, Ctrl+A takes all the text).
+    mark: Option<Pos>,
+    undo: Vec<Change>,
+    redo: Vec<Change>,
+    /// The number of the last change applied when the file was saved (0 = none since it was opened).
+    saved: u64,
+    next_id: u64,
+    group: u64,
+    /// Between `begin_group` and `end_group`: every edit goes in the same group.
+    in_group: bool,
+    /// A letter typed now may join the change before it (false after a move of the cursor or another key).
+    joinable: bool,
 }
 
 impl Doc {
@@ -494,7 +665,25 @@ impl Doc {
         if lines.is_empty() {
             lines.push(Vec::new());
         }
-        Doc { path: path.to_string(), lines, row: 0, col: 0, top: 0, left: 0, modified: false, lang: lang_of(path), trashed: false }
+        Doc {
+            path: path.to_string(),
+            lines,
+            row: 0,
+            col: 0,
+            top: 0,
+            left: 0,
+            modified: false,
+            lang: lang_of(path),
+            trashed: false,
+            mark: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            saved: 0,
+            next_id: 1,
+            group: 0,
+            in_group: false,
+            joinable: false,
+        }
     }
 
     fn bytes(&self) -> Vec<u8> {
@@ -515,43 +704,368 @@ impl Doc {
         self.path.rsplit('/').next().unwrap_or(&self.path).to_string()
     }
 
-    fn insert(&mut self, c: char) {
-        if c == '\n' {
-            let rest = self.lines[self.row].split_off(self.col);
-            self.lines.insert(self.row + 1, rest);
-            self.row += 1;
-            self.col = 0;
-        } else {
-            self.lines[self.row].insert(self.col, c);
-            self.col += 1;
+    fn cursor(&self) -> Pos {
+        (self.row, self.col)
+    }
+
+    fn set_cursor(&mut self, p: Pos) {
+        self.row = p.0.min(self.lines.len() - 1);
+        self.col = p.1.min(self.lines[self.row].len());
+    }
+
+    /// The selection, start first; None when there is none (or it is empty).
+    fn selection(&self) -> Option<(Pos, Pos)> {
+        let m = self.mark?;
+        let c = self.cursor();
+        match m.cmp(&c) {
+            core::cmp::Ordering::Less => Some((m, c)),
+            core::cmp::Ordering::Greater => Some((c, m)),
+            core::cmp::Ordering::Equal => None,
         }
-        self.modified = true;
+    }
+
+    fn text(&self, a: Pos, b: Pos) -> Vec<char> {
+        if a.0 == b.0 {
+            return self.lines[a.0][a.1..b.1].to_vec();
+        }
+        let mut t = self.lines[a.0][a.1..].to_vec();
+        for l in &self.lines[a.0 + 1..b.0] {
+            t.push('\n');
+            t.extend_from_slice(l);
+        }
+        t.push('\n');
+        t.extend_from_slice(&self.lines[b.0][..b.1]);
+        t
+    }
+
+    /// Puts `text` in place of a..b (a <= b); the place right after it.
+    fn put(&mut self, a: Pos, b: Pos, text: &[char]) -> Pos {
+        if a.0 == b.0 && !text.contains(&'\n') {
+            self.lines[a.0].splice(a.1..b.1, text.iter().copied());
+            return (a.0, a.1 + text.len());
+        }
+        let tail = self.lines[b.0].split_off(b.1);
+        let mut fresh: Vec<Vec<char>> = Vec::new();
+        let mut cur: Vec<char> = self.lines[a.0][..a.1].to_vec();
+        for &c in text {
+            if c == '\n' {
+                fresh.push(core::mem::take(&mut cur));
+            } else {
+                cur.push(c);
+            }
+        }
+        let end = (a.0 + fresh.len(), cur.len());
+        cur.extend(tail);
+        fresh.push(cur);
+        self.lines.splice(a.0..=b.0, fresh);
+        end
+    }
+
+    /// The one way the text changes: a..b becomes `text`, kept for Ctrl+Z; the cursor goes after it.
+    fn edit(&mut self, a: Pos, b: Pos, text: &[char], kind: Kind) {
+        let before = self.cursor();
+        let removed = self.text(a, b);
+        let end = self.put(a, b, text);
+        self.redo.clear();
+        let join = self.joinable && self.undo.last().is_some_and(|last| {
+            last.kind == kind
+                && match kind {
+                    // A letter right after the ones typed before; a space starts a new word.
+                    Kind::Type => removed.is_empty() && pos_after(last.at, &last.inserted) == a && !(text == [' '] && last.inserted.last() != Some(&' ')),
+                    // Backspace right before what the last ones took.
+                    Kind::Back => text.is_empty() && b == last.at,
+                    Kind::Del => text.is_empty() && a == last.at,
+                    Kind::Other => false,
+                }
+        });
+        if join {
+            let id = self.next_id;
+            self.next_id += 1;
+            let last = self.undo.last_mut().unwrap();
+            match kind {
+                Kind::Type => last.inserted.extend_from_slice(text),
+                Kind::Back => {
+                    let mut r = removed;
+                    r.extend_from_slice(&last.removed);
+                    last.removed = r;
+                    last.at = a;
+                }
+                _ => last.removed.extend_from_slice(&removed),
+            }
+            last.id = id;
+        } else {
+            let id = self.next_id;
+            self.next_id += 1;
+            if !self.in_group {
+                self.group += 1;
+            }
+            self.undo.push(Change { at: a, removed, inserted: text.to_vec(), before, group: self.group, kind, id });
+            self.trim_undo();
+        }
+        self.joinable = kind != Kind::Other;
+        self.set_cursor(end);
+        self.update_modified();
+    }
+
+    /// Several edits undone as one (replace all, indenting many lines): `edit` calls between `begin` and the next key.
+    fn begin_group(&mut self) {
+        self.group += 1;
+        self.in_group = true;
+        self.joinable = false;
+    }
+
+    fn end_group(&mut self) {
+        self.in_group = false;
+        self.joinable = false;
+    }
+
+    fn trim_undo(&mut self) {
+        let mut chars: usize = self.undo.iter().map(|c| c.removed.len() + c.inserted.len()).sum();
+        while self.undo.len() > 1 && (self.undo.len() > UNDO_MAX || chars > UNDO_CHARS) {
+            let g = self.undo[0].group;
+            while self.undo.len() > 1 && self.undo[0].group == g {
+                let c = self.undo.remove(0);
+                chars -= c.removed.len() + c.inserted.len();
+            }
+        }
+    }
+
+    fn update_modified(&mut self) {
+        self.modified = self.undo.last().map_or(0, |c| c.id) != self.saved;
+    }
+
+    /// The file was just saved: the text now is what is on the disk.
+    fn mark_saved(&mut self) {
+        self.saved = self.undo.last().map_or(0, |c| c.id);
+        self.joinable = false;
+        self.modified = false;
+    }
+
+    /// Ctrl+Z: takes back the last group of changes. How many changes it took back.
+    fn undo(&mut self) -> usize {
+        let Some(g) = self.undo.last().map(|c| c.group) else {
+            return 0;
+        };
+        let mut n = 0;
+        while self.undo.last().is_some_and(|c| c.group == g) {
+            let c = self.undo.pop().unwrap();
+            let end = pos_after(c.at, &c.inserted);
+            self.put(c.at, end, &c.removed);
+            self.set_cursor(c.before);
+            self.redo.push(c);
+            n += 1;
+        }
+        self.mark = None;
+        self.joinable = false;
+        self.update_modified();
+        n
+    }
+
+    /// Ctrl+Y: does again what Ctrl+Z took back.
+    fn redo(&mut self) -> usize {
+        let Some(g) = self.redo.last().map(|c| c.group) else {
+            return 0;
+        };
+        let mut n = 0;
+        while self.redo.last().is_some_and(|c| c.group == g) {
+            let c = self.redo.pop().unwrap();
+            let end = pos_after(c.at, &c.removed);
+            let after = self.put(c.at, end, &c.inserted);
+            self.set_cursor(after);
+            self.undo.push(c);
+            n += 1;
+        }
+        self.mark = None;
+        self.joinable = false;
+        self.update_modified();
+        n
+    }
+
+    /// Removes the selection (one change); false when there was none.
+    fn cut_selection(&mut self) -> bool {
+        match self.selection() {
+            Some((a, b)) => {
+                self.edit(a, b, &[], Kind::Other);
+                self.mark = None;
+                true
+            }
+            None => {
+                self.mark = None;
+                false
+            }
+        }
+    }
+
+    /// The spaces at the start of line `r`.
+    fn indent_of(&self, r: usize) -> usize {
+        self.lines[r].iter().take_while(|&&c| c == ' ').count()
+    }
+
+    /// Enter: the new line starts with the spaces of this one, 4 more after an opening bracket (and after `:` in
+    /// Python); between `{` and `}` the closing one goes on a line of its own.
+    fn newline(&mut self) {
+        let (r, c) = self.cursor();
+        let line = &self.lines[r];
+        let base = self.indent_of(r).min(c);
+        let before = line[..c].iter().rev().find(|ch| !ch.is_whitespace()).copied();
+        let after = line[c..].iter().find(|ch| !ch.is_whitespace()).copied();
+        let deeper = self.lang != Lang::Markdown && before.is_some_and(|b| is_open(b) || b == ':' && self.lang == Lang::Python);
+        // The spaces right after the cursor go (the new line gets its own).
+        let skip = line[c..].iter().take_while(|&&ch| ch == ' ').count();
+        let mut text = alloc::vec!['\n'];
+        text.extend(core::iter::repeat(' ').take(base + if deeper { INDENT } else { 0 }));
+        let split = deeper && before.and_then(pair_of) == after && after.is_some();
+        let land = pos_after((r, c), &text);
+        if split {
+            text.push('\n');
+            text.extend(core::iter::repeat(' ').take(base));
+        }
+        self.edit((r, c), (r, c + skip), &text, Kind::Other);
+        self.set_cursor(land);
+    }
+
+    /// A closing bracket typed on a line of only spaces goes back 4 spaces.
+    fn close_bracket(&mut self, ch: char) -> bool {
+        let (r, c) = self.cursor();
+        if self.lang == Lang::Markdown || c < INDENT || !self.lines[r][..c].iter().all(|&x| x == ' ') {
+            return false;
+        }
+        let want = self.pair_line(r).map_or(c - INDENT, |p| self.indent_of(p)).min(c);
+        self.edit((r, want), (r, c), &[ch], Kind::Other);
+        true
+    }
+
+    /// The line of the bracket that a closing one typed at the start of line `r` would close.
+    fn pair_line(&self, r: usize) -> Option<usize> {
+        let mut depth = 0i32;
+        for k in (r.saturating_sub(PAIR_LINES)..r).rev() {
+            for &ch in self.lines[k].iter().rev() {
+                if matches!(ch, ')' | ']' | '}') {
+                    depth += 1;
+                } else if is_open(ch) {
+                    if depth == 0 {
+                        return Some(k);
+                    }
+                    depth -= 1;
+                }
+            }
+        }
+        None
+    }
+
+    /// The bracket at the cursor (or right before it) and its pair: both places.
+    fn bracket_pair(&self) -> Option<(Pos, Pos)> {
+        let (r, c) = self.cursor();
+        let line = &self.lines[r];
+        let at = [c, c.wrapping_sub(1)].into_iter().find(|&k| k < line.len() && pair_of(line[k]).is_some())?;
+        let ch = line[at];
+        let want = pair_of(ch)?;
+        let mut depth = 0usize;
+        if is_open(ch) {
+            for k in r..self.lines.len().min(r + PAIR_LINES) {
+                let from = if k == r { at + 1 } else { 0 };
+                for (j, &x) in self.lines[k].iter().enumerate().skip(from) {
+                    if x == ch {
+                        depth += 1;
+                    } else if x == want {
+                        if depth == 0 {
+                            return Some(((r, at), (k, j)));
+                        }
+                        depth -= 1;
+                    }
+                }
+            }
+        } else {
+            for k in (r.saturating_sub(PAIR_LINES)..=r).rev() {
+                let upto = if k == r { at } else { self.lines[k].len() };
+                for j in (0..upto).rev() {
+                    let x = self.lines[k][j];
+                    if x == ch {
+                        depth += 1;
+                    } else if x == want {
+                        if depth == 0 {
+                            return Some(((r, at), (k, j)));
+                        }
+                        depth -= 1;
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Tab with a selection / Ctrl+U: 4 spaces more (or fewer) at the start of each selected line (else this line).
+    fn shift_lines(&mut self, more: bool) -> usize {
+        let (a, b) = self.selection().unwrap_or((self.cursor(), self.cursor()));
+        let last = if b.0 > a.0 && b.1 == 0 { b.0 - 1 } else { b.0 };
+        let (mark, cur) = (self.mark, self.cursor());
+        self.begin_group();
+        let mut n = 0;
+        for r in a.0..=last {
+            if more {
+                if self.lines[r].is_empty() {
+                    continue;
+                }
+                self.edit((r, 0), (r, 0), &[' '; INDENT], Kind::Other);
+            } else {
+                let k = self.indent_of(r).min(INDENT);
+                if k == 0 {
+                    continue;
+                }
+                self.edit((r, 0), (r, k), &[], Kind::Other);
+            }
+            n += 1;
+        }
+        self.end_group();
+        // The selection stays on the same lines.
+        let fix = |p: Pos, d: &Doc| {
+            if p.1 == 0 || p.0 < a.0 || p.0 > last {
+                return p;
+            }
+            (p.0, if more { p.1 + INDENT } else { p.1.saturating_sub(INDENT) }.min(d.lines[p.0].len()))
+        };
+        self.mark = mark.map(|m| fix(m, self));
+        let c = fix(cur, self);
+        self.set_cursor(c);
+        n
     }
 
     fn key(&mut self, k: char) {
         let len = self.lines[self.row].len();
+        let typing = matches!(k, '\u{8}' | KEY_DELETE | '\t' | '\n') || !k.is_control() && !('\u{F700}'..='\u{F8FF}').contains(&k);
+        if !typing {
+            self.joinable = false;
+        }
+        // Typing over a selection replaces it; Backspace / Delete remove it.
+        if typing && self.selection().is_some() {
+            if k == '\t' {
+                self.shift_lines(true);
+                return;
+            }
+            self.cut_selection();
+            if matches!(k, '\u{8}' | KEY_DELETE) {
+                return;
+            }
+        } else if typing {
+            self.mark = None;
+        }
+        let (r, c) = self.cursor();
         match k {
             '\u{8}' => {
-                if self.col > 0 {
-                    self.col -= 1;
-                    self.lines[self.row].remove(self.col);
-                    self.modified = true;
-                } else if self.row > 0 {
-                    let cur = self.lines.remove(self.row);
-                    self.row -= 1;
-                    self.col = self.lines[self.row].len();
-                    self.lines[self.row].extend(cur);
-                    self.modified = true;
+                if c > 0 {
+                    // In the spaces at the start of a line Backspace goes back to the previous stop of 4.
+                    let k = if self.lines[r][..c].iter().all(|&x| x == ' ') { (c - 1) % INDENT + 1 } else { 1 };
+                    self.edit((r, c - k), (r, c), &[], Kind::Back);
+                } else if r > 0 {
+                    let up = self.lines[r - 1].len();
+                    self.edit((r - 1, up), (r, 0), &[], Kind::Back);
                 }
             }
             KEY_DELETE => {
-                if self.col < len {
-                    self.lines[self.row].remove(self.col);
-                    self.modified = true;
-                } else if self.row + 1 < self.lines.len() {
-                    let next = self.lines.remove(self.row + 1);
-                    self.lines[self.row].extend(next);
-                    self.modified = true;
+                if c < len {
+                    self.edit((r, c), (r, c + 1), &[], Kind::Del);
+                } else if r + 1 < self.lines.len() {
+                    self.edit((r, c), (r + 1, 0), &[], Kind::Del);
                 }
             }
             KEY_LEFT => {
@@ -578,15 +1092,22 @@ impl Doc {
                 self.row += 1;
                 self.col = self.col.min(self.lines[self.row].len());
             }
-            KEY_HOME => self.col = 0,
+            KEY_HOME => {
+                // The first press goes to the first letter, the second to the very start.
+                let first = self.indent_of(r);
+                self.col = if c == first { 0 } else { first };
+            }
             KEY_END => self.col = len,
             '\t' => {
-                for _ in 0..4 {
-                    self.insert(' ');
+                let n = INDENT - c % INDENT;
+                self.edit((r, c), (r, c), &[' '; INDENT][..n], Kind::Type);
+            }
+            '\n' => self.newline(),
+            ch if !ch.is_control() && !('\u{F700}'..='\u{F8FF}').contains(&ch) => {
+                if !(matches!(ch, ')' | ']' | '}') && self.close_bracket(ch)) {
+                    self.edit((r, c), (r, c), &[ch], Kind::Type);
                 }
             }
-            '\n' => self.insert('\n'),
-            c if !c.is_control() && !('\u{F700}'..='\u{F8FF}').contains(&c) => self.insert(c),
             _ => {}
         }
     }
@@ -713,7 +1234,7 @@ impl Editor {
         let keep_old = !self.doc().trashed && place_of(&path).is_some();
         match save_file(&path, &data, keep_old) {
             Ok(()) => {
-                self.doc().modified = false;
+                self.doc().mark_saved();
                 self.doc().trashed |= keep_old;
                 println!("editor: salvat {} ({} octeti)", path, data.len());
                 self.status = String::from("salvat");
@@ -777,9 +1298,7 @@ impl Editor {
         }
         let d = self.doc();
         let (r, c) = (d.row, d.col);
-        d.lines[r].splice(c..c + what.len(), with.iter().copied());
-        d.col = c + with.len();
-        d.modified = true;
+        d.edit((r, c), (r, c + what.len()), &with, Kind::Other);
         self.status = String::from("inlocuit 1 (Enter = urmatorul, Ctrl+A = toate)");
     }
 
@@ -790,11 +1309,13 @@ impl Editor {
         }
         let mut count = 0;
         let d = self.doc();
-        for line in d.lines.iter_mut() {
+        let here = d.cursor();
+        d.begin_group();
+        for r in 0..d.lines.len() {
             let mut c = 0;
-            while c + what.len() <= line.len() {
-                if line[c..c + what.len()] == *what {
-                    line.splice(c..c + what.len(), with.iter().copied());
+            while c + what.len() <= d.lines[r].len() {
+                if d.lines[r][c..c + what.len()] == *what {
+                    d.edit((r, c), (r, c + what.len()), &with, Kind::Other);
                     c += with.len();
                     count += 1;
                 } else {
@@ -802,10 +1323,8 @@ impl Editor {
                 }
             }
         }
-        if count > 0 {
-            d.modified = true;
-            d.col = d.col.min(d.lines[d.row].len());
-        }
+        d.end_group();
+        d.set_cursor(here);
         println!("editor: inlocuit {} x \"{}\" cu \"{}\"", count, what.iter().collect::<String>(), with.iter().collect::<String>());
         self.status = format!("inlocuite {}", count);
         self.ask = Ask::None;
@@ -947,14 +1466,47 @@ impl Editor {
                 self.start(Ask::ProjectFind, &prefill);
             }
             'd' => self.show_diff(),
-            // P6-462 (PLAN-OS 2.7 b): the system's copy memory (also read / filled by the remote control).
-            'c' => {
+            // P6-462 (PLAN-OS 2.7 b): the system's copy memory (also read / filled by the remote control). P6-TUF-119:
+            // Ctrl+C / Ctrl+X take the selection when there is one, else the whole current line.
+            'c' | 'x' => {
+                let cut = k == 'x';
                 let d = self.doc();
-                let mut line: String = d.lines[d.row].iter().collect();
-                line.push('\n');
-                let r = cyber_user::clip_set(&line);
-                self.status = if r < 0 { format!("copierea refuzata: {}", error_text(r)) } else { format!("copiat randul ({} caractere)", line.chars().count() - 1) };
-                println!("editor: Ctrl+C: {}", self.status);
+                let (text, what) = match d.selection() {
+                    Some((a, b)) => (d.text(a, b), None),
+                    None => {
+                        let mut l = d.lines[d.row].clone();
+                        l.push('\n');
+                        (l, Some(d.row))
+                    }
+                };
+                let s: String = text.iter().collect();
+                let r = cyber_user::clip_set(&s);
+                self.status = if r < 0 {
+                    format!("copierea refuzata: {}", error_text(r))
+                } else {
+                    let d = self.doc();
+                    if cut {
+                        match what {
+                            None => {
+                                d.cut_selection();
+                            }
+                            Some(row) if row + 1 < d.lines.len() => d.edit((row, 0), (row + 1, 0), &[], Kind::Other),
+                            Some(row) => {
+                                let len = d.lines[row].len();
+                                let (a, b) = if row > 0 { ((row - 1, d.lines[row - 1].len()), (row, len)) } else { ((0, 0), (0, len)) };
+                                d.edit(a, b, &[], Kind::Other);
+                            }
+                        }
+                    }
+                    let n = text.len() - what.is_some() as usize;
+                    match (cut, what.is_some()) {
+                        (false, true) => format!("copiat randul ({} caractere)", n),
+                        (false, false) => format!("copiat {} caractere", n),
+                        (true, true) => format!("taiat randul ({} caractere)", n),
+                        (true, false) => format!("taiat {} caractere", n),
+                    }
+                };
+                println!("editor: Ctrl+{}: {}", if cut { 'X' } else { 'C' }, self.status);
             }
             'v' => {
                 let mut buf = alloc::vec![0u8; 4096];
@@ -969,13 +1521,50 @@ impl Editor {
                     String::from("memoria de copiere e goala")
                 } else {
                     let text = String::from_utf8_lossy(&buf[..(n as usize).min(buf.len())]).into_owned();
+                    let chars: Vec<char> = text.chars().filter(|c| *c != '\r').collect();
                     let d = self.doc();
-                    for c in text.chars().filter(|c| *c != '\r') {
-                        d.insert(c);
-                    }
+                    // The selection (if any) is replaced: one change, one Ctrl+Z.
+                    let (a, b) = d.selection().unwrap_or((d.cursor(), d.cursor()));
+                    d.mark = None;
+                    d.edit(a, b, &chars, Kind::Other);
                     format!("lipit {} caractere", text.chars().count())
                 };
                 println!("editor: Ctrl+V: {}", self.status);
+            }
+            // P6-TUF-119: undo / redo, the selection, indenting lines back.
+            'z' | 'y' => {
+                let d = self.doc();
+                let n = if k == 'z' { d.undo() } else { d.redo() };
+                let left = if k == 'z' { d.undo.len() } else { d.redo.len() };
+                self.status = match (k, n) {
+                    ('z', 0) => String::from("nimic de anulat"),
+                    ('y', 0) => String::from("nimic de refacut"),
+                    ('z', _) => format!("anulat ({} schimbari, mai sunt {})", n, left),
+                    _ => format!("refacut ({} schimbari, mai sunt {})", n, left),
+                };
+                println!("editor: Ctrl+{}: {}", k.to_ascii_uppercase(), self.status);
+            }
+            'k' => {
+                let d = self.doc();
+                if d.mark.is_some() {
+                    d.mark = None;
+                    self.status = String::from("selectia anulata");
+                } else {
+                    d.mark = Some(d.cursor());
+                    self.status = String::from("selectia incepe aici: muta cursorul (sageti, clic), apoi Ctrl+C / Ctrl+X / Tab");
+                }
+            }
+            'a' => {
+                let d = self.doc();
+                let last = d.lines.len() - 1;
+                d.mark = Some((0, 0));
+                d.set_cursor((last, d.lines[last].len()));
+                self.status = String::from("tot textul e selectat");
+            }
+            'u' => {
+                let n = self.doc().shift_lines(false);
+                self.status = format!("{} randuri mutate la stanga", n);
+                println!("editor: Ctrl+U: {}", self.status);
             }
             // P6-TUF-65 (coada #63): Kronos summarises the saved file in its own window.
             'r' => {
@@ -1053,6 +1642,7 @@ impl Editor {
             return;
         }
         if k == '\u{1b}' {
+            self.doc().mark = None;
             return;
         }
         self.doc().key(k);
@@ -1100,6 +1690,7 @@ impl Editor {
             if row < d.lines.len() {
                 d.row = row;
                 d.col = (d.left + (x - GUTTER) / CHAR_W).min(d.lines[row].len());
+                d.joinable = false;
             }
         }
     }
@@ -1157,6 +1748,8 @@ impl Editor {
         }
         let find = if self.ask == Ask::None && self.find.is_empty() { Vec::new() } else { self.find.clone() };
         let d = &self.docs[self.cur];
+        let sel = d.selection();
+        let pair = if self.ask == Ask::None { d.bracket_pair() } else { None };
         c.fill(0, TOP - 6, GUTTER - 4, PROMPT_Y - TOP + 6, GUTTER_BG);
         // The colour state of the lines above the screen (a /* comment or a ``` block that started earlier).
         let mut carry = Carry::default();
@@ -1185,6 +1778,21 @@ impl Editor {
                         k += find.len();
                     } else {
                         k += 1;
+                    }
+                }
+            }
+            // P6-TUF-119: the selection (a line end inside it shows as one more cell), the bracket pair.
+            if let Some((a, e)) = sel.filter(|(a, e)| a.0 <= i && i <= e.0) {
+                let from = if i == a.0 { a.1 } else { 0 };
+                let to = if i == e.0 { e.1 } else { line.len() + 1 };
+                for j in from.max(d.left)..to.min(d.left + COLS) {
+                    c.fill(GUTTER + (j - d.left) * CHAR_W, y - 1, CHAR_W, LINE_H - 2, SELECTED);
+                }
+            }
+            if let Some((p, q)) = pair {
+                for (pr, pc) in [p, q] {
+                    if pr == i && pc >= d.left && pc < d.left + COLS {
+                        c.fill(GUTTER + (pc - d.left) * CHAR_W, y - 1, CHAR_W, LINE_H - 2, PAIR);
                     }
                 }
             }
@@ -1226,10 +1834,12 @@ impl Editor {
             Lang::Rust => "Rust",
             Lang::Markdown => "Markdown",
             Lang::Python => "Python",
+            Lang::Toml => "TOML",
+            Lang::Json => "JSON",
             Lang::Plain => "text",
         };
         let s = format!(
-            "rand {}, col {}  {}  {}  ^S salv ^O desch ^N nou ^F cauta ^H inloc ^B arbore ^E proiect ^D dif ^Q iese  {}",
+            "rand {}, col {}  {}  {}  ^S salv ^Z anul ^K selec ^C/X/V ^F cauta ^H inloc ^B arbore ^E proiect ^D dif ^Q iese  {}",
             d.row + 1,
             d.col + 1,
             lang,

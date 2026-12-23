@@ -1,0 +1,6 @@
+[package]
+name = "proba" # numele
+version = "0.1.0"
+
+[dependencies]
+serde = { version = "1", optional = true }

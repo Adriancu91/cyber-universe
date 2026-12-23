@@ -480,14 +480,18 @@ Pasi: dreapta, stanga, oglinda, rastoarna, gri, lumina N, decupeaza X Y L I, mar
 ## Editorul de text
 
 Porneste: `editor`  
-Cuvinte de cautare: text scriere fisier salvare cautare inlocuire tab rust markdown python cod proiect arbore diferente rezumat
+Cuvinte de cautare: text scriere fisier salvare cautare inlocuire tab rust markdown python toml json cod proiect arbore diferente rezumat anulare selectie copiere lipire indentare
 
 editor [fisier...] deschide fiecare fisier intr-un tab (unul care lipseste e nou).  
 Taste: Ctrl+S salveaza (cere un nume pentru un fisier nou), Ctrl+O deschide, Ctrl+N tab nou,  
 Ctrl+T tab-ul urmator, Ctrl+W inchide tab-ul, Ctrl+F cauta (Enter = urmatorul),  
 Ctrl+H inlocuieste (Enter = urmatorul, Ctrl+A = toate), Ctrl+G du-te la randul...,  
 Ctrl+R rezumatul fisierului salvat cu Kronos (fereastra lui), Ctrl+Q iesire (de doua ori daca ceva nu e salvat).  
-Culori pentru Rust, Python si Markdown. Fisiere UTF-8, cel mult 1 MiB.  
+Culori pentru Rust, Python, Markdown, TOML si JSON. Fisiere UTF-8, cel mult 1 MiB.  
+Ctrl+Z anuleaza (un cuvant odata), Ctrl+Y reface. Ctrl+K incepe selectia la cursor (sagetile sau un clic o intind,  
+Esc o anuleaza), Ctrl+A selecteaza tot. Ctrl+C / Ctrl+X copiaza / taie selectia (fara selectie: randul intreg),  
+Ctrl+V lipeste peste ea; ce scrii inlocuieste selectia. Tab cu selectie muta randurile la dreapta, Ctrl+U la stanga.  
+Enter pastreaza indentarea (4 spatii in plus dupa { ( [ si dupa : in Python); perechea parantezei de la cursor e verde.  
 Pentru cod: Ctrl+B arborele proiectului (Dreapta/Stanga deschide si inchide un dosar, Enter deschide fisierul),  
 Ctrl+E cauta in toate fisierele proiectului (Enter deschide fisierul la randul gasit),  
 Ctrl+D arata ce s-a schimbat fata de fisierul salvat (randurile scoase cu rosu, cele noi cu verde).  
