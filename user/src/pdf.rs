@@ -499,6 +499,8 @@ pub struct Page {
     /// x0, y0, x1, y1 in points.
     pub media: [f64; 4],
     pub rotate: i64,
+    /// The page's object number (None for a page written straight inside its parent): edits rewrite that object.
+    pub num: Option<u32>,
 }
 
 pub struct Doc {
@@ -752,6 +754,45 @@ impl Doc {
         Some((n as u32, o))
     }
 
+    /// The generation of object `n` as its header says ("n g obj"); 0 for objects in object streams.
+    pub fn generation(&self, n: u32) -> u16 {
+        match self.xref.get(&n) {
+            Some(Entry::At(off)) => {
+                let mut l = Lexer::new(&self.data, *off);
+                let _ = l.obj(false, 0);
+                match l.obj(false, 0) {
+                    Some(Obj::Int(g)) if (0..=65535).contains(&g) => g as u16,
+                    _ => 0,
+                }
+            }
+            _ => 0,
+        }
+    }
+
+    /// The highest object number in use + 1 (at least the trailer's /Size).
+    pub fn size(&self) -> u32 {
+        let known = self.xref.keys().next_back().map(|n| n + 1).unwrap_or(1);
+        let size = self.trailer.get("Size").and_then(|o| o.as_i64()).unwrap_or(0).clamp(0, 8_388_607) as u32;
+        known.max(size)
+    }
+
+    /// Where the newest cross-reference section starts (the `startxref` value), and whether it is a stream.
+    pub fn last_xref(&self) -> Option<(usize, bool)> {
+        let tail = self.data.len().saturating_sub(2048);
+        let at = rfind(&self.data[tail..], b"startxref").map(|p| p + tail)?;
+        let mut l = Lexer::new(&self.data, at + 9);
+        let Some(Obj::Int(off)) = l.obj(false, 0) else { return None };
+        let off = usize::try_from(off).ok().filter(|o| *o < self.data.len())?;
+        let mut l = Lexer::new(&self.data, off);
+        l.skip();
+        Some((off, !self.data[l.pos..].starts_with(b"xref")))
+    }
+
+    /// The document catalog (/Root), resolved.
+    pub fn root(&self) -> Option<Dict> {
+        self.catalog()
+    }
+
     /// An object by number (Null if missing).
     pub fn get(&mut self, n: u32) -> Obj {
         match self.xref.get(&n).copied() {
@@ -861,6 +902,10 @@ impl Doc {
     }
 
     fn walk(&mut self, node: &Obj, inherit: (Dict, [f64; 4], i64), out: &mut Vec<Page>, depth: usize) {
+        self.walk_num(node, None, inherit, out, depth)
+    }
+
+    fn walk_num(&mut self, node: &Obj, num: Option<u32>, inherit: (Dict, [f64; 4], i64), out: &mut Vec<Page>, depth: usize) {
         if depth > 32 || out.len() > 10_000 {
             return;
         }
@@ -882,15 +927,16 @@ impl Doc {
         }
         let rotate = d.get("Rotate").and_then(|r| self.resolve(r).as_i64()).unwrap_or(inherit.2);
         match d.get("Type").and_then(|t| t.as_name()) {
-            Some("Page") => out.push(Page { dict: d.clone(), resources: res, media, rotate }),
+            Some("Page") => out.push(Page { dict: d.clone(), resources: res, media, rotate, num }),
             _ => {
                 if let Some(kids) = d.get("Kids").map(|k| self.resolve(k)) {
                     for k in kids.as_array().cloned().unwrap_or_default() {
                         let kid = self.resolve(&k);
-                        self.walk(&kid, (res.clone(), media, rotate), out, depth + 1);
+                        let n = if let Obj::Ref(n, _) = k { Some(n) } else { None };
+                        self.walk_num(&kid, n, (res.clone(), media, rotate), out, depth + 1);
                     }
                 } else if d.get("Contents").is_some() {
-                    out.push(Page { dict: d.clone(), resources: res, media, rotate }); // a page without /Type
+                    out.push(Page { dict: d.clone(), resources: res, media, rotate, num }); // a page without /Type
                 }
             }
         }

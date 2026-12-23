@@ -738,6 +738,8 @@ fn run_tests() -> ! {
 
     #[cfg(feature = "test-pdf")]
     test_pdf();
+    #[cfg(feature = "test-pdf-adnotari")]
+    test_pdf_annotations();
 
     #[cfg(feature = "test-sunet")]
     test_sound();
@@ -3010,6 +3012,83 @@ fn test_clock() {
     push_key(Key::Escape);
     assert!(proc::wait(win) == 0, "test ceas: fereastra nu iese cu 0");
     serial_println!("test: ceas OK");
+}
+
+/// P6-TUF-124 (laborator L2), scenario `pdf-adnotari`: the annotations and the form of K.G.B.'s test PDFs listed;
+/// a form filled and a note added from the terminal (the original bytes stay the first part of the new file, also for a
+/// PDF 1.5 cross-reference stream); a file with a broken cross-reference refused; then in the window: Tab to the name
+/// field, a letter typed, Tab + Space unticks the box, c + a note, a = the list, Ctrl+S, and the saved file read back.
+#[cfg(feature = "test-pdf-adnotari")]
+fn test_pdf_annotations() {
+    use alloc::string::String;
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test pdf-adnotari: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/pdf", args).expect("test: /bin/pdf");
+        proc::wait(app)
+    };
+    let dir = "/disk/pdf";
+    let form = alloc::format!("{}/formular.pdf", dir);
+    assert!(run(&["pdf", "adnotari", &form]) == 0, "test pdf-adnotari: formularul nu se citeste");
+    assert!(run(&["pdf", "adnotari", "/disk/pdf/semne-de-carte-si-legaturi.pdf"]) == 0, "test pdf-adnotari: legaturile");
+    let filled = "/disk/pdf/completat.pdf";
+    assert!(run(&["pdf", "completeaza", &form, "Nume=Maria Ionescu", "Acord=nu", "--in", filled]) == 0, "test pdf-adnotari: completeaza");
+    let original = fs::read_all(&form).expect("test: formular");
+    let new = fs::read_all(filled).expect("test: completat");
+    assert!(new.len() > original.len() && new[..original.len()] == original[..], "test pdf-adnotari: inceputul fisierului s-a schimbat");
+    assert!(run(&["pdf", "adnotari", filled]) == 0, "test pdf-adnotari: completat nu se citeste");
+    serial_println!("test: pdf-adnotari: formularul completat, originalul neatins la inceputul fisierului");
+    let v15 = "/disk/pdf/xref-stream-pdf15.pdf";
+    assert!(run(&["pdf", "nota", v15, "2", "Verificat in OS", "--in", "/disk/pdf/nota15.pdf"]) == 0, "test pdf-adnotari: nota pe PDF 1.5");
+    assert!(run(&["pdf", "adnotari", "/disk/pdf/nota15.pdf"]) == 0, "test pdf-adnotari: nota15 nu se citeste");
+    assert!(run(&["pdf", "text", "/disk/pdf/nota15.pdf", "2"]) == 0, "test pdf-adnotari: textul dupa nota");
+    let broken = "/disk/pdf/stricat-xref-gresit.pdf";
+    let before = fs::read_all(broken).unwrap_or_default();
+    assert!(run(&["pdf", "nota", broken, "1", "nu"]) == 1, "test pdf-adnotari: fisierul stricat nu e refuzat");
+    assert!(fs::read_all(broken).unwrap_or_default() == before, "test pdf-adnotari: fisierul stricat scris peste");
+    serial_println!("test: pdf-adnotari: fisierul cu tabelul stricat refuzat, nescris");
+    let work = "/disk/pdf/lucru.pdf";
+    let _ = fs::remove(work);
+    fs::create(work, fs::Kind::File).expect("test pdf-adnotari: lucru.pdf");
+    fs::write(work, 0, &original).expect("test pdf-adnotari: scriere");
+    let p = proc::spawn_path("/bin/pdf", &["pdf", work]).expect("test: /bin/pdf");
+    wait_for("pdf nu porneste", &|| top_named("pdf").is_some());
+    sched::sleep_ms(500);
+    let keys = |ks: &[Key]| {
+        for k in ks {
+            push_key(*k);
+            sched::sleep_ms(80);
+        }
+    };
+    keys(&[Key::Tab, Key::Char('!'), Key::Tab, Key::Char(' '), Key::Enter, Key::Char('c')]);
+    for ch in "Nota din OS".chars() {
+        push_key(Key::Char(ch));
+        sched::sleep_ms(50);
+    }
+    keys(&[Key::Enter, Key::Char('a')]);
+    sched::sleep_ms(300);
+    push_key(Key::Ctrl('s'));
+    wait_for("Ctrl+S nu salveaza", &|| fs::read_all(work).is_ok_and(|d| d.len() > original.len()));
+    sched::sleep_ms(500);
+    serial_println!("PDF-ADNOTARI: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    assert!(proc::wait(p) == 0, "test pdf-adnotari: Esc nu inchide un document salvat");
+    let saved = fs::read_all(work).unwrap_or_default();
+    assert!(saved[..original.len()] == original[..], "test pdf-adnotari: fereastra a schimbat inceputul fisierului");
+    assert!(run(&["pdf", "adnotari", work]) == 0, "test pdf-adnotari: documentul salvat nu se citeste");
+    let _ = String::new();
+    serial_println!("test: pdf-adnotari OK");
 }
 
 #[cfg(feature = "test-pdf")]

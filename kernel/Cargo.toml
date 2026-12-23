@@ -240,6 +240,7 @@ test-editor-anulare = ["qemu-test"]
 test-terminal2 = ["qemu-test"]
 test-ceas = ["qemu-test"]
 test-pdf = ["qemu-test"]
+test-pdf-adnotari = ["qemu-test"] # P6-TUF-124: PDF annotations and forms, saved by appending
 test-sunet = ["qemu-test"]
 test-player = ["qemu-test"]
 test-video = ["qemu-test"]
