@@ -374,7 +374,7 @@ Retrage = scoate un drept, Permite tot = le da inapoi. Aplicatia care merge deja
 ## E-mailul
 
 Porneste: `email`  
-Cuvinte de cautare: email e-mail posta mail scrisoare scrisori imap smtp atasament gmail outlook yahoo dosar dosare cauta cautare arhiva
+Cuvinte de cautare: email e-mail posta mail scrisoare scrisori imap smtp atasament gmail outlook yahoo dosar dosare cauta cautare arhiva proba
 
 Citeste scrisorile din casuta postala (IMAP) si trimite scrisori (SMTP), cu atasamente. Legatura e mereu  
 criptata (TLS 1.3, cu certificatul serverului verificat); fara criptare nu merge.  
@@ -413,6 +413,9 @@ Din terminal:
   email contul <nume>              fereastra, direct pe contul acela  
   email adrese [text]              agenda de adrese (toate, sau cele care se potrivesc cu textul)  
   email adrese adauga <adresa>     pune o adresa in agenda, de ex.: email adrese adauga "Ana Pop <ana@exemplu.ro>"  
+  email proba [secunde]            proba contului: citeste, trimite o scrisoare cu un cod catre tine si o  
+                                   asteapta inapoi (120 s daca nu spui); la capat "EMAIL PROBA: TRECE" sau "PICA la pasul N".  
+                                   Nu arata adrese sau subiecte si nu sterge nimic; scrisoarea de proba ramane in INBOX.  
 In fereastra: Delete = in Cos, Ctrl+M = muta (alegi dosarul, Enter), pe scrisoarea deschisa sau cea aleasa din lista.  
 Scrisorile necitite au un punct albastru si scris ingrosat (in terminal: * inaintea numarului). Cand deschizi o  
 scrisoare, devine citita si pe server (o vezi citita si pe telefon); Ctrl+U o face iar necitita, sau citita.  

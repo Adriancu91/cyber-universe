@@ -94,6 +94,9 @@ Reguli:
 - [x] **P6-584** (C-206 pasul 4) prin punte, unealta `actualizeaza` (`versiune` = `os-<număr>`, doar Release oficial semnat): Release-ul pus pe discul de pe care a pornit OS-ul (Kingston sau stick), apoi
   repornire în el; neconfirmat = revine singur la cel vechi (`boot/vechi/`, P6-550 / P6-553). Cere cheia de semnare și `hub/coada-reporneste`; refuzat cât lucrează placa sau rulează altceva; capătul în
   `/disk/raport/punte.txt`. cargo 17 + 8 + 10, QEMU `punte`, `punte-reporneste`, `punte-opreste`, `update`, `revenire`, `ghpush` 6 / 6. Plan: `docs/plans/P6-584.md`.
+- [x] **P6-585** (C-209, PLAN-OS 5.6 „citit și trimis un mesaj”) `email proba [secunde]`: proba întreagă a contului într-un rând de listă — IMAP și autentificarea, cea mai nouă scrisoare citită
+  fără semnul „citită”, o scrisoare cu un cod trimisă contului propriu și așteptată înapoi; `EMAIL PROBA: TRECE` / `PICA la pasul N`. Nu scrie adrese, expeditori sau subiecte (raportul e public),
+  nu șterge nimic, nu atinge agenda și „Trimise”. QEMU `email-proba`, `email`, `email-agenda`, `email-redirectionare` 4 / 4. **Pe workstation așteaptă:** contul + parola de aplicație pe stick (Adrian). Plan: `docs/plans/P6-585.md`.
 - [x] **P6-575** (C-202, întrebarea laboratorului 22 dec 14:36) jurnalul punții `/disk/raport/punte.txt` are acum căderile (cât a stat legată), refuzurile la sunat și fiecare
   legare din nou (cât a stat nelegată); `punte stare` spune de cât e nelegată. Răspuns: după o cădere puntea sună singură din nou (5 s … cel mult 5 min), dar nu după o repornire a OS-ului.
   QEMU `punte`, `punte-tine`: 2 / 2; nimic nou pentru placă. Plan: `docs/plans/P6-575.md`.

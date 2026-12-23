@@ -40,6 +40,7 @@ from email import encoders
 USER, PASSWORD = "proba@cyber.local", "parola-de-proba"
 PLAIN = "--plain" in sys.argv
 REFUSE = "--refuz" in sys.argv
+DELAY = int(sys.argv[sys.argv.index("--intarzie") + 1]) if "--intarzie" in sys.argv else 0
 D = sys.path[0] + "/../tls/tests/data"
 
 
@@ -556,11 +557,21 @@ def smtp(c):
                 c.send(f"554 5.6.0 scrisoare gresita: {err}\r\n")
             else:
                 subject = str(email.message_from_bytes(data, policy=email.policy.default)["Subject"])
-                with LOCK:
-                    if not subject.startswith("Stearsa"):
-                        BOX.append(data)
-                        UIDS.append(NEXT_UID[0])
-                    NEXT_UID[0] += 1
+
+                def deliver(data=data, subject=subject):
+                    with LOCK:
+                        if not subject.startswith("Stearsa"):
+                            BOX.append(data)
+                            UIDS.append(NEXT_UID[0])
+                        NEXT_UID[0] += 1
+                    if DELAY:
+                        log(f"SMTP livrat in INBOX dupa {DELAY} s")
+
+                # P6-585: `--intarzie N` = the letter reaches INBOX N seconds later, as on a real server.
+                if DELAY:
+                    threading.Timer(DELAY, deliver).start()
+                else:
+                    deliver()
                 log(f"SMTP primit de la {mail_from} pentru {','.join(rcpt)} ({len(data)} octeti, sha {hashlib.sha256(data).hexdigest()[:16]})")
                 c.send(f"250 2.0.0 primit ca {len(BOX)}\r\n")
             mail_from, rcpt = None, []

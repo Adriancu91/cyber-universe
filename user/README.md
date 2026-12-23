@@ -125,6 +125,11 @@
   `Content-Type` cerut odată cu celelalte antete); terminalul scrie `[atasamente]`. Regula e în `mail::type_has_files`
   (P6-547): `multipart/mixed`, scrisoarea care e chiar un fișier (PDF-ul unui scaner) și textul cu nume.
   Test: scenariile `email` și `email-agrafa`.
+- P6-585 (C-209, 5.6 „citit și trimis un mesaj”): `email proba [secunde]` — proba întreagă a unui cont, pentru un rând de
+  listă pe workstation: IMAP și autentificarea, cea mai nouă scrisoare citită cu `BODY.PEEK` (nimic schimbat pe server), o
+  scrisoare cu un cod întâmplător trimisă contului propriu, apoi căutată în INBOX la câteva secunde până vine înapoi și citită.
+  Ce scrie poate ajunge într-un raport public: doar numere, servere și codul, niciodată o adresă, un expeditor sau un subiect.
+  Nu șterge nimic; agenda și dosarul „Trimise” nu se ating. Test: scenariul `email-proba` (+ `tools/after-email-proba.sh`).
 - P6-TUF-98 (rândul 10, 5.6): fereastra lui `email` (`src/email_win.rs`): lista, scrisoarea, răspunsul și scrierea cu
   atașamente; `.eml` se deschide din Fișiere. Test: scenariul `email-fereastra` (+ `tools/after-email-fereastra.sh`).
 - P6-TUF-97 (rândul 10, 5.6): `email` — citirea căsuței poștale (IMAP) și trimiterea (SMTP), cu atașamente, doar prin

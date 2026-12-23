@@ -582,13 +582,30 @@ fn read_attachments(files: &[&str], password_file: &str) -> Result<Vec<(String, 
 
 /// Composes and sends one message; returns the line that says what was sent.
 fn send_message(c: &Config, to: &str, subject: &str, text: &str, atts: &[(String, Vec<u8>)], in_reply_to: &str) -> Result<String, String> {
+    let to = mail::address_list(to); // P6-TUF-104: a comma inside "Pop, Ion" does not split
+    let msg = compose_and_send(c, &to, subject, text, atts, in_reply_to)?;
+    let mut done = format!("trimis catre {} ({} atasamente, {})", to.join(", "), atts.len(), size_text(msg.len() as u64));
+    if let Some(note) = keep_sent(c, &msg) {
+        done.push_str("; ");
+        done.push_str(&note);
+    }
+    // P6-TUF-106: whoever was written to goes into the address book; a book that cannot be written does not undo the letter.
+    if let Err(e) = remember(&c.me, &to) {
+        done.push_str("; agenda: ");
+        done.push_str(&e);
+    }
+    Ok(done)
+}
+
+/// The letter built and handed to the SMTP server; gives its bytes. No copy in the sent folder, no address book
+/// (`email proba` uses it alone, P6-585).
+fn compose_and_send(c: &Config, to: &[String], subject: &str, text: &str, atts: &[(String, Vec<u8>)], in_reply_to: &str) -> Result<Vec<u8>, String> {
     if c.smtp.is_empty() {
         return Err(format!("{}: lipseste smtp", c.file));
     }
     if c.me.is_empty() {
         return Err(format!("{}: lipseste adresa_mea", c.file));
     }
-    let to = mail::address_list(to); // P6-TUF-104: a comma inside "Pop, Ion" does not split
     let Some(t) = cyber_user::time() else { return Err("ceasul nu e disponibil".to_string()) };
     let mut sbuf = [0u8; 4096];
     let settings = cyber_user::settings::read(&mut sbuf);
@@ -602,25 +619,15 @@ fn send_message(c: &Config, to: &str, subject: &str, text: &str, atts: &[(String
         return Err("numere aleatoare indisponibile".to_string());
     }
     let from = if c.name.is_empty() { c.me.clone() } else { format!("{} <{}>", mail::encode_words(&c.name).replace("\r\n ", " "), c.me) };
-    let msg = mail::compose(&mail::Outgoing { from: &from, to: &to, subject, text, attachments: atts, date: &date, random, in_reply_to })?;
+    let msg = mail::compose(&mail::Outgoing { from: &from, to, subject, text, attachments: atts, date: &date, random, in_reply_to })?;
     let pass = password(c)?;
     let mut buf = alloc::vec![0u8; cyber_tls::MIN_BUFFER];
     let conn = connect(&c.smtp, c.smtp_port, c.address.as_deref(), &mut buf)?;
     let mut smtp = mail::Smtp::start(conn, &c.user, &pass)?;
-    let r = smtp.send(&c.me, &to, &msg);
+    let r = smtp.send(&c.me, to, &msg);
     smtp.quit();
     r?;
-    let mut done = format!("trimis catre {} ({} atasamente, {})", to.join(", "), atts.len(), size_text(msg.len() as u64));
-    if let Some(note) = keep_sent(c, &msg) {
-        done.push_str("; ");
-        done.push_str(&note);
-    }
-    // P6-TUF-106: whoever was written to goes into the address book; a book that cannot be written does not undo the letter.
-    if let Err(e) = remember(&c.me, &to) {
-        done.push_str("; agenda: ");
-        done.push_str(&e);
-    }
-    Ok(done)
+    Ok(msg)
 }
 
 /// P6-TUF-106: the address book, one address per line (`Nume <adresa>` or just `adresa`), the last one written to first.
@@ -1357,13 +1364,109 @@ fn list_accounts() -> i64 {
     if any { 0 } else { 1 }
 }
 
+/// P6-585 (PLAN-OS 5.6, "citit si trimis un mesaj"): the whole check of an account in one command, for a list row on the
+/// workstation. (1) IMAP: sign in, INBOX opened read-only; (2) the newest letter read with BODY.PEEK (nothing on the
+/// server changes, not even the "read" mark); (3) a short letter with a random code sent to the account's own address;
+/// (4) INBOX looked at every few seconds until that letter comes back, then read and its code checked. What it prints
+/// can go to a public report: counts, sizes, the servers and the code, never an address, a sender or a subject of the
+/// person's own mail. Nothing is deleted; the test letter stays in INBOX.
+fn proba(c: &Config, wait_s: u32) -> Result<bool, String> {
+    let fail = |step: u32, what: &str, e: &str| {
+        println!("email proba {}/4 {}: NU ({})", step, what, e);
+        println!("EMAIL PROBA: PICA la pasul {} ({})", step, what);
+        Ok(false)
+    };
+    println!("email proba: contul din {} (IMAP {}:{}, SMTP {}:{})", c.file, c.imap, c.imap_port, c.smtp, c.smtp_port);
+    let first = imap_login(c, |imap| {
+        imap.examine("INBOX")?;
+        let n = imap.exists;
+        let newest = if n > 0 { Some(imap.message(n)) } else { None };
+        Ok((n, newest))
+    });
+    let newest = match first {
+        Ok((n, newest)) => {
+            println!("email proba 1/4 legatura IMAP si autentificarea: DA (INBOX: {} scrisori)", n);
+            newest
+        }
+        Err(e) => return fail(1, "legatura IMAP si autentificarea", &e),
+    };
+    match newest {
+        None => println!("email proba 2/4 citit: SAR (INBOX e gol; se citeste la pasul 4 scrisoarea de proba)"),
+        Some(Ok(raw)) => {
+            let m = mail::parse(&raw);
+            println!("email proba 2/4 citit: DA (cea mai noua scrisoare, {}, {} atasamente; semnul \"citita\" neatins)", size_text(raw.len() as u64), m.attachments.len());
+        }
+        Some(Err(e)) => return fail(2, "citit", &e),
+    }
+    let mut random = [0u8; 4];
+    if !cyber_user::random(&mut random) {
+        return fail(3, "trimis", "numere aleatoare indisponibile");
+    }
+    let code: String = core::iter::once("CU-".to_string()).chain(random.iter().map(|b| format!("{:02x}", b))).collect();
+    let subject = format!("Cyber Universe OS: proba e-mail {}", code);
+    let text = format!(
+        "Scrisoare de proba, trimisa de \"email proba\" din Cyber Universe OS catre contul propriu.\nCodul: {}\nNu trebuie facut nimic; o poti sterge.\n",
+        code
+    );
+    let me = alloc::vec![c.me.clone()];
+    match compose_and_send(c, &me, &subject, &text, &[], "") {
+        Ok(msg) => println!("email proba 3/4 trimis catre contul propriu: DA (codul {}, {})", code, size_text(msg.len() as u64)),
+        Err(e) => return fail(3, "trimis", &e),
+    }
+    // The letter needs a moment to come back: the first look after 2 s, then every 5 s, until `wait_s`.
+    let mut waited = 0u32;
+    let mut errors = 0u32;
+    let mut last_error = String::new();
+    loop {
+        let pause = if waited == 0 { 2 } else { 5.min(wait_s.saturating_sub(waited)).max(1) };
+        cyber_user::sleep_ms(pause as u64 * 1000);
+        waited += pause;
+        let look = imap_login(c, |imap| {
+            imap.examine("INBOX")?;
+            let n = imap.exists;
+            if n == 0 {
+                return Ok(None);
+            }
+            // The newest 50: the test letter is among them even if others came meanwhile or some were moved away.
+            let l = imap.summaries(n.saturating_sub(49).max(1), n)?;
+            match l.iter().rev().find(|s| s.subject.contains(&code)) {
+                Some(s) => Ok(Some(imap.message(s.number)?)),
+                None => Ok(None),
+            }
+        });
+        match look {
+            Ok(Some(raw)) => {
+                let m = mail::parse(&raw);
+                if !m.text.contains(&code) {
+                    return fail(4, "primit inapoi", "scrisoarea a venit, dar textul ei nu are codul");
+                }
+                println!("email proba 4/4 primit inapoi si citit: DA (in ~{} s, codul {} gasit in text)", waited, code);
+                println!("EMAIL PROBA: TRECE (citit, trimis si primit; scrisoarea de proba ramane in INBOX, nu sterg nimic)");
+                return Ok(true);
+            }
+            Ok(None) => errors = 0,
+            Err(e) => {
+                errors += 1;
+                last_error = e;
+                if errors >= 3 {
+                    return fail(4, "primit inapoi", &format!("3 incercari la rand nereusite: {}", last_error));
+                }
+            }
+        }
+        if waited >= wait_s {
+            let why = if last_error.is_empty() { format!("nu a venit in {} s", wait_s) } else { format!("nu a venit in {} s; ultima eroare: {}", wait_s, last_error) };
+            return fail(4, "primit inapoi", &why);
+        }
+    }
+}
+
 fn usage() {
     println!("folosire: email cont | lista [n] | citeste <nr|fisier.eml> | atasamente <nr> <dosar> |");
     println!("          salveaza <nr> <fisier.eml> | trimite <catre> <subiect> <fisier-text> [atasament...] |");
     println!("          dosare | cauta <text> | necitite [n] | cu-stea [n] | dosar <nume> <comanda...> | noi | veghe [minute] |");
     println!("          sterge <nr> (in cos) | muta <nr> <dosar> | citita <nr> | necitita <nr> | stea <nr> | fara-stea <nr> |");
     println!("          redirectioneaza <nr> <catre> [fisier-text] | conturi | contul <nume> [comanda...] |");
-    println!("          adrese [text] | adrese adauga <adresa> | ciorne");
+    println!("          adrese [text] | adrese adauga <adresa> | ciorne | proba [secunde]");
     println!("contul: /usb/email.conf si parola in /usb/email.parola (vezi: ajutor email)");
 }
 
@@ -1510,6 +1613,9 @@ fn main() -> i64 {
             true
         }),
         ("noi", 1) => new_mail(&c, false).map(|_| true),
+        // P6-585: the whole check of the account (read, send to itself, received back); 120 s to wait by default.
+        ("proba", 1) => proba(&c, 120),
+        ("proba", 2) => args[1].parse::<u32>().map_err(|_| format!("secundele nu sunt bune: {}", args[1])).and_then(|w| proba(&c, w.clamp(5, 600))),
         ("cauta", n) if n >= 2 => print_search(&c, &args[1..].join(" ")).map(|_| true),
         ("necitite" | "cu-stea", 1 | 2) => {
             let f = if cmd == "necitite" { mail::Filter::Unread } else { mail::Filter::Starred };
