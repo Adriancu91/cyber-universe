@@ -22,7 +22,15 @@ pub struct Response {
     pub content_type: Option<String>,
     #[allow(dead_code)]
     pub disposition: Option<String>,
+    /// P6-TUF-125: every header, the name in lower case (the cache and `Content-Encoding` need them).
+    #[allow(dead_code)]
+    pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+}
+
+/// The header lines after the status line, names in lower case.
+pub fn header_list(head: &str) -> Vec<(String, String)> {
+    head.split("\r\n").skip(1).filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string())).collect()
 }
 
 /// Removes HTTP/1.1 chunked framing (RFC 9112 §7.1).
@@ -138,7 +146,8 @@ pub fn request(
         raw.truncate(e - end - 4);
     }
     let body = if chunked { dechunk(&raw).ok_or("corp chunked stricat")? } else { raw };
-    Ok(Response { status, location, etag, content_type, disposition, body })
+    let headers = header_list(&head);
+    Ok(Response { status, location, etag, content_type, disposition, headers, body })
 }
 
 /// P6-550: a GET whose 200 answer goes to `sink` piece by piece, so a file larger than the program's heap can be saved
@@ -202,7 +211,7 @@ pub fn download(
         }
     }
     let _ = tls.close(&mut io);
-    Ok(Response { status, location: field("location"), etag: None, content_type: None, disposition: None, body: Vec::new() })
+    Ok(Response { status, location: field("location"), etag: None, content_type: None, disposition: None, headers: header_list(&text), body: Vec::new() })
 }
 
 /// "https://host[:port]/path" -> (host, port, path).

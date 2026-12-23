@@ -33,7 +33,20 @@ mod http_client;
 #[path = "../html.rs"]
 mod html;
 #[path = "../web_get.rs"]
+#[allow(dead_code)]
 mod web_get;
+#[path = "../cache_http.rs"]
+#[allow(dead_code)]
+mod cache_http;
+#[path = "../../../pagina/src/comprimare.rs"]
+#[allow(dead_code)]
+mod comprimare;
+#[path = "../../../pagina/src/brotli.rs"]
+#[allow(dead_code)]
+mod brotli;
+#[path = "../../../pagina/src/zstd.rs"]
+#[allow(dead_code)]
+mod zstd;
 #[path = "../png.rs"]
 mod png;
 

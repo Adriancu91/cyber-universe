@@ -14,6 +14,8 @@
 //! Tabs: a strip under the bar, at most 6; Ctrl+T = a new tab, Ctrl+W = close it, Ctrl+J / Ctrl+K = next / previous,
 //! a right click on a link opens it in a new tab.
 //! Cookies are not kept at all (none sent, none saved); passwords are never saved.
+//! P6-TUF-125: answers may come compressed (gzip, deflate, br, zstd); GET answers are kept in memory by the rules of HTTP
+//! caching (cache_http.rs): a fresh one is used without asking, a stale one is checked (304); Reincarca always checks.
 //! Test option: --adresa A (connect to A instead of resolving the name), as /bin/web.
 //! Inspiration (ideas only): WHATWG HTML, CSS 2.1 and RFC 9110 / 6266 as references; the engine's sources are listed
 //! in web/README.md.
@@ -30,6 +32,18 @@ mod http_client;
 mod html;
 #[path = "../web_get.rs"]
 mod web_get;
+// P6-TUF-125: the HTTP cache and the decoders of compressed answers (written for the page's scripts, `pagina/`).
+#[path = "../cache_http.rs"]
+mod cache_http;
+#[path = "../../../pagina/src/comprimare.rs"]
+#[allow(dead_code)]
+mod comprimare;
+#[path = "../../../pagina/src/brotli.rs"]
+#[allow(dead_code)]
+mod brotli;
+#[path = "../../../pagina/src/zstd.rs"]
+#[allow(dead_code)]
+mod zstd;
 #[path = "../png.rs"]
 #[allow(dead_code)]
 mod png;
@@ -201,6 +215,8 @@ struct Browser {
     tabs: Vec<Option<Tab>>,
     active: usize,
     fonts: FontSet,
+    /// P6-TUF-125: the next `open` comes from Reincarca: the cache is used only after the server says "not modified".
+    reload: bool,
 }
 
 /// The pictures of a page, for layout (their sizes) and painting (their pixels).
@@ -744,7 +760,7 @@ fn is_download(content_type: Option<&str>, disposition: Option<&str>) -> bool {
 
 impl Browser {
     fn new(address: Option<String>, fonts: FontSet) -> Browser {
-        Browser { page: empty_page(), back: Vec::new(), forward: Vec::new(), scroll: 0, edit: Edit::None, input: String::new(), chosen: None, status: String::new(), address, tabs: alloc::vec![None], active: 0, fonts }
+        Browser { page: empty_page(), back: Vec::new(), forward: Vec::new(), scroll: 0, edit: Edit::None, input: String::new(), chosen: None, status: String::new(), address, tabs: alloc::vec![None], active: 0, fonts, reload: false }
     }
 
     /// A page made here (home, warnings): no stylesheets to bring.
@@ -821,10 +837,11 @@ impl Browser {
         self.draw(c, win);
         let (mut url, mut method, mut send) = (url, String::from(method), body.to_vec());
         let mut redirects = 0;
+        let reload = core::mem::take(&mut self.reload);
         let t0 = now_ms();
         let resp = loop {
             let accept = "text/html, text/plain;q=0.9, */*;q=0.5";
-            let r = match web_get::get(&url, &method, &send, self.address.as_deref(), accept, MAX_DOWNLOAD) {
+            let r = match web_get::fetch(&url, &method, &send, self.address.as_deref(), accept, MAX_DOWNLOAD, reload) {
                 Ok(r) => r,
                 Err(e) => {
                     println!("navigator: {}: {}", url, e);
@@ -890,7 +907,7 @@ impl Browser {
             let mut sheets_ms = 0;
             let mut fetch = |u: &str| -> Option<String> {
                 let t = now_ms();
-                let got = web_get::get(u, "GET", &[], address.as_deref(), "text/css,*/*;q=0.1", MAX_CSS);
+                let got = web_get::fetch(u, "GET", &[], address.as_deref(), "text/css,*/*;q=0.1", MAX_CSS, reload);
                 sheets_ms += now_ms() - t;
                 match got {
                     Ok(r) if r.status == 200 => {
@@ -1296,6 +1313,7 @@ impl Browser {
                 Some(1) => self.go_forward(win, c),
                 Some(2) => {
                     let u = self.page.url.clone();
+                    self.reload = true;
                     self.open(&u, "GET", &[], false, win, c);
                 }
                 Some(3) => self.open(HOME, "GET", &[], true, win, c),
@@ -1499,6 +1517,8 @@ fn main() -> i64 {
     };
     // SAFETY: one thread; the only reference to PIXELS.
     let mut c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
+    // P6-TUF-125: 8 MiB of answers kept in memory for this window; "retea:" lines say what the cache did.
+    web_get::use_cache(8 << 20, true);
     let mut b = Browser::new(address, load_fonts());
     let first = start.unwrap_or_else(|| String::from(HOME));
     b.open(&first, "GET", &[], false, &win, &mut c);

@@ -19,6 +19,11 @@ the guest reaches them as 10.0.2.2. Pages:
                       cards with gaps, an auto-fill grid, grid areas, and a link placed only by flex alignment for the
                       click test; a background picture (url(x.png)), rounded corners and a gradient under an SVG
   /fisier.zip         a small file sent as application/zip (downloaded, never shown)
+  /retea ...          P6-TUF-125 (the navigator's network, L3): /retea gzip, fresh for 10 minutes, with an ETag; its
+                      stylesheet /retea.css Brotli, `no-cache` + ETag (checked every time: 304); /retea2 Zstandard,
+                      fresh by the Last-Modified heuristic; /retea2.css deflate, `no-store`; /retea-stare tells how
+                      many requests (and how many 304) each one had. The compressors are the system's own libraries
+                      (libbrotlienc, libzstd) and Python's zlib: foreign encoders for our decoders.
   anything else       404
 `web-test-server.py --print PATH` prints a page (to look at it on the host)."""
 import os, socket, ssl, sys, threading
@@ -287,6 +292,81 @@ PAGES = {
 }
 
 
+RETEA = """<!DOCTYPE html><html lang="ro"><head><meta charset="utf-8"><title>Retea {n}</title>
+<link rel="stylesheet" href="/retea{n}.css"></head><body><h1>Pagina de retea {n}</h1>
+<p>{text}</p><p><a href="{link}">legatura</a></p></body></html>"""
+WORDS = " ".join(f"cuvantul {i % 37} din pagina" for i in range(400))
+RETEA1 = RETEA.format(n="", text="Comprimata gzip, proaspata 10 minute. " + WORDS, link="/retea2").encode()
+RETEA2 = RETEA.format(n="2", text="Comprimata Zstandard. " + WORDS, link="/retea").encode()
+CSS1 = ("h1 { color: #204080 } p { margin: 4px } " * 40).encode()
+CSS2 = ("h1 { color: #802040 } " * 40).encode()
+COUNT = {}
+
+
+def brotli(data):
+    import ctypes
+    lib = ctypes.CDLL("libbrotlienc.so.1")
+    out = ctypes.create_string_buffer(len(data) + 1024)
+    size = ctypes.c_size_t(len(out))
+    # BrotliEncoderCompress(quality, lgwin, mode, input_size, input, *encoded_size, encoded)
+    ok = lib.BrotliEncoderCompress(11, 22, 0, ctypes.c_size_t(len(data)), data, ctypes.byref(size), out)
+    assert ok, "brotli"
+    return out.raw[:size.value]
+
+
+def zstd(data):
+    import ctypes
+    lib = ctypes.CDLL("libzstd.so.1")
+    lib.ZSTD_compressBound.restype = ctypes.c_size_t
+    lib.ZSTD_compress.restype = ctypes.c_size_t
+    out = ctypes.create_string_buffer(lib.ZSTD_compressBound(ctypes.c_size_t(len(data))))
+    n = lib.ZSTD_compress(out, ctypes.c_size_t(len(out)), data, ctypes.c_size_t(len(data)), 19)
+    return out.raw[:n]
+
+
+def retea(conn, path, req):
+    """P6-TUF-125: compressed and cacheable answers; True when `path` was one of them."""
+    import email.utils, gzip, time, zlib
+    if not path.startswith("/retea"):
+        return False
+    heads = {l.split(":", 1)[0].strip().lower(): l.split(":", 1)[1].strip()
+             for l in req.decode(errors="replace").split("\r\n")[1:] if ":" in l}
+    now = email.utils.formatdate(usegmt=True)
+    old = email.utils.formatdate(time.time() - 30 * 86400, usegmt=True)
+    pages = {
+        "/retea": ('"p1"', "max-age=600", "gzip", "text/html", lambda: gzip.compress(RETEA1), ""),
+        "/retea.css": ('"c1"', "no-cache", "br", "text/css", lambda: brotli(CSS1), ""),
+        "/retea2": (None, None, "zstd", "text/html", lambda: zstd(RETEA2), f"Last-Modified: {old}\r\n"),
+        "/retea2.css": (None, "no-store", "deflate", "text/css", lambda: zlib.compress(CSS2), ""),
+    }
+    if path == "/retea-stare":
+        c = lambda p: f"{COUNT.get(p, (0, 0))[0]} (304: {COUNT.get(p, (0, 0))[1]})"
+        body = (f"<html><head><title>cereri: retea {c('/retea')}, retea.css {c('/retea.css')}, retea2 {c('/retea2')}, "
+                f"retea2.css {c('/retea2.css')}</title></head><body>stare</body></html>").encode()
+        conn.sendall(f"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nContent-Length: {len(body)}\r\n"
+                     f"Connection: close\r\n\r\n".encode() + body)
+        return True
+    if path not in pages:
+        return False
+    etag, cc, coding, ctype, make, extra = pages[path]
+    asked = heads.get("accept-encoding", "")
+    n, n304 = COUNT.get(path, (0, 0))
+    head = f"Date: {now}\r\n" + extra + (f"ETag: {etag}\r\n" if etag else "") + (f"Cache-Control: {cc}\r\n" if cc else "")
+    if etag and heads.get("if-none-match") == etag:
+        COUNT[path] = (n + 1, n304 + 1)
+        conn.sendall(f"HTTP/1.1 304 Not Modified\r\n{head}Connection: close\r\n\r\n".encode())
+        return True
+    COUNT[path] = (n + 1, n304)
+    if coding not in asked:
+        body = b"<h1>Accept-Encoding fara " + coding.encode() + b"</h1>"
+        conn.sendall(f"HTTP/1.1 406 Not Acceptable\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
+        return True
+    body = make()
+    conn.sendall(f"HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Encoding: {coding}\r\n{head}Content-Length: {len(body)}\r\n"
+                 f"Connection: close\r\n\r\n".encode() + body)
+    return True
+
+
 def log(*a):
     print("web-test-server:", *a, flush=True)
 
@@ -320,6 +400,8 @@ def answer(conn):
         body = ("<html><body><p>POST primit (" + ("tip bun" if ok else "TIP GRESIT") + "): " + data.decode(errors="replace")
                 + "</p></body></html>").encode()
         conn.sendall(f"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
+        return
+    if retea(conn, path, req):
         return
     if path == "/vechi":
         head = "HTTP/1.1 301 Moved Permanently\r\nLocation: /doc/pagina2.html\r\nContent-Length: 0\r\n"

@@ -496,6 +496,8 @@ fn run_tests() -> ! {
     test_navigator_n1(); // P6-TUF-92
     #[cfg(feature = "test-navigator-n2")]
     test_navigator_n2(); // P6-TUF-93
+    #[cfg(feature = "test-navigator-retea")]
+    test_navigator_network(); // P6-TUF-125
     #[cfg(feature = "test-dispozitive")]
     test_devices(); // P6-TUF-54
     #[cfg(feature = "test-retea-setari")]
@@ -5045,7 +5047,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-punte", feature = "test-punte-tine", feature = "test-punte-putere", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide", feature = "test-email-deschide-capcane", feature = "test-email-clic-capcane", feature = "test-email-agrafa", feature = "test-email-proba"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-punte", feature = "test-punte-tine", feature = "test-punte-putere", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-navigator-retea", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide", feature = "test-email-deschide-capcane", feature = "test-email-clic-capcane", feature = "test-email-agrafa", feature = "test-email-proba"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6188,6 +6190,55 @@ fn test_navigator_n2() {
     sched::sleep_ms(300);
     assert!(proc::wait(nav) == 0, "test navigator-n2: Esc nu inchide");
     serial_println!("test: navigator-n2 OK");
+}
+
+/// P6-TUF-125 (L3 of the TUF lab's queue), scenario `navigator-retea`: compressed answers and the HTTP cache on the test
+/// site (tools/web-test-server.py, `/retea...`): a gzip page with a Brotli stylesheet, a link to a Zstandard page with a
+/// deflate stylesheet; Backspace brings the first page back from the cache without asking (fresh for 10 minutes) and
+/// only checks its stylesheet (`no-cache`: 304); Reincarca checks both (304); the server's own count is then shown
+/// as a page title, which the scenario reads.
+#[cfg(feature = "test-navigator-retea")]
+fn test_navigator_network() {
+    use drivers::keyboard::{Key, push_key};
+    use input::{MouseEvent, push_mouse};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let key = |k: Key, ms: u64| {
+        push_key(k);
+        sched::sleep_ms(ms);
+    };
+    let nav = proc::spawn_path("/bin/navigator", &["navigator", "https://test.cyber.local:18447/retea", "--adresa", "10.0.2.2"]).expect("test: /bin/navigator");
+    let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+    while ui::top_window().is_none_or(|(o, _)| o != nav) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test navigator-retea: navigatorul nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(4000);
+    serial_println!("test: navigator-retea: pagina 2");
+    key(Key::Tab, 250);
+    key(Key::Enter, 4000);
+    serial_println!("test: navigator-retea: inapoi");
+    key(Key::Backspace, 4000);
+    serial_println!("test: navigator-retea: reincarca");
+    // Reincarca is the third button of the bar (x 74..140, the bar is the top 40 px of the window).
+    let (_, (sx, sy)) = ui::top_window().expect("test: fara fereastra");
+    let (cx, cy) = ui::cursor().expect("test: serverul grafic nu merge");
+    let (x, y) = (sx + 100, sy + 20);
+    push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+    push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+    sched::sleep_ms(4000);
+    serial_println!("test: navigator-retea: stare");
+    // A new tab has an empty address field.
+    key(Key::Ctrl('t'), 1500);
+    key(Key::Ctrl('l'), 300);
+    for c in "https://test.cyber.local:18447/retea-stare".chars() {
+        key(Key::Char(c), 20);
+    }
+    key(Key::Enter, 4000);
+    key(Key::Escape, 300);
+    assert!(proc::wait(nav) == 0, "test navigator-retea: Esc nu inchide");
+    serial_println!("test: navigator-retea OK");
 }
 
 /// P6-TUF-90 (coada #95), scenario `navigator-public` (needs the internet, CYBER_NET=1): three simple public sites

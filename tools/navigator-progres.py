@@ -83,9 +83,9 @@ CHECKLISTS = {
         ("TLS 1.2 (site-uri mai vechi)", None),
         ("HTTP/2", None),
         ("HTTP/3", None),
-        ("compresie (gzip / br)", None),
+        ("compresie (gzip / br)", "scenariu:navigator-retea"),
         ("cookie-uri", None),
-        ("cache HTTP", None),
+        ("cache HTTP", "scenariu:navigator-retea"),
         ("IPv6", None),
     ],
     "Securitate: izolare, same-origin, CSP": [
