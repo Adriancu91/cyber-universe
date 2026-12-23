@@ -102,8 +102,8 @@ Reguli:
 - [x] **P6-575** (C-202, întrebarea laboratorului 22 dec 14:36) jurnalul punții `/disk/raport/punte.txt` are acum căderile (cât a stat legată), refuzurile la sunat și fiecare
   legare din nou (cât a stat nelegată); `punte stare` spune de cât e nelegată. Răspuns: după o cădere puntea sună singură din nou (5 s … cel mult 5 min), dar nu după o repornire a OS-ului.
   QEMU `punte`, `punte-tine`: 2 / 2; nimic nou pentru placă. Plan: `docs/plans/P6-575.md`.
-- [~] **P6-570** (nota centrului 21 dec 13:46) scriptul din Windows alege pornirea după partiția stick-ului, nu după nume sau după un identificator vechi, și nu mai ia Kingston-ul drept
-  stick. Cod pe `wip/P6-570`, **neprobat** (proba în PowerShell, oprită de modul automat). **Așteaptă:** „da” pentru probă sau proba centrului pe workstation. Plan: `docs/plans/P6-570.md`.
+- [x] **P6-570** (nota centrului 21 dec 13:46) scriptul din Windows alege pornirea după partiția stick-ului, nu după nume sau după un identificator vechi, și nu mai ia Kingston-ul drept
+  stick. Probat fără mașină (PowerShell în cloud, date inventate, DA 23 dec 00:35): `tools/windows/proba-bucla-automata.ps1` 12 / 12; unit în `main`. Pe workstation rămâne doar `citeste`. Plan: `docs/plans/P6-570.md`.
 - [x] **P6-571** (C-205 pasul 1; „da” Adrian 21 dec 22:36) `instaleaza-os kronos`: modelele de conversație (`kronos/`), textele notelor și pachetele cerute după nume, de pe stick
   pe Kingston, cu suma verificată înainte și după; un fișier altfel pe disc nu se scrie peste. QEMU `instaleaza-os`, `auto`: 2 / 2. **Așteaptă:** rândul în lista centrului. Plan: `docs/plans/P6-571.md`.
 - [x] **P6-572** (cererea centrului 22 dec 03:05, C-205 pasul 1) rândurile exacte pentru OS-ul 1.9 și Kronos pe Kingston: o listă pe `cand-795b`, de pe stick, cu `hub/permite-disc`
