@@ -786,6 +786,12 @@ pub static TRAIN_513_SCREEN_AB: core::sync::atomic::AtomicBool = core::sync::ato
 /// and, in the test build, by `gpu ferestre513-sim <0|1>`.
 pub static TRAIN_513_WINDOWS_PACKAGE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-587 (C-210, PROGRAM ×10 §1b step 0): #513's long run writes the loss of every window on the own disk
+/// (`shell::pierderi_ferestre`: one file per checkpoint, read back), for Kronos's map of difficulty (E-1). Nothing new for
+/// the board (the per-row losses every step already reads). Set only by the cycle (`test-placa … --ferestre-pachet
+/// [--faza-bucati] --pierderi-ferestre`) and, in the test build, by `gpu pierderi513-sim <0|1>`. Off by default.
+pub static TRAIN_513_WINDOW_LOSSES: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-519 step 2 (C-198 step 1.9): the K of Kronos's patch phase for the next #513 run (0 = off: today's step on tokens).
 /// SIMULARE only: set by `gpu bucati513-sim <0|4>` in the test build; on the board the run refuses it (4 programs that
 /// never ran there: Adrian's separate "da").

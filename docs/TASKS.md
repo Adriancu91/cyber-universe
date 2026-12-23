@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-585**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-588**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -76,6 +76,8 @@ Reguli:
 - [x] **P6-577** (C-206 pasul 1; „da” Adrian 22 dec 12:09) puntea Claude pornește singură la fiecare pornire, când `punte.cheie` și `telecomanda.releu` sunt pe stick
   sau pe disc; fără cheie, nimic. Jurnalul spune `pornita singura la pornire`; Setări > Pornire are rândul „puntea Claude” (se poate opri). Nu pornește cât rulează o listă
   automată (lista e înainte). QEMU `punte`, `punte-tine`, `setari`, `servicii`: 4 / 4. **Pe Kingston fără stick:** cheia și adresa nu sunt pe disc — aștept „da”. Plan: `docs/plans/P6-577.md`.
+- [x] **P6-587** (C-210, nota centrului 23 dec 09:13: „jurnalul pierderii pe fereastră, ca harta să se strângă din mers”; PROBE-1 E-1) `--pierderi-ferestre` la capătul rândului
+  unei nopți (după `--ferestre-pachet` / `--faza-bucati`): pierderea fiecărei ferestre scrisă pe disc la fiecare punct de control (KPF1, recitit), pentru harta greutății lui Kronos. Oprit implicit; nimic nou pentru placă. QEMU `kronos-gpu-antrenare-513-pierderi` (16 ferestre, recitite) + `ghpush` (forma rândului). Plan: `docs/plans/P6-587.md`.
 - [x] **P6-586** (C-199, a patruzeci și doua PREDARE Navigator, hub `e665c9ccb`; a 41-a e cuprinsă în ea) `pagina/` = codul predat, la octet (19 fișiere schimbate): culorile animate
   amestecate ca în Chrome (Oklab pentru culorile scrise nou, `color-mix()` cu `currentcolor`), `animation-range` citit corect; `js/` neschimbat. Teste proprii 191, construirea pentru nucleu. Nelegat de `web/`. Plan: `docs/plans/P6-586.md`.
 - [x] **P6-579** (C-199, a patruzecea PREDARE Navigator, hub `b2f9db04e`) `pagina/` = codul predat, la octet (19 fișiere; trecerile de vedere, scriptul JSON cu codarea

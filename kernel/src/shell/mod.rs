@@ -34,6 +34,7 @@ pub mod urgenta; // P6-463 (C-200): the emergency stop through the hub
 pub mod compara;
 pub mod date_bucati;
 pub mod punct_control;
+pub mod pierderi_ferestre; // P6-587 (C-210): the loss of every window of a long #513 run
 pub mod hubcmd;
 pub mod instaleaza;
 pub mod live;
@@ -1944,6 +1945,20 @@ fn gpu(args: &[&str]) {
             }
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu ferestre513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N ... --ferestre-pachet)\n");
+        }
+        Some("pierderi513-sim") => {
+            // P6-587 (C-210): test build only: a long run writes the loss of every window (1 = on, 0 = off); on the stick
+            // it is `test-placa … --ferestre-pachet --pierderi-ferestre`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "1")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_WINDOW_LOSSES.store(v == "1", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu pierderi513-sim: pierderea pe fereastra = {}\n", if v == "1" { "DA" } else { "NU" });
+                }
+                _ => out!("folosire: gpu pierderi513-sim <0|1>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu pierderi513-sim: exista doar in build-ul de test (pe stick: test-placa ... --ferestre-pachet --pierderi-ferestre)\n");
         }
         Some("bucati513-sim") => {
             // P6-519 step 2: test build only: #513's long run on Kronos's patch phase (K = 4; 0 = off). No row of the

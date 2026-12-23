@@ -18200,6 +18200,28 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-574 (C-205 p. 2, Kronos's request in `stare/kronos.md`, 22 Dec): the mean loss of the steps that ended in the
     // minutes 5, 30, 120 and 240 of the recipe's clock; four sums, no allocation during the steps.
     let mut minutes = Minutes513::new(clock_base_s);
+    // P6-587 (C-210, PROGRAM ×10 §1b step 0; PROBE-1 E-1, the question to the OS session): with `--pierderi-ferestre` the
+    // loss of every window (the mean of its loss rows, which every step already reads back) is gathered on the processor
+    // and written next to the checkpoints, one read-back file per checkpoint, for Kronos's map of difficulty. With the
+    // accumulation on the same batch the micro-batches are the same windows twice: not then.
+    let mut win_losses: Option<crate::shell::pierderi_ferestre::Jurnal> = None;
+    if long && super::gpu_tur::TRAIN_513_WINDOW_LOSSES.load(core::sync::atomic::Ordering::SeqCst) {
+        let micro = if acc2.is_some() { acc_n } else { 1 };
+        let ok = crate::shell::pierderi_ferestre::self_test();
+        if acc2.is_some() && !micro2 {
+            lines.push(format!("{}: kronos --gpu: {}: pierderea pe fereastra (--pierderi-ferestre, P6-587) NU se scrie: adunarea pe acelasi lot (fara --adunare-loturi) are aceleasi ferestre de {} ori", p, tag, acc_n));
+        } else if !ok {
+            lines.push(format!("{}: kronos --gpu: {}: pierderea pe fereastra (--pierderi-ferestre, P6-587) NU se scrie: formatul KPF1 verificat pe numere scrise: GRESIT", p, tag));
+        } else {
+            let base = if board { crate::shell::pierderi_ferestre::BASE } else { crate::shell::pierderi_ferestre::BASE_SIM };
+            let j = crate::shell::pierderi_ferestre::Jurnal::new(base, &ckpt_sig, probe, bsz, micro);
+            lines.push(format!(
+                "{}: kronos --gpu: {}: pierderea pe fereastra (--pierderi-ferestre, P6-587, C-210): {} x {} ferestre pe pas, media randurilor de pierdere ale fiecareia (citite oricum dupa pas), in {} (un fisier KPF1 la fiecare punct de control si la capat, recitit); formatul verificat pe numere scrise: MERGE; nimic nou pentru placa",
+                p, tag, micro, bsz, j.dir()
+            ));
+            win_losses = Some(j);
+        }
+    }
     // P6-291 (C-170 U1 a, `--viteza-513`): the max-speed request sent again after half the steps, so the same steps run
     // outside the window (before) and inside it (after); (after which step, accepted?, how long the RM call took in µs).
     let boost_lent = super::gpu_tur::step_boost_513_lent();
@@ -18616,6 +18638,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
             losses.push(loss);
             norms.push(norm);
+            // P6-587: this step's windows (every micro-batch, in order) and where the first one is in the list.
+            if let Some(j) = win_losses.as_mut() {
+                j.add(step as u64, data.first_window(k), &rows);
+            }
             // P6-574: the step's minute on the recipe's clock (only with `--rata-kronos`: without it the clock does not run).
             if clock_t0.get().is_some() {
                 minutes.add(run_secs(), loss);
@@ -18715,6 +18741,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     }
                     Err(e) => format!("{}: kronos --gpu: {}: punct de control dupa pasul {}: EROARE la scriere: {} (pasii continua; punctul vechi ramane)", p, tag, step, e),
                 });
+                // P6-587: the windows' losses up to this checkpoint (inside the time the recipe's clock leaves out).
+                if let Some(j) = win_losses.as_mut() {
+                    j.flush();
+                }
                 // P6-444 (C-197 note of 13 Dec 04:15, point 3): a summary in the list's report at every checkpoint, while
                 // the run works (the first night left no row of its 8 hours: the report was written only at the end).
                 if long {
@@ -18936,6 +18966,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     if long {
         lines.extend(long_513_lines(p, tag, &losses, &norms, steps));
         lines.push(long_513_windows_line(p, tag, &losses));
+        // P6-587: the last piece (the steps after the last checkpoint) and the journal's row.
+        if let Some(j) = win_losses.as_mut() {
+            j.flush();
+            lines.push(j.line(p, tag));
+        }
         // P6-574 (C-205 p. 2): the mean loss per minute at minutes 5, 30, 120, 240, for Kronos.
         lines.push(minutes.line(p, tag, lr_clock.is_some(), run_secs()));
         // P6-463 (C-200): the run ended by the emergency stop from the hub (level 1), not by the budget.
