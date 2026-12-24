@@ -492,6 +492,14 @@ pub fn rename(from: &str, to: &str) -> Result<(), FsError> {
     vfs::with_fs2(from, to, |fs, a, b| fs.rename(a, b))
 }
 
+/// Z9-1 (e25-revizie-os): removes only the name `name` when it and `other` are one file under two names (a rename cut in
+/// the middle); returns whether it did.
+pub fn drop_name_if_shared(name: &str, other: &str) -> Result<bool, FsError> {
+    crate::acasa::check(name)?;
+    crate::acasa::check(other)?;
+    vfs::with_fs2(name, other, |fs, a, b| fs.drop_name_if_shared(a, b))
+}
+
 /// P6-TUF-14: (total bytes, free bytes) of the volume that holds `path`; `None` when it has no fixed size.
 pub fn space(path: &str) -> Result<Option<(u64, u64)>, FsError> {
     vfs::with_fs(path, |fs, _| Ok(fs.space()))

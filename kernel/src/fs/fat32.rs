@@ -57,6 +57,16 @@ pub struct Fat32 {
 /// P6-592: clusters followed in the FAT so far (`next`); the test `fat-mare` checks a growing file is not walked again.
 pub static CHAIN_STEPS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
+/// P6-609 (Z9-1 test), test builds only: the next `rename` stops as a power cut would, once. 1 = right after the new
+/// entry was added (its size still 0), 2 = after the new entry has its size and was flushed (the old one still there).
+#[cfg(feature = "test-disc-propriu")]
+pub static RENAME_CUT: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+
+#[cfg(feature = "test-disc-propriu")]
+fn rename_cut_at(stage: u8) -> bool {
+    RENAME_CUT.compare_exchange(stage, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+}
+
 /// Most bytes one disk request of `read` asks for (consecutive clusters are read together).
 const READ_RUN: usize = 64 * 1024;
 
@@ -992,6 +1002,9 @@ impl FileSystem for Fat32 {
         for &(c, off) in &e.slots {
             self.write_slot(c, off, &[0xE5])?;
         }
+        // Z9-2 (e25-revizie-os): a disk with a volatile cache may keep any order of the writes since the last flush; the
+        // freed entry must be on the disk before its clusters are free for the next file.
+        self.dev.flush().map_err(io)?;
         if e.cluster != 0 {
             self.free_chain(e.cluster)?;
         }
@@ -1017,11 +1030,23 @@ impl FileSystem for Fat32 {
         let old_parent = self.parent_and_name(from)?.0.cluster;
         let attr = if e.is_dir { ATTR_DIRECTORY } else { ATTR_ARCHIVE };
         self.add_entry(&dir, name, attr, e.cluster)?;
+        #[cfg(feature = "test-disc-propriu")]
+        if rename_cut_at(1) {
+            return Ok(());
+        }
         let new = self.lookup(to)?;
         self.update_entry(&new, e.cluster, if e.is_dir { 0 } else { e.size })?;
+        // Z9-2 (e25-revizie-os): the new name on the disk before the old one goes, and the old one gone before the next
+        // change (a disk with a volatile cache may keep any order of the writes since the last flush).
+        self.dev.flush().map_err(io)?;
+        #[cfg(feature = "test-disc-propriu")]
+        if rename_cut_at(2) {
+            return Ok(());
+        }
         for &(c, off) in &e.slots {
             self.write_slot(c, off, &[0xE5])?;
         }
+        self.dev.flush().map_err(io)?;
         // A folder moved to another parent: its ".." entry points at the new parent (cluster 0 = the root).
         if e.is_dir && e.cluster != 0 && old_parent != dir.cluster {
             let mut first = vec![0u8; self.cluster_bytes()];
@@ -1034,6 +1059,20 @@ impl FileSystem for Fat32 {
             }
         }
         Ok(())
+    }
+
+    /// Z9-1 (e25-revizie-os): only the directory entries of `name` are marked free when it and `other` are files with the
+    /// same first cluster (never the chain, which `other` still uses).
+    fn drop_name_if_shared(&self, name: &[&str], other: &[&str]) -> Result<bool, FsError> {
+        self.check_writable()?;
+        let (a, b) = (self.lookup(name)?, self.lookup(other)?);
+        if a.is_dir || b.is_dir || a.cluster == 0 || a.cluster != b.cluster || a.slots == b.slots {
+            return Ok(false);
+        }
+        for &(c, off) in &a.slots {
+            self.write_slot(c, off, &[0xE5])?;
+        }
+        Ok(true)
     }
 
     fn flush(&self) -> Result<(), FsError> {

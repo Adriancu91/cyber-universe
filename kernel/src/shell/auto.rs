@@ -928,6 +928,16 @@ fn sim_chain(i9: &str, nth: usize) -> (String, String) {
             "gpu0: kronos --gpu: antrenare #513 (SIMULARE): procesorul in pasul {} (us): pregatit aici 0, partile lui trimise aici 0, pasul urmator pregatit 21988, asteptarea partilor 67839, partile urmatoare trimise 5688, tabloul sub sarcina 59, rezultatele + jurnalul + randul 47, tabloul dupa pas 55; alocatorul a parcurs 0 noduri", s
         )));
         rows.push(String::from("gpu0: kronos --gpu: antrenare #513 (SIMULARE): rularea lunga incheiata"));
+        // P6-609 (R4-2, e25-revizie-os): a long run before this one, in the same power-on, returned an error after its
+        // second checkpoint (no `save`); then this run begins, as `train_513_resident` begins every long run.
+        let earlier: Vec<String> = (1..=2000).map(|k| format!("gpu0: kronos --gpu: antrenare #513 (SIMULARE): rularea dinainte (oprita cu o eroare): pas-lung {}", k * 10)).collect();
+        for upto in [1000, 2000] {
+            if let Some(why) = super::randuri::draft(true, &earlier[..upto]) {
+                progress(&format!("#513: {}", why));
+            }
+        }
+        let earlier_path = super::randuri::draft_now().map(|(p, _)| p);
+        super::randuri::new_run();
         // Z5-1 (e25-revizie-os): two checkpoints before the end put the rows so far on the own disk (appended).
         for upto in [2000, 4000] {
             if let Some(why) = super::randuri::draft(true, &rows[..upto]) {
@@ -943,9 +953,14 @@ fn sim_chain(i9: &str, nth: usize) -> (String, String) {
             progress(&format!("#513: {}", saved));
             rows.push(saved);
         }
-        if let Some(d) = draft {
-            let gone = matches!(fs::kind(&d), Err(FsError::NotFound));
+        if let Some(d) = draft.as_ref() {
+            let gone = matches!(fs::kind(d), Err(FsError::NotFound));
             progress(&format!("#513: Z5-1: fisierul intreg e pe disc, cel pe parcurs sters: {}", if gone { "DA" } else { "NU" }));
+        }
+        if let Some(e) = earlier_path {
+            let on_disk = fs::read_all(&e).map(|d| d.iter().filter(|&&b| b == b'\n').count()).unwrap_or(0);
+            let other = draft.as_deref() != Some(e.as_str());
+            progress(&format!("#513: R4-2: rularea dinainte: {} (fisierul ei pe parcurs ramane pe disc, {} randuri din 2000, altul decat al rularii de acum: {}; {})", if on_disk == 2000 && other { "DA" } else { "NU" }, on_disk, if other { "da" } else { "nu" }, e));
         }
         progress(&format!("#513: rezumatul gata ({} randuri); eliberez memoria pasilor", rows.len()));
         drop(rows);

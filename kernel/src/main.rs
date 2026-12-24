@@ -375,6 +375,7 @@ fn run_tests() -> ! {
     shell::coada::self_test();
     drivers::gpu_i14::ckpt_513_start_self_test(); // P6-554
     drivers::gpu_i14::ckpt_513_guard_self_test(); // P6-599 (K2 / K5)
+    drivers::gpu_i14::zeroed_self_test(); // P6-609 (Z7-3)
     shell::urgenta::self_test(); // P6-463 (C-200)
     ui::clip::self_test(); // P6-462
     proc::rights::self_test();
@@ -1662,6 +1663,43 @@ fn test_own_disk() {
         assert!(bucati::recover(f) == Ok(Recovered::OldRemoved), "test: golirea sigura: restul vechi");
         info!("test: golirea sigura: rescriere fara resturi; dupa o pana la jumatate versiunea veche e pusa la loc");
         fs::remove(f).unwrap();
+
+        // P6-609 (Z9-1 + Z9-2, e25-revizie-os): a power cut in the middle of a rename leaves one file under two names.
+        // (1) The first rename of write_safe (path -> .vechi) cut after the new entry: `recover` drops only the extra
+        // name; the data stays allocated (a file written afterwards must not take its clusters).
+        let (old, new) = ("/disk/sigur.txt.vechi", "/disk/sigur.txt.nou");
+        bucati::write_safe(f, b"versiunea 1").unwrap();
+        fs::create(new, Kind::File).unwrap();
+        fs::write(new, 0, b"versiunea 2").unwrap();
+        fs::flush(new).unwrap();
+        fs::fat32::RENAME_CUT.store(2, Ordering::SeqCst);
+        fs::rename(f, old).unwrap();
+        assert!(fs::read_all(f).unwrap() == b"versiunea 1" && fs::read_all(old).unwrap() == b"versiunea 1", "test: Z9-1: starea primei redenumiri taiate");
+        assert!(bucati::recover(f) == Ok(Recovered::OldBack), "test: Z9-1: refacerea dupa prima redenumire taiata");
+        let filler: alloc::vec::Vec<u8> = alloc::vec![0x5A; 256 * 1024];
+        fs::create("/disk/umplutura.bin", Kind::File).unwrap();
+        fs::write("/disk/umplutura.bin", 0, &filler).unwrap();
+        assert!(fs::read_all(f).unwrap() == b"versiunea 1", "test: Z9-1: versiunea 1 pierduta dupa prima redenumire taiata");
+        assert!(fs::kind(old).is_err() && fs::kind(new).is_err(), "test: Z9-1: resturi dupa prima redenumire taiata");
+        fs::remove("/disk/umplutura.bin").unwrap();
+        info!("test: Z9-1: prima redenumire taiata (sigur.txt si .vechi = acelasi fisier): ramane versiunea 1, datele ei raman ocupate");
+        // (2) The second rename (.nou -> path) cut right after the new entry (its size still 0): `recover` finishes it.
+        fs::create(new, Kind::File).unwrap();
+        fs::write(new, 0, b"versiunea 2").unwrap();
+        fs::flush(new).unwrap();
+        fs::rename(f, old).unwrap();
+        fs::fat32::RENAME_CUT.store(1, Ordering::SeqCst);
+        fs::rename(new, f).unwrap();
+        assert!(fs::read_all(f).unwrap().is_empty(), "test: Z9-1: starea celei de-a doua redenumiri taiate");
+        assert!(bucati::recover(f) == Ok(Recovered::OldRemoved), "test: Z9-1: refacerea dupa a doua redenumire taiata");
+        let filler2: alloc::vec::Vec<u8> = alloc::vec![0xA5; 256 * 1024];
+        fs::create("/disk/umplutura.bin", Kind::File).unwrap();
+        fs::write("/disk/umplutura.bin", 0, &filler2).unwrap();
+        assert!(fs::read_all(f).unwrap() == b"versiunea 2", "test: Z9-1: versiunea 2 pierduta dupa a doua redenumire taiata");
+        assert!(fs::kind(old).is_err() && fs::kind(new).is_err(), "test: Z9-1: resturi dupa a doua redenumire taiata");
+        fs::remove("/disk/umplutura.bin").unwrap();
+        fs::remove(f).unwrap();
+        info!("test: Z9-1: a doua redenumire taiata (sigur.txt de 0 octeti si .nou = acelasi fisier): versiunea 2 pusa la loc, intreaga");
 
         let before = drivers::nvme::FLUSHES.load(Ordering::Relaxed);
         let line = fs::flush_all();

@@ -207,6 +207,14 @@ pub fn draft(board: bool, lines: &[String]) -> Option<String> {
     }
 }
 
+/// R4-2 (e25-revizie-os): a new long run begins: the file of the rows so far of a run before it in this power-on is let
+/// go (that run returned an error before its `save`, so `DRAFT` still named it). Its file stays on the own disk and
+/// `copy_pending` takes it to the stick at the next list; before, the new run went on in that file from the old run's
+/// row count (its first rows never written) and its `save` removed the file, with the old run's rows in it.
+pub fn new_run() {
+    DRAFT.lock().take();
+}
+
 /// Z5-1, test builds: the file of the rows so far of the run going on now and its rows (None = no such file).
 #[cfg(feature = "test-auto")]
 pub(super) fn draft_now() -> Option<(String, usize)> {

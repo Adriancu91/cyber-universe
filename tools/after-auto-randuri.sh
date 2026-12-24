@@ -19,6 +19,15 @@ rows="$(grep -E '^ciclu-auto-[0-9]{8}-[0-9]{4}-randuri-513\.txt$' <<<"$d")"; sig
 [[ -n "$rows" ]] || die "rândurile nu sunt pe discul propriu: $d"
 grep -qx "$signs" <<<"$d" || die "semnele nu sunt pe discul propriu: $d"
 grep -qx "$cpu" <<<"$d" || die "rândurile procesorului nu sunt separat pe discul propriu: $d"
+# P6-609 (R4-2): the rows so far of the run before it (stopped with an error after its second checkpoint) stay on the disk.
+early=""
+if [[ -z "$BLOCAT" ]]; then
+    early="$(grep -E -- '-randuri-513-pe-parcurs(-[0-9]+)?\.txt$' <<<"$d" | head -1)"
+    [[ -n "$early" ]] || die "fișierul pe parcurs al rulării dinainte nu e pe discul propriu: $d"
+    get "$IMG" "$early" "$W/early" || die "nu pot citi $early"
+    [[ "$(grep -c 'rularea dinainte (oprita cu o eroare): pas-lung ' "$W/early")" == 2000 ]] || die "rularea dinainte: $(grep -c 'rularea dinainte' "$W/early") rânduri din 2000"
+    grep -qv 'rularea dinainte' "$W/early" && die "rularea de acum a scris în fișierul rulării dinainte"
+fi
 grep -q 'copiat$' <<<"$d" && die "fișierele sunt trecute drept copiate, dar stick-ul a refuzat"
 names "$STICK" | grep -qE '(randuri|procesorul)-513' && die "stick-ul trebuia să refuze scrierile"
 get "$IMG" "$rows" "$W/rows" && get "$IMG" "$signs" "$W/signs" && get "$IMG" "$cpu" "$W/cpu" || die "nu pot citi fișierele de pe disc"
@@ -61,7 +70,7 @@ args+=(-device qemu-xhci -drive "if=none,id=stk,format=raw,snapshot=off,file=$ST
 python3 "$ROOT/tools/qemutest.py" --iso "$iso" --log "$W/serial-2.log" --timeout 120 --expect-exit reset \
     "${expects[@]}" --expect "auto: repornesc" \
     -- "${args[@]}" || die "a doua pornire"
-for f in "$rows" "$signs" "$cpu"; do
+for f in "$rows" "$signs" "$cpu" ${early:+"$early"}; do
     get "$STICK" "$f" "$W/stick" 2>/dev/null || die "$f nu a ajuns pe stick"
     get "$IMG" "$f" "$W/disk"; cmp -s "$W/stick" "$W/disk" || die "$f diferă pe stick"
     names "$IMG" | grep -qx "${f%.txt}.copiat" || die "$f nu e trecut drept copiat"

@@ -47,6 +47,30 @@ use super::gpu_golden::GpuState;
 use super::gpu_i10::{put_bytes, Launched, WAIT_US};
 use super::gpu_i11::{arena_pages, f32_bytes, map_vram, ram_read, ram_read_at, ram_write, ram_write_at, run_records, submit_records, wait_records, wait_records_within, Bell, Sent, I11_BOARD_BYTES, PAGE};
 
+/// Z7-3 (e25-revizie-os): `n` zero bytes, or `OutOfMemory` (the row's usual error, the list goes on) instead of the
+/// kernel's panic when the heap has no room for a buffer this big.
+fn zeroed(n: u64) -> GpuResult<Vec<u8>> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(n as usize).map_err(|_| GpuError::OutOfMemory { requested: n })?;
+    v.resize(n as usize, 0);
+    Ok(v)
+}
+
+/// P6-609 (Z7-3), at boot in test builds: a buffer the heap can never hold is the row's `OutOfMemory`, not a panic;
+/// a small one is zeros. Past `HEAP_MAX` the heap refuses before mapping anything, so the test takes no memory.
+#[cfg(feature = "qemu-test")]
+pub fn zeroed_self_test() {
+    let big = crate::mem::heap::HEAP_MAX + PAGE;
+    match zeroed(big) {
+        Err(GpuError::OutOfMemory { requested }) => assert!(requested == big, "test: Z7-3: marimea ceruta gresita"),
+        Err(_) => panic!("test: Z7-3: alta eroare decat OutOfMemory"),
+        Ok(_) => panic!("test: Z7-3: tamponul peste heap a fost dat"),
+    }
+    let small = zeroed(4096).expect("test: Z7-3: tamponul mic");
+    assert!(small.len() == 4096 && small.iter().all(|&b| b == 0), "test: Z7-3: tamponul mic nu e zero");
+    crate::info!("test: tampoanele mari (Z7-3, P6-609): {} octeti = memorie insuficienta (eroarea randului, fara panica); 4096 octeti = zerouri OK", big);
+}
+
 /// Where I14 looks for the control model on the board's stick, and on the test disk in SIMULATION.
 pub(super) const MIC_BOARD: &str = "/usb/kronos/mic_q8_0.kgr";
 #[cfg(feature = "test-gpu-sim")]
@@ -3992,7 +4016,7 @@ fn adam_ram_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let prog_va = |want: ts::Prog| progs.iter().find(|(q, _)| *q == want).map_or(0, |(_, pm)| pm.va);
     let read_f32s = |va: u64, n: usize| ts::f32s(&ram_read_at(&arena, va - arena.va, 4 * n as u64));
     let upload = |plan: &Plan| -> GpuResult<()> {
-        let mut image = alloc::vec![0u8; arena_bytes as usize];
+        let mut image = zeroed(arena_bytes)?; // Z7-3
         for (va, bytes) in plan.uploads(&data.initial, &data.inputs, &data.targets)? {
             let at = (va - arena.va) as usize;
             image[at..at + bytes.len()].copy_from_slice(&bytes);
@@ -4052,7 +4076,7 @@ fn adam_ram_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let rm = RamMv::new(&ram_plan, mv.va, stage.va, sync_va)?;
     if stopped.is_none() {
         upload(&ram_plan)?;
-        ram_write(&mv, &alloc::vec![0u8; mv_bytes as usize]);
+        ram_write(&mv, &zeroed(mv_bytes)?); // Z7-3
         let opt = AdamW::recipe_513(&data.initial);
         for step in 1..=STEPS {
             let (before, args) = ram_plan.step_until_opt(&opt, step)?;
@@ -13684,7 +13708,7 @@ fn golden_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
     for (recipe, name, refs) in [(Recipe::Sgd, "sgd", &data.sgd), (Recipe::AdamW513, "adamw_513", &data.adamw)] {
         let plan = Plan::new(train::MIC, 2, 32, &data.inputs, arena.va)?;
         // The uploads, once, from zero: one image of the whole arena (zeros between the pieces).
-        let mut image = alloc::vec![0u8; arena_bytes as usize];
+        let mut image = zeroed(arena_bytes)?; // Z7-3
         for (va, bytes) in plan.uploads(&data.initial, &data.inputs, &data.targets)? {
             let at = (va - arena.va) as usize;
             image[at..at + bytes.len()].copy_from_slice(&bytes);
@@ -15374,6 +15398,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // processor's oracle runs every step); `long` = asked, so the per-step lines thin out and the series come after.
     let steps_ask = super::gpu_tur::TRAIN_513_STEPS.load(core::sync::atomic::Ordering::SeqCst);
     let long = steps_ask != 0;
+    // R4-2 (e25-revizie-os): the rows-so-far file (Z5-1) of an earlier run of this power-on is not this run's.
+    if long {
+        crate::shell::randuri::new_run();
+    }
     let steps = if !long { steps } else if board { steps_ask } else { steps_ask.min(SIM_STEPS_513_MAX) };
     let label = if board { "placa" } else { "SIMULARE" };
     let tag = if board { "antrenare #513 pe placa (arena in VRAM)" } else { "antrenare #513 pe placa (arena in VRAM; SIMULARE pe modelul mic)" };
@@ -18257,7 +18285,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let reference: Option<Vec<u8>> = if board {
         None
     } else {
-        let mut img = alloc::vec![0u8; arena_bytes as usize];
+        let mut img = zeroed(arena_bytes)?; // Z7-3
         for (va, bytes) in if patch_k > 0 { plan0.uploads_patches(&params0, x0)? } else { plan0.uploads(&params0, x0, y0)? } {
             let at = (va - varena.va) as usize;
             img[at..at + bytes.len()].copy_from_slice(&bytes);

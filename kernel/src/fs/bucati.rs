@@ -218,17 +218,31 @@ pub fn recover(path: &str) -> Result<Recovered, FsError> {
     let mut what = Recovered::Clean;
     if has(&old) {
         if has(path) {
-            super::remove(&old)?;
-            what = Recovered::OldRemoved;
+            // Z9-1 (e25-revizie-os): the first rename cut in the middle leaves `path` and `.vechi` as one file: only the
+            // extra name goes (removing it would free the data `path` still points at).
+            if super::drop_name_if_shared(&old, path)? {
+                what = Recovered::OldBack;
+            } else {
+                super::remove(&old)?;
+                what = Recovered::OldRemoved;
+            }
         } else {
             super::rename(&old, path)?;
             what = Recovered::OldBack;
         }
     }
     if has(&new) {
-        super::remove(&new)?;
-        if what == Recovered::Clean {
-            what = Recovered::NewDropped;
+        // Z9-1: the second rename cut in the middle leaves `path` and `.nou` as one file (whose size `path` may not have
+        // yet): the name `path` goes and the rename is done again, whole. `.nou` is whole here: it was flushed before the
+        // first rename.
+        if has(path) && super::drop_name_if_shared(path, &new)? {
+            super::rename(&new, path)?;
+            what = Recovered::OldRemoved;
+        } else {
+            super::remove(&new)?;
+            if what == Recovered::Clean {
+                what = Recovered::NewDropped;
+            }
         }
     }
     if what != Recovered::Clean {

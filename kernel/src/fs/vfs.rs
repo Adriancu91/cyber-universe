@@ -73,6 +73,12 @@ pub trait FileSystem: Send + Sync {
     fn writable(&self) -> bool {
         true
     }
+    /// Z9-1 (e25-revizie-os): when the files `name` and `other` share their data (a rename cut in the middle leaves one
+    /// file with two names), removes only the name `name` and returns true; otherwise changes nothing and returns false.
+    /// File systems whose rename cannot leave two names keep this default.
+    fn drop_name_if_shared(&self, _name: &[&str], _other: &[&str]) -> Result<bool, FsError> {
+        Ok(false)
+    }
 }
 
 /// Splits an absolute path into components, resolving `.` and `..`.
