@@ -611,22 +611,32 @@ fn verify(m: &mut Model, path: &str) -> Result<bool, String> {
         at += 8;
         let ids: Vec<u32> = (0..len).map(|i| u(at + 4 * i)).collect::<Result<_, _>>()?;
         at += 4 * len;
-        let refl: Vec<f32> = (0..len * vocab).map(|i| u(at + 4 * i).map(f32::from_bits)).collect::<Result<_, _>>()?;
+        // Z7-4 (team 25's OS review): the reference logits are read from the file where they are and compared a few
+        // rows at a time (`forward_rows`), so neither copy of a sequence's [len, vocab] logits is held in the 32 MiB.
+        let refl = at;
+        u(refl + 4 * (len * vocab).max(1) - 4)?;
         at += 4 * len * vocab;
         let want: Vec<u32> = (0..ngen).map(|i| u(at + 4 * i)).collect::<Result<_, _>>()?;
         at += 4 * ngen;
         m.reset();
-        let got = m.forward(&ids, true)?;
-        for (g, r) in got.iter().zip(&refl) {
-            let d = (g - r).abs();
-            worst = worst.max(d / (1.0 + r.abs()));
-            if !(d <= TOL * (1.0 + r.abs())) {
-                bad += 1;
+        let mut last = Vec::new();
+        m.forward_rows(&ids, &mut |p, rows| {
+            for (k, g) in rows.iter().enumerate() {
+                let i = p * vocab + k;
+                let r = f32::from_bits(u32::from_le_bytes(b[refl + 4 * i..refl + 4 * i + 4].try_into().unwrap()));
+                let d = (g - r).abs();
+                worst = worst.max(d / (1.0 + r.abs()));
+                if !(d <= TOL * (1.0 + r.abs())) {
+                    bad += 1;
+                }
             }
-        }
-        total += refl.len();
+            if p * vocab + rows.len() == len * vocab {
+                last = rows[rows.len() - vocab..].to_vec();
+            }
+        })?;
+        total += len * vocab;
         // Greedy continuation with the key/value cache: one new position per step.
-        let mut next = kgr::argmax(&got[(len - 1) * vocab..]);
+        let mut next = kgr::argmax(&last);
         let mut mine = Vec::new();
         for _ in 0..ngen {
             mine.push(next);
@@ -763,11 +773,15 @@ fn verify_vectors(m: &mut Model, tok: &Tokenizer, list: &[Entry], kind: &str) ->
         let dec_ok = tok.decode(&e.ids) == text;
         // Every position at once, without the cache.
         m.reset();
-        let l = m.forward(&e.ids, true)?;
+        // Z7-4: a few rows at a time (`forward_rows`): the argmax of each row and the last row are all that is kept.
         let t = e.ids.len();
-        let argmax: Vec<u32> = (0..t).map(|i| kgr::argmax(&l[i * vocab..(i + 1) * vocab])).collect();
+        let (mut argmax, mut last) = (Vec::with_capacity(t), Vec::new());
+        m.forward_rows(&e.ids, &mut |_, rows| {
+            argmax.extend(rows.chunks(vocab).map(kgr::argmax));
+            last = rows[rows.len() - vocab..].to_vec();
+        })?;
         let arg_ok = argmax == e.argmax;
-        let last = &l[(t - 1) * vocab..];
+        let last = &last[..];
         let worst = last.iter().zip(&e.logits).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
         let log_ok = worst <= tol;
         // Greedy with the cache: one new position per step.
