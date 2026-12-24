@@ -5,6 +5,15 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-24 18:30 RO** — sesiune programată, fără Adrian. C-210 notele centrului 15:49 / 16:27 (NaN-ul lui A2 la pasul 90.290, determinist) + PREDAREA Cyber-GPU `bed4c46`:
+  **P6-607** [candidat]: `--nefinit-unde` = ultimul cuvânt al unei rulări lungi (oprit implicit): la norma NaN, înainte de oprire, `g` (și `acc`) citite VRAM -> RAM și
+  `nvidia_ga104::nefinit::locate` (biblioteca urcată la `bed4c46`) scrie primul tensor cu NaN / infinit în ordinea drumului înapoi, micro-lotul și ≤ 8 rânduri pe tensor;
+  cu opțiunea niciun pas nu e trimis înainte și **nu se scrie niciun punct de control și niciun model** (rând de control: `puncte de control scrise … 0`). Patch-ul Cyber-GPU pus
+  (cu o reparație: fără rând de repornire, oprirea ține ca înainte): rândul bugetului spune „rularea s-a OPRIT INAINTE, dupa pasul N din cei M”; coada din hub se repornește
+  prin rândul centrului `coada: REPORNITA dupa Q-<nr> · <cine, cand>` în `placa/coada-os.md` (doar cu „da”-ul lui Adrian). QEMU `boot`, `kronos-gpu-antrenare-513-nefinit`.
+  Rândul probei (lista reluării de la 16:03, fără `antrenare punct-nou`, `ceas 30`):
+  `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --nefinit-unde`
+  Paza (`--garda-scarii`): nelegată, așteaptă hotărârea lui Kronos (regula A / B). **Următoarea:** R4-2 / Z9-1 / Z9-2 / Z7-3, `wip/tuf-z7-4`, legările `e25-integrator`, `--note-ec1`.
 - **2026-12-24 15:45 RO** — sesiune programată, fără Adrian. PREDAREA Cyber-GPU `ee77b3d` (nota 11:42, M-1 tăcut o oră) + C-210 brațul B (L2, L5) + nota 10:34 (1):
   **P6-604** (`fa2e17d0` [candidat]): probele `--stare-ram` (M-1) și `--p-comun` (M-2) scriu pe loc rânduri `pe parcurs` — porțile, începutul fiecărei forme (heap), pasul 1 / la 25 de pași /
   ultimul (pierderea, timpul plăcii și ceasul de perete), rezultatul fiecărei forme; rândurile de rutină ale jurnalului gpu ținute în memorie pe toată proba, golite o dată pe pas
@@ -28,14 +37,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   Rândurile probei: (r) `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 20 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --zone-comune`
   și (b) `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --zone-comune --mareste-16`.
   **Următoarea:** P6-602 (`--adunare-loturi-8`, brațul (a)), restul „Primele 10” `e25-revizie-os`, răspunsurile pentru `telecomanda/TEREN.md` §4.
-- **2026-12-24 06:10 RO** — sesiune programată, fără Adrian. **P6-600** (`1017dd3` [candidat], PREDAREA Cyber-GPU VITEZA nr. 4 `05cd07d` + zonele comune C-205, nelegate până acum la #513):
-  la capătul rândului `--zone-comune` (toate micro-loturile pe zonele și tabelele planului; micro-lotul 0 pe g, apoi copia `acc = g`; fără cele n − 1 copii ale zonelor) și, după el,
-  `--greutati-o-data` (micro-loturile 1 … n − 1 fără copiile greutăților, `weights_once` pe semnele profilului pasului 1). Oprite implicit. QEMU `boot`, `kronos-gpu-antrenare-513-greutati-o-data`
-  (oracolul la fiecare pas: MERGE; −9 QMD pe pas la modelul mic). CERERE DE PROBĂ în hub (martor + 2 variante). **Următoarea:** drumul DP (`6fd4dce`, `--mareste-16` peste zonele comune), restul „Primele 10” `e25-revizie-os`, răspunsurile pentru `telecomanda/TEREN.md` §4.
-- **2026-12-24 04:05 RO** — sesiune programată, fără Adrian. **P6-599** (`8be0404`, PREDAREA Cyber-GPU K2 / K5 `2a59e80`): punctul de control #513 cu valori care nu sunt numere
-  se scrie la `….nefinit`, cel bun rămâne, rularea se oprește sigur; reluarea verifică și `adam.m` / `adam.v`; o rulare din pachet are în semnătură SHA-256 al `ferestre.bin` și al `index.json`
-  (altă listă = „alte date”; un punct de dinainte, fără amprentă, nu se reia; amprenta trece la faza pe simboluri). QEMU `boot`, `antrenare-ferestre`, `kronos-gpu-antrenare-513-punct` 3 / 3. Nimic nou pentru placă.
-  **Următoarea:** PREDAREA VITEZA nr. 4 (`05cd07d`, `weights_once`, oprit implicit), drumul DP (`6fd4dce`), restul „Primele 10” `e25-revizie-os`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în

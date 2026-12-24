@@ -18438,7 +18438,21 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let mut ckpt_rows: Vec<String> = Vec::new();
     let mut cut_after: Option<usize> = None;
     let mut ckpt_final: Option<String> = None;
-    let ckpt_at = |step: usize, last: usize| ckpt_on && (step.is_multiple_of(ckpt_every.max(1)) || step == last);
+    // C-210 (centre notes 24 Dec 15:49 / 16:27; PREDAREA Cyber-GPU bed4c46): `--nefinit-unde` = at a step whose norm is
+    // not a number, `g` (and `acc`) read back and `nefinit::locate` before the stop. The run then writes NO checkpoint and
+    // NO end model (the probe resumes from `punct.ck` and must never write over it) and sends no step ahead (the next
+    // step would write `g` while it is read). Nothing else changes: the same launches, lists, registers.
+    let nf_where = long && super::gpu_tur::TRAIN_513_NONFINITE_WHERE.load(core::sync::atomic::Ordering::SeqCst);
+    let nf_plant = if board || !nf_where { 0 } else { super::gpu_tur::TRAIN_513_NONFINITE_PLANT_SIM.load(core::sync::atomic::Ordering::SeqCst) };
+    if nf_where {
+        lines.push(format!(
+            "{}: kronos --gpu: {}: unde e primul nefinit (--nefinit-unde, C-210 notele 15:49 / 16:27, Cyber-GPU nefinit::locate, bed4c46): la o norma care nu e numar, inainte de oprire, citesc g ({} MiB){} in RAM si numesc primul tensor cu NaN / infinit in ordinea drumului inapoi; in aceasta rulare NU se scrie niciun punct de control si niciun model (punctul de pe disc ramane cum e) si niciun pas nu e trimis inainte; matematica pasului neschimbata; nimic nou pentru placa (doar citiri de memorie){}",
+            p, tag, (4 * plan0.n_params as u64) >> 20,
+            if acc2.is_some() { format!(" si acc ({} MiB)", (4 * plan0.n_params as u64) >> 20) } else { String::new() },
+            if nf_plant > 0 { format!("; SIMULARE: NaN plantat la pasul {} (norma si o valoare din copia lui g)", nf_plant) } else { String::new() }
+        ));
+    }
+    let ckpt_at = |step: usize, last: usize| ckpt_on && !nf_where && (step.is_multiple_of(ckpt_every.max(1)) || step == last);
     // P6-410 (C191-2b, SG-1 a, note Cyber-GPU C-192_F7_pachet): with `--pasi-513 N --norme-grupuri`, after each of steps
     // 1-10 the gradient buffer (before clipping; `opt_step` does not write it) is copied back to RAM in pieces, as the
     // weights at the end, and its norm on each of #513's groups (`f7_long::grad_groups`) is written as one row. At those
@@ -19911,7 +19925,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 if k + 1 < data.len() && budget_last.get().is_none() && over_budget(k + 1) {
                     budget_last.set(Some(k + 1));
                 }
-                if k + 1 < last_step() && !(probe_groups.is_some() && k < GROUP_NORM_STEPS_513) && !ckpt_at(k + 1, last_step()) && !(ckpt_on && ckpt_cut == k + 1) {
+                // C-210 (`--nefinit-unde`): never ahead, so `g` read after a bad step is that step's.
+                if k + 1 < last_step() && !nf_where && !(probe_groups.is_some() && k < GROUP_NORM_STEPS_513) && !ckpt_at(k + 1, last_step()) && !(ckpt_on && ckpt_cut == k + 1) {
                     next_prep = Some(prepare(st, k + 1)?);
                 }
                 cs[2] = (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_s1);
@@ -20099,8 +20114,66 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     }
                 }
             }
+            // C-210 (`--nefinit-unde`), SIMULARE only: the planted NaN (the simulator cannot make the f16 overflow itself).
+            let norm = if nf_plant == step as usize { f32::NAN } else { norm };
             if !norm.is_finite() || !loss.is_finite() {
                 stopped = Some(format!("pasul {}: pierderea {:?} / norma gradientului {:?} nu e un numar{}", step, loss, norm, if mixed { " (scara S prea mare?)" } else { "" }));
+                // C-210 (centre notes 15:49 / 16:27): where the first non-finite value is, before the stop (nothing in
+                // flight: with `--nefinit-unde` no step was sent ahead). Memory reads only.
+                if nf_where {
+                    let t_nf0 = crate::time::since_boot_us().unwrap_or(0);
+                    let n_bytes = 4 * plan0.n_params as u64;
+                    let mut areas: Vec<Vec<f32>> = Vec::new();
+                    let mut read_ok = true;
+                    for va in core::iter::once(plan0.g).chain(acc2.as_ref().map(|x| x.acc)) {
+                        let mut out: Vec<f32> = Vec::with_capacity(plan0.n_params);
+                        let mut off = 0u64;
+                        while off < n_bytes {
+                            let len = piece.min(n_bytes - off);
+                            if copy(st, vbar, clock, journal, l, doorbell, subs, va + off, stage.va, len)?.is_none() {
+                                read_ok = false;
+                                break;
+                            }
+                            out.extend(ts::f32s(ram_vram_bytes(host, len)));
+                            off += len;
+                        }
+                        if !read_ok {
+                            break;
+                        }
+                        areas.push(out);
+                    }
+                    let ms = crate::time::since_boot_us().unwrap_or(0).saturating_sub(t_nf0) / 1000;
+                    if !read_ok {
+                        lines.push(format!("{}: kronos --gpu: {}: unde e primul nefinit (--nefinit-unde): copia lui g / acc VRAM -> RAM dupa pasul {} NU s-a terminat; nu se stie", p, tag, step));
+                    } else {
+                        let mut g = areas.remove(0);
+                        let acc = areas.pop();
+                        if nf_plant == step as usize {
+                            // SIMULARE: one NaN at the start of the second tensor in the backward pass's order.
+                            let specs = a.tensors();
+                            let order = nvidia_ga104::nefinit::backward_order(&a);
+                            if let Some(&ti) = order.get(1) {
+                                let at: usize = specs[..ti].iter().map(|t| t.elements()).sum();
+                                if at < g.len() {
+                                    g[at] = f32::NAN;
+                                }
+                                lines.push(format!("{}: kronos --gpu: {}: unde e primul nefinit (SIMULARE): NaN PLANTAT in copia lui g la {} (al doilea tensor in ordinea drumului inapoi)", p, tag, specs[ti].name));
+                            }
+                        }
+                        match nvidia_ga104::nefinit::locate(&a, &g, acc.as_deref()) {
+                            Ok(found) => {
+                                lines.push(format!(
+                                    "{}: kronos --gpu: {}: unde e primul nefinit (--nefinit-unde, pasul {}; g{} citite in {} ms): {}",
+                                    p, tag, step, if acc.is_some() { " si acc" } else { "" }, ms, found.verdict(&a)
+                                ));
+                                for r in found.lines(8) {
+                                    lines.push(format!("{}: kronos --gpu: {}: nefinit (pasul {}): {}", p, tag, step, r));
+                                }
+                            }
+                            Err(e) => lines.push(format!("{}: kronos --gpu: {}: unde e primul nefinit (--nefinit-unde): nefinit::locate a refuzat: {:?}", p, tag, e)),
+                        }
+                    }
+                }
                 return Ok(());
             }
             losses.push(loss);
@@ -20443,6 +20516,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
         }
     }
+    // C-210 (`--nefinit-unde`): the probe's promise, checked: nothing written over the checkpoint on the disk.
+    if nf_where {
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --nefinit-unde: puncte de control scrise in aceasta rulare: {} (asteptat 0; punctul de pe disc neatins, niciun model scris)",
+            p, tag, ckpt_count
+        ));
+    }
     // P6-409: the whole series of a long run (also when it stopped early), then the LL rule against the witness.
     if long {
         lines.extend(long_513_lines(p, tag, &losses, &norms, steps));
@@ -20465,9 +20545,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         if let Some(c) = lr_clock.as_ref().filter(|_| !urgent_stop.get()) {
             if patch_k > 0 {
                 let next = budget_last.get().and_then(|b| data.first_window(b));
-                lines.push(phase_513_line(p, tag, budget_last.get(), steps, c.patch_s, run_secs(), budget_sim, next));
+                lines.push(phase_513_line(p, tag, budget_last.get(), steps, losses.len(), c.patch_s, run_secs(), budget_sim, next));
             } else {
-                lines.push(budget_513_line(p, tag, budget_last.get(), steps, c.budget_s, run_secs(), budget_sim));
+                lines.push(budget_513_line(p, tag, budget_last.get(), steps, losses.len(), c.budget_s, run_secs(), budget_sim));
             }
         }
         // P6-435: the rates the recipe's clock gave (first, highest, last step of this start) and the clock at the end.
@@ -22047,13 +22127,20 @@ const CKPT_513_PROBE_PATH_SIM: &str = "/tmp/punct-513/punct-proba.ck";
 pub const PACHET_513_RETETA: &str = "/disk/antrenare/pachet/reteta.json";
 
 /// P6-435 f: the line of the stop at the recipe's budget: after which step (of the N asked), the clock against the
-/// budget; or that the clock did not reach it (the row asked fewer steps than the budget holds).
-fn budget_513_line(p: &str, tag: &str, last: Option<usize>, steps: usize, budget_s: f64, now_s: f64, sim_step: usize) -> String {
+/// budget; or that the clock did not reach it (the row asked fewer steps than the budget holds). C-210 (centre note
+/// 24 Dec 15:49 p. 3): `ran` = the steps that really ran (`losses.len()`): a run stopped before (a norm that is not a
+/// number, an error) no longer reads "all N asked ran".
+#[allow(clippy::too_many_arguments)]
+fn budget_513_line(p: &str, tag: &str, last: Option<usize>, steps: usize, ran: usize, budget_s: f64, now_s: f64, sim_step: usize) -> String {
     let clock = if sim_step > 0 { format!("SIMULARE: ceasul socotit la buget dupa pasul {}", sim_step) } else { format!("ceasul {:.1} s din bugetul {} s", now_s, budget_s) };
     match last {
         Some(b) => format!(
             "{}: kronos --gpu: {}: oprirea la buget (P6-435 f, ca Kronos: inaintea unui pas, oprire cand ceasul >= bugetul): oprita dupa pasul {} din cei {} ceruti ({}); ultimul punct de control = dupa pasul {}, notat terminat",
             p, tag, b, steps, clock, b
+        ),
+        None if ran < steps => format!(
+            "{}: kronos --gpu: {}: oprirea la buget (P6-435 f): bugetul NU a fost atins: rularea s-a OPRIT INAINTE, dupa pasul {} din cei {} ceruti ({}); motivul e in randul opririi de mai sus",
+            p, tag, ran, steps, clock
         ),
         None => format!(
             "{}: kronos --gpu: {}: oprirea la buget (P6-435 f): bugetul NU a fost atins, toti cei {} pasi ceruti au rulat ({}); pentru o rulare cat bugetul, randul cere mai multi pasi",
@@ -22066,13 +22153,17 @@ fn budget_513_line(p: &str, tag: &str, last: Option<usize>, steps: usize, budget
 /// `bucati_secunde`, and the window the token phase starts with (`next` = its index in the list and where it starts: the
 /// index goes on past the change of phase, FAZA_PE_BUCATI_OS.md §2); or that the rows' steps ended before the phase did.
 #[allow(clippy::too_many_arguments)]
-fn phase_513_line(p: &str, tag: &str, last: Option<usize>, steps: usize, patch_s: f64, now_s: f64, sim_step: usize, next: Option<(usize, u64)>) -> String {
+fn phase_513_line(p: &str, tag: &str, last: Option<usize>, steps: usize, ran: usize, patch_s: f64, now_s: f64, sim_step: usize, next: Option<(usize, u64)>) -> String {
     let clock = if sim_step > 0 { format!("SIMULARE: ceasul socotit la capatul fazei dupa pasul {}", sim_step) } else { format!("ceasul {:.1} s, faza {} s", now_s, patch_s) };
     match last {
         Some(b) => format!(
             "{}: kronos --gpu: {}: capatul fazei pe bucati (P6-519 pasul 3): ultimul pas pe bucati {} din cei {} ceruti ({}); primul pas pe simboluri {}, {}",
             p, tag, b, steps, clock, b + 1,
             next.map_or(String::from("dupa ultima fereastra a listei"), |(i, s)| format!("prima lui fereastra = inceput[{}] = {}", i, s))
+        ),
+        None if ran < steps => format!(
+            "{}: kronos --gpu: {}: capatul fazei pe bucati (P6-519 pasul 3): NEATINS: rularea s-a OPRIT INAINTE, dupa pasul {} din cei {} ceruti ({}); motivul e in randul opririi de mai sus",
+            p, tag, ran, steps, clock
         ),
         None => format!(
             "{}: kronos --gpu: {}: capatul fazei pe bucati (P6-519 pasul 3): NEATINS: toti cei {} pasi ceruti au rulat pe bucati ({}); randul cere mai multi pasi",

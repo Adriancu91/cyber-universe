@@ -33,6 +33,8 @@ const MAX_NOTES_PER_ROUND: usize = 5;
 pub const STOP_AFTER: usize = 2;
 /// The words of the state file's line that stops the queue.
 const STOPPED: &str = "coada: OPRITA";
+/// C-210 (15:49 p. 4): the start of the centre's restart line in the queue ([`restarted_after`]).
+const RESTARTED: &str = "coada: REPORNITA dupa Q-";
 
 /// One test row of the centre's queue.
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -212,14 +214,18 @@ enum End {
     WrongRow,
 }
 
-/// The OS's state file, line by line in order: (id, what happened).
-fn state(text: &str) -> (bool, Vec<(u32, End)>) {
+/// The OS's state file, line by line in order: (whether a stop line holds, (id, what happened)). C-210 (centre note
+/// 24 Dec 15:49 p. 4): with a centre's restart line, a stop line holds only if it came after a row newer than it
+/// ([`restarted_after`]). Every row's end is kept (a row that ended is never started again).
+fn state(text: &str, after: u32) -> (bool, Vec<(u32, End)>) {
     let mut stopped = false;
+    let mut newest = 0u32;
     let mut out = Vec::new();
     for line in text.lines() {
         let line = line.trim().trim_start_matches("- ");
         if line.starts_with(STOPPED) {
-            stopped = true;
+            // Without a restart line (after = 0) every stop line holds, as before.
+            stopped = stopped || after == 0 || newest > after;
             continue;
         }
         let p = parts(line);
@@ -233,16 +239,34 @@ fn state(text: &str) -> (bool, Vec<(u32, End)>) {
         } else {
             continue;
         };
+        newest = newest.max(id);
         out.push((id, end));
     }
     (stopped, out)
 }
 
+/// C-210 (centre note 24 Dec 15:49 p. 4): the centre's line in ITS queue `coada: REPORNITA dupa Q-<nr> · <who, when>`
+/// (written only with Adrian's "da", as a stop is lifted): the stop lines and the failures of rows up to `<nr>` no longer
+/// stop the queue. The OS's state file is never touched by anyone else. The highest such number, 0 without one.
+pub fn restarted_after(queue_text: &str) -> u32 {
+    queue_text
+        .lines()
+        .filter_map(|l| l.trim().trim_start_matches("- ").strip_prefix(RESTARTED))
+        .filter_map(|rest| row_id(&format!("Q-{}", rest.split(|c: char| !c.is_ascii_digit()).next().unwrap_or(""))))
+        .max()
+        .unwrap_or(0)
+}
+
 /// Cycle failures at the end of the state file, in a row (a GATA breaks the run; wrong rows are skipped).
 pub fn failures_in_a_row(state_text: &str) -> usize {
-    let (_, lines) = state(state_text);
+    failures_in_a_row_after(state_text, 0)
+}
+
+/// [`failures_in_a_row`] without the rows up to `after` (the centre's restart line, [`restarted_after`]).
+pub fn failures_in_a_row_after(state_text: &str, after: u32) -> usize {
+    let (_, lines) = state(state_text, after);
     let mut n = 0;
-    for (_, end) in lines.iter().rev() {
+    for (_, end) in lines.iter().rev().filter(|(id, _)| *id > after) {
         match end {
             End::Failed => n += 1,
             End::Done => break,
@@ -254,11 +278,12 @@ pub fn failures_in_a_row(state_text: &str) -> usize {
 
 /// The next thing to do, from the centre's queue and the OS's own state file.
 pub fn next(queue_text: &str, state_text: &str) -> Next {
-    let (stopped, lines) = state(state_text);
+    let after = restarted_after(queue_text);
+    let (stopped, lines) = state(state_text, after);
     if stopped {
         return Next::Stopped(String::from("coada e OPRITA in coada-os-stare.md (o porneste doar Adrian, prin centru)"));
     }
-    let failures = failures_in_a_row(state_text);
+    let failures = failures_in_a_row_after(state_text, after);
     if failures >= STOP_AFTER {
         return Next::Stopped(format!("{} esecuri la rand: coada se opreste, trebuie Adrian", failures));
     }
@@ -560,7 +585,7 @@ pub fn round() {
         let (line, start) = match next(&queue, &state) {
             Next::Empty => return,
             Next::Stopped(why) => {
-                if !state.lines().any(|l| l.trim_start_matches("- ").starts_with(STOPPED)) {
+                if !self::state(&state, restarted_after(&queue)).0 {
                     let r = append_state(&format!("{} ({}; o porneste doar Adrian, prin centru)\n", STOPPED, why));
                     auto::say(&format!("coada: OPRITA: {} (scris in hub: {})\n", why, if r.is_ok() { "da" } else { "NU" }));
                 }
@@ -671,6 +696,18 @@ pub fn self_test() {
     assert_eq!(next(&q, &s3), Next::Empty);
     // 8. The stop line written by the OS holds even with rows left.
     assert!(matches!(next(&q, "coada: OPRITA (2 esecuri la rand, trebuie Adrian)\n"), Next::Stopped(_)));
+    // 8b. C-210 (15:49 p. 4): the centre's restart line in the queue lifts the stop and the two failures before it.
+    let stop = format!("{}coada: OPRITA (2 esecuri la rand: coada se opreste, trebuie Adrian)\n", s2);
+    assert!(matches!(next(&q, &stop), Next::Stopped(_)), "coada: oprita inainte");
+    let q5 = format!("{}coada: REPORNITA dupa Q-5 \u{b7} Adrian prin centru\n", q);
+    assert_eq!(restarted_after(&q5), 5);
+    assert_eq!(failures_in_a_row_after(&stop, 5), 0);
+    assert_eq!(queue(&q5).len(), 5, "coada: randul repornirii nu e un rand de test");
+    assert_eq!(next(&q5, &stop), Next::Empty, "coada: repornita, nimic ramas");
+    let q4 = format!("{}coada: REPORNITA dupa Q-4\n", q);
+    assert!(matches!(next(&q4, &stop), Next::Stopped(_)), "coada: o repornire mai veche nu ridica oprirea de dupa Q-5");
+    let again = format!("{}{}{}{}", stop, state_line(6, "ESUAT", "14:00", "x"), state_line(7, "ESUAT", "15:00", "y"), "coada: OPRITA (2)\n");
+    assert!(matches!(next(&q5, &again), Next::Stopped(_)), "coada: doua esecuri noi o opresc iar");
     // 9. The same Q twice: the second is wrong.
     let dup = format!("- Q-7 \u{b7} os-1 \u{b7} {t}\n- Q-7 \u{b7} os-2 \u{b7} {t}\n");
     assert!(matches!(queue(&dup).as_slice(), [Ok(_), Err((7, _))]));

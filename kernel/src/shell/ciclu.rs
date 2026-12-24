@@ -295,6 +295,14 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
     // only at micro-batch 0 (`grad_accum::weights_once`). Both off by default; only in a row with `--pas-q8-adunare-2`.
     // P6-601 (C-210, PREDAREA Cyber-GPU 6fd4dce): `--mareste-16` = the very last word, right after `--zone-comune` or
     // `--greutati-o-data`, only with `--start-pachet`: the package's 12 x 768 grown to 16 layers before the arena.
+    // C-210 (centre notes 24 Dec 15:49 / 16:27, PREDAREA Cyber-GPU bed4c46): `--nefinit-unde` = the very last word of all,
+    // only on a long run (`--pasi-513 N`): at a step whose gradient norm is not a number, before the stop, `g` (and `acc`)
+    // are read back and `nefinit::locate` names the first tensor with a NaN / infinity; the run writes no checkpoint and
+    // sends no step ahead. Off by default; nothing new for the board (memory reads only).
+    let (flags, nf_where) = match flags {
+        [rest @ .., "--nefinit-unde"] => (rest, true),
+        f => (f, false),
+    };
     let (flags, grow16) = match flags {
         [rest @ .., "--mareste-16"] => (rest, true),
         f => (f, false),
@@ -1137,6 +1145,13 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         }
         out.push_str(TRAIN_513_GROW16);
     }
+    // C-210 (15:49 / 16:27): where the first non-finite value is, only on a long run; the very last word of all.
+    if nf_where {
+        if steps_513.is_none() {
+            return Some(Err(FORM));
+        }
+        out.push_str(TRAIN_513_NONFINITE_WHERE);
+    }
     Some(Ok(out))
 }
 
@@ -1177,6 +1192,14 @@ pub fn board_refusal_hint(command: &str) -> Option<String> {
     // P6-587: `--pierderi-ferestre` = the very last word, right after `--ferestre-pachet` or `--faza-bucati`.
     // P6-600: `--zone-comune` = the very last word of all, `--greutati-o-data` only right after it.
     // P6-601: `--mareste-16` = the very last word, right after `--zone-comune` / `--greutati-o-data`, with `--start-pachet`.
+    // C-210 (15:49 / 16:27): `--nefinit-unde` = the very last word of all, once, on a long run.
+    const NU: &str = "`--nefinit-unde` sta doar la sfarsitul randului (ultimul cuvant al tuturor), o singura data, si doar intr-o rulare lunga (`--pasi-513 N`)";
+    let nu_n = words[start.min(words.len())..].iter().filter(|w| **w == "--nefinit-unde").count();
+    let nu = nu_n == 1 && words.len() > start + 1 && words[words.len() - 1] == "--nefinit-unde";
+    if (nu_n > 0 && !nu) || (nu && matches!(board_command(&words[..words.len() - 1].join(" ")), Some(Ok(_)))) {
+        return Some(String::from(NU));
+    }
+    let words: Vec<&str> = if nu { words[..words.len() - 1].to_vec() } else { words.clone() };
     const MR: &str = "`--mareste-16` sta doar la sfarsitul randului (ultimul cuvant), imediat dupa `--zone-comune` sau `--zone-comune --greutati-o-data`, si doar intr-un rand cu `--start-pachet`";
     let mr_n = words[start.min(words.len())..].iter().filter(|w| **w == "--mareste-16").count();
     let mr = mr_n == 1 && words.len() > start + 1 && words[words.len() - 1] == "--mareste-16";
@@ -2363,6 +2386,9 @@ pub const TRAIN_513_WEIGHTS_ONCE: &str = " --greutati-o-data";
 /// ` --zone-comune` or ` --greutati-o-data`: the package's 12 x 768 grown to 16 layers (`model_mare::grow`, Spread) before
 /// the arena, m and v from zero.
 pub const TRAIN_513_GROW16: &str = " --mareste-16";
+/// C-210 (centre notes 24 Dec 15:49 / 16:27; PREDAREA Cyber-GPU bed4c46): the very last word of all, on a long run: at a
+/// step whose norm is not a number, `g` / `acc` read back and `nefinit::locate`; no checkpoint written, no step sent ahead.
+pub const TRAIN_513_NONFINITE_WHERE: &str = " --nefinit-unde";
 
 /// P6-426: splits ` --punct-513 M` off the end of an I9 text -> (the rest, M).
 pub fn split_ckpt_513(i9: &str) -> (&str, Option<usize>) {
@@ -3066,6 +3092,11 @@ pub fn board_runs() -> usize {
 /// `nth` (P6-139) = which board test of this power-on this is (1 = the first: `gpu recupereaza`; 2.. = the reset from
 /// inside at the start of the chain instead).
 pub fn board_test(i9: &str, nth: usize) -> (String, String) {
+    // C-210 (15:49 / 16:27): `--nefinit-unde` is the very last word of all, so it is stripped before everything.
+    let (i9, nf_where) = match i9.strip_suffix(TRAIN_513_NONFINITE_WHERE) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
     // P6-601: `--mareste-16` is the very last word of all (after the shared zones), so it is stripped first.
     let (i9, grow16) = match i9.strip_suffix(TRAIN_513_GROW16) {
         Some(x) => (x, true),
@@ -3997,6 +4028,8 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_WEIGHTS_ONCE.store(train_mini && train_vram && train_513 && steps_513.is_some() && train_513_q8_accum2 && shared_zones && weights_once, core::sync::atomic::Ordering::SeqCst);
     // P6-601: the grown model only when the list asked for it (over the shared zones, from the package's start).
     crate::drivers::gpu_tur::TRAIN_513_GROW16.store(train_mini && train_vram && train_513 && steps_513.is_some() && train_513_q8_accum2 && shared_zones && start_pkg && grow16, core::sync::atomic::Ordering::SeqCst);
+    // C-210 (15:49 / 16:27): where the first non-finite value is, only when the list asked for it (a long run).
+    crate::drivers::gpu_tur::TRAIN_513_NONFINITE_WHERE.store(train_mini && train_vram && train_513 && steps_513.is_some() && nf_where, core::sync::atomic::Ordering::SeqCst);
     // P6-261: #513's step on the real data (weights + S141's batches + lr 5e-5), only when the list asked for it.
     crate::drivers::gpu_tur::TRAIN_513_REAL_DATA_IN_CYCLE.store(train_mini && train_vram && train_513 && date_reale, core::sync::atomic::Ordering::SeqCst);
     // P6-291 (C-170 U1 a): the request sent again in #513's steps, only when the list asked for it AND Adrian's decision
@@ -4807,6 +4840,7 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_SHARED_ZONES.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_WEIGHTS_ONCE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_GROW16.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_NONFINITE_WHERE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_REAL_DATA_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::STEP_BOOST_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::Q8_S2_BOOST_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -6549,6 +6583,23 @@ pub fn self_test() {
         let i9 = "c135 --pas-q8-adunare-2 --lot-513 3 --pasi-513 200 --adunare-loturi-8";
         assert!(i9.strip_suffix(TRAIN_513_MICRO_DISTINCT).is_none() && i9.strip_suffix(TRAIN_513_MICRO_DISTINCT4).is_none());
         assert!(i9.strip_suffix(TRAIN_513_MICRO_DISTINCT8).is_some_and(|r| split_steps_513(split_ckpt_513(r).0).1 == Some(200)));
+    }
+    // C-210 (centre notes 24 Dec 15:49 / 16:27): `--nefinit-unde` = the very last word of all, once, on a long run.
+    {
+        let row = "test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --nefinit-unde";
+        let got = board_command(row);
+        assert!(got.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|t| t.ends_with(" --faza-bucati --nefinit-unde"))), "ciclu: `{}` trebuia primit (C-210 --nefinit-unde)", row);
+        let without = board_command(row.strip_suffix(" --nefinit-unde").unwrap_or(row));
+        assert!(matches!((&got, &without), (Some(Ok(a)), Some(Ok(b))) if a.strip_suffix(TRAIN_513_NONFINITE_WHERE) == Some(b.as_str())), "ciclu: --nefinit-unde schimba doar sfarsitul randului");
+        for bad in [
+            "--baza --lot-513 6 --nefinit-unde",
+            "--baza --lot-513 6 --pasi-513 100 --nefinit-unde --ferestre-pachet",
+            "--baza --lot-513 6 --pasi-513 100 --nefinit-unde --nefinit-unde",
+        ] {
+            let bad = format!("test-placa {}", bad);
+            assert!(board_command(&bad).is_some_and(|r| r.is_err()), "ciclu: `{}` trebuia refuzat (C-210 --nefinit-unde)", bad);
+            assert!(board_refusal_hint(&bad).is_some_and(|h| h.contains("--nefinit-unde")), "ciclu: `{}`: motivul (C-210 --nefinit-unde)", bad);
+        }
     }
     // P6-587 (C-210): `--pierderi-ferestre` = the very last word, right after `--ferestre-pachet` or `--faza-bucati`.
     for row in [format!("{} --pierderi-ferestre", PATCH_ROW), String::from("--baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --pierderi-ferestre")] {

@@ -825,6 +825,15 @@ pub static TRAIN_513_WEIGHTS_ONCE: core::sync::atomic::AtomicBool = core::sync::
 /// a board row ending in `--zone-comune [--greutati-o-data] --mareste-16`, or `gpu mareste16-sim <0|1>` in the test build.
 /// Off by default.
 pub static TRAIN_513_GROW16: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// C-210 (centre notes 24 Dec 15:49 / 16:27; PREDAREA Cyber-GPU bed4c46, `nefinit::locate`): at a #513 step whose gradient
+/// norm is not a number, before the stop, `g` (and `acc`, with the accumulation) are read back to RAM and the first tensor
+/// with a NaN / infinity in the backward pass's order is named; the run sends no step ahead (so `g` is that step's) and
+/// writes no checkpoint (the probe reads `punct.ck`, never writes it). Set only by a board row ending in `--nefinit-unde`
+/// and, in the test build, by `gpu nefinit513-sim <0|1|K>`. Off by default; nothing new for the board (memory reads).
+pub static TRAIN_513_NONFINITE_WHERE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// C-210 (15:49 / 16:27), SIMULARE only: the step (1-based; 0 = none) at which the test build plants a NaN norm and a NaN
+/// in the copy of `g` read back (the simulator refuses non-finite f16 inputs, so the overflow itself cannot be made).
+pub static TRAIN_513_NONFINITE_PLANT_SIM: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
 /// P6-519 step 2 (C-198 step 1.9): the K of Kronos's patch phase for the next #513 run (0 = off: today's step on tokens).
 /// SIMULARE only: set by `gpu bucati513-sim <0|4>` in the test build; on the board the run refuses it (4 programs that

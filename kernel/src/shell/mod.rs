@@ -2021,6 +2021,26 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu pierderi513-sim: exista doar in build-ul de test (pe stick: test-placa ... --ferestre-pachet --pierderi-ferestre)\n");
         }
+        Some("nefinit513-sim") => {
+            // C-210 (centre notes 24 Dec 15:49 / 16:27): test build only: `--nefinit-unde` on (K >= 1) with a NaN planted at
+            // step K (the norm and one value of the copy of `g` read back; SIMULARE), or off (0). On the stick:
+            // `test-placa … --pasi-513 N … --nefinit-unde`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).and_then(|v| v.parse::<usize>().ok()) {
+                Some(k) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_NONFINITE_WHERE.store(k > 0, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_NONFINITE_PLANT_SIM.store(k, core::sync::atomic::Ordering::SeqCst);
+                    if k > 0 {
+                        out!("gpu nefinit513-sim: --nefinit-unde = DA, NaN plantat la pasul {} (SIMULARE)\n", k);
+                    } else {
+                        out!("gpu nefinit513-sim: --nefinit-unde = NU\n");
+                    }
+                }
+                _ => out!("folosire: gpu nefinit513-sim <0|K>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu nefinit513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N ... --nefinit-unde)\n");
+        }
         Some("mareste16-sim") => {
             // P6-601 (C-210, the growth path): test build only: the #513 run's start model grown before the arena (1 = on,
             // 0 = off; SIMULARE: the small model 2 -> 4 layers, Spread). On the stick: `test-placa … --zone-comune
