@@ -259,6 +259,7 @@ modules 35
 mouse 49
 navigator-n1 60
 navigator-n2 60
+navigator-cauta 60
 net 30
 net-e1000 38
 net-high 47

@@ -119,6 +119,66 @@ fn axis_aligned(m: M) -> bool {
 
 /// The transform of a box: its matrix about the transform origin (CSS Transforms 1 §6, Transforms 2 for the
 /// individual properties: translate, rotate, scale, then transform).
+/// Moves `items` and `regions` through the matrix `m` (a transformed box, or the whole page at a zoom).
+fn transform_items(items: &mut [Item], regions: &mut [Region], m: M) {
+    let aligned = axis_aligned(m);
+    for it in items.iter_mut() {
+        match it {
+            Item::Rect { r, color } => {
+                let p = corners(*r).map(|c| apply(m, c));
+                *it = if aligned { Item::Rect { r: bbox(&p), color: *color } } else { Item::Quad { p, color: *color } };
+            }
+            Item::Quad { p, .. } => *p = p.map(|c| apply(m, c)),
+            Item::Layer { r, area, radii, .. } => {
+                // Moved and scaled with the box (a rotation turns its box only).
+                let (sx, sy) = if m[1] == 0.0 { (m[0].abs(), m[3].abs()) } else { (m[2].abs(), m[1].abs()) };
+                *r = bbox(&corners(*r).map(|c| apply(m, c)));
+                *area = bbox(&corners(*area).map(|c| apply(m, c)));
+                *radii = radii.map(|(a, b)| (a * sx, b * sy));
+            }
+            Item::RRect { r, radii, hole, color } => {
+                if aligned {
+                    // Quarter turns swap the radii's axes; scales scale them.
+                    let (sx, sy) = if m[1] == 0.0 { (m[0].abs(), m[3].abs()) } else { (m[2].abs(), m[1].abs()) };
+                    let swap = m[1] != 0.0;
+                    let fix = |rr: &Radii| rr.map(|(a, b)| if swap { (b * sx, a * sy) } else { (a * sx, b * sy) });
+                    *r = bbox(&corners(*r).map(|c| apply(m, c)));
+                    *radii = fix(radii);
+                    if let Some((h, hr)) = hole {
+                        *h = bbox(&corners(*h).map(|c| apply(m, c)));
+                        *hr = fix(hr);
+                    }
+                } else if hole.is_none() {
+                    *it = Item::Quad { p: corners(*r).map(|c| apply(m, c)), color: *color };
+                } else {
+                    *r = bbox(&corners(*r).map(|c| apply(m, c)));
+                    if let Some((h, _)) = hole {
+                        *h = bbox(&corners(*h).map(|c| apply(m, c)));
+                    }
+                }
+            }
+            Item::Image { r, .. } => *r = bbox(&corners(*r).map(|c| apply(m, c))),
+            Item::PushClip(r) => *r = bbox(&corners(*r).map(|c| apply(m, c))),
+            Item::Text { x, y, style, .. } => {
+                (*x, *y) = apply(m, (*x, *y));
+                // A uniform scale scales the text; other transforms only move it.
+                let k = if m[1] == 0.0 && m[2] == 0.0 && m[0] == m[3] { m[0] } else { 1.0 };
+                if k != 1.0 && k > 0.0 {
+                    let mut st = (**style).clone();
+                    st.font_size *= k;
+                    st.letter_spacing *= k;
+                    st.word_spacing *= k;
+                    *style = Rc::new(st);
+                }
+            }
+            Item::PopClip => {}
+        }
+    }
+    for g in regions.iter_mut() {
+        g.r = bbox(&corners(g.r).map(|c| apply(m, c)));
+    }
+}
+
 fn matrix_of(s: &ComputedStyle, r: Rect) -> M {
     let ox = r.x + s.transform_origin.0.resolve(r.w);
     let oy = r.y + s.transform_origin.1.resolve(r.h);
@@ -151,6 +211,14 @@ impl DisplayList {
     /// The element at page point (x, y): the topmost painted box or text there.
     pub fn hit(&self, x: f32, y: f32) -> Option<NodeId> {
         self.regions.iter().rev().find(|g| g.r.contains(x, y)).map(|g| g.node)
+    }
+
+    /// Scales everything from the page's top-left corner by `k` (the browser's zoom): boxes, text sizes, pictures,
+    /// clips and the hit regions, as a uniform `transform: scale(k)` would.
+    pub fn zoom(&mut self, k: f32) {
+        if k > 0.0 && k != 1.0 {
+            transform_items(&mut self.items, &mut self.regions, [k, 0.0, 0.0, k, 0.0, 0.0]);
+        }
     }
 }
 
@@ -269,62 +337,7 @@ impl Builder<'_> {
 
     /// Moves what was added since (`i0`, `r0`) through the matrix `m`.
     fn transform_from(&mut self, i0: usize, r0: usize, m: M) {
-        let aligned = axis_aligned(m);
-        for it in &mut self.out.items[i0..] {
-            match it {
-                Item::Rect { r, color } => {
-                    let p = corners(*r).map(|c| apply(m, c));
-                    *it = if aligned { Item::Rect { r: bbox(&p), color: *color } } else { Item::Quad { p, color: *color } };
-                }
-                Item::Quad { p, .. } => *p = p.map(|c| apply(m, c)),
-                Item::Layer { r, area, radii, .. } => {
-                    // Moved and scaled with the box (a rotation turns its box only).
-                    let (sx, sy) = if m[1] == 0.0 { (m[0].abs(), m[3].abs()) } else { (m[2].abs(), m[1].abs()) };
-                    *r = bbox(&corners(*r).map(|c| apply(m, c)));
-                    *area = bbox(&corners(*area).map(|c| apply(m, c)));
-                    *radii = radii.map(|(a, b)| (a * sx, b * sy));
-                }
-                Item::RRect { r, radii, hole, color } => {
-                    if aligned {
-                        // Quarter turns swap the radii's axes; scales scale them.
-                        let (sx, sy) = if m[1] == 0.0 { (m[0].abs(), m[3].abs()) } else { (m[2].abs(), m[1].abs()) };
-                        let swap = m[1] != 0.0;
-                        let fix = |rr: &Radii| rr.map(|(a, b)| if swap { (b * sx, a * sy) } else { (a * sx, b * sy) });
-                        *r = bbox(&corners(*r).map(|c| apply(m, c)));
-                        *radii = fix(radii);
-                        if let Some((h, hr)) = hole {
-                            *h = bbox(&corners(*h).map(|c| apply(m, c)));
-                            *hr = fix(hr);
-                        }
-                    } else if hole.is_none() {
-                        *it = Item::Quad { p: corners(*r).map(|c| apply(m, c)), color: *color };
-                    } else {
-                        *r = bbox(&corners(*r).map(|c| apply(m, c)));
-                        if let Some((h, _)) = hole {
-                            *h = bbox(&corners(*h).map(|c| apply(m, c)));
-                        }
-                    }
-                }
-                Item::Image { r, .. } => *r = bbox(&corners(*r).map(|c| apply(m, c))),
-                Item::PushClip(r) => *r = bbox(&corners(*r).map(|c| apply(m, c))),
-                Item::Text { x, y, style, .. } => {
-                    (*x, *y) = apply(m, (*x, *y));
-                    // A uniform scale scales the text; other transforms only move it.
-                    let k = if m[1] == 0.0 && m[2] == 0.0 && m[0] == m[3] { m[0] } else { 1.0 };
-                    if k != 1.0 && k > 0.0 {
-                        let mut st = (**style).clone();
-                        st.font_size *= k;
-                        st.letter_spacing *= k;
-                        st.word_spacing *= k;
-                        *style = Rc::new(st);
-                    }
-                }
-                Item::PopClip => {}
-            }
-        }
-        for g in &mut self.out.regions[r0..] {
-            g.r = bbox(&corners(g.r).map(|c| apply(m, c)));
-        }
+        transform_items(&mut self.out.items[i0..], &mut self.out.regions[r0..], m);
     }
 
     fn stack_inner(&mut self, b: BoxId, alpha: f32, root: bool) {

@@ -508,6 +508,8 @@ fn run_tests() -> ! {
     test_navigator_n1(); // P6-TUF-92
     #[cfg(feature = "test-navigator-n2")]
     test_navigator_n2(); // P6-TUF-93
+    #[cfg(feature = "test-navigator-cauta")]
+    test_navigator_find(); // P6-TUF-129
     #[cfg(feature = "test-dispozitive")]
     test_devices(); // P6-TUF-54
     #[cfg(feature = "test-retea-setari")]
@@ -5148,7 +5150,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-punte", feature = "test-punte-tine", feature = "test-punte-putere", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide", feature = "test-email-deschide-capcane", feature = "test-email-clic-capcane", feature = "test-email-agrafa", feature = "test-email-proba"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-punte", feature = "test-punte-tine", feature = "test-punte-putere", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-navigator-cauta", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide", feature = "test-email-deschide-capcane", feature = "test-email-clic-capcane", feature = "test-email-agrafa", feature = "test-email-proba"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -6393,6 +6395,66 @@ fn test_navigator_n1() {
     sched::sleep_ms(300);
     assert!(proc::wait(nav) == 0, "test navigator-n1: Esc nu inchide");
     serial_println!("test: navigator-n1 OK");
+}
+
+/// P6-TUF-129, scenario `navigator-cauta`: on the long page /doc/pagina2.html, Ctrl+F "documentatie" (typed letter by
+/// letter: found as it is typed), Enter = the next place, then "sfarsitul" (the last paragraph, so the page scrolls
+/// there); the zoom (+ + = 125 %, the screenshot with the places found, then 0 = 100 %), Esc ends the search;
+/// Ctrl+H = the history page (the page visited is on it), Backspace back, Esc closes.
+#[cfg(feature = "test-navigator-cauta")]
+fn test_navigator_find() {
+    use drivers::keyboard::{Key, push_key};
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    let deadline = arch::x86_64::apic::ticks() + 20 * arch::x86_64::apic::HZ;
+    let nav = proc::spawn_path("/bin/navigator", &["navigator", "https://test.cyber.local:18447/doc/pagina2.html", "--adresa", "10.0.2.2"]).expect("test: /bin/navigator");
+    while ui::top_window().is_none_or(|(o, _)| o != nav) {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test navigator-cauta: navigatorul nu porneste");
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(4000);
+    let keys = |s: &str| {
+        for c in s.chars() {
+            push_key(Key::Char(c));
+            sched::sleep_ms(60);
+        }
+        sched::sleep_ms(400);
+    };
+    push_key(Key::Ctrl('f'));
+    sched::sleep_ms(300);
+    keys("documentatie");
+    push_key(Key::Enter);
+    sched::sleep_ms(400);
+    for _ in 0.."documentatie".len() {
+        push_key(Key::Backspace);
+        sched::sleep_ms(40);
+    }
+    keys("sfarsitul");
+    push_key(Key::Escape);
+    sched::sleep_ms(300);
+    push_key(Key::Home);
+    push_key(Key::Ctrl('f'));
+    sched::sleep_ms(300);
+    keys("paragraful");
+    push_key(Key::Escape); // the search ends; the page keeps its keys again
+    sched::sleep_ms(300);
+    keys("++");
+    push_key(Key::Ctrl('f'));
+    sched::sleep_ms(300);
+    keys("text");
+    serial_println!("NAVIGATOR-CAUTA: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    sched::sleep_ms(300);
+    keys("0");
+    push_key(Key::Ctrl('h'));
+    sched::sleep_ms(1500);
+    push_key(Key::Backspace);
+    sched::sleep_ms(3000);
+    push_key(Key::Escape);
+    sched::sleep_ms(300);
+    assert!(proc::wait(nav) == 0, "test navigator-cauta: Esc nu inchide");
+    serial_println!("test: navigator-cauta OK");
 }
 
 /// P6-TUF-93 (coada #95, N2), scenario `navigator-n2`: page /n2 laid out with flexbox (a header row, a sidebar

@@ -13,6 +13,9 @@
 //! file, never started; each one is noted in `.de-pe-internet.txt` of that folder ("downloaded from the internet").
 //! Tabs: a strip under the bar, at most 6; Ctrl+T = a new tab, Ctrl+W = close it, Ctrl+J / Ctrl+K = next / previous,
 //! a right click on a link opens it in a new tab.
+//! P6-TUF-129: Ctrl+F = find in the page (as you type; Enter = the next one, Esc = done), + / - / 0 on the page = zoom
+//! in / out / back to 100 % (the page is laid out again for the narrower or wider view, then drawn larger or smaller),
+//! Ctrl+H = the whole history (the latest 200 pages, newest first).
 //! Cookies are not kept at all (none sent, none saved); passwords are never saved.
 //! Test option: --adresa A (connect to A instead of resolving the name), as /bin/web.
 //! Inspiration (ideas only): WHATWG HTML, CSS 2.1 and RFC 9110 / 6266 as references; the engine's sources are listed
@@ -79,6 +82,10 @@ const SCROLLBAR: usize = 10;
 const PAGE_W: usize = W - SCROLLBAR;
 const LINE_H: usize = 22;
 const HOME: &str = "acasa:";
+/// P6-TUF-129: the history page.
+const HISTORY: &str = "istoric:";
+/// P6-TUF-129: the zoom steps.
+const ZOOMS: [f32; 11] = [0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5];
 /// The largest page, stylesheet and picture read, and the largest download (all kept in memory).
 const MAX_PAGE: usize = 4 * 1024 * 1024;
 const MAX_CSS: usize = 1024 * 1024;
@@ -150,6 +157,8 @@ struct Page {
     targets: Vec<(Target, NodeId)>,
     /// The page's stylesheets (its `<style>` elements and the linked ones that loaded).
     sheets: usize,
+    /// P6-TUF-129: the zoom it is laid out and drawn at.
+    zoom: f32,
 }
 
 /// P6-TUF-90: a tab not shown: its page (pictures let go), its history and where it was.
@@ -175,6 +184,7 @@ fn empty_page() -> Page {
         forms: Vec::new(),
         targets: Vec::new(),
         sheets: 0,
+        zoom: 1.0,
     }
 }
 
@@ -184,6 +194,8 @@ enum Edit {
     None,
     Address,
     Field(usize, String),
+    /// P6-TUF-129: the words looked for in the page.
+    Find,
 }
 
 struct Browser {
@@ -201,6 +213,10 @@ struct Browser {
     tabs: Vec<Option<Tab>>,
     active: usize,
     fonts: FontSet,
+    /// P6-TUF-129: the zoom of every tab, and the words found in the page (shown until Esc) with the one chosen.
+    zoom: f32,
+    find: String,
+    find_at: usize,
 }
 
 /// The pictures of a page, for layout (their sizes) and painting (their pixels).
@@ -258,8 +274,17 @@ fn now_ms() -> u64 {
     cyber_user::mem_info().map_or(0, |m| m.uptime_ms)
 }
 
-fn device() -> Device {
-    Device { width: PAGE_W as f32, height: PAGE_H as f32, print: false }
+/// The view the page is laid out for: the window's page area, wider or narrower at a zoom (as `@media` sees it).
+fn device(zoom: f32) -> Device {
+    Device { width: PAGE_W as f32 / zoom, height: PAGE_H as f32 / zoom, print: false }
+}
+
+/// The page laid out at `zoom`: in a view 1 / `zoom` as wide, then everything drawn `zoom` times larger.
+fn lay_out(doc: &Document, styles: &Styles, fonts: &FontSet, pics: &PicSet, zoom: f32) -> (Layout, DisplayList) {
+    let lay = cyber_web::layout::layout(doc, styles, fonts, pics, PAGE_W as f32 / zoom, PAGE_H as f32 / zoom);
+    let mut list = paint::build(&lay);
+    list.zoom(zoom);
+    (lay, list)
 }
 
 /// The Go fonts from /fonts (read once; they stay for the program's life).
@@ -350,16 +375,17 @@ enum SheetSrc {
 }
 
 /// The page made from HTML (or plain) text. `fetch` brings the linked stylesheets (None when there is no network).
-fn build_page(url: &str, text: &str, error: bool, fonts: &FontSet, fetch: &mut dyn FnMut(&str) -> Option<String>) -> Page {
+fn build_page(url: &str, text: &str, error: bool, fonts: &FontSet, zoom: f32, fetch: &mut dyn FnMut(&str) -> Option<String>) -> Page {
     let looks_html = text.trim_start().starts_with('<') || text.contains("<html") || text.contains("<p") || text.contains("<body");
     let doc = if looks_html {
         cyber_web::html::parse(text, cyber_web::html::Options::default())
     } else {
         cyber_web::html::parse(&format!("<pre>{}</pre>", escape(text)), cyber_web::html::Options::default())
     };
-    let dev = device();
+    let dev = device(zoom);
     let mut page = empty_page();
     page.url = String::from(url);
+    page.zoom = zoom;
     page.error = error;
     let mut base = String::from(url);
     let mut sources: Vec<SheetSrc> = Vec::new();
@@ -524,8 +550,7 @@ fn build_page(url: &str, text: &str, error: bool, fonts: &FontSet, fetch: &mut d
     }
     page.pics = page.images.iter().map(|_| None).collect();
     let pics = PicSet::of(&page);
-    let lay = cyber_web::layout::layout(&doc, &styles, fonts, &pics, PAGE_W as f32, PAGE_H as f32);
-    let list = paint::build(&lay);
+    let (lay, list) = lay_out(&doc, &styles, fonts, &pics, zoom);
     page.engine = Some(Engine { doc, styles, lay, list });
     page
 }
@@ -535,12 +560,47 @@ impl Page {
     fn relayout(&mut self, fonts: &FontSet) {
         let Some(e) = self.engine.as_mut() else { return };
         let pics = PicSet { nodes: &self.img_nodes, bg_keys: &self.bg_keys, pics: &self.pics };
-        e.lay = cyber_web::layout::layout(&e.doc, &e.styles, fonts, &pics, PAGE_W as f32, PAGE_H as f32);
-        e.list = paint::build(&e.lay);
+        (e.lay, e.list) = lay_out(&e.doc, &e.styles, fonts, &pics, self.zoom);
     }
 
+    /// The page's height as drawn (at its zoom).
     fn height(&self) -> usize {
-        self.engine.as_ref().map_or(0, |e| (e.lay.height.max(0.0) + 0.5) as usize)
+        self.engine.as_ref().map_or(0, |e| (e.lay.height.max(0.0) * self.zoom + 0.5) as usize)
+    }
+
+    /// P6-TUF-129: where `words` are drawn in the page (case not minded), in page order: one place per time found
+    /// inside a run of text (words split over two runs, e.g. two lines, are not found).
+    fn found(&self, words: &str, fonts: &FontSet) -> Vec<Rect> {
+        let mut out = Vec::new();
+        let Some(e) = self.engine.as_ref() else { return out };
+        let fold = |c: char| c.to_lowercase().next().unwrap_or(c);
+        let want: Vec<char> = words.chars().map(fold).collect();
+        if want.is_empty() {
+            return out;
+        }
+        for it in &e.list.items {
+            let Item::Text { x, y, text, style, .. } = it else { continue };
+            let have: Vec<char> = text.chars().map(fold).collect();
+            if have.len() < want.len() {
+                continue;
+            }
+            let face = fonts.pick(style);
+            let (asc, desc, _) = fonts.vmetrics(face, style.font_size);
+            let mut i = 0;
+            while i + want.len() <= have.len() {
+                if have[i..i + want.len()] == want[..] {
+                    let before: String = text.chars().take(i).collect();
+                    let hit: String = text.chars().skip(i).take(want.len()).collect();
+                    let x0 = x + fonts.measure(&before, face, style.font_size);
+                    out.push(Rect { x: x0, y: y - asc, w: fonts.measure(&hit, face, style.font_size), h: asc + desc });
+                    i += want.len();
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        out.sort_by(|a, b| a.y.partial_cmp(&b.y).unwrap_or(core::cmp::Ordering::Equal).then(a.x.partial_cmp(&b.x).unwrap_or(core::cmp::Ordering::Equal)));
+        out
     }
 
     fn boxes(&self) -> usize {
@@ -662,7 +722,7 @@ fn write_all(path: &str, data: &[u8]) -> Result<(), i64> {
 /// An address as typed made into one we can open: a bare name gets https://.
 fn normalise(typed: &str) -> String {
     let t = typed.trim();
-    if t == HOME || t.starts_with("http://") || t.starts_with("https://") {
+    if t == HOME || t == HISTORY || t.starts_with("http://") || t.starts_with("https://") {
         return String::from(t);
     }
     let mut s = String::from("https://");
@@ -744,12 +804,12 @@ fn is_download(content_type: Option<&str>, disposition: Option<&str>) -> bool {
 
 impl Browser {
     fn new(address: Option<String>, fonts: FontSet) -> Browser {
-        Browser { page: empty_page(), back: Vec::new(), forward: Vec::new(), scroll: 0, edit: Edit::None, input: String::new(), chosen: None, status: String::new(), address, tabs: alloc::vec![None], active: 0, fonts }
+        Browser { page: empty_page(), back: Vec::new(), forward: Vec::new(), scroll: 0, edit: Edit::None, input: String::new(), chosen: None, status: String::new(), address, tabs: alloc::vec![None], active: 0, fonts, zoom: 1.0, find: String::new(), find_at: 0 }
     }
 
     /// A page made here (home, warnings): no stylesheets to bring.
     fn local_page(&self, url: &str, text: &str, error: bool) -> Page {
-        build_page(url, text, error, &self.fonts, &mut |_| None)
+        build_page(url, text, error, &self.fonts, self.zoom, &mut |_| None)
     }
 
     /// The home page: the bookmarks, then the latest pages visited.
@@ -783,8 +843,66 @@ impl Browser {
                 break;
             }
         }
-        h.push_str("</ul><p>Scrie o adresa sus (clic pe ea sau Ctrl+L) si apasa Enter. Fara JavaScript; descarcarile merg in dosarul primite. Ctrl+T deschide o fila noua.</p></body></html>");
+        h.push_str("</ul><p>Scrie o adresa sus (clic pe ea sau Ctrl+L) si apasa Enter. Fara JavaScript; descarcarile merg in dosarul primite. Ctrl+T deschide o fila noua; Ctrl+H arata tot istoricul, Ctrl+F cauta in pagina, + si - maresc sau micsoreaza.</p></body></html>");
         self.local_page(HOME, &h, false)
+    }
+
+    /// P6-TUF-129: the whole history, newest first (the visits as they were noted: one line per visit).
+    fn history(&self) -> Page {
+        let hist = read_text(&format!("{}/navigator-istoric.txt", config_dir()));
+        let lines: Vec<(&str, &str)> = hist.lines().filter_map(|l| l.split_once('\t')).filter(|(_, u)| !u.is_empty()).collect();
+        let mut h = format!(
+            "<html><head><title>Istoric</title><style>body{{font-family:sans-serif;margin:24px 32px;color:#102030}} h1{{color:#1a5fb4}} li{{margin:4px 0}} small{{color:#607080}}</style></head><body><h1>Istoric</h1><p>{} pagini vizitate, cele mai noi primele (se pastreaza ultimele 200).</p><ol>",
+            lines.len()
+        );
+        for (title, url) in lines.iter().rev() {
+            let name = if title.trim().is_empty() { *url } else { *title };
+            h.push_str(&format!("<li><a href=\"{}\">{}</a> <small>{}</small></li>", escape(url), escape(name), escape(url)));
+        }
+        h.push_str("</ol>");
+        if lines.is_empty() {
+            h.push_str("<p>Nicio pagina vizitata inca.</p>");
+        }
+        h.push_str("</body></html>");
+        self.local_page(HISTORY, &h, false)
+    }
+
+    /// P6-TUF-129: the next zoom step up (`up`) or down, or 100 % (None); the place read stays in sight.
+    fn set_zoom(&mut self, up: Option<bool>) {
+        let i = ZOOMS.iter().position(|&z| z >= self.zoom - 0.001).unwrap_or(4);
+        let z = match up {
+            None => 1.0,
+            Some(true) => ZOOMS[(i + 1).min(ZOOMS.len() - 1)],
+            Some(false) => ZOOMS[i.saturating_sub(1)],
+        };
+        let before = self.page.height().max(1);
+        let at = self.scroll;
+        self.zoom = z;
+        self.page.zoom = z;
+        self.page.relayout(&self.fonts);
+        self.scroll = (at * self.page.height() / before).min(self.max_scroll());
+        self.status = format!("marime {} % (+ / - / 0)", (z * 100.0 + 0.5) as usize);
+        println!("navigator: marime {} %, pagina {} px", (z * 100.0 + 0.5) as usize, self.page.height());
+    }
+
+    /// P6-TUF-129: looks for `self.find` again and brings the chosen place into sight.
+    fn find_show(&mut self) {
+        let all = self.page.found(&self.find, &self.fonts);
+        if all.is_empty() {
+            self.status = if self.find.is_empty() { String::from("scrie ce cauti; Enter = urmatorul, Esc = gata") } else { format!("\"{}\" nu e in pagina", self.find) };
+            if !self.find.is_empty() {
+                println!("navigator: cautat \"{}\": nimic", self.find);
+            }
+            return;
+        }
+        self.find_at %= all.len();
+        let r = all[self.find_at];
+        let y = r.y.max(0.0) as usize;
+        if y < self.scroll || y + LINE_H > self.scroll + PAGE_H {
+            self.scroll = y.saturating_sub(PAGE_H / 3).min(self.max_scroll());
+        }
+        self.status = format!("\"{}\": {} din {} (Enter = urmatorul, Esc = gata)", self.find, self.find_at + 1, all.len());
+        println!("navigator: cautat \"{}\": {} din {}, la y {}", self.find, self.find_at + 1, all.len(), y);
     }
 
     /// A warning page in red.
@@ -811,10 +929,17 @@ impl Browser {
         self.edit = Edit::None;
         self.chosen = None;
         self.scroll = 0;
+        self.find.clear();
         if url == HOME {
             self.page = self.home();
             self.status = String::from("pagina de pornire");
             println!("navigator: acasa ({} legaturi)", self.page.links.len());
+            return;
+        }
+        if url == HISTORY {
+            self.page = self.history();
+            self.status = String::from("istoricul");
+            println!("navigator: istoric ({} legaturi)", self.page.links.len());
             return;
         }
         self.status = format!("se incarca {} ...", url);
@@ -907,7 +1032,7 @@ impl Browser {
                     }
                 }
             };
-            self.page = build_page(&url, &text, error, &self.fonts, &mut fetch);
+            self.page = build_page(&url, &text, error, &self.fonts, self.zoom, &mut fetch);
             // Where the time went (the page's own download, its stylesheets, the engine: parse, styles, layout).
             println!(
                 "navigator: timpi: pagina {} ms ({} octeti), foile de stil {} ms, motorul {} ms; memorie: {} MiB, libera {} KiB (cel mai mare bloc {} KiB)",
@@ -1117,6 +1242,11 @@ impl Browser {
         self.scroll = t.scroll;
         self.chosen = t.chosen;
         self.edit = Edit::None;
+        self.find.clear();
+        if self.page.zoom != self.zoom {
+            self.page.zoom = self.zoom;
+            self.page.relayout(&self.fonts);
+        }
     }
 
     fn switch_tab(&mut self, i: usize) {
@@ -1210,6 +1340,31 @@ impl Browser {
     /// False when the window should close.
     fn key(&mut self, k: char, win: &Window, c: &mut Canvas) -> bool {
         if self.edit != Edit::None {
+            if self.edit == Edit::Find {
+                match k {
+                    '\u{1b}' => {
+                        self.edit = Edit::None;
+                        self.find.clear();
+                        self.status.clear();
+                    }
+                    '\n' => {
+                        self.find_at += 1;
+                        self.find_show();
+                    }
+                    '\u{8}' => {
+                        self.find.pop();
+                        self.find_at = 0;
+                        self.find_show();
+                    }
+                    c if cyber_user::text::typed(c) && self.find.chars().count() < 100 => {
+                        self.find.push(c);
+                        self.find_at = 0;
+                        self.find_show();
+                    }
+                    _ => {}
+                }
+                return true;
+            }
             match k {
                 '\u{1b}' => {
                     self.edit = Edit::None;
@@ -1224,7 +1379,7 @@ impl Browser {
                         let value = core::mem::take(&mut self.input);
                         self.submit(f, Some((&name, &value)), win, c);
                     }
-                    Edit::None => {}
+                    Edit::None | Edit::Find => {}
                 },
                 '\u{8}' => {
                     self.input.pop();
@@ -1242,6 +1397,9 @@ impl Browser {
             ' ' => self.scroll_by(true, PAGE_H - 2 * LINE_H),
             KEY_HOME => self.scroll = 0,
             KEY_END => self.scroll_by(true, usize::MAX / 2),
+            '+' | '=' => self.set_zoom(Some(true)),
+            '-' => self.set_zoom(Some(false)),
+            '0' => self.set_zoom(None),
             '\t' => {
                 let all = &self.page.targets;
                 if !all.is_empty() {
@@ -1384,6 +1542,15 @@ impl Browser {
             out.items.push(Item::Text { x, y, text, style: s, color });
             out.items.push(Item::PopClip);
         }
+        // Those came from the layout: drawn at the page's zoom like the page (what follows is already zoomed).
+        out.zoom(self.page.zoom);
+        // P6-TUF-129: the words found, in yellow; the chosen one in orange.
+        if !self.find.is_empty() {
+            for (i, r) in self.page.found(&self.find, &self.fonts).into_iter().enumerate() {
+                let (g, a) = if i == self.find_at { (0x90 as f64, 0.55) } else { (0xD8 as f64, 0.4) };
+                out.items.push(Item::Rect { r, color: cyber_web::css::color::Rgba { r: 0xFF as f64, g, b: 0x00 as f64, a } });
+            }
+        }
         // The chosen link, field or button: a frame around each place it is drawn.
         if let Some(node) = self.chosen.as_ref().and_then(|t| self.page.node_of(t)) {
             let blue = cyber_web::css::color::Rgba { r: 0x20 as f64, g: 0x70 as f64, b: 0xC0 as f64, a: 1.0 };
@@ -1426,6 +1593,7 @@ impl Browser {
         let (label, shown, active) = match &self.edit {
             Edit::Address => (String::new(), format!("{}_", self.input), true),
             Edit::Field(f, name) => (format!("F{}.{} = ", f + 1, name), format!("{}_", self.input), true),
+            Edit::Find => (String::from("Cauta in pagina: "), format!("{}_", self.find), true),
             Edit::None => (String::new(), if self.page.url == HOME { String::from("Acasa (scrie o adresa aici)") } else { self.page.url.clone() }, false),
         };
         c.fill(ADDR_X, 6, ADDR_W, BAR_H - 12, if active { WHITE } else { 0x00_FA_FB_FC });
@@ -1534,6 +1702,12 @@ fn main() -> i64 {
                 b.input = if b.page.url == HOME { String::new() } else { b.page.url.clone() };
             }
             Some(Event::Ctrl('d')) => b.bookmark(),
+            Some(Event::Ctrl('f')) => {
+                b.edit = Edit::Find;
+                b.find_at = 0;
+                b.find_show();
+            }
+            Some(Event::Ctrl('h')) => b.open(HISTORY, "GET", &[], true, &win, &mut c),
             Some(Event::Ctrl('t')) => b.new_tab(HOME, &win, &mut c),
             Some(Event::Ctrl('w')) => b.close_tab(),
             Some(Event::Ctrl('j')) => {
