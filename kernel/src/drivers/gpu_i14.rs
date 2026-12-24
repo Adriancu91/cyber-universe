@@ -15543,6 +15543,82 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
         }
     }
+    // P6-601 (C-210, the growth path on the board; PREDAREA Cyber-GPU 6fd4dce, `model_mare::grow`, T499 / T500): the start
+    // model grown before anything is planned or mapped — 12 -> 16 layers on the board (one new layer after layers 3, 6, 9,
+    // 12, Spread), the small model 2 -> 4 in SIMULARE. The new layers copy the layer below with their four outputs at zero
+    // (the grown model computes the old model's function); m and v start at zero (the package's start has none). From here
+    // on `a` is the grown shape: the plan, the arena, the oracle, the checkpoints and the model all take it.
+    let grow_on = super::gpu_tur::TRAIN_513_GROW16.load(core::sync::atomic::Ordering::SeqCst);
+    let a_from = a;
+    let mut grow_check: Option<(f64, f64)> = None;
+    let a = if grow_on {
+        use nvidia_ga104::model_mare::{self as mm, NewLayer, Placement};
+        let why = if real {
+            Some("nu cu --date-reale")
+        } else if board && !pkg_start {
+            Some("pe placa cere startul din pachet (--start-pachet)")
+        } else if !long {
+            Some("cere o rulare lunga (--pasi-513 N)")
+        } else if patch_k > 0 || after_k > 0 {
+            Some("nu cu faza pe bucati")
+        } else if !super::gpu_tur::TRAIN_513_SHARED_ZONES.load(core::sync::atomic::Ordering::SeqCst) {
+            Some("cere zonele comune (--zone-comune)")
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            lines.push(format!("{}: kronos --gpu: {}: --mareste-16 (P6-601) REFUZAT inainte de primul pas: {}; NU A RULAT, nimic trimis", p, tag, why));
+            return Ok(false);
+        }
+        let to = if a_from.layers == 12 { 16 } else { a_from.layers * 2 };
+        let old = real_w.take().unwrap_or_else(|| am::initial(&a_from, 0));
+        let map = mm::grow_map(a_from.layers, to, Placement::Spread)?;
+        let grown = mm::grow(&a_from, &old, to, Placement::Spread, NewLayer::CopyBelow)?;
+        let a2 = train::Arch { layers: to, ..a_from };
+        let words: Vec<String> = map.iter().map(|m| match m {
+            Ok(l) => format!("{}", l + 1),
+            Err(b) => format!("nou({})", b + 1),
+        }).collect();
+        let sha = {
+            use cyber_crypto::{sha2::Sha256, Digest};
+            let mut h = Sha256::new();
+            for t in grown.iter() {
+                for x in t.iter() {
+                    h.update(&x.to_le_bytes());
+                }
+            }
+            let mut out = [0u8; 32];
+            h.finish_into(&mut out);
+            out.iter().map(|b| format!("{:02x}", b)).collect::<String>()
+        };
+        lines.push(format!(
+            "{}: kronos --gpu: {}: marit (--mareste-16, P6-601; Cyber-GPU model_mare::grow, printre, T499): {} -> {} straturi x E {}, {} -> {} greutati; harta: {}; straturile noi = copia celui de dedesubt cu cele 4 iesiri la zero (aceeasi functie), m si v de la zero; SHA-256 al greutatilor marite (f32 LE, in ordinea tensorilor) {}",
+            p, tag, a_from.layers, to, a_from.n_emb, old.iter().map(|t| t.len()).sum::<usize>(), grown.iter().map(|t| t.len()).sum::<usize>(), words.join(" "), sha
+        ));
+        // SIMULARE (the small model): the same function, checked on the processor before the board takes it (DP-1 in small).
+        if !board {
+            if let Ok((x, y)) = data.micro(0, 0) {
+                let b = Batch { inputs: &x, targets: &y, batch: bsz, len: tl };
+                let l_old = train::loss_and_grad(&a_from, &old, &b)?.0 as f64;
+                let l_new = train::loss_and_grad(&a2, &grown, &b)?.0 as f64;
+                grow_check = Some((l_old, l_new));
+            }
+        }
+        real_w = Some(grown);
+        a2
+    } else {
+        a_from
+    };
+    if let Some((l_old, l_new)) = grow_check {
+        let d = (l_new - l_old).abs();
+        lines.push(format!(
+            "{}: kronos --gpu: {}: marit: pierderea lotului 1 pe procesor {:.6} ({} straturi) fata de {:.6} ({} straturi): |diferenta| {:.2e} -> {}",
+            p, tag, l_old, a_from.layers, l_new, a.layers, d, if d <= nvidia_ga104::model_mare::DP1_TOL { "ACEEASI FUNCTIE" } else { "GRESIT" }
+        ));
+        if d > nvidia_ga104::model_mare::DP1_TOL {
+            return Err(bad("antrenare-513: marirea nu pastreaza functia"));
+        }
+    }
     if pkg_start {
         // The start file is ~392 MB read and hashed; the list's safety clock sees progress before the plan.
         let _ = crate::shell::auto::push_safety_clock(STEP_SAFETY_MS);
@@ -15913,6 +15989,31 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // P6-600: with the shared zones, chain A0's zone also holds the copy `acc = g` (after its part).
         + if shared_on { 2 * ts::SLOT_TC.max(ts::SLOT) } else { 0 }).next_multiple_of(PAGE);
     let (free, largest) = st.mem.vram_free();
+    // P6-601 (C-210, the growth path): the gate of the grown shape on the MEASURED free board memory, before anything is
+    // mapped (`model_mare::budget` + `preflight`, with the shared zones): NU INCAPE = refused, LA LIMITA only as a probe
+    // (a long run of at most the probe's steps). In SIMULARE the gate reads the board's shape and only reports.
+    if grow_on {
+        use nvidia_ga104::model_mare as mm;
+        let to = if board { a.layers } else { 16 };
+        let free_mib = free >> 20;
+        let b = mm::budget(mm::arch(to), bsz, acc_n, true)?;
+        let fit = mm::preflight(&b, free_mib);
+        let probe_run = long && steps_ask <= super::gpu_tur::TRAIN_513_PROBE_MAX.load(core::sync::atomic::Ordering::SeqCst);
+        let pick = match mm::choose(to, free_mib)? {
+            Some(c) => format!("{} x {}", c.batch, c.n),
+            None => String::from("nimic"),
+        };
+        lines.push(format!(
+            "{}: kronos --gpu: {}: marit: poarta (model_mare::preflight{}): {} x E 768 la {} x {} cu zonele comune = {} MiB (arena {} MiB, acc {} MiB, zonele {} MiB), liber MASURAT {} MiB, rezerva {} MiB -> {} ({}); model_mare::choose({}) ar alege {}; pasul DEDUS {:.0} ms",
+            p, tag, if board { "" } else { ", SIMULARE: forma de placa, doar raportata" }, to, bsz, acc_n, b.total() >> 20, b.arena >> 20, b.acc >> 20, b.zones >> 20, free_mib, mm::RESERVE_MIB, fit.word(),
+            match fit { mm::Fit::Fits { margin_mib } | mm::Fit::AtLimit { margin_mib } => format!("marja {} MiB", margin_mib), mm::Fit::NoFit { missing_mib } => format!("lipsesc {} MiB", missing_mib) },
+            to, pick, mm::step_us(&b) / 1000.0
+        ));
+        if board && !mm::may_start(fit, probe_run) {
+            lines.push(format!("{}: kronos --gpu: {}: marit: NU A RULAT: poarta spune {}{}; nimic mapat, nimic trimis", p, tag, fit.word(), if matches!(fit, mm::Fit::AtLimit { .. }) { " si randul nu e o proba (pasii peste limita probei)" } else { "" }));
+            return Ok(false);
+        }
+    }
     if !batch_fits(arena_bytes, zone_bytes, ARENA_RESERVE, largest) {
         lines.push(format!(
             "{}: kronos --gpu: {}: NU A RULAT: arena {} MiB + zona lansarilor {} KiB + rezerva {} MiB nu incap (VRAM liber {} MiB, cea mai lunga bucata {} MiB); nimic trimis",
@@ -17878,6 +17979,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     if acc2.is_some() {
         ckpt_sig.push_str(&format!("; adunare {}", acc_n));
     }
+    // P6-601: a grown run's checkpoint is not one of the start's shape (the layers are in the text already; the words say how).
+    if grow_on {
+        ckpt_sig.push_str(&format!("; marit {} -> {} printre", a_from.layers, a.layers));
+    }
     // P6-435 d: a run with two batches per step takes only a checkpoint of the same kind.
     if micro2 {
         ckpt_sig.push_str(&format!("; loturi diferite in adunare {}", acc_n));
@@ -18047,6 +18152,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         if board { String::new() } else { format!("; bucatile fata de urcarile planului: {} / {} identice octet cu octet", same_pieces, n_pieces) }
     ));
     let pieces_ok = board || same_pieces == n_pieces;
+    // P6-601 (DP-2): the free board memory MEASURED once the arena and the zones are mapped.
+    let free_after_arena_mib = st.mem.vram_free().0 >> 20;
     // P6-426: a resumed run's m and v (the arena brought zeros), through the same RAM piece, before any step.
     if let Some(r) = &resume {
         let mut up_mv = 0u64;
@@ -20353,6 +20460,36 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         "{}: kronos --gpu: {}: timpul pe pas (median, {} pasi): placa {} us = {} simboluri/s la antrenare (lot {} x {}; Windows / PyTorch ~39 300); pasul intreg {} us = {} simboluri/s",
         p, tag, losses.len(), us, tok_s, bsz, tl, host_med, full_tok_s
     ));
+    // P6-601: a long run from the package's start gives step 1's loss in bits, so the probe DP's reference row (r) and the
+    // grown rows can be compared bit for bit (DP-1).
+    if long && pkg_start && !grow_on {
+        if let Some(f) = losses.first() {
+            lines.push(format!("{}: kronos --gpu: {}: pierderea pasului 1 {:.6} (biti 0x{:08x}; referinta probei DP, P6-601)", p, tag, f, f.to_bits()));
+        }
+    }
+    // P6-601 (C-210, the probe DP, Cyber-GPU `judge_grow_probe`, rule written before any board number): what one row can say.
+    // DP-1 needs the reference row (r) (12 x 768 at 6 x 4, the same start and windows), so here it is NEDECIS; the centre
+    // compares the bits of step 1 below with (r)'s `pierderea pasului 1` line.
+    if grow_on {
+        use nvidia_ga104::model_mare as mm;
+        let run = mm::ProbeRun { losses: &losses, free_mib: Some(free_after_arena_mib), step_ms: Some(host_med as f64 / 1000.0) };
+        let none = mm::ProbeRun { losses: &[], free_mib: None, step_ms: None };
+        let n = losses.len();
+        let mean = |r: core::ops::Range<usize>| if r.end <= n && r.start < r.end { format!("{:.6}", losses[r.clone()].iter().map(|x| *x as f64).sum::<f64>() / (r.end - r.start) as f64) } else { String::from("-") };
+        // The rule's DP-2 / DP-3 read on this run (`judge_grow_probe` with the run in the place of (a), (r) missing); DP-4
+        // against the arm's own DEDUS step (6 x 4: 356 ms, 3 x 8: 411 ms).
+        let j = mm::judge_grow_probe(&none, &run, None);
+        let (arm, centre) = if acc_n == 4 { ("(b) 6 x 4", mm::DP4_STEP_6X4_MS) } else { ("(a) 3 x 8", mm::DP4_STEP_3X8_MS) };
+        let ms = host_med as f64 / 1000.0;
+        let dp4 = if (ms - centre).abs() <= mm::DP4_BAND * centre { mm::Answer::Yes } else { mm::Answer::No };
+        let word = |x: mm::Answer| match x { mm::Answer::Yes => "DA", mm::Answer::No => "NU", mm::Answer::Undecided => "NEDECIS", mm::Answer::NotApplicable => "-" };
+        let (dp1, dp2, dp3) = (mm::Answer::Undecided, j.dp2, j.dp3);
+        lines.push(format!(
+            "{}: kronos --gpu: {}: proba DP (P6-601, bratul {}, {} x E {}): pierderea pasului 1 {:.6} (biti 0x{:08x}), liber dupa arena {} MiB, pasul intreg median {:.1} ms, media pasilor 1-50 {}, 151-200 {}; DP-1 {} (cere randul (r)), DP-2 {}, DP-3 {}, DP-4 {} (informativ, {:.0} ms +- 15 %)",
+            p, tag, arm, a.layers, a.n_emb, losses.first().copied().unwrap_or(f32::NAN), losses.first().map_or(0, |x| x.to_bits()), free_after_arena_mib, ms,
+            mean(0..50), mean(150..mm::DP_STEPS), word(dp1), word(dp2), word(dp3), word(dp4), centre
+        ));
+    }
     let what = format!("{} (pasii)", tag);
     if let Some(w) = super::gpu_golden::speed_window_line(p, &what, steps_t0, clock.now_us(), journal) {
         lines.push(w);

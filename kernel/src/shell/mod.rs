@@ -2019,6 +2019,21 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu pierderi513-sim: exista doar in build-ul de test (pe stick: test-placa ... --ferestre-pachet --pierderi-ferestre)\n");
         }
+        Some("mareste16-sim") => {
+            // P6-601 (C-210, the growth path): test build only: the #513 run's start model grown before the arena (1 = on,
+            // 0 = off; SIMULARE: the small model 2 -> 4 layers, Spread). On the stick: `test-placa … --zone-comune
+            // [--greutati-o-data] --mareste-16`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "1")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_GROW16.store(v == "1", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu mareste16-sim: modelul marit = {}\n", if v == "1" { "DA" } else { "NU" });
+                }
+                _ => out!("folosire: gpu mareste16-sim <0|1>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu mareste16-sim: exista doar in build-ul de test (pe stick: test-placa ... --zone-comune --mareste-16)\n");
+        }
         Some("zone-comune-sim") => {
             // P6-600 (C-210, C-205 zones): test build only: the accumulation of #513 on one set of chain zones (1 = on,
             // 0 = off); `2` = also the weights once (VITEZA nr. 4). On the stick: `test-placa … --zone-comune

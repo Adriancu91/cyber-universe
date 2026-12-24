@@ -820,6 +820,11 @@ pub static TRAIN_513_SHARED_ZONES: core::sync::atomic::AtomicBool = core::sync::
 /// copies (`grad_accum::weights_once`); a row ending in `--zone-comune --greutati-o-data`, or `gpu greutati-o-data-sim
 /// <0|1>` in the test build. Off by default.
 pub static TRAIN_513_WEIGHTS_ONCE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// P6-601 (C-210, the growth path on the board; PREDAREA Cyber-GPU 6fd4dce): the start model grown before the arena
+/// (`model_mare::grow`, Spread: 12 -> 16 layers on the board, the small model 2 -> 4 in SIMULARE), over the shared zones;
+/// a board row ending in `--zone-comune [--greutati-o-data] --mareste-16`, or `gpu mareste16-sim <0|1>` in the test build.
+/// Off by default.
+pub static TRAIN_513_GROW16: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// P6-519 step 2 (C-198 step 1.9): the K of Kronos's patch phase for the next #513 run (0 = off: today's step on tokens).
 /// SIMULARE only: set by `gpu bucati513-sim <0|4>` in the test build; on the board the run refuses it (4 programs that
