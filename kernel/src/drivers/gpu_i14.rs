@@ -17868,6 +17868,18 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     if after_k > 0 {
         ckpt_sig.push_str(&format!("; dupa bucati {}", after_k));
     }
+    // P6-599 (K5, e25-revizie-motor; Cyber-GPU `ckpt_guard::with_data`, `2a59e80`): a run on a package's windows carries the
+    // SHA-256 of its `ferestre.bin` and `index.json` last, after the patch phase's words, so a list with the same shape but
+    // other windows is not resumed from the middle (strict: a checkpoint written before, with no fingerprint, is not resumed).
+    if let Some((f, i)) = data.data_sha.as_ref() {
+        match nvidia_ga104::ckpt_guard::with_data(&ckpt_sig, f, i) {
+            Ok(s) => ckpt_sig = s,
+            Err(e) => {
+                lines.push(format!("{}: kronos --gpu: {}: punctele de control: amprenta datelor (K5): {}; NU A RULAT, nimic trimis", p, tag, e));
+                return Ok(false);
+            }
+        }
+    }
     if after_k > 0 && !ckpt_on {
         lines.push(format!("{}: kronos --gpu: {}: trecerea la simboluri (P6-519 pasul 4) REFUZATA inainte de primul pas: {}; nimic trimis", p, tag, ckpt_off_why.unwrap_or("fara puncte de control")));
         return Ok(false);
@@ -19824,7 +19836,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     regions[i] = out;
                 }
                 let [w, m, v] = regions;
-                let bad_n = w.iter().chain(m.iter()).chain(v.iter()).filter(|x| !x.is_finite()).count();
+                // P6-599 (K2, Cyber-GPU `ckpt_guard`, `2a59e80`): the values that are not numbers, region by region.
+                let nf = nvidia_ga104::ckpt_guard::NonFinite::scan(&w, &m, &v);
+                let bad_n = nf.total();
                 let c_k1 = crate::time::since_boot_us().unwrap_or(0);
                 let at_budget = budget_last.get() == Some(step as usize) && !urgent_stop.get();
                 // P6-471 (C-201 p.1 c): the end of a run that counts (finished, stopped at the budget, or stopped safely
@@ -19846,23 +19860,31 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     ckpt_rows.push(row);
                 }
                 let ck = ckpt_513_checkpoint(&ckpt_sig, start_keys.as_ref().map(|s| s.sha.as_str()), step as usize, bsz, tl, w, m, v, &losses, &norms, run_secs(), at_budget.then_some(if patch_k > 0 { CKPT_513_AT_PHASE_END } else { CKPT_513_AT_BUDGET }));
-                let saved = crate::shell::punct_control::save_with(ckpt_path, &ck, crate::fs::bucati::CHUNK_MAX);
+                // P6-599 (K2): a damaged checkpoint goes to `….nefinit`; the good one stays where it is.
+                let target = nvidia_ga104::ckpt_guard::write_target(ckpt_path, &nf);
+                let saved = crate::shell::punct_control::save_with(&target, &ck, crate::fs::bucati::CHUNK_MAX);
                 drop(ck);
                 let c_k2 = crate::time::since_boot_us().unwrap_or(0);
                 ckpt_rows.push(match saved {
                     Ok(sv) => {
-                        if step as usize == last_step() {
+                        if step as usize == last_step() && nf.clean() {
                             ckpt_final = Some(sv.sha.clone());
                         }
                         format!(
                             "{}: kronos --gpu: {}: punct de control dupa pasul {}: {} MiB {}, sha256 {}, recitit; copia VRAM -> RAM {} ms, scrierea {} ms {}{}",
                             p, tag, step, sv.bytes >> 20, if sv.chunks == 0 { String::from("intr-un fisier") } else { format!("in {} bucati", sv.chunks) }, &sv.sha[..16],
                             c_k1.saturating_sub(c_k0) / 1000, c_k2.saturating_sub(c_k1) / 1000, sv.parts(),
-                            if bad_n == 0 { String::new() } else { format!("; ATENTIE: {} valori care nu sunt numere", bad_n) }
+                            if nf.clean() { String::new() } else { format!("; ATENTIE (K2): {}; scris la {}, punctul bun din {} ramane", nf.row(), target, ckpt_path) }
                         )
                     }
                     Err(e) => format!("{}: kronos --gpu: {}: punct de control dupa pasul {}: EROARE la scriere: {} (pasii continua; punctul vechi ramane)", p, tag, step, e),
                 });
+                // P6-599 (K2, Cyber-GPU's proposal): the next steps would start from the damaged state anyway: stop safely
+                // here (as a loss that is not a number does), with the good checkpoint untouched.
+                if !nf.clean() {
+                    stopped = Some(format!("pasul {}: w, m, v au {} (K2); punctul stricat la {}, punctul bun din {} ramane", step, nf.row(), target, ckpt_path));
+                    return Ok(());
+                }
                 // P6-587: the windows' losses up to this checkpoint (inside the time the recipe's clock leaves out).
                 if let Some(j) = win_losses.as_mut() {
                     j.flush();
@@ -21801,6 +21823,10 @@ struct Resume513 {
 /// same row, its batches counted in symbols instead of patches of K; `None` = not a patch phase's signature. The one rule
 /// of the change of phase, for the run itself (`ckpt_513_find`) and for the resume after a cut (`shell::reluare`).
 pub fn ckpt_513_after_patches(patch: &str) -> Option<String> {
+    // P6-599 (K5): the data fingerprint stays last, the same for both phases (they read one list).
+    if let Some((base, f, i)) = nvidia_ga104::ckpt_guard::data_of(patch) {
+        return nvidia_ga104::ckpt_guard::with_data(&ckpt_513_after_patches(base)?, f, i).ok();
+    }
     let (row, k) = patch.rsplit_once("; bucati ")?;
     let k: usize = k.parse().ok().filter(|k| *k > 1)?;
     let (head, rest) = row.split_once("; lot ")?;
@@ -21958,6 +21984,11 @@ fn ckpt_513_find(path: &str, sig: &str, start: Option<&str>, steps: usize, n_par
     // signature says so). Once: the run's first checkpoint takes its place.
     let from_patches = h.get("oprit") == Some(CKPT_513_AT_PHASE_END) && ckpt_513_after_patches(theirs).as_deref() == Some(sig);
     if h.get("fel") != Some(CKPT_513_KIND) || !(theirs == sig || from_patches) {
+        // P6-599 (K5): a run with the data fingerprint says whether it is the same row on other data, or a checkpoint from
+        // before the fingerprint (strict: not resumed), or another row.
+        if h.get("fel") == Some(CKPT_513_KIND) && nvidia_ga104::ckpt_guard::data_of(sig).is_some() {
+            nvidia_ga104::ckpt_guard::resume_data_verdict(theirs, sig)?;
+        }
         return Err(format!("punctul de pe disc e al altui rand ({})", h.get("semnatura").unwrap_or("?")));
     }
     // P6-554: the same row from another package (another seed): another run. An older checkpoint does not say its start.
@@ -21987,9 +22018,8 @@ fn ckpt_513_find(path: &str, sig: &str, start: Option<&str>, steps: usize, n_par
     };
     let (w, m, v) = (take("greutati", n_params)?, take("adam.m", n_params)?, take("adam.v", n_params)?);
     let (losses, norms) = (take("pierderi", done)?, take("norme", done)?);
-    if losses.iter().chain(norms.iter()).chain(w.iter()).any(|x| !x.is_finite()) {
-        return Err(String::from("punctul de pe disc are valori care nu sunt numere"));
-    }
+    // P6-599 (K2): all five regions, m and v too (before: losses, norms and w only; a NaN in m was resumed).
+    nvidia_ga104::ckpt_guard::resume_check(&w, &m, &v, &losses, &norms)?;
     let secs = h.get("secunde").and_then(|x| u64::from_str_radix(x, 16).ok()).map(f64::from_bits).filter(|x| x.is_finite() && *x >= 0.0).unwrap_or(0.0);
     Ok(Resume513 { done, w, m, v, losses, norms, secs, from_patches })
 }
@@ -22034,6 +22064,75 @@ pub fn ckpt_513_start_self_test() {
     }
     let _ = crate::fs::remove(DIR);
     crate::info!("test: punctul #513 isi spune startul (P6-554): alt start = alta rulare, punctele vechi merg OK");
+}
+
+/// P6-599, boot test (K2 / K5 of e25-revizie-motor, Cyber-GPU `ckpt_guard` `2a59e80`): a damaged checkpoint goes to
+/// `….nefinit` and the good one stays; a checkpoint with a NaN only in `adam.m` is refused at resume (before: taken);
+/// the same row on another `ferestre.bin` of the same size = "alte date", a checkpoint without fingerprint is not resumed;
+/// the patch phase's fingerprint carries over to the token phase.
+#[cfg(feature = "qemu-test")]
+pub fn ckpt_513_guard_self_test() {
+    use crate::shell::punct_control as pc;
+    use nvidia_ga104::ckpt_guard as g;
+    const DIR: &str = "/punct-k2-k5-proba";
+    let path = format!("{}/punct.ck", DIR);
+    crate::fs::create_dirs(DIR).expect("K2/K5: dosarul");
+    let save = |p: &str, sig: &str, m: Vec<f32>| {
+        let ck = ckpt_513_checkpoint(sig, None, 1, 6, 8, alloc::vec![1.0f32, 2.0], m, alloc::vec![0.5f32, 0.5], &[2.0], &[3.0], 0.0, None);
+        pc::save_with(p, &ck, crate::fs::bucati::CHUNK_MAX).expect("K2/K5: scrierea");
+    };
+    // K2: the good checkpoint, then a damaged one through the run's own choice of path.
+    save(&path, "s", alloc::vec![0.1f32, 0.2]);
+    let bad_m = alloc::vec![0.1f32, f32::NAN];
+    let nf = g::NonFinite::scan(&[1.0, 2.0], &bad_m, &[0.5, 0.5]);
+    assert!(!nf.clean() && nf.m == 1 && nf.row().contains("adam.m [1]"), "K2: numaratoarea: {:?}", nf);
+    let target = g::write_target(&path, &nf);
+    assert_eq!(target, format!("{}{}", path, g::DAMAGED_SUFFIX), "K2: locul punctului stricat");
+    save(&target, "s", bad_m.clone());
+    let kept = ckpt_513_find(&path, "s", None, 4, 2).expect("K2: punctul bun ramane");
+    assert!(kept.m.iter().all(|x| x.is_finite()), "K2: punctul bun a fost atins");
+    // K2-3: the damaged one, resumed from its own path, is refused and the message names `adam.m`.
+    match ckpt_513_find(&target, "s", None, 4, 2) {
+        Err(why) => assert!(why.contains("adam.m"), "K2: refuzul nu spune zona: {}", why),
+        Ok(_) => panic!("K2: un punct cu NaN in adam.m a fost reluat"),
+    }
+    // K5: the same row on two lists of the same size (one byte apart) gets two fingerprints, from the package's files.
+    let put = |n: &str, b: &[u8]| {
+        let p = format!("{}/{}", DIR, n);
+        let _ = crate::fs::remove(&p);
+        crate::revenire::write_file(&p, b).expect("K5: fisierul");
+    };
+    put("index.json", b"{\"proba\": \"K5\"}");
+    let ix = crate::shell::date_bucati::Index { dir: String::from(DIR), width: 2, type_name: String::from("uint16"), total: 0, sha256_tot: String::new(), partial: false, tokenizer_sha256: None, chunks: Vec::new() };
+    let mut fps = Vec::new();
+    for list in [[7u8; 32], { let mut l = [7u8; 32]; l[31] = 8; l }] {
+        put("SHA256SUMS", format!("{}  ferestre.bin\n", g::sha256_hex(&list)).as_bytes());
+        fps.push(crate::shell::antrenare_mini::data_fingerprint_513(DIR, &ix).expect("K5: amprenta"));
+    }
+    assert!(fps[0].1 == fps[1].1 && fps[0].0 != fps[1].0, "K5: amprentele celor doua liste: {:?}", fps);
+    let base = "vocabular 9; lot 6 x 8; date sintetice";
+    let sig_a = g::with_data(base, &fps[0].0, &fps[0].1).expect("K5: semnatura a");
+    let sig_b = g::with_data(base, &fps[1].0, &fps[1].1).expect("K5: semnatura b");
+    save(&path, &sig_a, alloc::vec![0.1f32, 0.2]);
+    assert!(ckpt_513_find(&path, &sig_a, None, 4, 2).is_ok(), "K5: aceleasi date nu se reiau");
+    match ckpt_513_find(&path, &sig_b, None, 4, 2) {
+        Err(why) => assert!(why.contains("alte date"), "K5: alta lista: {}", why),
+        Ok(_) => panic!("K5: o lista cu aceeasi marime si alte ferestre a fost reluata din mijloc"),
+    }
+    save(&path, base, alloc::vec![0.1f32, 0.2]);
+    match ckpt_513_find(&path, &sig_a, None, 4, 2) {
+        Err(why) => assert!(why.contains("fara amprenta"), "K5: punctul vechi: {}", why),
+        Ok(_) => panic!("K5: un punct fara amprenta a fost reluat"),
+    }
+    // K5 point 3: the patch phase's fingerprint is the token phase's (the change of phase still finds its checkpoint).
+    let patch = g::with_data("v; lot 6 x 32; date sintetice; bucati 4", &fps[0].0, &fps[0].1).expect("K5: faza pe bucati");
+    let tokens = g::with_data("v; lot 6 x 128; date sintetice; dupa bucati 4", &fps[0].0, &fps[0].1).expect("K5: faza pe simboluri");
+    assert_eq!(ckpt_513_after_patches(&patch).as_deref(), Some(tokens.as_str()), "K5: trecerea la simboluri pierde amprenta");
+    for (n, _) in crate::fs::list(DIR).unwrap_or_default() {
+        let _ = crate::fs::remove(&format!("{}/{}", DIR, n));
+    }
+    let _ = crate::fs::remove(DIR);
+    crate::info!("test: punctul #513 K2 / K5 (P6-599): punctul stricat la .nefinit, cel bun ramane; NaN in adam.m refuzat la reluare; alta lista = alte date, punct fara amprenta nereluat, amprenta trece la simboluri OK");
 }
 
 /// P6-409: the LL rule of Cyber-GPU (§29.3 of their plan, written before the board; note C-192_F7_pachet, `ab1478c`;

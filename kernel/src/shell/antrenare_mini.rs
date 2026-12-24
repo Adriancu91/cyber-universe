@@ -164,6 +164,9 @@ pub struct Loturi513 {
     reads: core::cell::Cell<(usize, u64, u64)>,
     /// The first read that failed (step, why): the step loop's error carries no text, the report does.
     failed: core::cell::RefCell<Option<(usize, String)>>,
+    /// P6-599 (K5, Cyber-GPU `ckpt_guard`): the SHA-256 of the package's `ferestre.bin` and of the `index.json` its windows
+    /// point into, for the checkpoint's signature; `None` = batches not read from a package (or SIMULARE's lists).
+    pub data_sha: Option<(String, String)>,
 }
 
 enum Sursa513 {
@@ -190,6 +193,7 @@ impl Loturi513 {
             recent: core::cell::RefCell::new(Vec::new()),
             reads: core::cell::Cell::new((0, 0, 0)),
             failed: core::cell::RefCell::new(None),
+            data_sha: None,
         }
     }
 
@@ -207,6 +211,7 @@ impl Loturi513 {
             recent: core::cell::RefCell::new(Vec::new()),
             reads: core::cell::Cell::new((0, 0, 0)),
             failed: core::cell::RefCell::new(None),
+            data_sha: None,
         })
     }
 
@@ -221,6 +226,7 @@ impl Loturi513 {
             recent: core::cell::RefCell::new(Vec::new()),
             reads: core::cell::Cell::new((0, 0, 0)),
             failed: core::cell::RefCell::new(None),
+            data_sha: None,
         }
     }
 
@@ -1352,6 +1358,18 @@ pub fn package_data_513(dir: &str, w2: bool) -> Result<(date_bucati::Index, Stri
     Ok((ix, line))
 }
 
+/// P6-599 (K5, e25-revizie-motor; Cyber-GPU `ckpt_guard::with_data`): the data fingerprint of a package run: the SHA-256 of
+/// `ferestre.bin` as `dir/SHA256SUMS` lists it (the loaders have already checked the file against that line) and the SHA-256
+/// of the `index.json` the windows point into (`ix.dir`: the package's own sequence, or the data folder's).
+pub fn data_fingerprint_513(dir: &str, ix: &date_bucati::Index) -> Result<(String, String), String> {
+    use super::antrenare_pachet as pk;
+    let sums_b = crate::fs::read_all(&format!("{}/SHA256SUMS", dir)).map_err(|e| format!("amprenta datelor: nu pot citi {}/SHA256SUMS: {}", dir, e.message()))?;
+    let list = pk::sums(core::str::from_utf8(&sums_b).map_err(|_| String::from("amprenta datelor: SHA256SUMS nu e text"))?)?;
+    let f = list.iter().find(|(_, n)| n == "ferestre.bin").map(|(h, _)| h.to_ascii_lowercase()).ok_or_else(|| String::from("amprenta datelor: ferestre.bin lipseste din SHA256SUMS"))?;
+    let ib = crate::fs::read_all(&format!("{}/index.json", ix.dir)).map_err(|e| format!("amprenta datelor: nu pot citi {}/index.json: {}", ix.dir, e.message()))?;
+    Ok((f, super::antrenare::sha256_hex(&ib)))
+}
+
 /// P6-435 c (the board): the windows of the package in [`PACHET_513_DIR`]: `SHA256SUMS` lists `reteta.json` and
 /// `ferestre.bin`, both match it, the recipe has no patch phase, the list's header = the recipe's
 /// (`KronosArgs::check_windows`), the data = W2; then [`windows_batches_513`].
@@ -1384,7 +1402,9 @@ pub fn package_windows_513(numar: usize, context: usize, per_step: usize, steps:
     drop(f);
     k.check_windows(&w).map_err(|e| format!("ferestre.bin nu e al retetei: {:?}", e))?;
     let (ix, what) = package_data_513(d, true)?;
-    let l = windows_batches_513(&w, ix, numar, context, per_step, steps, &what, 1)?;
+    let fp = data_fingerprint_513(d, &ix)?;
+    let mut l = windows_batches_513(&w, ix, numar, context, per_step, steps, &what, 1)?;
+    l.data_sha = Some(fp);
     let line = format!(
         "ferestrele din pachetul Kronos {} (--ferestre-pachet, P6-435 c): ferestre.bin SHA-256 {}... = SHA256SUMS, {} pasi x adunare {} x lot {} x context {}, K 1 = ale retetei {} (fara faza pe bucati); in locul tragerii generatorului",
         d, &fsha[..16], w.steps, w.accumulation, w.batch, w.context, k.reteta

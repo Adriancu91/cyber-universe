@@ -374,6 +374,7 @@ fn run_tests() -> ! {
     shell::compara::self_test();
     shell::coada::self_test();
     drivers::gpu_i14::ckpt_513_start_self_test(); // P6-554
+    drivers::gpu_i14::ckpt_513_guard_self_test(); // P6-599 (K2 / K5)
     shell::urgenta::self_test(); // P6-463 (C-200)
     ui::clip::self_test(); // P6-462
     proc::rights::self_test();

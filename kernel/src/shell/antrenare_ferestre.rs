@@ -181,12 +181,15 @@ pub fn package_batches_513(dir: &str, w2: bool, numar: usize, context: usize, pe
     let (w, line) = package(dir)?;
     // P6-581: the package's own sequence when its `SHA256SUMS` lists `index.json`, otherwise the data folder (W2 on the board).
     let (ix, what) = am::package_data_513(dir, w2)?;
+    // P6-599 (K5): both phases read the same list, so they carry the same fingerprint (`ckpt_513_after_patches` keeps it).
+    let fp = am::data_fingerprint_513(dir, &ix)?;
     let k = w.k;
-    let l = if tokens {
+    let mut l = if tokens {
         am::windows_batches_513(&w, ix, numar, context, per_step, steps, &what, k)?
     } else {
         am::Loturi513::bucati(format!("{}; ferestrele fazei pe bucati (P6-519), K = {}", what, k), Bucati513::new(&w, ix, numar, context, per_step, steps)?)
     };
+    l.data_sha = Some(fp);
     // The first batch read now: a disk that cannot give it stops the row before anything is sent.
     l.batch(0).map_err(|e| format!("lotul pasului 1: {}", e))?;
     Ok((l, format!("{}; acum {}: {} pasi x {} loturi x {} ferestre de {} simboluri", line, if tokens { "pe simboluri" } else { "pe bucati" }, steps, per_step, numar, context + if tokens { 1 } else { k as usize })))
