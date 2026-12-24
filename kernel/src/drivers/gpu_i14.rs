@@ -15334,7 +15334,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         if !super::gpu_tur::TRAIN_513_Q8_ACCUM2_IN_CYCLE.load(SeqCst) {
             1
         } else if super::gpu_tur::TRAIN_513_MICRO_DISTINCT.load(SeqCst) {
-            super::gpu_tur::TRAIN_513_MICRO_N.load(SeqCst).clamp(2, 4) as u64
+            super::gpu_tur::TRAIN_513_MICRO_N.load(SeqCst).clamp(2, 8) as u64
         } else {
             2
         }
@@ -15470,8 +15470,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-447 (PLAN-OS 1.4, C-198): the accumulation's micro-batches per step: 2, or 4 with `--adunare-loturi-4` (lot 6 x 4 =
     // Kronos's 24 windows per step; lot 12 x 2 does not fit the board). Any other value is refused before anything is mapped.
     let acc_n: usize = if micro2 { super::gpu_tur::TRAIN_513_MICRO_N.load(core::sync::atomic::Ordering::SeqCst) } else { 2 };
-    if acc_n != 2 && acc_n != 4 {
-        lines.push(format!("{}: kronos --gpu: {}: adunarea cu {} loturi pe pas nu e facuta (doar 2 sau 4); NU A RULAT, nimic trimis", p, tag, acc_n));
+    // P6-602 (C-210, brațul B / DP (a)): or 8 with `--adunare-loturi-8` (lot 3 x 8 = the same 24 windows), only over the
+    // shared zones (`--zone-comune`): without them every micro-batch but the last would need its own copy of the zones.
+    let shared_req = super::gpu_tur::TRAIN_513_SHARED_ZONES.load(core::sync::atomic::Ordering::SeqCst);
+    if acc_n != 2 && acc_n != 4 && acc_n != 8 {
+        lines.push(format!("{}: kronos --gpu: {}: adunarea cu {} loturi pe pas nu e facuta (doar 2, 4 sau 8); NU A RULAT, nimic trimis", p, tag, acc_n));
+        return Ok(false);
+    }
+    if acc_n == 8 && !shared_req {
+        lines.push(format!("{}: kronos --gpu: {}: --adunare-loturi-8 (P6-602) cere zonele comune (--zone-comune): fara ele 7 copii ale zonelor lantului; NU A RULAT, nimic trimis", p, tag));
         return Ok(false);
     }
     let per_step = if micro2 { acc_n } else { 1 };
@@ -17811,8 +17818,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 ));
             } else {
                 lines.push(format!(
-                    "{}: kronos --gpu: {}: adunarea N = {} (--adunare-loturi-4, P6-447): zona acc {} MiB in arena + {} copii ale zonelor lantului, {} KiB fiecare, in VRAM ({} zone fiecare, fara suprapuneri; VRAM liber inainte {} MiB) + {} zone de comenzi ale lanturilor A in RAM ({} KiB fiecare) (Cyber-GPU Accum::micro_mixed: micro-lotul 0 pe g = acc, 1 … {} pe g apoi acc = acc + g, ultimul pe g apoi g = acc + g si optimizatorul pe S x {})",
-                    p, tag, acc_n, acc.extra_bytes() >> 20, zs.len(), z.bytes() >> 10, z.all().iter().flatten().count(), free >> 20, ctls_a.len(), zone_bytes >> 10, acc_n - 2, acc_n
+                    "{}: kronos --gpu: {}: adunarea N = {} (--adunare-loturi-{}, P6-447): zona acc {} MiB in arena + {} copii ale zonelor lantului, {} KiB fiecare, in VRAM ({} zone fiecare, fara suprapuneri; VRAM liber inainte {} MiB) + {} zone de comenzi ale lanturilor A in RAM ({} KiB fiecare) (Cyber-GPU Accum::micro_mixed: micro-lotul 0 pe g = acc, 1 … {} pe g apoi acc = acc + g, ultimul pe g apoi g = acc + g si optimizatorul pe S x {})",
+                    p, tag, acc_n, acc_n, acc.extra_bytes() >> 20, zs.len(), z.bytes() >> 10, z.all().iter().flatten().count(), free >> 20, ctls_a.len(), zone_bytes >> 10, acc_n - 2, acc_n
                 ));
             }
             Some(zs)
@@ -18240,8 +18247,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             } else if i == 0 {
                 // P6-447 (PLAN-OS 1.4): the same with n batches per step.
                 lines.push(format!(
-                    "{}: kronos --gpu: {}: loturi diferite in adunare (--adunare-loturi-4, P6-447, PLAN-OS 1.4; ca Kronos --lot {} --adunare 2 = aceleasi {} ferestre pe pas): fiecare pas = {} loturi de {} x {} trase unul dupa altul ({} ferestre pe pasul optimizatorului); micro-lotul 0 (lantul A0, g = acc), micro-loturile 1 … {} (lanturile A1 … A{}, g apoi acc = acc + g) pe zonele lor de lot ({} zone, cate una pe loc de lot si micro-lot, {} KiB fiecare, dupa acc), micro-lotul {} (lantul G) pe zona planului; pierderea pasului = media celor {} randuri; oracolul S141 / Q3 nu judeca (loturile lor sunt un singur lot)",
-                    p, tag, acc_n * bsz / 2, acc_n * bsz, acc_n, bsz, tl, acc_n * bsz, acc_n - 2, acc_n - 2, areas.len(), (area.res + 64 - area.tok) >> 10, acc_n - 1, acc_n * bsz * tl
+                    "{}: kronos --gpu: {}: loturi diferite in adunare (--adunare-loturi-{}, P6-447, PLAN-OS 1.4; ca Kronos --lot {} --adunare 2 = aceleasi {} ferestre pe pas): fiecare pas = {} loturi de {} x {} trase unul dupa altul ({} ferestre pe pasul optimizatorului); micro-lotul 0 (lantul A0, g = acc), micro-loturile 1 … {} (lanturile A1 … A{}, g apoi acc = acc + g) pe zonele lor de lot ({} zone, cate una pe loc de lot si micro-lot, {} KiB fiecare, dupa acc), micro-lotul {} (lantul G) pe zona planului; pierderea pasului = media celor {} randuri; oracolul S141 / Q3 nu judeca (loturile lor sunt un singur lot)",
+                    p, tag, acc_n, acc_n * bsz / 2, acc_n * bsz, acc_n, bsz, tl, acc_n * bsz, acc_n - 2, acc_n - 2, areas.len(), (area.res + 64 - area.tok) >> 10, acc_n - 1, acc_n * bsz * tl
                 ));
             }
         }
@@ -20661,8 +20668,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             // P6-447: with four batches per step, the layout of the four chains.
             if acc_n > 2 {
                 lines.push(format!(
-                    "{}: kronos --gpu: {}: --adunare-loturi-4 (P6-447): de fapt {} micro-loturi pe pas intr-o singura trimitere: lanturile A0 … A{} {} lansari pana la optimizator in total (cu {} vadd adunare:acc si copiile pierderilor) + lantul G {} + vadd (adunare:final) + optimizatorul {} = {} lansari pe pas; norma afisata = res[0] / (S x {})",
-                    p, tag, acc_n, acc_n - 2, ta, acc_n - 2, tg, after, all, acc_n
+                    "{}: kronos --gpu: {}: --adunare-loturi-{} (P6-447): de fapt {} micro-loturi pe pas intr-o singura trimitere: lanturile A0 … A{} {} lansari pana la optimizator in total (cu {} vadd adunare:acc si copiile pierderilor) + lantul G {} + vadd (adunare:final) + optimizatorul {} = {} lansari pe pas; norma afisata = res[0] / (S x {})",
+                    p, tag, acc_n, acc_n, acc_n - 2, ta, acc_n - 2, tg, after, all, acc_n
                 ));
             }
             // P6-435 d: with `--adunare-loturi` the line above is the layout only (the batches differ).

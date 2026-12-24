@@ -785,10 +785,10 @@ pub static TRAIN_513_MICRO_DISTINCT: core::sync::atomic::AtomicBool = core::sync
 /// P6-447 (PLAN-OS 1.4, C-198; centre note 11 Dec 18:20: lot 12 does not fit, ~665 MiB short): with
 /// [`TRAIN_513_MICRO_DISTINCT`], how many different micro-batches one optimizer step takes: 2 (`--adunare-loturi`, Kronos's
 /// `--lot 12 --adunare 2` at lot 12) or 4 (`--adunare-loturi-4`: lot 6 x 4 = the same 24 windows per step, the memory of
-/// lot 6). Micro-batch 0 = the chain on `g = acc`; micro-batches 1 … n-2 = the chain on `g`, then `acc = acc + g`
+/// lot 6) or 8 (`--adunare-loturi-8`, P6-602: lot 3 x 8, only over the shared zones). Micro-batch 0 = the chain on `g = acc`; micro-batches 1 … n-2 = the chain on `g`, then `acc = acc + g`
 /// (Cyber-GPU `Accum::micro_mixed`); micro-batch n-1 = the plan's chain, `g = acc + g` and the optimizer on S·n. Every
 /// micro-batch but the last has its own batch area, zones, tables and launch zone. Set only by the cycle and, in the
-/// test build, by `gpu loturi2-sim <0|1|4>`.
+/// test build, by `gpu loturi2-sim <0|1|4|8>`.
 pub static TRAIN_513_MICRO_N: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(2);
 
 /// P6-458 (PLAN-OS 2.4, C-198; PREDARE Cyber-GPU `5f467b9`): #513's long run in 8 blocks of steps, A (no load) and B (the
