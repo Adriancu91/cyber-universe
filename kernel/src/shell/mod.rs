@@ -2041,6 +2041,25 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu nefinit513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N ... --nefinit-unde)\n");
         }
+        Some("scara513-sim") => {
+            // C-210 (centre note 24 Dec 18:01, PREDAREA Cyber-GPU 1951888): test build only: the #513 run's loss scale S
+            // (`--scara-513 S`; a power of two 1 024 … 16 384, checked by `nefinit::probe_scale` at the run), or 0 = today's.
+            // On the stick: `test-placa … --nefinit-unde --scara-513 S`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).and_then(|v| v.parse::<u32>().ok()) {
+                Some(x) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_SCALE.store(x, core::sync::atomic::Ordering::SeqCst);
+                    if x > 0 {
+                        out!("gpu scara513-sim: --scara-513 = {} (SIMULARE)\n", x);
+                    } else {
+                        out!("gpu scara513-sim: --scara-513 = NU (S de azi, 16384)\n");
+                    }
+                }
+                _ => out!("folosire: gpu scara513-sim <0|S>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu scara513-sim: exista doar in build-ul de test (pe stick: test-placa ... --nefinit-unde --scara-513 S)\n");
+        }
         Some("mareste16-sim") => {
             // P6-601 (C-210, the growth path): test build only: the #513 run's start model grown before the arena (1 = on,
             // 0 = off; SIMULARE: the small model 2 -> 4 layers, Spread). On the stick: `test-placa … --zone-comune

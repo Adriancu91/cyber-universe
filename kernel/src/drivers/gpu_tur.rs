@@ -834,6 +834,12 @@ pub static TRAIN_513_NONFINITE_WHERE: core::sync::atomic::AtomicBool = core::syn
 /// C-210 (15:49 / 16:27), SIMULARE only: the step (1-based; 0 = none) at which the test build plants a NaN norm and a NaN
 /// in the copy of `g` read back (the simulator refuses non-finite f16 inputs, so the overflow itself cannot be made).
 pub static TRAIN_513_NONFINITE_PLANT_SIM: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+/// C-210 (centre note 24 Dec 18:01, PREDAREA Cyber-GPU 1951888, probe (b) of `PAZA-NAN.md` §3): the loss scale S of
+/// a #513 probe run (`--scara-513 <S>`, only right after `--nefinit-unde`, so nothing is written and nothing sent ahead);
+/// 0 = today's `LOSS_SCALE_513` (16 384). Checked by `nefinit::probe_scale` (a power of two, 1 024 … 16 384) and, before
+/// the first submission, by `nefinit::check_scale_pair` (the clipping threshold and 1/(S·n) at `res + 16` from the same
+/// S). Set by a board row or, in the test build, by `gpu scara513-sim <0|S>`. Off by default.
+pub static TRAIN_513_SCALE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
 /// P6-519 step 2 (C-198 step 1.9): the K of Kronos's patch phase for the next #513 run (0 = off: today's step on tokens).
 /// SIMULARE only: set by `gpu bucati513-sim <0|4>` in the test build; on the board the run refuses it (4 programs that

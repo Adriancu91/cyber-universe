@@ -16031,7 +16031,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // the mixed step: every product of the model on `mm_tc` (f16 inputs, f32 sums), the loss scale S = 2^14
     // (`LOSS_SCALE_513`), 1/S written once at `res + 16`; `res[0]` is then S times the norm. The same arena.
     let mixed = mm_tile && !fused_tile && !mm_choice_on && !race && super::gpu_tur::TRAIN_513_MIXED_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
-    let scale = ts::LOSS_SCALE_513;
+    // C-210 (centre note 24 Dec 18:01, PREDAREA Cyber-GPU 1951888): `--scara-513 <S>` (only after `--nefinit-unde`, on a
+    // long run) = another loss scale for a probe; the same `scale` goes to every list (`step_mixed*`), every 1/(S·n) word
+    // (`mixed_uploads`) and the norm's division, so nothing else changes. 0 = today's S.
+    let scale_ask = super::gpu_tur::TRAIN_513_SCALE.load(core::sync::atomic::Ordering::SeqCst);
+    let scale = if scale_ask == 0 { ts::LOSS_SCALE_513 } else { nvidia_ga104::nefinit::probe_scale(scale_ask as f32)? };
+    let scale_probe = scale_ask != 0;
     journal.push(Event::Value { what: KT_513_MIXED, value: mixed as u32 });
     // P6-216 (cyber-gpu `1ddf092`, note C-157_P2zg step 1): with `--lot-prin-ram` (only after `--mixt-513-rapid`), the
     // batch goes into pinned RAM (the start of `stage`, unused between the arena's big copies) and the losses + norm come
@@ -16167,6 +16172,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // C-210 (18:01, 1951888): `--scara-513` only with `--nefinit-unde` (the checkpoint's signature has no S, so a run at
+    // another S must write none and send no step ahead) and on the mixed step with the accumulation (`check_scale_pair`
+    // checks the norm launches against `acc`). Otherwise refused here, before the first step.
+    if scale_probe && !(long && super::gpu_tur::TRAIN_513_NONFINITE_WHERE.load(core::sync::atomic::Ordering::SeqCst) && mixed && acc2.is_some()) {
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --scara-513 (S = {}): NU A RULAT, niciun pas trimis: alta scara merge doar intr-o rulare lunga cu --nefinit-unde (nimic scris, nimic trimis inainte), pe pasul mixt cu adunarea",
+            p, tag, scale as u32
+        ));
+        return Err(bad("antrenare-513: --scara-513 doar cu --nefinit-unde, pe pasul mixt cu adunarea"));
+    }
     // P6-435 d: micro-batch 0's batch areas (one per slot; the same layout as a batch slot), inside the arena, after `acc`.
     let areas_a: Option<Vec<ts::BatchVas>> = match (&acc2, micro2) {
         (Some(acc), true) => {
@@ -16211,7 +16226,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         "{}: kronos --gpu: {} ({}): modelul vocabular {}, context {}, E {}, {} capete, {} straturi ({} greutati), lot {} x {}, AdamW lr {:e}, taiere 1,0; {}; {}{}{}{}{}; {} programe (SHA-256 verificate), {} lansari pe pas in {} trimiteri (cel mult {} lansari pe trimitere); arena {} MiB in VRAM (VRAM liber {} MiB), urcata o data pe bucati de {} KiB; {} pasi{}",
         p, tag, label, a.vocab, a.ctx, a.n_emb, a.heads, a.layers, count, bsz, tl, lr, data.source,
         if tiles3 { "atentia pe placi gen 3 (attn_fwd_tile3, attn_back_tile0_3, attn_back_tile_3; --placi3)" } else { "atentia de baza (attn_fwd, attn_back)" },
-        if mixed { "; inmultirile pe mm_tc (pasul mixt, S = 16384; --mixt-513 in locul lui mm_train_tile de la --mm-placi)" } else if mm_tile { "; inmultirile pe mm_train_tile (blocuri 256 x 64 x 64; --mm-placi)" } else { "" },
+        if mixed && scale_probe { "; inmultirile pe mm_tc (pasul mixt, S de la --scara-513, vezi randul scarii; --mixt-513 in locul lui mm_train_tile de la --mm-placi)" } else if mixed { "; inmultirile pe mm_tc (pasul mixt, S = 16384; --mixt-513 in locul lui mm_train_tile de la --mm-placi)" } else if mm_tile { "; inmultirile pe mm_train_tile (blocuri 256 x 64 x 64; --mm-placi)" } else { "" },
         if fused_tile { "; lipit (ln_back_res, GELU' in proj-dX) cu proj-dX+gelu pe mm_train_tile_gelu (--lipit-placi)" } else { "" },
         if mm_choice_on { "; inmultirile pe varianta aleasa de cursa os-416 (Plan::with_mm_choice; --mm-alegere)" } else { "" },
         match plan0.colsum_scratch() {
@@ -18303,6 +18318,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     // P6-198: 1/S at `res + 16`, once (the steps' lists never write it; `batch_uploads` does not touch `res`).
     let mut tc_per_step = 0usize;
+    // C-210 (18:01): with `--scara-513`, what the CPU wrote for slot 0 (1/(S·n) at `res + 16`), for `check_scale_pair`.
+    let mut scale_uploads: Option<Vec<(u64, Vec<u8>)>> = None;
     if mixed {
         let w = st.mem.writer_mut();
         // P6-366 pasul 4 (c): with the accumulation every step's optimizer runs on S·2: 1/(S·2) there (`Accum::mixed_uploads`).
@@ -18310,12 +18327,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             Some(acc) => acc.mixed_uploads(&plan0, scale)?,
             None => plan0.mixed_uploads(scale)?,
         };
+        if scale_probe {
+            scale_uploads = Some(s0_scale.clone());
+        }
         for (va, bytes) in s0_scale {
             put_bytes(w, varena.pa + (va - varena.va), &bytes)?;
         }
         lines.push(format!(
-            "{}: kronos --gpu: {}: pasul mixt (--mixt-513, nota Cyber-GPU C-165_pas-mixt-513): toate inmultirile modelului pe mm_tc (intrari f16, sume f32; SHA-256 verificat, mapat cu pagina de paza), scara erorii S = {} (LOSS_SCALE_513), 1/S scris o data la res + 16; norma citita = res[0] / S; m, v si greutatile raman f32",
-            p, tag, scale as u32
+            "{}: kronos --gpu: {}: pasul mixt (--mixt-513, nota Cyber-GPU C-165_pas-mixt-513): toate inmultirile modelului pe mm_tc (intrari f16, sume f32; SHA-256 verificat, mapat cu pagina de paza), scara erorii S = {} ({}), 1/S scris o data la res + 16; norma citita = res[0] / S; m, v si greutatile raman f32",
+            p, tag, scale as u32, if scale_probe { "--scara-513, C-210 18:01; azi 16384" } else { "LOSS_SCALE_513" }
         ));
     }
     // P6-366 pasul 4 (c): `acc` = 0 once (`Accum::uploads`; the rows of `emb_pozitie` past the text length are never
@@ -18520,6 +18540,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let tier_counts: core::cell::Cell<Option<(u32, u32)>> = core::cell::Cell::new(None);
     // P6-593 (C-210 K1): the first step's clipping threshold on the mean gradient (`clip_threshold`) and the norm launches checked.
     let clip_seen: core::cell::Cell<Option<(f32, usize)>> = core::cell::Cell::new(None);
+    // C-210 (18:01, 1951888): with `--scara-513`, the pair found by `check_scale_pair` on the first step's list.
+    let scale_seen: core::cell::Cell<Option<nvidia_ga104::nefinit::ScalePair>> = core::cell::Cell::new(None);
     // P6-281: the first step's counts of dW on `mm_tc_v9n_tn` / the wide `mm_tc_v9_tn`.
     let dw_counts: core::cell::Cell<Option<(u32, u32)>> = core::cell::Cell::new(None);
     // P6-282: the first step's count of the wide `mm_tc_v9_nt` under the "after filling" rule.
@@ -18765,6 +18787,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     let k = acc.check_clip(&ml, scale)?;
                     if clip_seen.get().is_none() {
                         clip_seen.set(Some((nvidia_ga104::grad_accum::clip_threshold(&ml, scale, acc_n).unwrap_or(f32::NAN), k)));
+                    }
+                    // C-210 (18:01, PAZA-NAN §1b): with `--scara-513`, the clipping threshold in every norm launch AND 1/(S·n)
+                    // at `res + 16` made from the same S, checked before the first submission (otherwise refused, nothing sent).
+                    if let (Some(up), None) = (scale_uploads.as_ref(), scale_seen.get()) {
+                        scale_seen.set(Some(nvidia_ga104::nefinit::check_scale_pair(acc, &plan0, &ml, up, scale)?));
                     }
                 }
                 tc = Some(ml.iter().filter(|x| matches!(x, ts::MixedLaunch::Tc { .. })).count());
@@ -21061,6 +21088,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             "{}: kronos --gpu: {}: taierea normei la {} pe media celor {} micro-loturi (Cyber-GPU clip_threshold; Kronos: 1,0); check_clip: DA ({} lansari de norma)",
             p, tag, format!("{:.3}", thr).replace('.', ","), acc_n, k
         ));
+    }
+    // C-210 (18:01): the scale pair of a `--scara-513` probe (Cyber-GPU `ScalePair::line`).
+    if let Some(pair) = scale_seen.get() {
+        lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, pair.line()));
     }
     if let Some((lifted, widened)) = tier_counts.get() {
         journal.push(Event::Value { what: KT_513_TIER_LIFTED, value: lifted });

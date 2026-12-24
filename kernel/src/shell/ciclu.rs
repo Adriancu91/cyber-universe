@@ -299,6 +299,16 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
     // only on a long run (`--pasi-513 N`): at a step whose gradient norm is not a number, before the stop, `g` (and `acc`)
     // are read back and `nefinit::locate` names the first tensor with a NaN / infinity; the run writes no checkpoint and
     // sends no step ahead. Off by default; nothing new for the board (memory reads only).
+    // C-210 (centre note 24 Dec 18:01, PREDAREA Cyber-GPU 1951888): `--scara-513 <S>` = the very last two words, right
+    // after `--nefinit-unde` (so it inherits "nothing written, nothing sent ahead"): the probe at another loss scale S,
+    // a power of two between 1 024 and 16 384 (`nefinit::probe_scale`). Off by default.
+    let (flags, scale_s) = match flags {
+        [rest @ .., "--scara-513", v] if rest.last() == Some(&"--nefinit-unde") => match v.parse::<u32>() {
+            Ok(x) if nvidia_ga104::nefinit::probe_scale(x as f32).is_ok() => (rest, Some(x)),
+            _ => return Some(Err(FORM)),
+        },
+        f => (f, None),
+    };
     let (flags, nf_where) = match flags {
         [rest @ .., "--nefinit-unde"] => (rest, true),
         f => (f, false),
@@ -1152,6 +1162,14 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         }
         out.push_str(TRAIN_513_NONFINITE_WHERE);
     }
+    // C-210 (18:01): the probe's S, the very last two words, only right after `--nefinit-unde`.
+    if let Some(x) = scale_s {
+        if !nf_where {
+            return Some(Err(FORM));
+        }
+        out.push_str(TRAIN_513_SCALE);
+        out.push_str(&alloc::format!("{}", x));
+    }
     Some(Ok(out))
 }
 
@@ -1192,6 +1210,16 @@ pub fn board_refusal_hint(command: &str) -> Option<String> {
     // P6-587: `--pierderi-ferestre` = the very last word, right after `--ferestre-pachet` or `--faza-bucati`.
     // P6-600: `--zone-comune` = the very last word of all, `--greutati-o-data` only right after it.
     // P6-601: `--mareste-16` = the very last word, right after `--zone-comune` / `--greutati-o-data`, with `--start-pachet`.
+    // C-210 (18:01): `--scara-513 S` = the very last two words, right after `--nefinit-unde`, once; S a power of two
+    // between 1 024 and 16 384.
+    const SC: &str = "`--scara-513 S` sta doar la sfarsitul randului (ultimele doua cuvinte), imediat dupa `--nefinit-unde`, o singura data; S = o putere a lui 2 intre 1024 si 16384 (azi 16384)";
+    let sc_n = words[start.min(words.len())..].iter().filter(|w| **w == "--scara-513").count();
+    let sc = sc_n == 1 && words.len() > start + 3 && words[words.len() - 2] == "--scara-513" && words[words.len() - 3] == "--nefinit-unde";
+    let sc_ok = sc && words[words.len() - 1].parse::<u32>().is_ok_and(|x| nvidia_ga104::nefinit::probe_scale(x as f32).is_ok());
+    if (sc_n > 0 && !sc_ok) || (sc_ok && matches!(board_command(&words[..words.len() - 2].join(" ")), Some(Ok(_)))) {
+        return Some(String::from(SC));
+    }
+    let words: Vec<&str> = if sc { words[..words.len() - 2].to_vec() } else { words.clone() };
     // C-210 (15:49 / 16:27): `--nefinit-unde` = the very last word of all, once, on a long run.
     const NU: &str = "`--nefinit-unde` sta doar la sfarsitul randului (ultimul cuvant al tuturor), o singura data, si doar intr-o rulare lunga (`--pasi-513 N`)";
     let nu_n = words[start.min(words.len())..].iter().filter(|w| **w == "--nefinit-unde").count();
@@ -2389,6 +2417,9 @@ pub const TRAIN_513_GROW16: &str = " --mareste-16";
 /// C-210 (centre notes 24 Dec 15:49 / 16:27; PREDAREA Cyber-GPU bed4c46): the very last word of all, on a long run: at a
 /// step whose norm is not a number, `g` / `acc` read back and `nefinit::locate`; no checkpoint written, no step sent ahead.
 pub const TRAIN_513_NONFINITE_WHERE: &str = " --nefinit-unde";
+/// C-210 (centre note 24 Dec 18:01, PREDAREA Cyber-GPU 1951888): followed by S, the very last two words, right after
+/// ` --nefinit-unde`: the probe at another loss scale (a power of two, 1 024 … 16 384; today 16 384).
+pub const TRAIN_513_SCALE: &str = " --scara-513 ";
 
 /// P6-426: splits ` --punct-513 M` off the end of an I9 text -> (the rest, M).
 pub fn split_ckpt_513(i9: &str) -> (&str, Option<usize>) {
@@ -3092,6 +3123,14 @@ pub fn board_runs() -> usize {
 /// `nth` (P6-139) = which board test of this power-on this is (1 = the first: `gpu recupereaza`; 2.. = the reset from
 /// inside at the start of the chain instead).
 pub fn board_test(i9: &str, nth: usize) -> (String, String) {
+    // C-210 (18:01): `--scara-513 S` comes after `--nefinit-unde`, so it is stripped first of all.
+    let (i9, scale_s) = match i9.rsplit_once(TRAIN_513_SCALE) {
+        Some((head, v)) => match v.parse::<u32>() {
+            Ok(x) => (head, x),
+            Err(_) => (i9, 0),
+        },
+        None => (i9, 0),
+    };
     // C-210 (15:49 / 16:27): `--nefinit-unde` is the very last word of all, so it is stripped before everything.
     let (i9, nf_where) = match i9.strip_suffix(TRAIN_513_NONFINITE_WHERE) {
         Some(x) => (x, true),
@@ -4030,6 +4069,8 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_GROW16.store(train_mini && train_vram && train_513 && steps_513.is_some() && train_513_q8_accum2 && shared_zones && start_pkg && grow16, core::sync::atomic::Ordering::SeqCst);
     // C-210 (15:49 / 16:27): where the first non-finite value is, only when the list asked for it (a long run).
     crate::drivers::gpu_tur::TRAIN_513_NONFINITE_WHERE.store(train_mini && train_vram && train_513 && steps_513.is_some() && nf_where, core::sync::atomic::Ordering::SeqCst);
+    // C-210 (18:01): the probe's loss scale, only with `--nefinit-unde` on a long run (0 = today's S).
+    crate::drivers::gpu_tur::TRAIN_513_SCALE.store(if train_mini && train_vram && train_513 && steps_513.is_some() && nf_where { scale_s } else { 0 }, core::sync::atomic::Ordering::SeqCst);
     // P6-261: #513's step on the real data (weights + S141's batches + lr 5e-5), only when the list asked for it.
     crate::drivers::gpu_tur::TRAIN_513_REAL_DATA_IN_CYCLE.store(train_mini && train_vram && train_513 && date_reale, core::sync::atomic::Ordering::SeqCst);
     // P6-291 (C-170 U1 a): the request sent again in #513's steps, only when the list asked for it AND Adrian's decision
@@ -4841,6 +4882,7 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_WEIGHTS_ONCE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_GROW16.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_NONFINITE_WHERE.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_SCALE.store(0, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_REAL_DATA_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::STEP_BOOST_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::Q8_S2_BOOST_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -6600,6 +6642,32 @@ pub fn self_test() {
             assert!(board_command(&bad).is_some_and(|r| r.is_err()), "ciclu: `{}` trebuia refuzat (C-210 --nefinit-unde)", bad);
             assert!(board_refusal_hint(&bad).is_some_and(|h| h.contains("--nefinit-unde")), "ciclu: `{}`: motivul (C-210 --nefinit-unde)", bad);
         }
+    }
+    // C-210 (centre note 24 Dec 18:01): `--scara-513 S` = the very last two words, right after `--nefinit-unde`.
+    {
+        let a = "test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --nefinit-unde";
+        let row = format!("{} --scara-513 8192", a);
+        let got = board_command(&row);
+        assert!(got.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|t| t.ends_with(" --nefinit-unde --scara-513 8192"))), "ciclu: `{}` trebuia primit (C-210 --scara-513)", row);
+        assert!(matches!((&got, &board_command(a)), (Some(Ok(x)), Some(Ok(y))) if x.strip_suffix(" --scara-513 8192") == Some(y.as_str())), "ciclu: --scara-513 schimba doar sfarsitul randului");
+        // Without the word the I9 text is byte for byte today's (`--nefinit-unde` last).
+        assert!(board_command(a).is_some_and(|r| r.is_ok_and(|t| !t.contains("--scara-513"))));
+        for bad in [
+            "--baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 100 --scara-513 8192",
+            "--baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 100 --nefinit-unde --scara-513 12000",
+            "--baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 100 --nefinit-unde --scara-513 512",
+            "--baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 100 --nefinit-unde --scara-513 32768",
+            "--baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 100 --nefinit-unde --scara-513",
+            "--baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 100 --scara-513 8192 --nefinit-unde",
+            "--baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 100 --nefinit-unde --scara-513 8192 --scara-513 8192",
+        ] {
+            let bad = format!("test-placa {}", bad);
+            assert!(board_command(&bad).is_some_and(|r| r.is_err()), "ciclu: `{}` trebuia refuzat (C-210 --scara-513)", bad);
+            assert!(board_refusal_hint(&bad).is_some_and(|h| h.contains("--scara-513")), "ciclu: `{}`: motivul (C-210 --scara-513)", bad);
+        }
+        // board_test: the word reaches the atomic only with `--nefinit-unde` (stripped, then reset at the end).
+        let t = board_command(&row).and_then(|r| r.ok()).unwrap_or_default();
+        assert!(t.rsplit_once(TRAIN_513_SCALE).is_some_and(|(h, v)| v == "8192" && h.ends_with(TRAIN_513_NONFINITE_WHERE)));
     }
     // P6-587 (C-210): `--pierderi-ferestre` = the very last word, right after `--ferestre-pachet` or `--faza-bucati`.
     for row in [format!("{} --pierderi-ferestre", PATCH_ROW), String::from("--baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --pierderi-ferestre")] {
