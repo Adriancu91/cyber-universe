@@ -5,6 +5,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-24 20:15 RO** — sesiune programată, fără Adrian. C-210 nota 18:01, proba (b) + PREDAREA Cyber-GPU `1951888`: **P6-608** (`638d03c` [candidat]):
+  `--scara-513 <S>` = ultimele două cuvinte, doar imediat după `--nefinit-unde` (moștenește „nimic scris, nimic trimis înainte”; semnătura punctului nu are S):
+  S putere a lui 2, 1.024 … 16.384 (`nefinit::probe_scale`, altfel refuz cu motivul); aceeași S în liste, în 1/(S·n) de la `res + 16` și în normă, verificate înaintea
+  primei trimiteri (`nefinit::check_scale_pair`, rândul „scara S = 8192 … aceeasi S: DA”); doar pe pasul mixt cu adunarea. Biblioteca `bed4c46` -> `1951888`.
+  QEMU `boot`, `kronos-gpu-antrenare-513-scara` (2 pași, 4 micro-loturi, S = 8192: 1/(S·n) = 3,05e-5, 0 puncte scrise, TRECE). Rândul probei (b):
+  `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --nefinit-unde --scara-513 8192`
+  **Următoarea:** paza NaN după Kronos; R4-2 / Z9-1 / Z9-2 / Z7-3, `wip/tuf-z7-4`, legările `e25-integrator`, `--note-ec1`; VITEZA nr. 5 (`e90974f`) când o cere centrul.
 - **2026-12-24 18:30 RO** — sesiune programată, fără Adrian. C-210 notele centrului 15:49 / 16:27 (NaN-ul lui A2 la pasul 90.290, determinist) + PREDAREA Cyber-GPU `bed4c46`:
   **P6-607** [candidat]: `--nefinit-unde` = ultimul cuvânt al unei rulări lungi (oprit implicit): la norma NaN, înainte de oprire, `g` (și `acc`) citite VRAM -> RAM și
   `nvidia_ga104::nefinit::locate` (biblioteca urcată la `bed4c46`) scrie primul tensor cu NaN / infinit în ordinea drumului înapoi, micro-lotul și ≤ 8 rânduri pe tensor;
@@ -29,14 +36,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   Rândurile probei brațului (a) DP (pe `ca2d946`): (a) `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 3 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-8 --ferestre-pachet --zone-comune --mareste-16`
   și memoria 12 × 768 la 3 × 8: `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 3 --pasi-513 20 --rata-kronos --start-pachet --adunare-loturi-8 --ferestre-pachet --zone-comune`
   **Următoarea:** L2 (forma din rețeta pachetului, 16 straturi, în bucla nopții) + L5 (poarta înaintea pasului 1), apoi R4-2 / Z9-1 / Z9-2 / Z7-3, `wip/tuf-z7-4`, rândul mare pe ecran (nota 10:34).
-- **2026-12-24 08:40 RO** — sesiune programată, fără Adrian. **P6-601** (`8890844` [candidat], PREDAREA Cyber-GPU `6fd4dce`, drumul de mărire pe placă, peste zonele comune P6-600):
-  `--mareste-16` = ultimul cuvânt, după `--zone-comune [--greutati-o-data]`, doar cu `--start-pachet`: modelul din pachet 12 × 768 mărit la 16 straturi înainte de arenă (`model_mare::grow`, printre;
-  straturile noi = copia celui de dedesubt cu cele 4 ieșiri la zero, m și v de la zero), harta + SHA-256 al greutăților mărite, poarta `budget` / `preflight` pe liberul MĂSURAT (NU INCAPE = refuz,
-  LA LIMITA doar ca probă), la sfârșit rândul DP (pasul 1 în biți, liber după arenă, DP-2 / DP-3 / DP-4; DP-1 cere rândul (r)). O rulare lungă din pachet scrie și pasul 1 în biți (referința).
-  QEMU `boot`, `kronos-gpu-antrenare-513-mareste` (2 → 4 straturi: aceeași pierdere pe procesor, |Δ| = 0; oracolul la fiecare pas MERGE, TRECE). Acum brațul (b) 6 × 4; brațul (a) 3 × 8 = **P6-602**.
-  Rândurile probei: (r) `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 20 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --zone-comune`
-  și (b) `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --zone-comune --mareste-16`.
-  **Următoarea:** P6-602 (`--adunare-loturi-8`, brațul (a)), restul „Primele 10” `e25-revizie-os`, răspunsurile pentru `telecomanda/TEREN.md` §4.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
