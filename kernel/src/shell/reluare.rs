@@ -95,6 +95,10 @@ pub fn row_phase(point: Option<(&str, Option<&str>, usize)>, steps: usize, agree
     if stopped == Some(crate::drivers::gpu_i14::CKPT_513_AT_PHASE_END) {
         return (true, "punctul de pe disc e capatul fazei pe bucati");
     }
+    // R4-1 (e25-revizie-os): P6-599 (K5) puts the data fingerprint after the phase's words, so the phase is read from the
+    // signature without it (before: every fingerprinted token checkpoint read as "not a patch phase", and a token phase
+    // cut in the middle was refused at the resume as "both phases done").
+    let sig = nvidia_ga104::ckpt_guard::data_of(sig).map_or(sig, |(base, _, _)| base);
     let tokens = sig.rsplit_once("; ").is_some_and(|(_, last)| last.starts_with("dupa bucati "));
     match (tokens, stopped.is_none() && step > 0 && step < steps) {
         (true, true) => (true, "punctul de pe disc e din faza pe simboluri, neterminata"),
@@ -303,6 +307,19 @@ pub fn self_test() {
         (Some(("model; pasi 400", None, 200)), false, false),
     ] {
         assert_eq!(row_phase(point, 400, agreed).0, tokens, "reluare: faza randului --faza-bucati: {:?}", point);
+    }
+    // R4-1 (e25-revizie-os): the same rows with the data fingerprint of a package run (K5, P6-599).
+    let fp = "0".repeat(64);
+    let token_fp = nvidia_ga104::ckpt_guard::with_data(token_sig, &fp, &fp).expect("reluare: amprenta");
+    let patch_fp = nvidia_ga104::ckpt_guard::with_data(patch_sig, &fp, &fp).expect("reluare: amprenta");
+    for (point, tokens) in [
+        (Some((patch_fp.as_str(), None, 200)), false),
+        (Some((patch_fp.as_str(), end, 200)), true),
+        (Some((token_fp.as_str(), None, 300)), true),
+        (Some((token_fp.as_str(), Some("buget"), 300)), false),
+        (Some((token_fp.as_str(), None, 400)), false),
+    ] {
+        assert_eq!(row_phase(point, 400, false).0, tokens, "reluare: faza randului --faza-bucati cu amprenta (R4-1): {:?}", point);
     }
     let early = report.replace("semnatura", "-");
     assert!(decide(&early, &list, 2, Some(point(200))).is_err_and(|e| e.contains("inainte de primul pas")), "reluare: taiat devreme");
