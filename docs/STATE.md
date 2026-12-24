@@ -5,6 +5,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-24 06:10 RO** — sesiune programată, fără Adrian. **P6-600** (`1017dd3` [candidat], PREDAREA Cyber-GPU VITEZA nr. 4 `05cd07d` + zonele comune C-205, nelegate până acum la #513):
+  la capătul rândului `--zone-comune` (toate micro-loturile pe zonele și tabelele planului; micro-lotul 0 pe g, apoi copia `acc = g`; fără cele n − 1 copii ale zonelor) și, după el,
+  `--greutati-o-data` (micro-loturile 1 … n − 1 fără copiile greutăților, `weights_once` pe semnele profilului pasului 1). Oprite implicit. QEMU `boot`, `kronos-gpu-antrenare-513-greutati-o-data`
+  (oracolul la fiecare pas: MERGE; −9 QMD pe pas la modelul mic). CERERE DE PROBĂ în hub (martor + 2 variante). **Următoarea:** drumul DP (`6fd4dce`, `--mareste-16` peste zonele comune), restul „Primele 10” `e25-revizie-os`, răspunsurile pentru `telecomanda/TEREN.md` §4.
 - **2026-12-24 04:05 RO** — sesiune programată, fără Adrian. **P6-599** (`8be0404`, PREDAREA Cyber-GPU K2 / K5 `2a59e80`): punctul de control #513 cu valori care nu sunt numere
   se scrie la `….nefinit`, cel bun rămâne, rularea se oprește sigur; reluarea verifică și `adam.m` / `adam.v`; o rulare din pachet are în semnătură SHA-256 al `ferestre.bin` și al `index.json`
   (altă listă = „alte date”; un punct de dinainte, fără amprentă, nu se reia; amprenta trece la faza pe simboluri). QEMU `boot`, `antrenare-ferestre`, `kronos-gpu-antrenare-513-punct` 3 / 3. Nimic nou pentru placă.
@@ -33,9 +37,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **2026-12-23 15:35 RO** — sesiune programată, fără Adrian. Unite după verificare: **P6-TUF-120** (`fea691c`: candidatul folosit de coada plăcii nu se mai șterge; `--proba` 14 / 14)
   și **P6-TUF-119** (`d9121d6`: editorul pentru cod, lotul 2; o greșeală de construire din ramură reparată; QEMU 4 / 4). **P6-592** (`1e5fb4a`): FAT32 scrie la capătul unui fișier
   mare fără să parcurgă tot lanțul (copia de 24 MiB: 790 de pași prin FAT în loc de ~18 000); `copiaza` prin punte ar trebui să fie mult mai rapidă pe stick. QEMU `fat-mare`, `fatwrite`.
-- **2026-12-23 14:35 RO** — sesiune programată, fără Adrian. **P6-591** (`45040ba` [candidat], C-206, notele centrului 13:51 / 14:02): `copiaza` prin punte răspunde imediat
-  și copiază pe un fir al lui, bucată cu bucată (1 MiB); puntea răspunde între timp; mersul în `stare` (`copie prin punte`), capătul în `/disk/raport/punte.txt`; o copie odată,
-  fără repornire / actualizare prin punte cât merge. Încetineala de pe stick = FAT32 parcurge tot lanțul la fiecare scriere (rând nou în Coadă). cargo 36, QEMU `punte`, `punte-tine`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în

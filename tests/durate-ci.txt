@@ -144,6 +144,7 @@ kronos-gpu-antrenare-513-punct 4400
 kronos-gpu-antrenare-513-q8 1059
 kronos-gpu-antrenare-513-q8-adunare 2700
 kronos-gpu-antrenare-513-q8-adunare-4 3900
+kronos-gpu-antrenare-513-greutati-o-data 3900
 kronos-gpu-antrenare-513-q8-adunare-loturi 3900
 kronos-gpu-antrenare-513-q8-cst 2400
 kronos-gpu-antrenare-513-q8-csw-lns 3000
