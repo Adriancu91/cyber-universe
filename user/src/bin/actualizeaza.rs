@@ -68,6 +68,12 @@ const BOARD_KERNEL: &str = "kernel-gpu-scrie";
 /// The trial marker, and the version that failed its trial (written by kernel/src/revenire.rs).
 const TRIAL: &str = "boot/incercare.txt";
 const FAILED: &str = "boot/picata.txt";
+/// e25-revizie-os Z2-1: the release this program last put on the stick, and the SHA-256 of the VERSIUNE it wrote
+/// ("<tag>\n<sha>\n"). A queue row asking for that same release, while VERSIUNE still has that sum, runs without
+/// asking GitHub (a release taken down, a network outage or the 403 limit no longer fail a row that needs nothing).
+const PUT_TAG: &str = "boot/eticheta.txt";
+/// Z2-1 (b): network errors and 5xx answers of the API are tried again, with a pause, this many times more.
+const RETRIES: u64 = 2;
 /// Release file -> place on the stick (docs/USB.md, variant B). VERSIUNE goes last, so it changes only when the
 /// rest did.
 const FILES: [(&str, &str); 7] = [
@@ -201,7 +207,26 @@ fn config() -> Config {
 /// GET of an API address (with the token), following up to 5 redirects; the token is sent only to the API host,
 /// never to the file storage the API redirects to (its address is already signed). With `sink` the answer goes there,
 /// piece by piece (P6-550), and the returned body is empty.
-fn get(c: &Config, token: Option<&str>, path: &str, accept: &str, mut sink: Option<&mut dyn FnMut(&[u8]) -> Result<(), String>>) -> Result<Vec<u8>, String> {
+fn get(c: &Config, token: Option<&str>, path: &str, accept: &str, sink: Option<&mut dyn FnMut(&[u8]) -> Result<(), String>>) -> Result<Vec<u8>, String> {
+    // A download into a sink is not tried again here: its first bytes are already written (the caller checks the sum).
+    if sink.is_some() {
+        return get_once(c, token, path, accept, sink).map_err(|(e, _)| e);
+    }
+    let mut k = 0;
+    loop {
+        match get_once(c, token, path, accept, None) {
+            Err((e, true)) if k < RETRIES => {
+                k += 1;
+                println!("actualizeaza: {} - incerc din nou peste {} s ({} din {})", e, 5 * k, k, RETRIES);
+                cyber_user::sleep_ms(5000 * k);
+            }
+            r => return r.map_err(|(e, _)| e),
+        }
+    }
+}
+
+/// One GET (with its redirects). The error says whether it is worth another try: no answer, or a 5xx of the server.
+fn get_once(c: &Config, token: Option<&str>, path: &str, accept: &str, mut sink: Option<&mut dyn FnMut(&[u8]) -> Result<(), String>>) -> Result<Vec<u8>, (String, bool)> {
     let auth = token.map(|t| format!("Authorization: Bearer {}\r\n", t)).unwrap_or_default();
     let mut target = (c.host.clone(), c.port, path.to_string());
     for _ in 0..6 {
@@ -211,27 +236,43 @@ fn get(c: &Config, token: Option<&str>, path: &str, accept: &str, mut sink: Opti
             format!("Accept: {}\r\n", accept)
         };
         let r = match sink.as_mut() {
-            Some(s) => http_client::download("actualizeaza", c.address.as_deref(), &target.0, target.1, &target.2, &headers, MAX_FILE, &mut **s)?,
-            None => http_client::request("actualizeaza", c.address.as_deref(), &target.0, target.1, "GET", &target.2, &headers, &[], MAX_BODY)?,
+            Some(s) => http_client::download("actualizeaza", c.address.as_deref(), &target.0, target.1, &target.2, &headers, MAX_FILE, &mut **s)
+                .map_err(|e| (e, false))?,
+            None => http_client::request("actualizeaza", c.address.as_deref(), &target.0, target.1, "GET", &target.2, &headers, &[], MAX_BODY)
+                .map_err(|e| (e, true))?,
         };
         match r.status {
             200 => return Ok(r.body),
             301 | 302 | 303 | 307 | 308 => {
-                let loc = r.location.ok_or("redirectionare fara adresa")?;
-                target = split_url(&loc).ok_or_else(|| format!("redirectionare catre o adresa necunoscuta: {}", loc))?;
+                let loc = r.location.ok_or(("redirectionare fara adresa".to_string(), false))?;
+                target = split_url(&loc).ok_or_else(|| (format!("redirectionare catre o adresa necunoscuta: {}", loc), false))?;
             }
-            401 => return Err("tokenul GitHub e gresit sau a expirat (401)".to_string()),
-            403 => return Err("GitHub a refuzat cererea (403: limita de cereri sau token fara drept de citire)".to_string()),
+            401 => return Err(("tokenul GitHub e gresit sau a expirat (401)".to_string(), false)),
+            403 => return Err(("GitHub a refuzat cererea (403: limita de cereri sau token fara drept de citire)".to_string(), false)),
             404 if token.is_none() => {
-                return Err(format!("nu gasesc versiunea (404): depozitul e privat, pune tokenul GitHub in {}", c.token));
+                return Err((format!("nu gasesc versiunea (404): depozitul e privat, pune tokenul GitHub in {}", c.token), false));
             }
             404 if target.2.contains("/releases/tags/") => {
-                return Err(format!("versiunea ceruta nu exista pe GitHub (404 la {})", target.2));
+                return Err((format!("versiunea ceruta nu exista pe GitHub (404 la {})", target.2), false));
             }
-            s => return Err(format!("eroare {} la {}", s, target.2)),
+            s => return Err((format!("eroare {} la {}", s, target.2), (500..600).contains(&s))),
         }
     }
-    Err("prea multe redirectionari".to_string())
+    Err(("prea multe redirectionari".to_string(), false))
+}
+
+/// Z2-1: the release last put on the stick by this program, if VERSIUNE is still the one it wrote.
+fn put_tag(c: &Config) -> Option<String> {
+    let lines = lines_of(&path_of(c, PUT_TAG));
+    let (tag, sum) = (lines.first()?, lines.get(1)?);
+    let version = read_file(&path_of(c, "VERSIUNE"), 4096)?;
+    (hex(&Sha256::digest(&version)) == *sum && exists(&path_of(c, "boot/kernel"))).then(|| tag.clone())
+}
+
+fn remember_tag(c: &Config, tag: &str, version: &[u8]) {
+    if let Err(e) = write_checked(&path_of(c, PUT_TAG), format!("{}\n{}\n", tag, hex(&Sha256::digest(version))).as_bytes()) {
+        println!("actualizeaza: atentie: {} nu s-a scris ({})", PUT_TAG, e);
+    }
 }
 
 fn get_api(c: &Config, token: Option<&str>, path: &str, accept: &str) -> Result<Vec<u8>, String> {
@@ -537,6 +578,18 @@ fn run(c: &Config, force: bool, signed: bool, wanted: Option<&str>, auto: Option
     if trial.first().is_some_and(|s| s == "in-incercare") {
         return Err(format!("versiunea {} e chiar acum in incercare: asteapta confirmarea ei (un minut)", trial.get(1).map_or("?", |v| v.as_str())));
     }
+    // Z2-1 (a): the release asked for is the one this program put here and VERSIUNE did not change since: nothing to
+    // take, so GitHub is not asked (it was checked, signature included, when it was put). Not with --forteaza or --semnat.
+    if let Some(w) = wanted
+        && !force
+        && !signed
+        && trial.first().is_none_or(|s| s != "se-pune")
+        && put_tag(c).as_deref() == Some(w)
+    {
+        println!("actualizeaza: stick-ul are deja {} (pusa de actualizeaza, VERSIUNE neschimbat): nu intreb GitHub, nimic de facut", w);
+        let _ = cyber_user::remove(&path_of(c, ANNOUNCED));
+        return Ok(());
+    }
     // P6-23: the token file is visible only to a program that asks for it; given up right after reading.
     let _ = cyber_user::rights::ask_secret(&c.token);
     let token = read_file(&c.token, 512).map(|t| String::from_utf8_lossy(&t).trim().to_string()).filter(|t| !t.is_empty());
@@ -653,6 +706,9 @@ fn run(c: &Config, force: bool, signed: bool, wanted: Option<&str>, auto: Option
     if !force && current.as_deref() == Some(&version[..]) {
         println!("actualizeaza: stick-ul are deja aceasta versiune, nimic de facut");
         let _ = cyber_user::remove(&path_of(c, ANNOUNCED));
+        if wanted.is_some() {
+            remember_tag(c, &tag, &version);
+        }
         return Ok(());
     }
     // P6-550: a version that failed its trial on this machine is not taken again by itself (with `actualizare-automata` it
@@ -773,6 +829,7 @@ fn run(c: &Config, force: bool, signed: bool, wanted: Option<&str>, auto: Option
     if let Err(e) = mark(c, "de-incercat", &tag) {
         println!("actualizeaza: atentie: marcajul de incercare nu s-a scris ({}); versiunea noua porneste fara revenire automata", e);
     }
+    remember_tag(c, &tag, &version);
     if cyber_user::sync(&c.dir) < 0 {
         println!("actualizeaza: atentie: stick-ul nu a confirmat golirea memoriei; asteapta 10 secunde inainte sa-l scoti");
     }

@@ -10330,15 +10330,29 @@ fn test_update() {
     info!("test: actualizare: versiunea veche pastrata in boot/vechi/, marcaj de-incercat os-42");
     let kept_is_old = || fs::read_all("/disk/boot/vechi/kernel").ok() == Some(old_kernel.clone());
     assert!(run(Some(b"tok-bun"), "a doua oara") == 0, "test: a doua rulare a esuat");
+    // Z2-1: the release just put is remembered (tag + sum of VERSIUNE); the checks below of the GitHub path go without it.
+    assert!(fs::read_all("/disk/boot/eticheta.txt").is_ok_and(|m| m.starts_with(b"os-42\n") && m.len() == 6 + 64 + 1), "test: boot/eticheta.txt");
+    fs::remove("/disk/boot/eticheta.txt").expect("test: boot/eticheta.txt");
     // P6-75 (C-105): an exact release: one that does not exist changes nothing; os-42 is already there.
     assert!(run_with(Some(b"tok-bun"), &["--versiune", "os-41"], "versiune inexistenta") == 1, "test: os-41 trebuia sa pice");
     assert!(run_with(Some(b"tok-bun"), &["--versiune", "42"], "versiune scrisa gresit") == 1, "test: `42` trebuia refuzat");
     assert!(run_with(Some(b"tok-bun"), &["--versiune", "os-42"], "versiunea os-42") == 0, "test: --versiune os-42 a esuat");
     assert!(fs::read_all("/disk/boot/kernel").is_ok_and(|k| k.len() == 1_300_007), "test: --versiune a stricat nucleul");
+    // Z2-1: "already on the stick" after GitHub answered also remembers the release; dropped for the unsigned checks below.
+    assert!(fs::remove("/disk/boot/eticheta.txt").is_ok(), "test: --versiune os-42 nu a tinut minte eticheta");
     // P6-550: an unsigned version already on the stick is no error when asked for by name (nothing is taken); else refused.
     assert!(run_with(Some(b"tok-nesemnat"), &["--versiune", "os-42"], "nesemnata, deja pe stick") == 0, "test: versiunea nesemnata de pe stick");
     assert!(run_with(Some(b"tok-nesemnat"), &["--semnat", "--versiune", "os-42"], "nesemnata, ceruta semnata") == 1, "test: --semnat cu o versiune nesemnata");
     assert!(run_with(Some(b"tok-nesemnat"), &["--versiune", "os-42", "--forteaza"], "nesemnata, fortata") == 1, "test: --forteaza a luat o versiune nesemnata");
+    assert!(run_with(Some(b"tok-bun"), &["--versiune", "os-42"], "os-42 cu GitHub") == 0, "test: --versiune os-42 a esuat");
+    // e25-revizie-os Z2-1: the release put here by actualizeaza is remembered with the sum of its VERSIUNE; asked for again
+    // with no server at all (a closed port: GitHub down), the row needs nothing and passes; another release still fails.
+    fs::write("/etc/update.conf", 0, b"host = test.cyber.local\nport = 1    \naddress = 10.0.2.2\ntoken = /etc/update-test.token\ndir = /disk\n")
+        .expect("test: /etc/update.conf");
+    assert!(run_with(Some(b"tok-bun"), &["--versiune", "os-42"], "os-42 fara GitHub") == 0, "test: os-42 deja pe stick, fara GitHub");
+    assert!(run_with(Some(b"tok-bun"), &["--forteaza", "--versiune", "os-42"], "os-42 fortat, fara GitHub") == 1, "test: --forteaza trebuia sa intrebe GitHub");
+    fs::write("/etc/update.conf", 0, conf).expect("test: /etc/update.conf");
+    info!("test: actualizare: os-42 deja pe stick e luat fara GitHub (Z2-1); cu --forteaza se intreaba GitHub");
     assert!(fs::read_all("/disk/boot/kernel").is_ok_and(|k| k != old_kernel && k.len() == 1_300_007), "test: nucleul nu e cel nou");
     // P6-TUF-25: no silent downgrade (os-40 after os-42), only when asked by name; no jump over `minim`.
     assert!(run(Some(b"tok-vechi"), "versiune mai veche") == 1, "test: coborarea la os-40 trebuia refuzata");
