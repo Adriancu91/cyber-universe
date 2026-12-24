@@ -2019,6 +2019,22 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu pierderi513-sim: exista doar in build-ul de test (pe stick: test-placa ... --ferestre-pachet --pierderi-ferestre)\n");
         }
+        Some("zone-comune-sim") => {
+            // P6-600 (C-210, C-205 zones): test build only: the accumulation of #513 on one set of chain zones (1 = on,
+            // 0 = off); `2` = also the weights once (VITEZA nr. 4). On the stick: `test-placa … --zone-comune
+            // [--greutati-o-data]`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "1" | "2")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_SHARED_ZONES.store(v != "0", core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_WEIGHTS_ONCE.store(v == "2", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu zone-comune-sim: zonele comune = {}, greutatile o data = {}\n", if v != "0" { "DA" } else { "NU" }, if v == "2" { "DA" } else { "NU" });
+                }
+                _ => out!("folosire: gpu zone-comune-sim <0|1|2>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu zone-comune-sim: exista doar in build-ul de test (pe stick: test-placa ... --zone-comune [--greutati-o-data])\n");
+        }
         Some("bucati513-sim") => {
             // P6-519 step 2: test build only: #513's long run on Kronos's patch phase (K = 4; 0 = off). No row of the
             // stick sets it: on the board the phase needs Adrian's separate "da" (4 new programs).

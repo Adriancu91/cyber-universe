@@ -812,6 +812,14 @@ pub static TRAIN_513_WINDOWS_PACKAGE: core::sync::atomic::AtomicBool = core::syn
 /// the board (the per-row losses every step already reads). Set only by the cycle (`test-placa … --ferestre-pachet
 /// [--faza-bucati] --pierderi-ferestre`) and, in the test build, by `gpu pierderi513-sim <0|1>`. Off by default.
 pub static TRAIN_513_WINDOW_LOSSES: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// P6-600 (C-210, C-205 zones): the accumulation's micro-batches of #513 on one set of chain zones (the copy `acc = g`
+/// after micro-batch 0), set by a board row ending in `--zone-comune` and, in the test build, by
+/// `gpu zone-comune-sim <0|1>`. Off by default.
+pub static TRAIN_513_SHARED_ZONES: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// P6-600 (VITEZA nr. 4, PREDAREA Cyber-GPU 05cd07d): on the shared zones, micro-batches 1 … n−1 without the weight
+/// copies (`grad_accum::weights_once`); a row ending in `--zone-comune --greutati-o-data`, or `gpu greutati-o-data-sim
+/// <0|1>` in the test build. Off by default.
+pub static TRAIN_513_WEIGHTS_ONCE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// P6-519 step 2 (C-198 step 1.9): the K of Kronos's patch phase for the next #513 run (0 = off: today's step on tokens).
 /// SIMULARE only: set by `gpu bucati513-sim <0|4>` in the test build; on the board the run refuses it (4 programs that

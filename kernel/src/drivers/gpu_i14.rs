@@ -14811,6 +14811,10 @@ const KT_513_Q8_RW: &str = "kt antrenare-513 lansari pe ln_fwd_q8_w si q8_rows_w
 // the size of the partials' area in KiB.
 const KT_513_Q8_PMAX: &str = "kt antrenare-513 producatori pe _gelu_pm / _geluf_pm";
 const KT_513_Q8_PMAX_KIB: &str = "kt antrenare-513 zona maximelor producatorilor KiB";
+/// P6-600: the VRAM the shared zones leave free (the n - 1 copies of the chain's zones not made), KiB.
+const KT_513_SHARED_ZONES_KIB: &str = "kt antrenare-513 zonele comune KiB ramasi liberi";
+/// P6-600 (VITEZA nr. 4): the weight-copy QMDs left out of one step (`weights_once`, micro-batches 1 … n-1).
+const KT_513_WEIGHTS_ONCE_QMDS: &str = "kt antrenare-513 greutati o data QMD scoase pe pas";
 // P6-346 (C-169 §81 / §83, note C-169_S81_q8-pmax2): the attention launches moved to their `_pm` twins (24 at #513; 0 =
 // not used, the step as `-pmax`).
 const KT_513_Q8_PMAX2: &str = "kt antrenare-513 atentii pe attn_fwd_tc_pm / attn_back_tile_tc16_v4_pm";
@@ -15666,6 +15670,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let q8_on = nt_filled_on && !v10_on && super::gpu_tur::TRAIN_513_Q8_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     // P6-366 pasul 3: batch accumulation N = 2 on the 8-bit step (`acc` in the arena + a second copy of the chain's zones).
     let q8_acc2_on = q8_on && super::gpu_tur::TRAIN_513_Q8_ACCUM2_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-600 (C-210; C-205 zones, Cyber-GPU `Accum::micro_mixed_shared`; VITEZA nr. 4, PREDAREA 05cd07d): every micro-batch
+    // of the accumulation on the plan's one set of chain zones and tables (micro-batch 0 on `g`, then the copy `acc = g`),
+    // and with `--greutati-o-data` micro-batches 1 … n-1 without the weight copies (`grad_accum::weights_once`). Both off
+    // by default; asked for without the accumulation = refused before anything is mapped.
+    let shared_on = super::gpu_tur::TRAIN_513_SHARED_ZONES.load(core::sync::atomic::Ordering::SeqCst);
+    let once_on = shared_on && super::gpu_tur::TRAIN_513_WEIGHTS_ONCE.load(core::sync::atomic::Ordering::SeqCst);
+    if (shared_on || super::gpu_tur::TRAIN_513_WEIGHTS_ONCE.load(core::sync::atomic::Ordering::SeqCst)) && !q8_acc2_on {
+        lines.push(format!("{}: kronos --gpu: {}: --zone-comune / --greutati-o-data (P6-600) cer adunarea pe micro-loturi (--pas-q8-adunare-2) si --zone-comune inaintea lui --greutati-o-data; NU A RULAT, nimic trimis", p, tag));
+        return Ok(false);
+    }
     // P6-435 d: two different batches per step only on the accumulation (micro-batch 0 = the chain on `g = acc`).
     if micro2 && !q8_acc2_on {
         lines.push(format!("{}: kronos --gpu: {}: --adunare-loturi (P6-435 d) cere adunarea N = 2 pe pasul pe 8 biti (--pas-q8 ... --pas-q8-adunare-2); NU A RULAT, nimic trimis", p, tag));
@@ -15895,7 +15909,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-198: an `mm_tc` launch takes `SLOT_TC` bytes of the zone (its larger cbuf), the others `SLOT`.
     let zone_bytes = ((n_launch + v10_most + q8_slots + cap_most) as u64 * if mixed { ts::SLOT_TC.max(ts::SLOT) } else { ts::SLOT } + if v10_on || q8_on { 256 } else { 0 } + if v10_cap_on { 256 } else { 0 } + if fa_on { 256 } else { 0 } + if v10_opt_on { nvidia_ga104::v10_opt::aux_bytes(v10_most) as u64 } else { 0 }
         // P6-435 d: chain A's zone also holds the copy of micro-batch 0's losses (after the vadd).
-        + if micro2 { 2 * ts::SLOT_TC.max(ts::SLOT) } else { 0 }).next_multiple_of(PAGE);
+        + if micro2 { 2 * ts::SLOT_TC.max(ts::SLOT) } else { 0 }
+        // P6-600: with the shared zones, chain A0's zone also holds the copy `acc = g` (after its part).
+        + if shared_on { 2 * ts::SLOT_TC.max(ts::SLOT) } else { 0 }).next_multiple_of(PAGE);
     let (free, largest) = st.mem.vram_free();
     if !batch_fits(arena_bytes, zone_bytes, ARENA_RESERVE, largest) {
         lines.push(format!(
@@ -17659,6 +17675,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: adunarea N = 2 nu merge cu --pas-v10-opt; nimic trimis", p, tag));
                 return Err(bad("antrenare-513: adunarea nu merge cu --pas-v10-opt"));
             }
+            if shared_on {
+                // P6-600: no copies of the chain's zones; every chain on `z1` / `tabs1`, one after the other.
+                lines.push(format!(
+                    "{}: kronos --gpu: {}: zonele comune (--zone-comune, P6-600; Cyber-GPU C-205 Accum::micro_mixed_shared, T495): cele {} micro-loturi pe acelasi plan si pe aceleasi zone ale lantului ({} KiB, {} zone) si tabele, unul dupa altul; micro-lotul 0 pe g, apoi copia acc = g ({} MiB, programul de copiere); {} copii ale zonelor NU se mai fac ({} KiB VRAM ramasi liberi); zona acc {} MiB in arena",
+                    p, tag, acc_n, z1.bytes() >> 10, z1.all().iter().flatten().count(), acc.extra_bytes() >> 20, acc_n - 1, (z1.bytes() * (acc_n as u64 - 1)) >> 10, acc.extra_bytes() >> 20
+                ));
+                journal.push(Event::Value { what: KT_513_SHARED_ZONES_KIB, value: ((z1.bytes() * (acc_n as u64 - 1)) >> 10) as u32 });
+                Some(Vec::new())
+            } else {
             let need = z1.bytes() * (acc_n as u64 - 1);
             let (free, largest) = st.mem.vram_free();
             if need + ARENA_RESERVE > free {
@@ -17690,6 +17715,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 ));
             }
             Some(zs)
+            }
         }
         None => None,
     };
@@ -18294,6 +18320,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let tabs_a: Vec<ChainTables> = (1..acc_n).map(|_| ChainTables::default()).collect();
     // P6-366 pasul 4 (c): step 1's accumulation counts (chain A's QMDs before the cut, chain G's before / after it, all sent).
     let accum_counts: core::cell::Cell<Option<[u32; 4]>> = core::cell::Cell::new(None);
+    // P6-600 (VITEZA nr. 4): the weight-copy mask of one micro-batch's list (step 1's profile tags), and step 1's
+    // (QMDs left out, QMDs sent) per step.
+    let once_mask: core::cell::RefCell<Option<Vec<bool>>> = core::cell::RefCell::new(None);
+    let once_counts: core::cell::Cell<Option<[u32; 2]>> = core::cell::Cell::new(None);
     let q8_wqa_pairs: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
     // P6-335: `colsum_tab`'s table written once; the area of step 1 kept for the profile; the folded `colsum` launches.
     let q8_cst_sums: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
@@ -19095,6 +19125,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         }
                     })
                 };
+                // P6-600 (VITEZA nr. 4): each micro-batch's whole list (micro-batch i, its QMDs, the cut, what goes right
+                // after its part, whether the part after the cut is sent), so that `weights_once` can take the weight
+                // copies out of 1 … n-1 once step 1's profile is known.
+                let mut once_parts: Vec<(usize, Vec<u64>, usize, Vec<u64>, bool)> = Vec::new();
                 let (zb, qmds, pk) = match (accum_now, acc2.as_ref(), zs_a.as_ref()) {
                     (false, ..) => {
                         let (zb, qmds, pk, _) = chain(&plan, &ml, ctl, &z1, &tabs1, &via)?;
@@ -19116,14 +19150,22 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         let mut za0: Vec<u8> = Vec::new();
                         for j in 0..acc_n - 1 {
                             let ctl_a = ctls_a.get(j * n_slots as usize + slot).ok_or(bad("antrenare-513: adunarea: lipseste zona de comenzi a lantului A"))?;
-                            let z_a = zs.get(j).ok_or(bad("antrenare-513: adunarea: lipseste copia zonelor lantului A"))?;
-                            let tb_a = tabs_a.get(j).ok_or(bad("antrenare-513: adunarea: lipsesc tabelele lantului A"))?;
+                            // P6-600: with the shared zones every chain on the plan's zones and tables.
+                            let (z_a, tb_a) = if shared_on {
+                                (&z1, &tabs1)
+                            } else {
+                                (
+                                    zs.get(j).ok_or(bad("antrenare-513: adunarea: lipseste copia zonelor lantului A"))?,
+                                    tabs_a.get(j).ok_or(bad("antrenare-513: adunarea: lipsesc tabelele lantului A"))?,
+                                )
+                            };
                             // P6-435 d: with `--adunare-loturi` chain A runs on micro-batch 0's own batch (area, copies).
                             let (mut pa, via_a) = match micro_a.get(j) {
                                 Some((pa, va)) => (pa.clone(), va),
                                 None => (plan.clone(), &via),
                             };
-                            if j == 0 {
+                            // P6-600: on the shared zones micro-batch 0 writes `g` too (then `acc = g`, below).
+                            if j == 0 && !shared_on {
                                 pa.g = acc.acc;
                             }
                             let ml_a = mixed_list(&pa)?;
@@ -19142,6 +19184,22 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                 za.resize(off as usize, 0);
                                 za.extend_from_slice(&zv);
                                 q_add = qv;
+                            } else if shared_on {
+                                // P6-600 (C-205, `Accum::first_copy`): micro-batch 0 on the shared zones: `acc = g` right after
+                                // its part (the copy program of every batch copy; exact, bit for bit), before its loss copy.
+                                let c = acc.first_copy(&plan)?;
+                                let off = (za.len() as u64).div_ceil(256) * 256;
+                                if off + ts::SLOT > zone_bytes {
+                                    return Err(bad("antrenare-513: zona de control a lantului A prea mare (copia acc = g)"));
+                                }
+                                let cb_va = ctl_a.va + off;
+                                let cb = transfer::copy_cbuf(c.src, c.dst, c.bytes)?;
+                                let qd = transfer::copy_qmd(ctx.copy_va, cb_va, c.bytes)?.to_bytes()?;
+                                za.resize((off + ts::SLOT) as usize, 0);
+                                let at = off as usize;
+                                za[at..at + cb.len()].copy_from_slice(&cb);
+                                za[at + 0x100..at + 0x100 + qd.len()].copy_from_slice(&qd);
+                                q_add = alloc::vec![cb_va + 0x100];
                             }
                             // P6-435 d: through RAM, micro-batch 0's per-row losses go back by one copy of its own (its copies
                             // out were after the cut), right after its part, with the same copy program as every batch copy.
@@ -19170,6 +19228,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                             q.extend_from_slice(&q_add);
                             q.extend(q_loss_a);
                             ta_all += ta;
+                            if once_on {
+                                let mut mid = q_add.clone();
+                                mid.extend(q_loss_a);
+                                once_parts.push((j, q_a.clone(), ta, mid, false));
+                            }
                         }
                         // The last micro-batch: the plan's chain up to the cut, `g = acc + g` (packed after chain A0's part),
                         // then its optimizer.
@@ -19189,6 +19252,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         q.extend_from_slice(&q_g[..tg]);
                         q.extend_from_slice(&qv);
                         q.extend_from_slice(&q_g[tg..]);
+                        if once_on {
+                            once_parts.push((acc_n - 1, q_g.clone(), tg, qv.clone(), true));
+                        }
                         if k == 0 {
                             accum_counts.set(Some([ta_all as u32, tg as u32, (q_g.len() - tg) as u32, q.len() as u32]));
                         }
@@ -19280,6 +19346,41 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         }
                     }
                 }
+                // P6-600 (VITEZA nr. 4, PREDAREA Cyber-GPU 05cd07d): on the shared zones, micro-batches 1 … n-1 read the weight
+                // copies micro-batch 0 made (the weights change only at `opt:pas`): their copies leave the list. The mask is
+                // step 1's profile tags (`q8:copie-greutati`, `f16:copie-greutati`), the same at every step; a list it does
+                // not fit (other length, copies not one block at the start) = "NU A RULAT", nothing guessed.
+                let qmds = if once_on && accum_now {
+                    use nvidia_ga104::grad_accum::{weight_copy_mask_tags, weights_once};
+                    if k == 0 {
+                        let tags = mprof.as_ref().map(|pr| pr.tags()).ok_or(bad("antrenare-513: NU A RULAT: greutati o data: pasul 1 nu are profil (semnele copiilor); nimic trimis"))?;
+                        *once_mask.borrow_mut() = Some(weight_copy_mask_tags(&tags));
+                    }
+                    let mask = once_mask.borrow().clone().ok_or(bad("antrenare-513: NU A RULAT: greutati o data: lipsesc semnele copiilor; nimic trimis"))?;
+                    let mut q: Vec<u64> = Vec::with_capacity(qmds.len());
+                    let mut left_out = 0usize;
+                    for (i, list, cut, mid, tail) in once_parts.iter() {
+                        let (wo, n_out) = weights_once(list, &mask, *i, acc_n).map_err(|_| bad("antrenare-513: NU A RULAT: greutati o data: lista micro-lotului nu se potriveste cu semnele copiilor (weights_once); nimic trimis"))?;
+                        if n_out > *cut {
+                            return Err(bad("antrenare-513: NU A RULAT: greutati o data: copiile scoase trec de optimizator; nimic trimis"));
+                        }
+                        q.extend_from_slice(&wo[..cut - n_out]);
+                        q.extend_from_slice(mid);
+                        if *tail {
+                            q.extend_from_slice(&wo[cut - n_out..]);
+                        }
+                        left_out += n_out;
+                    }
+                    if q.len() + left_out != qmds.len() {
+                        return Err(bad("antrenare-513: NU A RULAT: greutati o data: lista pasului nu iese din bucatile ei; nimic trimis"));
+                    }
+                    if k == 0 {
+                        once_counts.set(Some([left_out as u32, q.len() as u32]));
+                    }
+                    q
+                } else {
+                    qmds
+                };
                 (zb, qmds, None)
             }
             None => {
@@ -20434,6 +20535,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     p, tag
                 ));
             }
+        }
+        // P6-600 (VITEZA nr. 4): the weight copies left out, in words and in the journal (step 1's lists).
+        if let Some([out, sent]) = once_counts.get() {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: greutati o data (--greutati-o-data, P6-600, VITEZA nr. 4; Cyber-GPU weights_once, T503): micro-loturile 1 … {} citesc copiile greutatilor facute de micro-lotul 0: -{} QMD pe pas ({} trimise in loc de {}); aceleasi programe, niciun registru si nicio comanda noua",
+                p, tag, acc_n - 1, out, sent, sent + out
+            ));
+            journal.push(Event::Value { what: KT_513_WEIGHTS_ONCE_QMDS, value: out });
         }
         // P6-342 (`--pas-q8-wsf` / `--pas-q8-wsu`): in the journal and in words.
         if (q8_wsf_on || q8_wsu_on) && ws_map.is_some() {

@@ -222,7 +222,7 @@ pub const VITEZA_1800_SCOPE: &str = "`--viteza-1800` doar intr-un rand cu `--mm-
 
 /// The one order of the options (every rule except the scope of `--viteza-1800`, see [`board_command`]).
 fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
-    const FORM: &str = "forma corecta: `test-placa` sau `test-placa --i9 c135` (c125, c133, c135, os302), optional `--baza` primul (= lantul de baza al martorului, `--tablou-viteza` ... `--pas-q8`, apoi restul randului in aceeasi ordine), plus optional `--flr-proba`, `--tablou` sau `--tablou-viteza`, `--viteza-1800`, `--proba-gol-lansari`, `--lipit`, `--simplu`, `--ln-nou`, `--ln-vechi`, `--lipita-ln`, `--sferturi` sau `--ln-32`, apoi `--k651`, apoi `--argmax-placa` sau `--argmax-fara-copie`, apoi `--dieta2`, apoi `--lot`, apoi `--token32` (urmat optional de `--token32-v2`, iar dupa el optional `--token32-v2c` sau `--token32-v3`), apoi `--p8` (urmat optional de `--p8-s8`), apoi `--bariera`, apoi `--bariera-larga`, apoi `--colsum`, apoi `--pas-aur`, apoi `--mm-tc` (urmat optional de `--mm-tc128`), apoi `--atentie-placi`, apoi `--atentie2`, apoi `--atentie3`, apoi `--atentie4`, apoi `--atentie-tc`, apoi `--atentie-tc16-v4`, apoi `--atentie-tc0`, apoi `--atentie-tc0-v4`, apoi `--atentie-tc-64k`, apoi `--atentie-fwd-tc`, apoi `--ram-vram`, apoi `--adam-ram`, apoi `--stare-ram` sau `--p-comun`, apoi `--antrenare-mini` la sfarsit, optional urmat de `--mixt` sau `--vram` (iar dupa `--vram` optional `--pas-lipit`, `--antrenare-513` sau `--lot-ram`; dupa `--antrenare-513` optional `--placi3`, dupa el optional `--mm-placi`, dupa el optional `--lipit-placi` (ultimul) sau `--colsum-impartit`, la sfarsit optional `--mixt-513` (ultimul), `--mm-alegere` (ultimul, urmat optional de `--treapta-pas`) sau `--cursa-mm` dupa `--mm-placi` sau `--colsum-impartit`, `--cursa-mm` urmat optional de `--proba-64k8` sau `--ocupare`) (in aceasta ordine; `--mixt` sau `--vram` doar imediat dupa `--antrenare-mini`, nu amandoua; `--pas-lipit`, `--antrenare-513` sau `--lot-ram` doar imediat dupa `--vram`; `--adam-ram` doar imediat dupa `--ram-vram`; `--stare-ram` sau `--p-comun` (nu amandoua) doar imediat dupa `--ram-vram` sau `--adam-ram`; `--atentie2` doar dupa `--atentie-placi`, `--atentie3` doar dupa `--atentie2`, `--atentie4` doar dupa `--atentie3`, `--atentie-tc` doar dupa `--atentie3` sau `--atentie4`, `--atentie-tc16-v4` doar imediat dupa `--atentie-tc`, `--atentie-tc0` doar imediat dupa `--atentie-tc` sau `--atentie-tc16-v4`, `--atentie-tc0-v4` doar imediat dupa `--atentie-tc0`, `--atentie-tc-64k` doar imediat dupa `--atentie-tc`, `--atentie-tc16-v4`, `--atentie-tc0` sau `--atentie-tc0-v4`, `--atentie-fwd-tc` doar intr-un rand cu `--atentie3`; `--atentie-v4` doar imediat dupa `--atentie-tc16`, ultimul; `--atentie-ds` doar imediat dupa `--atentie-tc16` sau `--atentie-v4`, ultimul; `--pas-v5` doar imediat dupa `--atentie-tc16`, `--atentie-v4` sau `--atentie-ds`, ultimul; `--pas-v6` doar imediat dupa `--pas-v5`, ultimul; `--pas-v7` doar imediat dupa `--pas-v6`, ultimul; `--pas-v8` doar imediat dupa `--pas-v7`, ultimul; `--pas-v8-garda` doar imediat dupa `--pas-v8`, ultimul; `--pas-atentie-fwd-tc` doar imediat dupa `--pas-v8` sau `--pas-v8-garda`, ultimul; `--pas-rezidual-lipit` doar imediat dupa `--pas-v8`, `--pas-v8-garda` sau `--pas-atentie-fwd-tc`, ultimul; `--pas-gelu-lipit` doar imediat dupa `--pas-rezidual-lipit`, ultimul; `--pas-v8r` doar imediat dupa `--pas-v8`, `--pas-v8-garda`, `--pas-atentie-fwd-tc`, `--pas-rezidual-lipit` sau `--pas-gelu-lipit`, ultimul; `--pas-gelu-inainte-lipit` doar imediat dupa `--pas-gelu-lipit` sau dupa `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-rezidual-inainte-lipit` doar imediat dupa `--pas-gelu-inainte-lipit`, `--pas-gelu-lipit` sau `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-coada-pf` doar imediat dupa `--pas-rezidual-inainte-lipit`, `--pas-gelu-inainte-lipit`, `--pas-gelu-lipit` sau `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-v9` doar imediat dupa `--pas-rezidual-inainte-lipit` sau dupa `--pas-rezidual-inainte-lipit --pas-coada-pf`, ultimul; `--pas-100k` doar imediat dupa `--pas-rezidual-inainte-lipit`, `--pas-coada-pf` sau `--pas-v9` (peste `--pas-rezidual-inainte-lipit`), ultimul; `--pas-treapta` sau `--pas-treapta-ingust` (unul singur) doar imediat dupa `--pas-v9 --pas-100k`, ultimul; `--mm-tc-diag` doar intr-un rand cu `--mm-tc` si cu `--mm-tc-64k` imediat dupa el; `--mm-tc-100k` doar imediat dupa `--mm-tc-64k` si doar cu `--mm-tc-v9` sau `--mm-tc-diag`; `--proba-d3h` doar imediat dupa `--mm-tc-64k` sau `--mm-tc-100k`, intr-un rand cu `--mm-tc-diag`; `--mm-tc-dxdw` doar imediat dupa `--mm-tc-64k` sau `--mm-tc-100k`; `--mm-tc-doar-64k` doar imediat dupa `--mm-tc-64k`, `--mm-tc-100k` sau `--mm-tc-dxdw`; `--mm-tc-doar-dw` doar imediat dupa `--mm-tc-dxdw` sau `--mm-tc-doar-64k`, intr-un rand cu `--mm-tc-dxdw` si `--mm-tc-v8r`; `--mm-tc-s8` doar intr-un rand cu `--mm-tc`, ultimul din proba mm_tc; `--mm-tc-s8-v9` doar intr-un rand cu `--mm-tc`, dupa `--mm-tc-s8`; `--mm-tc-f16` doar intr-un rand cu `--mm-tc`, dupa `--mm-tc-s8-v9`; `--mm-tc-f16-dxdw` doar intr-un rand cu `--mm-tc`, dupa `--mm-tc-f16`; `--q8-s2` doar intr-un rand cu `--mm-tc`, dupa `--mm-tc-f16-dxdw`; `--q8-s2-viteza` doar imediat dupa `--q8-s2`, intr-un rand cu `--tablou-viteza`; `--q8-s2-invers` doar imediat dupa `--q8-s2` sau `--q8-s2-viteza`; `--mm-s8-desparte` doar intr-un rand cu `--mm-tc`, dupa `--q8-s2*`; `--mm-tc-v6` doar imediat dupa `--mm-tc` sau `--mm-tc-v5`; doar una din `--lipit`, `--simplu`, `--ln-nou`, `--ln-vechi`, `--lipita-ln`, `--sferturi`, `--ln-32`; `--k651` nu merge cu `--lipit` sau `--simplu`; `--argmax-fara-copie` nu merge cu `--lipit`, `--ln-nou`, `--sferturi` sau `--ln-32`; `--lot` doar cu `--argmax-fara-copie` si lista implicita lipita-ln-32, fara alta alegere de lista; `--viteza-513` ultimul, dupa `--date-reale`, doar cu `--tablou-viteza` si `--antrenare-513`; la sfarsit optional `--lot-513 N` (1-16), apoi optional `--pasi-513 N` (10-600000; peste 26000 doar cu `--punct-513 M`), amandoua doar cu `--antrenare-513`; dupa `--pasi-513 N` optional `--norme-grupuri`, ultimul cuvant, sau `--punct-513 M` (10-N), ultimele doua cuvinte; la sfarsit optional `--rata-kronos` (dupa `--pasi-513 N` sau `--punct-513 M`, nu cu `--norme-grupuri`), apoi optional `--start-pachet` (dupa `--pasi-513 N`, `--punct-513 M` sau `--rata-kronos`, nu cu `--norme-grupuri`), apoi optional `--adunare-loturi` (dupa `--pasi-513 N`, `--punct-513 M`, `--rata-kronos` sau `--start-pachet`, doar intr-un rand cu `--pas-q8-adunare-2`, nu cu `--norme-grupuri`), apoi optional `--ferestre-pachet` (ultimul cuvant, dupa `--pasi-513 N`, `--punct-513 M`, `--rata-kronos`, `--start-pachet` sau `--adunare-loturi`, nu cu `--norme-grupuri` sau `--date-reale`), apoi optional `--faza-bucati` (imediat dupa `--ferestre-pachet`, doar cu `--punct-513 M --rata-kronos --start-pachet`; pe placa cere \"da\" separat), apoi optional `--ecran-ab` (ultimul cuvant al unei rulari lungi, dupa `--pasi-513 N` si cuvintele de dupa el), sau `--pierderi-ferestre` (ultimul cuvant, imediat dupa `--ferestre-pachet` sau `--faza-bucati`, nu cu `--ecran-ab`))";
+    const FORM: &str = "forma corecta: `test-placa` sau `test-placa --i9 c135` (c125, c133, c135, os302), optional `--baza` primul (= lantul de baza al martorului, `--tablou-viteza` ... `--pas-q8`, apoi restul randului in aceeasi ordine), plus optional `--flr-proba`, `--tablou` sau `--tablou-viteza`, `--viteza-1800`, `--proba-gol-lansari`, `--lipit`, `--simplu`, `--ln-nou`, `--ln-vechi`, `--lipita-ln`, `--sferturi` sau `--ln-32`, apoi `--k651`, apoi `--argmax-placa` sau `--argmax-fara-copie`, apoi `--dieta2`, apoi `--lot`, apoi `--token32` (urmat optional de `--token32-v2`, iar dupa el optional `--token32-v2c` sau `--token32-v3`), apoi `--p8` (urmat optional de `--p8-s8`), apoi `--bariera`, apoi `--bariera-larga`, apoi `--colsum`, apoi `--pas-aur`, apoi `--mm-tc` (urmat optional de `--mm-tc128`), apoi `--atentie-placi`, apoi `--atentie2`, apoi `--atentie3`, apoi `--atentie4`, apoi `--atentie-tc`, apoi `--atentie-tc16-v4`, apoi `--atentie-tc0`, apoi `--atentie-tc0-v4`, apoi `--atentie-tc-64k`, apoi `--atentie-fwd-tc`, apoi `--ram-vram`, apoi `--adam-ram`, apoi `--stare-ram` sau `--p-comun`, apoi `--antrenare-mini` la sfarsit, optional urmat de `--mixt` sau `--vram` (iar dupa `--vram` optional `--pas-lipit`, `--antrenare-513` sau `--lot-ram`; dupa `--antrenare-513` optional `--placi3`, dupa el optional `--mm-placi`, dupa el optional `--lipit-placi` (ultimul) sau `--colsum-impartit`, la sfarsit optional `--mixt-513` (ultimul), `--mm-alegere` (ultimul, urmat optional de `--treapta-pas`) sau `--cursa-mm` dupa `--mm-placi` sau `--colsum-impartit`, `--cursa-mm` urmat optional de `--proba-64k8` sau `--ocupare`) (in aceasta ordine; `--mixt` sau `--vram` doar imediat dupa `--antrenare-mini`, nu amandoua; `--pas-lipit`, `--antrenare-513` sau `--lot-ram` doar imediat dupa `--vram`; `--adam-ram` doar imediat dupa `--ram-vram`; `--stare-ram` sau `--p-comun` (nu amandoua) doar imediat dupa `--ram-vram` sau `--adam-ram`; `--atentie2` doar dupa `--atentie-placi`, `--atentie3` doar dupa `--atentie2`, `--atentie4` doar dupa `--atentie3`, `--atentie-tc` doar dupa `--atentie3` sau `--atentie4`, `--atentie-tc16-v4` doar imediat dupa `--atentie-tc`, `--atentie-tc0` doar imediat dupa `--atentie-tc` sau `--atentie-tc16-v4`, `--atentie-tc0-v4` doar imediat dupa `--atentie-tc0`, `--atentie-tc-64k` doar imediat dupa `--atentie-tc`, `--atentie-tc16-v4`, `--atentie-tc0` sau `--atentie-tc0-v4`, `--atentie-fwd-tc` doar intr-un rand cu `--atentie3`; `--atentie-v4` doar imediat dupa `--atentie-tc16`, ultimul; `--atentie-ds` doar imediat dupa `--atentie-tc16` sau `--atentie-v4`, ultimul; `--pas-v5` doar imediat dupa `--atentie-tc16`, `--atentie-v4` sau `--atentie-ds`, ultimul; `--pas-v6` doar imediat dupa `--pas-v5`, ultimul; `--pas-v7` doar imediat dupa `--pas-v6`, ultimul; `--pas-v8` doar imediat dupa `--pas-v7`, ultimul; `--pas-v8-garda` doar imediat dupa `--pas-v8`, ultimul; `--pas-atentie-fwd-tc` doar imediat dupa `--pas-v8` sau `--pas-v8-garda`, ultimul; `--pas-rezidual-lipit` doar imediat dupa `--pas-v8`, `--pas-v8-garda` sau `--pas-atentie-fwd-tc`, ultimul; `--pas-gelu-lipit` doar imediat dupa `--pas-rezidual-lipit`, ultimul; `--pas-v8r` doar imediat dupa `--pas-v8`, `--pas-v8-garda`, `--pas-atentie-fwd-tc`, `--pas-rezidual-lipit` sau `--pas-gelu-lipit`, ultimul; `--pas-gelu-inainte-lipit` doar imediat dupa `--pas-gelu-lipit` sau dupa `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-rezidual-inainte-lipit` doar imediat dupa `--pas-gelu-inainte-lipit`, `--pas-gelu-lipit` sau `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-coada-pf` doar imediat dupa `--pas-rezidual-inainte-lipit`, `--pas-gelu-inainte-lipit`, `--pas-gelu-lipit` sau `--pas-gelu-lipit --pas-v8r`, ultimul; `--pas-v9` doar imediat dupa `--pas-rezidual-inainte-lipit` sau dupa `--pas-rezidual-inainte-lipit --pas-coada-pf`, ultimul; `--pas-100k` doar imediat dupa `--pas-rezidual-inainte-lipit`, `--pas-coada-pf` sau `--pas-v9` (peste `--pas-rezidual-inainte-lipit`), ultimul; `--pas-treapta` sau `--pas-treapta-ingust` (unul singur) doar imediat dupa `--pas-v9 --pas-100k`, ultimul; `--mm-tc-diag` doar intr-un rand cu `--mm-tc` si cu `--mm-tc-64k` imediat dupa el; `--mm-tc-100k` doar imediat dupa `--mm-tc-64k` si doar cu `--mm-tc-v9` sau `--mm-tc-diag`; `--proba-d3h` doar imediat dupa `--mm-tc-64k` sau `--mm-tc-100k`, intr-un rand cu `--mm-tc-diag`; `--mm-tc-dxdw` doar imediat dupa `--mm-tc-64k` sau `--mm-tc-100k`; `--mm-tc-doar-64k` doar imediat dupa `--mm-tc-64k`, `--mm-tc-100k` sau `--mm-tc-dxdw`; `--mm-tc-doar-dw` doar imediat dupa `--mm-tc-dxdw` sau `--mm-tc-doar-64k`, intr-un rand cu `--mm-tc-dxdw` si `--mm-tc-v8r`; `--mm-tc-s8` doar intr-un rand cu `--mm-tc`, ultimul din proba mm_tc; `--mm-tc-s8-v9` doar intr-un rand cu `--mm-tc`, dupa `--mm-tc-s8`; `--mm-tc-f16` doar intr-un rand cu `--mm-tc`, dupa `--mm-tc-s8-v9`; `--mm-tc-f16-dxdw` doar intr-un rand cu `--mm-tc`, dupa `--mm-tc-f16`; `--q8-s2` doar intr-un rand cu `--mm-tc`, dupa `--mm-tc-f16-dxdw`; `--q8-s2-viteza` doar imediat dupa `--q8-s2`, intr-un rand cu `--tablou-viteza`; `--q8-s2-invers` doar imediat dupa `--q8-s2` sau `--q8-s2-viteza`; `--mm-s8-desparte` doar intr-un rand cu `--mm-tc`, dupa `--q8-s2*`; `--mm-tc-v6` doar imediat dupa `--mm-tc` sau `--mm-tc-v5`; doar una din `--lipit`, `--simplu`, `--ln-nou`, `--ln-vechi`, `--lipita-ln`, `--sferturi`, `--ln-32`; `--k651` nu merge cu `--lipit` sau `--simplu`; `--argmax-fara-copie` nu merge cu `--lipit`, `--ln-nou`, `--sferturi` sau `--ln-32`; `--lot` doar cu `--argmax-fara-copie` si lista implicita lipita-ln-32, fara alta alegere de lista; `--viteza-513` ultimul, dupa `--date-reale`, doar cu `--tablou-viteza` si `--antrenare-513`; la sfarsit optional `--lot-513 N` (1-16), apoi optional `--pasi-513 N` (10-600000; peste 26000 doar cu `--punct-513 M`), amandoua doar cu `--antrenare-513`; dupa `--pasi-513 N` optional `--norme-grupuri`, ultimul cuvant, sau `--punct-513 M` (10-N), ultimele doua cuvinte; la sfarsit optional `--rata-kronos` (dupa `--pasi-513 N` sau `--punct-513 M`, nu cu `--norme-grupuri`), apoi optional `--start-pachet` (dupa `--pasi-513 N`, `--punct-513 M` sau `--rata-kronos`, nu cu `--norme-grupuri`), apoi optional `--adunare-loturi` (dupa `--pasi-513 N`, `--punct-513 M`, `--rata-kronos` sau `--start-pachet`, doar intr-un rand cu `--pas-q8-adunare-2`, nu cu `--norme-grupuri`), apoi optional `--ferestre-pachet` (ultimul cuvant, dupa `--pasi-513 N`, `--punct-513 M`, `--rata-kronos`, `--start-pachet` sau `--adunare-loturi`, nu cu `--norme-grupuri` sau `--date-reale`), apoi optional `--faza-bucati` (imediat dupa `--ferestre-pachet`, doar cu `--punct-513 M --rata-kronos --start-pachet`; pe placa cere \"da\" separat), apoi optional `--ecran-ab` (ultimul cuvant al unei rulari lungi, dupa `--pasi-513 N` si cuvintele de dupa el), sau `--pierderi-ferestre` (ultimul cuvant, imediat dupa `--ferestre-pachet` sau `--faza-bucati`, nu cu `--ecran-ab`), apoi optional `--zone-comune` (dupa toate cuvintele de mai sus, doar intr-o rulare lunga cu `--pas-q8-adunare-2`), urmat optional de `--greutati-o-data`)";
     let words: Vec<&str> = command.split_whitespace().collect();
     let Some(("test-placa", rest)) = words.split_first().map(|(a, b)| (*a, b)) else { return None };
     let (i9, flags) = match rest {
@@ -289,6 +289,21 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
     // the whole screen 10 times a second, through the remote screen's encoder, nothing sent), one row per block.
     // P6-587 (C-210): `--pierderi-ferestre` = the very last word, right after `--ferestre-pachet` or `--faza-bucati`; not
     // with `--ecran-ab`: the loss of every window of the long run, written on the own disk for Kronos's map (E-1).
+    // P6-600 (C-210, PREDAREA Cyber-GPU 05cd07d + C-205 zones): `--zone-comune` = the very last word of all (after every
+    // word above), optionally followed by `--greutati-o-data`: the accumulation's micro-batches on one set of chain zones
+    // (`Accum::micro_mixed_shared`, the copy `acc = g` after micro-batch 0) and, with the second word, the weight copies
+    // only at micro-batch 0 (`grad_accum::weights_once`). Both off by default; only in a row with `--pas-q8-adunare-2`.
+    let (flags, weights_once) = match flags {
+        [rest @ .., "--greutati-o-data"] => (rest, true),
+        f => (f, false),
+    };
+    let (flags, shared_zones) = match flags {
+        [rest @ .., "--zone-comune"] => (rest, true),
+        f => (f, false),
+    };
+    if weights_once && !shared_zones {
+        return Some(Err(FORM));
+    }
     let (flags, window_losses) = match flags {
         [rest @ .., "--pierderi-ferestre"] => (rest, true),
         f => (f, false),
@@ -1090,6 +1105,16 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         }
         out.push_str(TRAIN_513_WINDOW_LOSSES);
     }
+    // P6-600: the shared zones (and the weights once) only on a long run with the accumulation.
+    if shared_zones {
+        if steps_513.is_none() || !out.contains(&format!("{} ", TRAIN_513_Q8_ACCUM2)) {
+            return Some(Err(FORM));
+        }
+        out.push_str(TRAIN_513_SHARED_ZONES);
+        if weights_once {
+            out.push_str(TRAIN_513_WEIGHTS_ONCE);
+        }
+    }
     Some(Ok(out))
 }
 
@@ -1128,6 +1153,21 @@ pub fn board_refusal_hint(command: &str) -> Option<String> {
     // P6-435 c: `--ferestre-pachet` = the very last word (after `--adunare-loturi`, `--start-pachet`, ... or `--pasi-513 N`).
     // P6-458: `--ecran-ab` = the very last word (after everything above).
     // P6-587: `--pierderi-ferestre` = the very last word, right after `--ferestre-pachet` or `--faza-bucati`.
+    // P6-600: `--zone-comune` = the very last word of all, `--greutati-o-data` only right after it.
+    const ZC: &str = "`--zone-comune` sta doar la sfarsitul randului (dupa toate celelalte cuvinte), urmat optional de `--greutati-o-data`, si doar intr-o rulare lunga cu `--pas-q8-adunare-2`; `--greutati-o-data` doar imediat dupa `--zone-comune`";
+    let tail = &words[start.min(words.len())..];
+    let zc_n = tail.iter().filter(|w| **w == "--zone-comune").count();
+    let go_n = tail.iter().filter(|w| **w == "--greutati-o-data").count();
+    let go = go_n == 1 && words.len() > start + 1 && words[words.len() - 1] == "--greutati-o-data" && words[words.len() - 2] == "--zone-comune";
+    let zc_at = words.len() - if go { 2 } else { 1 };
+    let zc = zc_n == 1 && words.len() > start && zc_at >= start && words[zc_at] == "--zone-comune";
+    if (zc_n > 0 && !zc) || (go_n > 0 && !go) {
+        return Some(String::from(ZC));
+    }
+    if zc && matches!(board_command(&words[..zc_at].join(" ")), Some(Ok(_))) {
+        return Some(String::from(ZC));
+    }
+    let words = if zc { &words[..zc_at] } else { &words[..] };
     const PFE: &str = "`--pierderi-ferestre` sta doar la sfarsitul randului (ultimul cuvant), imediat dupa `--ferestre-pachet` sau `--faza-bucati`, fara `--ecran-ab`";
     let pfe_n = words[start.min(words.len())..].iter().filter(|w| **w == "--pierderi-ferestre").count();
     let pfe = words.len() > start + 1 && words[words.len() - 1] == "--pierderi-ferestre";
@@ -2274,6 +2314,11 @@ pub const TRAIN_513_PATCH_PHASE: &str = " --faza-bucati";
 /// ` --faza-bucati`, not with ` --ecran-ab`: the long run writes the loss of every window on the own disk
 /// (`shell::pierderi_ferestre`), for Kronos's map of difficulty (E-1). Nothing new for the board.
 pub const TRAIN_513_WINDOW_LOSSES: &str = " --pierderi-ferestre";
+/// P6-600 (C-210, C-205 zones; PREDAREA Cyber-GPU 05cd07d): the very last word of all, after every word above: the
+/// accumulation's micro-batches on one set of chain zones (`Accum::micro_mixed_shared`, `acc = g` after micro-batch 0).
+pub const TRAIN_513_SHARED_ZONES: &str = " --zone-comune";
+/// P6-600 (VITEZA nr. 4): right after ` --zone-comune`: the weight copies only at micro-batch 0 (`weights_once`).
+pub const TRAIN_513_WEIGHTS_ONCE: &str = " --greutati-o-data";
 
 /// P6-426: splits ` --punct-513 M` off the end of an I9 text -> (the rest, M).
 pub fn split_ckpt_513(i9: &str) -> (&str, Option<usize>) {
@@ -2977,6 +3022,15 @@ pub fn board_runs() -> usize {
 /// `nth` (P6-139) = which board test of this power-on this is (1 = the first: `gpu recupereaza`; 2.. = the reset from
 /// inside at the start of the chain instead).
 pub fn board_test(i9: &str, nth: usize) -> (String, String) {
+    // P6-600: `--zone-comune [--greutati-o-data]` are the very last words of all, so they are stripped first.
+    let (i9, weights_once) = match i9.strip_suffix(TRAIN_513_WEIGHTS_ONCE) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
+    let (i9, shared_zones) = match i9.strip_suffix(TRAIN_513_SHARED_ZONES) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
     // P6-587: `--pierderi-ferestre` is the very last word of all (never with `--ecran-ab`), so it is stripped first.
     let (i9, window_losses) = match i9.strip_suffix(TRAIN_513_WINDOW_LOSSES) {
         Some(x) => (x, true),
@@ -3887,6 +3941,9 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_PATCH_ROW.store(train_mini && train_vram && train_513 && steps_513.is_some() && !date_reale && pkg_windows && patch_phase, core::sync::atomic::Ordering::SeqCst);
     // P6-587: the windows' losses only when the list asked for them (right after the package's windows).
     crate::drivers::gpu_tur::TRAIN_513_WINDOW_LOSSES.store(train_mini && train_vram && train_513 && steps_513.is_some() && !date_reale && pkg_windows && window_losses, core::sync::atomic::Ordering::SeqCst);
+    // P6-600: the shared zones / the weights once only when the list asked for them (with the accumulation).
+    crate::drivers::gpu_tur::TRAIN_513_SHARED_ZONES.store(train_mini && train_vram && train_513 && steps_513.is_some() && train_513_q8_accum2 && shared_zones, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_WEIGHTS_ONCE.store(train_mini && train_vram && train_513 && steps_513.is_some() && train_513_q8_accum2 && shared_zones && weights_once, core::sync::atomic::Ordering::SeqCst);
     // P6-261: #513's step on the real data (weights + S141's batches + lr 5e-5), only when the list asked for it.
     crate::drivers::gpu_tur::TRAIN_513_REAL_DATA_IN_CYCLE.store(train_mini && train_vram && train_513 && date_reale, core::sync::atomic::Ordering::SeqCst);
     // P6-291 (C-170 U1 a): the request sent again in #513's steps, only when the list asked for it AND Adrian's decision
@@ -4694,6 +4751,8 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_WINDOWS_PACKAGE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_PATCH_ROW.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_WINDOW_LOSSES.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_SHARED_ZONES.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_WEIGHTS_ONCE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_REAL_DATA_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::STEP_BOOST_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::Q8_S2_BOOST_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -6379,6 +6438,27 @@ pub fn self_test() {
         let bad = format!("test-placa {}", PATCH_ROW.replace(from, to));
         assert!(board_command(&bad).is_some_and(|r| r.is_err()), "ciclu: `{}` trebuia refuzat (P6-519)", bad);
         assert!(board_refusal_hint(&bad).is_some_and(|h| h.contains("--faza-bucati")), "ciclu: `{}`: motivul (P6-519)", bad);
+    }
+    // P6-600 (C-210, VITEZA nr. 4): `--zone-comune [--greutati-o-data]` = the very last words of all, on a long run
+    // with the accumulation; the I9 text carries them last and `board_test` reads them back.
+    {
+        const V4: &str = "--baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --punct-513 100 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet";
+        for (tail, end) in [(" --zone-comune", " --ferestre-pachet --zone-comune"), (" --zone-comune --greutati-o-data", " --zone-comune --greutati-o-data"), (" --pierderi-ferestre --zone-comune --greutati-o-data", " --pierderi-ferestre --zone-comune --greutati-o-data")] {
+            let row = format!("test-placa {}{}", V4, tail);
+            assert!(board_command(&row).is_some_and(|r| r.is_ok_and(|t| t.ends_with(end))), "ciclu: `{}` trebuia primit (P6-600)", row);
+        }
+        for bad in [
+            format!("{} --greutati-o-data", V4),
+            format!("{} --greutati-o-data --zone-comune", V4),
+            format!("{} --zone-comune --zone-comune", V4),
+            format!("{} --zone-comune --pierderi-ferestre", V4),
+            String::from("--baza --lot-513 6 --pasi-513 200 --zone-comune"),
+            String::from("--baza --pas-q8-adunare-2 --lot-513 6 --zone-comune"),
+        ] {
+            let row = format!("test-placa {}", bad);
+            assert!(board_command(&row).is_some_and(|r| r.is_err()), "ciclu: `{}` trebuia refuzat (P6-600)", row);
+            assert!(board_refusal_hint(&row).is_some_and(|h| h.contains("--zone-comune")), "ciclu: `{}`: motivul (P6-600)", row);
+        }
     }
     // P6-587 (C-210): `--pierderi-ferestre` = the very last word, right after `--ferestre-pachet` or `--faza-bucati`.
     for row in [format!("{} --pierderi-ferestre", PATCH_ROW), String::from("--baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --pierderi-ferestre")] {
