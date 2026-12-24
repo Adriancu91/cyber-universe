@@ -94,6 +94,7 @@ fn run() -> i64 {
     match root.as_str() {
         "pastreaza" => return keep(&arg(1, "/disk/office")),
         "verifica" => return check_kept(&arg(1, "/disk/office")),
+        "foi" => return sheets_round_trip(&arg(1, "/disk/foi"), &arg(2, "/disk/foi-salvate")),
         _ => {}
     }
     let filter = arg(1, "");
@@ -200,6 +201,137 @@ fn keep(dir: &str) -> i64 {
     sync(dir);
     sync("/disk");
     0
+}
+
+/// P6-TUF-122 (lab row L1, plan 5.2): every `.xlsx` in `dir` opened and saved through kgb-sheets' own save path
+/// (`save::apply`, which keeps the rest of the package), written to `out`, then read back and compared: every sheet's
+/// values and formulas, and the package's parts that are easy to lose (`save::features`). The save needs one edit:
+/// an empty cell just right of the used range of the first sheet is "cleared", which changes no content. A file the
+/// module refuses is reported as refused, and nothing is written for it.
+/// 0 = every readable file the same after the save, 1 = a difference, 2 = nothing to check.
+fn sheets_round_trip(dir: &str, out: &str) -> i64 {
+    use kgb_sheets::book::{self, Format};
+    use kgb_sheets::save::{self, Edit};
+    use std::collections::BTreeMap;
+    // Every cell of every sheet: (sheet, row, column) -> value / formula, as text.
+    fn cells(b: &book::Book) -> (BTreeMap<(String, u32, u32), String>, BTreeMap<(String, u32, u32), String>) {
+        let (mut v, mut f) = (BTreeMap::new(), BTreeMap::new());
+        for sh in &b.sheets {
+            let (r0, c0) = sh.values.start().unwrap_or((0, 0));
+            for (r, c, d) in sh.values.cells() {
+                let shown = format!("{d:?}");
+                if shown != "Empty" {
+                    v.insert((sh.name.clone(), r as u32 + r0, c as u32 + c0), shown);
+                }
+            }
+            let (r0, c0) = sh.formulas.start().unwrap_or((0, 0));
+            for (r, c, t) in sh.formulas.cells() {
+                if !t.is_empty() {
+                    f.insert((sh.name.clone(), r as u32 + r0, c as u32 + c0), t.clone());
+                }
+            }
+        }
+        (v, f)
+    }
+    let mut names: Vec<String> = match std::fs::read_dir(dir) {
+        Ok(rd) => rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.to_lowercase().ends_with(".xlsx")).collect(),
+        Err(e) => {
+            println!("office-std: foi: nu pot citi {}: {}", dir, e);
+            return 2;
+        }
+    };
+    names.sort();
+    if names.is_empty() {
+        println!("office-std: foi: niciun .xlsx in {}", dir);
+        return 2;
+    }
+    let _ = std::fs::create_dir_all(out);
+    let (mut same, mut differ, mut refused) = (0, 0, 0);
+    for name in &names {
+        let data = match std::fs::read(format!("{dir}/{name}")) {
+            Ok(d) => d,
+            Err(e) => {
+                println!("office-std: foi: {}: nu se citeste: {}", name, e);
+                differ += 1;
+                continue;
+            }
+        };
+        let before = match book::read(&data, Format::Xlsx) {
+            Ok(b) => b,
+            Err(e) => {
+                println!("office-std: foi: {}: refuzat: {}", name, e);
+                refused += 1;
+                continue;
+            }
+        };
+        let first = &before.sheets[0];
+        let (_, cols) = first.size();
+        let edit = Edit { sheet: first.name.clone(), cell: format!("{}1", save::col_name(cols + 1)), input: String::new() };
+        let outcome = match save::apply(&data, &[edit]) {
+            Ok(o) => o,
+            Err(e) => {
+                println!("office-std: foi: {}: nu se salveaza: {}", name, e);
+                differ += 1;
+                continue;
+            }
+        };
+        let path = format!("{out}/{name}");
+        if let Err(e) = std::fs::write(&path, &outcome.bytes) {
+            println!("office-std: foi: {}: nu pot scrie {}: {}", name, path, e);
+            differ += 1;
+            continue;
+        }
+        let saved = std::fs::read(&path).unwrap_or_default();
+        let after = match book::read(&saved, Format::Xlsx) {
+            Ok(b) => b,
+            Err(e) => {
+                println!("office-std: foi: {}: salvat, dar nu se reciteste: {}", name, e);
+                differ += 1;
+                continue;
+            }
+        };
+        let (v1, f1) = cells(&before);
+        let (mut v2, f2) = cells(&after);
+        // The cleared cell may come back as an empty text: that is the edit itself, not a loss.
+        let edited = (first.name.clone(), 0u32, cols);
+        if v2.get(&edited).is_some_and(|v| v == "String(\"\")") && !v1.contains_key(&edited) {
+            v2.remove(&edited);
+        }
+        let (p1, p2) = (save::features(&data), save::features(&saved));
+        let mut lost: Vec<String> = Vec::new();
+        let names1: Vec<&String> = before.sheets.iter().map(|s| &s.name).collect();
+        let names2: Vec<&String> = after.sheets.iter().map(|s| &s.name).collect();
+        if names1 != names2 {
+            lost.push(format!("foile {:?} -> {:?}", names1, names2));
+        }
+        let first_diff = |a: &BTreeMap<(String, u32, u32), String>, b: &BTreeMap<(String, u32, u32), String>| {
+            a.iter().find(|(k, v)| b.get(*k) != Some(*v)).map(|(k, v)| format!("{}!{}{} {:?} -> {:?}", k.0,
+                save::col_name(k.2 + 1), k.1 + 1, v, b.get(k)))
+                .or_else(|| b.keys().find(|k| !a.contains_key(*k)).map(|k| format!("{}!{}{} nou", k.0, save::col_name(k.2 + 1), k.1 + 1)))
+        };
+        if let Some(d) = first_diff(&v1, &v2) {
+            lost.push(format!("valori ({} -> {} celule; {})", v1.len(), v2.len(), d));
+        }
+        if let Some(d) = first_diff(&f1, &f2) {
+            lost.push(format!("formule ({} -> {}; {})", f1.len(), f2.len(), d));
+        }
+        if p1 != p2 {
+            lost.push(format!("parti {:?} -> {:?}", p1, p2));
+        }
+        lost.extend(outcome.lost.iter().map(|l| format!("pierdut la salvare: {l}")));
+        if lost.is_empty() {
+            same += 1;
+            println!("office-std: foi: {}: la fel dupa salvare ({} foi, {} celule, {} formule)", name, before.sheets.len(), v1.len(), f1.len());
+        } else {
+            differ += 1;
+            println!("office-std: foi: {}: DIFERIT: {}", name, lost.join("; "));
+        }
+    }
+    println!("office-std: foi: {} la fel, {} diferite, {} refuzate", same, differ, refused);
+    sync(out);
+    sync("/disk");
+    if differ > 0 { 1 } else if same == 0 { 2 } else { 0 }
 }
 
 /// Reads the four files back from the disk (another program) with the modules' own strict checks.

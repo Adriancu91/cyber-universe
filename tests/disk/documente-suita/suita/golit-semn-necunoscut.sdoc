@@ -1,0 +1,33 @@
+{
+ "format": "suite-doc",
+ "version": 1,
+ "content": {
+  "type": "doc",
+  "content": [
+   {
+    "type": "paragraph",
+    "content": [
+     {
+      "type": "text",
+      "text": "Text cu un semn nou",
+      "marks": [
+       {
+        "type": "sclipire"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     {
+      "type": "text",
+      "text": "Alt paragraf."
+     }
+    ]
+   }
+  ]
+ },
+ "updatedAt": "2026-12-23T09:00:00.000Z"
+}

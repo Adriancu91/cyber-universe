@@ -344,7 +344,7 @@ Taste: Tab sau 1 2 3 = alta fila, Sus/Jos = alt rand, s = salveaza raportul in r
 ## Documente (scrisori, rapoarte)
 
 Porneste: `documente`  
-Cuvinte de cautare: document scrisoare raport word titlu subtitlu lista aldin export text office redactare
+Cuvinte de cautare: document scrisoare raport word titlu subtitlu lista aldin export text office redactare suita sdoc docx
 
 Un document nou se face in /usb/documente (document.md, document-2.md...); documente <fisier.md> deschide unul.  
 Scrii normal; Enter = paragraf nou. Butoanele de sus (sau Ctrl+T) aleg felul paragrafului:  
@@ -352,6 +352,13 @@ Titlu, Subtitlu, Text, Lista (cu puncte), 1. Lista (numerotata). Intr-o lista En
 Enter pe un punct gol inchide lista. Aldin (Ctrl+B) porneste / opreste literele groase pentru ce scrii.  
 Salveaza (Ctrl+S) pastreaza documentul; Export text (Ctrl+E) face langa el un .txt simplu, bun de trimis.  
 Esc inchide; daca ceva nu e salvat, intreaba o data. Fisierul e Markdown, se poate citi si in Editor.  
+
+Documentele suitei office (.sdoc) se deschid tot aici: documente <fisier.sdoc>. Se scriu textul, titlurile si  
+aldinul; celelalte parti (tabele, poze, liste, cuprinsul, textul cu alte stiluri) se vad cu gri si se pastreaza  
+neschimbate la salvare. Un fisier care nu e document al suitei nu se deschide, ca sa nu fie scris peste.  
+Documentele Word (.docx) la fel: documente <fisier.docx>. Paragrafele simple se scriu; tabelele, campurile,  
+pozele si paragrafele cu mai multe feluri de litera se vad cu gri si raman exact cum erau, ca si restul fisierului.  
+Proba fara pierderi: documente --verifica <fisier.sdoc sau .docx> (deschide, salveaza in memorie si compara).  
 
 ![Documente (scrisori, rapoarte)](../boot/initrd/ajutor/capturi/documente.png)
 
@@ -806,13 +813,18 @@ Din terminal: notite lista | arata N | noua <titlu> | adauga N <text>
 ## PDF
 
 Porneste: `pdf`  
-Cuvinte de cautare: document carte pagini citire rezumat kronos
+Cuvinte de cautare: document carte pagini citire rezumat kronos formular completare notita adnotare evidentiere
 
 Arata textul fiecarei pagini la locul lui (desenele si pozele vin mai tarziu).  
 Taste: n / p (sau spatiu / Backspace) = pagina urmatoare / precedenta, + / - / 0 = marire / latime,  
 sagetile muta, g + numar + Enter = du-te la pagina, Esc inchide.  
 k = rezumatul documentului cu Kronos, intr-o fereastra noua (vezi pagina Kronos).  
-Din terminal: pdf info <fisier>, pdf text <fisier> [pagina].  
+Notitele, evidentierile, legaturile si campurile de formular se vad pe pagina; a = lista lor, in dreapta.  
+Formulare: Tab = campul urmator; scrii valoarea, Spatiu bifeaza o casuta, Enter sau Esc = gata cu campul.  
+c + text + Enter = o notita in coltul de sus al paginii. Ctrl+S salveaza: schimbarile se adauga la sfarsitul  
+fisierului, iar ce era in el ramane exact cum era (si o semnatura facuta inainte ramane valabila pe partea ei).  
+Din terminal: pdf info <fisier>, pdf text <fisier> [pagina], pdf adnotari <fisier>,  
+pdf completeaza <fisier> <camp>=<valoare>... [--in <nou.pdf>], pdf nota <fisier> <pagina> <text> [--in <nou.pdf>].  
 
 ![PDF](../boot/initrd/ajutor/capturi/pdf.png)
 

@@ -491,6 +491,12 @@ fn run_tests() -> ! {
     test_tables(); // P6-TUF-52
     #[cfg(feature = "test-documente")]
     test_documents(); // P6-TUF-53
+    #[cfg(feature = "test-documente-suita")]
+    test_documents_suite();
+    #[cfg(feature = "test-documente-word")]
+    test_documents_word(); // P6-TUF-121
+    #[cfg(feature = "test-foi")]
+    test_sheets_round_trip(); // P6-TUF-122
     #[cfg(feature = "test-navigator")]
     test_navigator(); // P6-TUF-51
     #[cfg(feature = "test-navigator-stil")]
@@ -732,6 +738,8 @@ fn run_tests() -> ! {
 
     #[cfg(feature = "test-pdf")]
     test_pdf();
+    #[cfg(feature = "test-pdf-adnotari")]
+    test_pdf_annotations();
 
     #[cfg(feature = "test-sunet")]
     test_sound();
@@ -3006,6 +3014,83 @@ fn test_clock() {
     serial_println!("test: ceas OK");
 }
 
+/// P6-TUF-124 (laborator L2), scenario `pdf-adnotari`: the annotations and the form of K.G.B.'s test PDFs listed;
+/// a form filled and a note added from the terminal (the original bytes stay the first part of the new file, also for a
+/// PDF 1.5 cross-reference stream); a file with a broken cross-reference refused; then in the window: Tab to the name
+/// field, a letter typed, Tab + Space unticks the box, c + a note, a = the list, Ctrl+S, and the saved file read back.
+#[cfg(feature = "test-pdf-adnotari")]
+fn test_pdf_annotations() {
+    use alloc::string::String;
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test pdf-adnotari: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/pdf", args).expect("test: /bin/pdf");
+        proc::wait(app)
+    };
+    let dir = "/disk/pdf";
+    let form = alloc::format!("{}/formular.pdf", dir);
+    assert!(run(&["pdf", "adnotari", &form]) == 0, "test pdf-adnotari: formularul nu se citeste");
+    assert!(run(&["pdf", "adnotari", "/disk/pdf/semne-de-carte-si-legaturi.pdf"]) == 0, "test pdf-adnotari: legaturile");
+    let filled = "/disk/pdf/completat.pdf";
+    assert!(run(&["pdf", "completeaza", &form, "Nume=Maria Ionescu", "Acord=nu", "--in", filled]) == 0, "test pdf-adnotari: completeaza");
+    let original = fs::read_all(&form).expect("test: formular");
+    let new = fs::read_all(filled).expect("test: completat");
+    assert!(new.len() > original.len() && new[..original.len()] == original[..], "test pdf-adnotari: inceputul fisierului s-a schimbat");
+    assert!(run(&["pdf", "adnotari", filled]) == 0, "test pdf-adnotari: completat nu se citeste");
+    serial_println!("test: pdf-adnotari: formularul completat, originalul neatins la inceputul fisierului");
+    let v15 = "/disk/pdf/xref-stream-pdf15.pdf";
+    assert!(run(&["pdf", "nota", v15, "2", "Verificat in OS", "--in", "/disk/pdf/nota15.pdf"]) == 0, "test pdf-adnotari: nota pe PDF 1.5");
+    assert!(run(&["pdf", "adnotari", "/disk/pdf/nota15.pdf"]) == 0, "test pdf-adnotari: nota15 nu se citeste");
+    assert!(run(&["pdf", "text", "/disk/pdf/nota15.pdf", "2"]) == 0, "test pdf-adnotari: textul dupa nota");
+    let broken = "/disk/pdf/stricat-xref-gresit.pdf";
+    let before = fs::read_all(broken).unwrap_or_default();
+    assert!(run(&["pdf", "nota", broken, "1", "nu"]) == 1, "test pdf-adnotari: fisierul stricat nu e refuzat");
+    assert!(fs::read_all(broken).unwrap_or_default() == before, "test pdf-adnotari: fisierul stricat scris peste");
+    serial_println!("test: pdf-adnotari: fisierul cu tabelul stricat refuzat, nescris");
+    let work = "/disk/pdf/lucru.pdf";
+    let _ = fs::remove(work);
+    fs::create(work, fs::Kind::File).expect("test pdf-adnotari: lucru.pdf");
+    fs::write(work, 0, &original).expect("test pdf-adnotari: scriere");
+    let p = proc::spawn_path("/bin/pdf", &["pdf", work]).expect("test: /bin/pdf");
+    wait_for("pdf nu porneste", &|| top_named("pdf").is_some());
+    sched::sleep_ms(500);
+    let keys = |ks: &[Key]| {
+        for k in ks {
+            push_key(*k);
+            sched::sleep_ms(80);
+        }
+    };
+    keys(&[Key::Tab, Key::Char('!'), Key::Tab, Key::Char(' '), Key::Enter, Key::Char('c')]);
+    for ch in "Nota din OS".chars() {
+        push_key(Key::Char(ch));
+        sched::sleep_ms(50);
+    }
+    keys(&[Key::Enter, Key::Char('a')]);
+    sched::sleep_ms(300);
+    push_key(Key::Ctrl('s'));
+    wait_for("Ctrl+S nu salveaza", &|| fs::read_all(work).is_ok_and(|d| d.len() > original.len()));
+    sched::sleep_ms(500);
+    serial_println!("PDF-ADNOTARI: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    assert!(proc::wait(p) == 0, "test pdf-adnotari: Esc nu inchide un document salvat");
+    let saved = fs::read_all(work).unwrap_or_default();
+    assert!(saved[..original.len()] == original[..], "test pdf-adnotari: fereastra a schimbat inceputul fisierului");
+    assert!(run(&["pdf", "adnotari", work]) == 0, "test pdf-adnotari: documentul salvat nu se citeste");
+    let _ = String::new();
+    serial_println!("test: pdf-adnotari OK");
+}
+
 #[cfg(feature = "test-pdf")]
 fn test_pdf() {
     use drivers::keyboard::{Key, push_key};
@@ -3958,6 +4043,18 @@ fn test_office_std() {
     serial_println!("test: office-std: foaie cu formule, .docx, PDF si PDF cu stampila scrise si recitite");
     serial_println!("{}", fs::flush_all());
     serial_println!("test: office-std OK");
+}
+
+/// P6-TUF-122 (lab row L1, plan 5.2), scenario `foi`: the K.G.B. test workbooks (`office/kgb/testdata/etapa3/files/xlsx`,
+/// on the test disk in /disk/foi) opened and saved through kgb-sheets' save path in the OS: the 6 good ones keep every
+/// value, formula and package part; the 4 broken ones are refused (office-std `foi`, P6-TUF-122).
+#[cfg(feature = "test-foi")]
+fn test_sheets_round_trip() {
+    let id = proc::spawn_path("/bin/office-std", &["office-std", "foi", "/disk/foi", "/disk/foi-salvate"]).expect("test: /bin/office-std");
+    let code = proc::wait(id);
+    assert!(code == 0, "test foi: o foaie se schimba la salvare (cod {})", code);
+    serial_println!("{}", fs::flush_all());
+    serial_println!("test: foi OK");
 }
 
 /// P6-TUF-81: the guest mode (on from the very start in this build) writes nothing on the test disk nor on the stick,
@@ -5923,6 +6020,142 @@ fn test_tables() {
     proc::kill(old);
     proc::wait(old);
     serial_println!("test: tabele OK");
+}
+
+/// P6-TUF-121 (laborator L1), scenario `documente-suita`: the office suite's sample documents (`.sdoc`, from the hub's
+/// `suita-os/formate/probe/docs/`, on the test disk in /disk/suita) opened and saved with no change are the same JSON;
+/// the three bad files are refused and, opened in the window, not written over. In the window, the title of
+/// `bogat.sdoc` gets " (OS)" and is saved: only that block differs from the original, the rest of the file is the
+/// same; a fixed block (the table of contents) does not take letters (screenshot).
+#[cfg(feature = "test-documente-suita")]
+fn test_documents_suite() {
+    use alloc::string::String;
+    use alloc::vec::Vec;
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test documente-suita: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/documente", args).expect("test: /bin/documente");
+        proc::wait(app)
+    };
+    let dir = "/disk/suita";
+    let good = ["minim", "gol", "bogat", "bogat.salvat-de-suita", "ciudat", "ciudat.salvat-de-suita", "golit-nod-necunoscut",
+        "golit-semn-necunoscut", "golit-text-gol"];
+    let paths: Vec<String> = good.iter().map(|n| alloc::format!("{}/{}.sdoc", dir, n)).collect();
+    let mut args: Vec<&str> = alloc::vec!["documente", "--verifica"];
+    args.extend(paths.iter().map(String::as_str));
+    assert!(run(&args) == 0, "test documente-suita: un document se schimba la salvare");
+    serial_println!("test: documente-suita: {} documente la fel dupa salvare", good.len());
+    for bad in ["refuzat-alt-format", "refuzat-fara-doc", "refuzat-nu-e-json"] {
+        let f = alloc::format!("{}/{}.sdoc", dir, bad);
+        assert!(run(&["documente", "--verifica", &f]) == 2, "test documente-suita: {} nu e refuzat", bad);
+        let before = fs::read_all(&f).unwrap_or_default();
+        assert!(run(&["documente", &f]) == 2, "test documente-suita: fereastra deschide {}", bad);
+        assert!(fs::read_all(&f).unwrap_or_default() == before, "test documente-suita: {} scris peste", bad);
+    }
+    serial_println!("test: documente-suita: cele 3 fisiere gresite refuzate, nescrise");
+    let work = "/disk/suita/lucru.sdoc";
+    let original = fs::read_all("/disk/suita/bogat.sdoc").expect("test: bogat.sdoc");
+    let _ = fs::remove(work);
+    fs::create(work, fs::Kind::File).expect("test documente-suita: lucru.sdoc");
+    fs::write(work, 0, &original).expect("test documente-suita: scriere");
+    let d = proc::spawn_path("/bin/documente", &["documente", work]).expect("test: /bin/documente");
+    wait_for("documentele nu pornesc", &|| top_named("documente").is_some());
+    sched::sleep_ms(500);
+    push_key(Key::End);
+    for c in " (OS)".chars() {
+        push_key(Key::Char(c));
+        sched::sleep_ms(60);
+    }
+    // Two lines down is the table of contents, a fixed block: the letter is refused.
+    push_key(Key::Down);
+    push_key(Key::Down);
+    push_key(Key::Char('x'));
+    sched::sleep_ms(300);
+    push_key(Key::Ctrl('s'));
+    let saved = || String::from_utf8(fs::read_all(work).unwrap_or_default()).unwrap_or_default();
+    wait_for("Ctrl+S nu salveaza", &|| saved().contains("Raport de probă (OS)"));
+    assert!(!saved().contains("x[cuprins]") && !saved().contains("[cuprins]"), "test documente-suita: blocul fix s-a schimbat");
+    let c = run(&["documente", "--compara", "/disk/suita/bogat.sdoc", work]);
+    assert!(c == 1, "test documente-suita: compara -> {}", c);
+    serial_println!("test: documente-suita: dupa editare doar titlul difera");
+    serial_println!("DOCUMENTE-SUITA: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    assert!(proc::wait(d) == 0, "test documente-suita: Esc nu inchide un document salvat");
+    assert!(run(&["documente", "--verifica", work]) == 0, "test documente-suita: documentul salvat nu se reciteste la fel");
+    serial_println!("test: documente-suita OK");
+}
+
+/// P6-TUF-123 (laborator L1 p. 3), scenario `documente-word`: the five Word models of K.G.B. stay the same after a save
+/// (every part of the package), two broken files are refused and left as they were, a paragraph edited in the window
+/// changes only that block of word/document.xml, and the saved file reads back the same.
+#[cfg(feature = "test-documente-word")]
+fn test_documents_word() {
+    use drivers::keyboard::{Key, push_key};
+    let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
+        let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
+        while !ok() {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test documente-word: {}", what);
+            sched::sleep_ms(50);
+        }
+    };
+    let top_named = |name: &str| -> Option<u64> {
+        let (owner, _) = ui::top_window()?;
+        proc::list().into_iter().find(|(id, n)| *id == owner && n == name).map(|(id, _)| id)
+    };
+    let run = |args: &[&str]| -> i64 {
+        let app = proc::spawn_path("/bin/documente", args).expect("test: /bin/documente");
+        proc::wait(app)
+    };
+    let good = ["/disk/word/administrativ-cerere.docx", "/disk/word/comercial-contract-servicii.docx",
+        "/disk/word/comercial-oferta.docx", "/disk/word/hr-adeverinta-salariat.docx", "/disk/word/tehnic-pv-receptie.docx"];
+    let mut args = alloc::vec!["documente", "--verifica"];
+    args.extend(good);
+    assert!(run(&args) == 0, "test documente-word: un document se schimba la salvare");
+    serial_println!("test: documente-word: {} documente Word la fel dupa salvare", good.len());
+    for bad in ["/disk/word/refuzat-nu-e-zip.docx", "/disk/word/refuzat-fara-document.docx"] {
+        assert!(run(&["documente", "--verifica", bad]) == 2, "test documente-word: {} nu e refuzat", bad);
+        let before = fs::read_all(bad).unwrap_or_default();
+        assert!(run(&["documente", bad]) == 2, "test documente-word: fereastra deschide {}", bad);
+        assert!(fs::read_all(bad).unwrap_or_default() == before, "test documente-word: {} scris peste", bad);
+    }
+    serial_println!("test: documente-word: cele 2 fisiere gresite refuzate, nescrise");
+    let work = "/disk/word/lucru.docx";
+    let original = fs::read_all(good[3]).expect("test: adeverinta");
+    let _ = fs::remove(work);
+    fs::create(work, fs::Kind::File).expect("test documente-word: lucru.docx");
+    fs::write(work, 0, &original).expect("test documente-word: scriere");
+    let d = proc::spawn_path("/bin/documente", &["documente", work]).expect("test: /bin/documente");
+    wait_for("documentele nu pornesc", &|| top_named("documente").is_some());
+    sched::sleep_ms(500);
+    push_key(Key::End);
+    for c in " (OS)".chars() {
+        push_key(Key::Char(c));
+        sched::sleep_ms(60);
+    }
+    sched::sleep_ms(300);
+    push_key(Key::Ctrl('s'));
+    wait_for("Ctrl+S nu salveaza", &|| fs::read_all(work).unwrap_or_default() != original);
+    sched::sleep_ms(300);
+    let c = run(&["documente", "--compara", good[3], work]);
+    assert!(c == 1, "test documente-word: compara -> {}", c);
+    serial_println!("test: documente-word: dupa editare doar primul paragraf difera");
+    serial_println!("DOCUMENTE-WORD: captura");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Escape);
+    assert!(proc::wait(d) == 0, "test documente-word: Esc nu inchide un document salvat");
+    assert!(run(&["documente", "--verifica", work]) == 0, "test documente-word: documentul salvat nu se reciteste la fel");
+    serial_println!("test: documente-word OK");
 }
 
 /// P6-TUF-53 (coada #51), scenario `documente`: a new document typed with the keys: a title (Ctrl+T), a text paragraph

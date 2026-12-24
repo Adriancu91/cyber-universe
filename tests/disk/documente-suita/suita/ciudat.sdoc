@@ -1,0 +1,73 @@
+{
+ "format": "suite-doc",
+ "version": 2,
+ "campNou": {
+  "a": 1
+ },
+ "content": {
+  "type": "doc",
+  "content": [
+   {
+    "type": "listItem",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "element de listă pus direct în document"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "attrs": {
+     "textAlign": "diagonal",
+     "indent": "mult",
+     "culoareNoua": "roșu"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "valori ciudate",
+      "marks": [
+       {
+        "type": "textStyle",
+        "attrs": {
+         "color": "verde",
+         "fontSize": "999pt"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "heading",
+    "attrs": {
+     "level": 9
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "titlu de nivel 9"
+     }
+    ]
+   }
+  ]
+ },
+ "page": {
+  "header": "Antet",
+  "footer": "",
+  "numbers": "da",
+  "margin": 99,
+  "columns": 4,
+  "paper": "B5",
+  "border": "zigzag",
+  "watermark": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "viitor": 5
+ },
+ "updatedAt": 12345
+}

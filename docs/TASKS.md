@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-597**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-599**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -96,7 +96,7 @@ Reguli:
   QEMU `kronos-gpu-stare-ram-sus` (RAM-ul de sub 4 GiB ocupat, starea vine de sus, V / MV la bit) + `kronos-gpu-stare-ram`. Plan: `docs/plans/P6-596.md`.
 - [x] **P6-597** (C-210, nota 18:40, M-2 „P comun”, PREDARE Cyber-GPU `253b531`) proba separată `test-placa --ram-vram --p-comun`: modelul mic, apoi 12 × 768 la 6 × 4 cu un P pe strat și cu P comun (`Plan::new_p_only_tiles3`, 200 de pași fiecare), apoi 26 × 768 la 3 × 8 cu P comun, nimic în RAM; verdictul prin `model_mare::judge_p_only_probe` (M2-a / M2-b / M2-c). QEMU `kronos-gpu-p-comun` (P comun = un P pe strat la bit) + `boot`. Plan: `docs/plans/P6-597.md`.
 - [ ] (C-210, nota 18:06 (2)) restul din „Primele 10” ale `e25-revizie-os` (după Z4-1 … Z5-2); Z4-2 partea a doua (oprirea la primul punct nereușit) și Z5-2 mutarea raportului pe `/disk/raport` nefăcute.
-- [ ] (C-210, nota 18:06 (3)) unirile Laboratorului: `wip/tuf-sdoc` 0018116, `wip/tuf-foi` b1476f7, `wip/tuf-docx` 24127a9, `wip/tuf-pdf-adnotari` 436b0d6.
+- [x] **P6-598** (C-210, nota 18:06 (3)) unirile Laboratorului: `wip/tuf-sdoc` 0018116, `wip/tuf-foi` b1476f7, `wip/tuf-docx` 24127a9, `wip/tuf-pdf-adnotari` 436b0d6 — unite în `main` (conflicte doar la rândurile de test din `kernel/`, ambele păstrate); QEMU `documente-suita`, `documente-word`, `documente`, `pdf-adnotari`, `pdf`, `foi`, `boot` 7 / 7. Ramurile rămân. Plan: `docs/plans/P6-598.md`.
 - [ ] (C-210, nota 17:31) legarea `echipa-25/e25-note` (`note_ec1`) și `e25-pachete` (`pachet_kronos`) în OS — după probele de pe placă de acum.
 - [x] **P6-590** (CI programat roșu 23 dec, `teste-12`) `auto-urgenta` aștepta textul vechi „limita automata” de dinainte de P6-582; acum „limita automata a listei”. QEMU 1 / 1 (`c908d5f`).
 - [x] **P6-591** (C-206, notele centrului 23 dec 13:51 / 14:02) `copiaza` prin punte răspunde imediat și copiază pe un fir al lui, bucată cu bucată (1 MiB); puntea
