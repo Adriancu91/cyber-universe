@@ -64,6 +64,14 @@ pub fn progress(text: &str) {
 /// goes only to the serial port (`syscall::console_out`), never into the report of the command running beside it.
 static WATCH: AtomicU64 = AtomicU64::new(0);
 
+/// P6-606 (C-210 nota 10:34 (1)): before a board test of the list takes the graphics card, a large banner on the screen.
+/// While the card computes the monitor may keep its last picture (the OS has no display driver of its own to refresh
+/// it), so the person beside the computer must not think it hung and restart it; the remote screen shows the work.
+fn board_banner() {
+    let drawn = crate::gfx::console::banner(&["PLACA VIDEO LUCREAZĂ", "ecranul poate rămâne neschimbat până la capătul testului", "nu reporniți calculatorul; urmăriți pe telefon (Telecomanda, puntea)"]);
+    crate::info!("ecran: randul mare inaintea placii video (P6-606): {}", if drawn { "pus" } else { "fara ecran de text (nimic desenat)" });
+}
+
 /// P6-206: the thread of the background `agent veghe` (0 = none).
 pub fn watch_thread() -> u64 {
     WATCH.load(Ordering::Relaxed)
@@ -291,6 +299,7 @@ pub fn run_if_present() {
         // P6-444 (C-197 note 13 Dec 04:15): a board test's own rows reach the report only at its end; this row says it
         // started (the `pe parcurs` rows of a long run follow it), so an INTRERUPT knows which command it was.
         if first == "test-placa-sim" || super::ciclu::board_command(cmd).is_some_and(|r| r.is_ok()) {
+            board_banner();
             out.add(&format!("in lucru (inceput): {} (de la {}; randurile `pe parcurs` de mai jos vin cat ruleaza, restul la sfarsit)\n", cmd, now_text()));
         }
         // P6-464 (C-200 a): a long run only in a list with `ore-max N`.

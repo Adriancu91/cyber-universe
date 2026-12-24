@@ -361,6 +361,45 @@ pub fn output(f: impl FnOnce(&mut Option<Console>)) {
     with_console(f);
 }
 
+/// P6-606 (C-210 nota 10:34 (1), Adrian at the workstation): a large banner across the top of the screen — the first
+/// line with the font drawn 4 times larger, the others twice, white on red — drawn over the console's pixels only (its
+/// text and cursor stay as they are, so the screen scrolls it away later). Before a board test takes the graphics card
+/// the monitor may keep the last picture until the end; this is the picture it keeps. Returns `false` without a screen
+/// or while the window server owns it (nothing drawn).
+pub fn banner(lines: &[&str]) -> bool {
+    const RED: u32 = 0x00A0_1818;
+    const WHITE: u32 = 0x00FF_FFFF;
+    if !text_on_screen() {
+        return false;
+    }
+    with_console(|slot| {
+        let Some(c) = slot.as_mut() else { return false };
+        let fb = &mut c.fb;
+        let scale = |i: usize| if i == 0 { 4usize } else { 2 };
+        let height: usize = MARGIN + lines.iter().enumerate().map(|(i, _)| (GLYPH_H + 2) * scale(i)).sum::<usize>() + MARGIN;
+        let height = height.min(fb.height);
+        fb.fill_rect(0, 0, fb.width, height, RED);
+        let mut y = MARGIN;
+        for (i, line) in lines.iter().enumerate() {
+            let k = scale(i);
+            let w = line.chars().count() * (GLYPH_W + 1) * k;
+            let mut x = fb.width.saturating_sub(w) / 2;
+            for ch in line.chars() {
+                for (gy, bits) in glyph(ch).iter().enumerate() {
+                    for gx in 0..GLYPH_W {
+                        if bits & (1 << (GLYPH_W - 1 - gx)) != 0 && x + (gx + 1) * k <= fb.width && y + (gy + 1) * k <= height {
+                            fb.fill_rect(x + gx * k, y + gy * k, k, k, WHITE);
+                        }
+                    }
+                }
+                x += (GLYPH_W + 1) * k;
+            }
+            y += (GLYPH_H + 2) * k;
+        }
+        true
+    })
+}
+
 /// Sets the text color for subsequent output.
 pub fn set_color(color: u32) {
     with_console(|c| {

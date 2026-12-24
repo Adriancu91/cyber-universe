@@ -4188,7 +4188,12 @@ fn state_ram_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let (bsz, tl) = (2usize, 32usize);
     let label = if board { "placa" } else { "SIMULARE" };
     let tag = "starea de antrenare in RAM (M-1)";
-    let say = |lines: &mut Vec<String>, s: String| lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, s));
+    // P6-604 (Cyber-GPU `ee77b3d`, nota 11:42 q. 2): every row also as a `pe parcurs` row of the list's report at once, so a
+    // probe stopped by the clock leaves its gates, the form it reached and its speed on the stick.
+    let say = |lines: &mut Vec<String>, s: String| {
+        crate::shell::auto::progress(&format!("{}: {}", probe_short(tag), s));
+        lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, s));
+    };
     journal.push(Event::Value { what: KT_STATE_RAM_PASS, value: 0 });
     // The gate of the large shapes first, on the free VRAM of now (nothing mapped for them).
     let (free, largest) = st.mem.vram_free();
@@ -4419,7 +4424,12 @@ fn p_only_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let board = permit.is_some();
     let label = if board { "placa" } else { "SIMULARE" };
     let tag = "P comun (M-2)";
-    let say = |lines: &mut Vec<String>, s: String| lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, s));
+    // P6-604 (Cyber-GPU `ee77b3d`, nota 11:42 q. 2): every row also as a `pe parcurs` row of the list's report at once, so a
+    // probe stopped by the clock leaves its gates, the form it reached and its speed on the stick.
+    let say = |lines: &mut Vec<String>, s: String| {
+        crate::shell::auto::progress(&format!("{}: {}", probe_short(tag), s));
+        lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, s));
+    };
     journal.push(Event::Value { what: KT_P_ONLY_PASS, value: 0 });
     let (free, largest) = st.mem.vram_free();
     let free_mib = largest >> 20;
@@ -4684,6 +4694,54 @@ fn state_ram_run<V: Mmio + ?Sized, K: Clock + ?Sized>(
     label: &str,
     tag: &str,
 ) -> GpuResult<Result<Vec<(String, Vec<StateRun>)>, String>> {
+    // P6-604 (Cyber-GPU `ee77b3d` p. 2, as P6-174 / the #513 step): the routine rows of the whole probe are held in memory
+    // (the routine of a step with the most micro-batches of the shapes) and go to the stick once per step (`flush_live`),
+    // not one write per row (~16.7 ms a row, os-386); rows that must be on the stick stay `Flush::Now`. Left on every path.
+    let micro = shapes.iter().map(|sh| sh.n).max().unwrap_or(1);
+    let writes0 = super::gpu_i6::HELD_WRITES.load(core::sync::atomic::Ordering::Relaxed);
+    let dropped0 = super::gpu_i6::DROPPED.load(core::sync::atomic::Ordering::Relaxed);
+    let mut steps_done = 0usize;
+    journal.flush_live();
+    let hold = super::gpu_i6::GenHold::start();
+    journal.set_routine(Some(step_routine_513(micro)));
+    let r = state_ram_run_steps(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx, shapes, label, tag, &mut steps_done);
+    drop(hold);
+    journal.set_routine(None);
+    journal.flush_live();
+    let writes = super::gpu_i6::HELD_WRITES.load(core::sync::atomic::Ordering::Relaxed).saturating_sub(writes0);
+    let dropped = super::gpu_i6::DROPPED.load(core::sync::atomic::Ordering::Relaxed).saturating_sub(dropped0);
+    let row = format!(
+        "jurnalul gpu (P6-604): randurile de rutina tinute in memorie pe toata proba (rutina pasului cu {} micro-loturi), golite o data pe pas: {} scrieri pe stick in {} pasi, {} randuri de rutina aruncate din inel",
+        micro, writes, steps_done, dropped
+    );
+    crate::shell::auto::progress(&format!("{}: {}", probe_short(tag), row));
+    lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, row));
+    r
+}
+
+/// P6-604: the short name of a probe for its `pe parcurs` rows: the part in brackets of its tag ("M-1", "M-2").
+fn probe_short(tag: &str) -> &str {
+    tag.rsplit_once('(').and_then(|(_, t)| t.strip_suffix(')')).unwrap_or(tag)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn state_ram_run_steps<V: Mmio + ?Sized, K: Clock + ?Sized>(
+    p: &str,
+    vbar: &mut V,
+    clock: &mut K,
+    journal: &mut Journal,
+    st: &mut GpuState,
+    l: &mut Launched,
+    permit: Option<&HardwareWritePermit>,
+    lines: &mut Vec<String>,
+    doorbell: &mut Bell<'_, V>,
+    subs: &mut u32,
+    ctx: &CopyCtx,
+    shapes: &[StateShape],
+    label: &str,
+    tag: &str,
+    steps_done: &mut usize,
+) -> GpuResult<Result<Vec<(String, Vec<StateRun>)>, String>> {
     use cyber_crypto::{sha2::Sha256, Digest};
     use gpu_compute::train::{AdamW, Recipe};
     use nvidia_ga104::adam_ram::{self as ar, RamMv, RamV};
@@ -4692,7 +4750,12 @@ fn state_ram_run<V: Mmio + ?Sized, K: Clock + ?Sized>(
     use nvidia_ga104::train_step::{self as ts, MixedLaunch, Plan};
     const RESERVE: u64 = 256 << 20;
     let board = permit.is_some();
-    let say = |lines: &mut Vec<String>, s: String| lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, s));
+    // P6-604 (Cyber-GPU `ee77b3d`, nota 11:42 q. 2): every row also as a `pe parcurs` row of the list's report at once, so a
+    // probe stopped by the clock leaves its gates, the form it reached and its speed on the stick.
+    let say = |lines: &mut Vec<String>, s: String| {
+        crate::shell::auto::progress(&format!("{}: {}", probe_short(tag), s));
+        lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, s));
+    };
     let s = ts::LOSS_SCALE;
     let round_page = |x: u64| x.next_multiple_of(PAGE);
     // SIMULARE: 1 MiB, so the small arena still goes up in many pieces (each copy is a submission of seconds there).
@@ -5012,6 +5075,11 @@ fn state_ram_run<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 }
             }
             let mut r = StateRun { form, free_mib: ((largest - used) >> 20) as i64, ram_mib: match form { State::Board => 0, State::V => p4 >> 20, State::Mv => (2 * p4) >> 20 }, ..StateRun::default() };
+            // P6-604 (e25-revizie-motor `M1-BLOCAT.md` P1): the start of each form (the time, the heap), and below the wall
+            // time of the steps beside the board's, so a slow probe shows whether the time goes to the processor.
+            let (h_used, h_mapped) = crate::mem::heap::stats();
+            crate::shell::auto::progress(&format!("{} {} {}: incep {} pasi (arena urcata); heap {} / {} MiB", probe_short(tag), sh.name, form.word(), sh.steps, h_used >> 20, h_mapped >> 20));
+            let wall0 = crate::time::since_boot_us().unwrap_or(0);
             for st_i in 0..sh.steps {
                 let step = st_i as u32 + 1;
                 let (mut sum, mut ns) = (0.0f64, 0u64);
@@ -5110,6 +5178,18 @@ fn state_ram_run<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 }
                 r.losses.push((sum / sh.n as f64) as f32);
                 r.ns.push(ns);
+                // P6-604 (Cyber-GPU `ee77b3d` p. 1 and 2): the held routine rows once per step; at step 1 and every 25 steps
+                // a `pe parcurs` row with the loss and the mean board time of the step so far.
+                journal.flush_live();
+                *steps_done += 1;
+                if step == 1 || step % 25 == 0 || st_i + 1 == sh.steps {
+                    let mean_ms = r.ns.iter().sum::<u64>() as f64 / r.ns.len() as f64 / 1e6;
+                    let wall_ms = crate::time::since_boot_us().unwrap_or(0).saturating_sub(wall0) as f64 / r.ns.len() as f64 / 1e3;
+                    crate::shell::auto::progress(&format!(
+                        "{} {} {}: pasul {}/{}, pierderea {:?}, pasul mediu {:.1} ms (timpul placii), {:.0} ms (ceasul de perete)",
+                        probe_short(tag), sh.name, form.word(), step, sh.steps, r.losses.last().copied().unwrap_or(f32::NAN), mean_ms, wall_ms
+                    ));
+                }
             }
             // The end: the weights and m (and v on the board) read back from VRAM by SHA-256; v / m, v from the RAM.
             let (m_va, v_va) = match form {
@@ -15483,6 +15563,38 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     let per_step = if micro2 { acc_n } else { 1 };
     let micro_of =|d: Result<am::Loturi513, String>| d.and_then(|d| if micro2 { d.with_micro(acc_n) } else { Ok(d) });
+    // P6-605 (C-210 brațul B, `DRUMUL-B.md` L2): on the board a package run takes its model from the package's recipe —
+    // #513's 12 layers, or the 16 of the model Kronos grew in Windows (drumul W) — instead of `train::M513` written here;
+    // any other shape is refused by name before anything is read, planned or mapped. A 16-layer model needs the shared
+    // zones (`--zone-comune`; the only form that fits, Cyber-GPU T511). In SIMULARE the recipe's reading is checked on
+    // recipes made in memory (the small model stays).
+    let a = if board && pkg_start {
+        match am::package_arch_513(&a) {
+            Ok((a2, line)) => {
+                lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, line));
+                if a2.layers != a.layers && !shared_req {
+                    lines.push(format!("{}: kronos --gpu: {}: forma din reteta ({} straturi) cere zonele comune (--zone-comune) la capatul randului; NU A RULAT, nimic trimis", p, tag, a2.layers));
+                    return Ok(false);
+                }
+                a2
+            }
+            Err(e) => {
+                lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: {}; nimic trimis", p, tag, e));
+                return Ok(false);
+            }
+        }
+    } else {
+        a
+    };
+    if !board && pkg_start {
+        match am::recipe_arch_513_self_test() {
+            Ok(line) => lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, line)),
+            Err(e) => {
+                lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, e));
+                return Err(bad("antrenare-513: forma din reteta"));
+            }
+        }
+    }
     let load_start = |a: &train::Arch| if board { am::package_start_513(a) } else { am::sim_package_start_513(a) };
     let mut real_w: Option<Vec<Vec<f32>>> = None;
     // P6-554 (C-203 point 5): the package start's keys and SHA-256, for the run's checkpoints and its model.
@@ -15570,6 +15682,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             Some("nu cu faza pe bucati")
         } else if !super::gpu_tur::TRAIN_513_SHARED_ZONES.load(core::sync::atomic::Ordering::SeqCst) {
             Some("cere zonele comune (--zone-comune)")
+        } else if board && a_from.layers != train::M513.layers {
+            // P6-605: the recipe already gives the grown model (16 layers); growing it again would go above 16 x 768.
+            Some("modelul din reteta pachetului e deja marit (16 straturi); peste 16 x 768 cere „da”-ul lui Adrian")
         } else {
             None
         };
@@ -15999,9 +16114,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-601 (C-210, the growth path): the gate of the grown shape on the MEASURED free board memory, before anything is
     // mapped (`model_mare::budget` + `preflight`, with the shared zones): NU INCAPE = refused, LA LIMITA only as a probe
     // (a long run of at most the probe's steps). In SIMULARE the gate reads the board's shape and only reports.
-    if grow_on {
+    // P6-605 (L5): the same gate before step 1 for a board model taken from the recipe that is not #513's 12 layers.
+    let recipe_shape = board && pkg_start && !grow_on && a.layers != train::M513.layers;
+    if grow_on || recipe_shape {
         use nvidia_ga104::model_mare as mm;
         let to = if board { a.layers } else { 16 };
+        let word = if grow_on { "marit" } else { "forma din reteta (L5, P6-605)" };
         let free_mib = free >> 20;
         let b = mm::budget(mm::arch(to), bsz, acc_n, true)?;
         let fit = mm::preflight(&b, free_mib);
@@ -16011,13 +16129,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             None => String::from("nimic"),
         };
         lines.push(format!(
-            "{}: kronos --gpu: {}: marit: poarta (model_mare::preflight{}): {} x E 768 la {} x {} cu zonele comune = {} MiB (arena {} MiB, acc {} MiB, zonele {} MiB), liber MASURAT {} MiB, rezerva {} MiB -> {} ({}); model_mare::choose({}) ar alege {}; pasul DEDUS {:.0} ms",
-            p, tag, if board { "" } else { ", SIMULARE: forma de placa, doar raportata" }, to, bsz, acc_n, b.total() >> 20, b.arena >> 20, b.acc >> 20, b.zones >> 20, free_mib, mm::RESERVE_MIB, fit.word(),
+            "{}: kronos --gpu: {}: {}: poarta (model_mare::preflight{}): {} x E 768 la {} x {} cu zonele comune = {} MiB (arena {} MiB, acc {} MiB, zonele {} MiB), liber MASURAT {} MiB, rezerva {} MiB -> {} ({}); model_mare::choose({}) ar alege {}; pasul DEDUS {:.0} ms",
+            p, tag, word, if board { "" } else { ", SIMULARE: forma de placa, doar raportata" }, to, bsz, acc_n, b.total() >> 20, b.arena >> 20, b.acc >> 20, b.zones >> 20, free_mib, mm::RESERVE_MIB, fit.word(),
             match fit { mm::Fit::Fits { margin_mib } | mm::Fit::AtLimit { margin_mib } => format!("marja {} MiB", margin_mib), mm::Fit::NoFit { missing_mib } => format!("lipsesc {} MiB", missing_mib) },
             to, pick, mm::step_us(&b) / 1000.0
         ));
         if board && !mm::may_start(fit, probe_run) {
-            lines.push(format!("{}: kronos --gpu: {}: marit: NU A RULAT: poarta spune {}{}; nimic mapat, nimic trimis", p, tag, fit.word(), if matches!(fit, mm::Fit::AtLimit { .. }) { " si randul nu e o proba (pasii peste limita probei)" } else { "" }));
+            lines.push(format!("{}: kronos --gpu: {}: {}: NU A RULAT: poarta spune {}{}; nimic mapat, nimic trimis", p, tag, word, fit.word(), if matches!(fit, mm::Fit::AtLimit { .. }) { " si randul nu e o proba (pasii peste limita probei)" } else { "" }));
             return Ok(false);
         }
     }

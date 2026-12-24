@@ -1183,6 +1183,75 @@ pub fn package_start_513(a: &Arch) -> Result<(Vec<Vec<f32>>, String, StartKeys),
     Ok((params, line, keys))
 }
 
+/// P6-605 (C-210 brațul B, `DRUMUL-B.md` L2): the layers a package run may have on the board — #513's 12, or the 16 of
+/// the model Kronos grows in Windows (drumul W). Above 16 x 768 a run needs Adrian's "da" (C-205), so it is refused here.
+pub const RECIPE_LAYERS_513: [usize; 2] = [12, 16];
+
+/// P6-605 (L2): the board's model for a package run, from the recipe's `comanda_windows`: `base` (#513) with the
+/// recipe's layers, when its heads, E and context are `base`'s and its layers are in [`RECIPE_LAYERS_513`]; any other
+/// shape is refused by name (nothing is mapped or sent).
+pub fn recipe_arch_513(json: &str, base: &Arch) -> Result<Arch, String> {
+    let k = gpu_compute::run_loop::KronosArgs::from_command(super::antrenare_reteta::comanda_windows(json)?).map_err(|e| format!("reteta.json: {}", e))?;
+    if (k.capete, k.n_emb, k.context) != (base.heads as u64, base.n_emb as u64, base.ctx as u64) {
+        return Err(format!(
+            "modelul retetei ({} straturi, {} capete, E {}, context {}) nu are capetele, E si contextul celui de pe placa ({} capete, E {}, context {})",
+            k.straturi, k.capete, k.n_emb, k.context, base.heads, base.n_emb, base.ctx
+        ));
+    }
+    let layers = k.straturi as usize;
+    if !RECIPE_LAYERS_513.contains(&layers) {
+        return Err(format!(
+            "modelul retetei are {} straturi; pe placa doar {} sau {} (peste 16 x {} cere „da”-ul lui Adrian, C-205)",
+            layers, RECIPE_LAYERS_513[0], RECIPE_LAYERS_513[1], base.n_emb
+        ));
+    }
+    Ok(Arch { layers, ..*base })
+}
+
+/// P6-605 (L2): the board's model of the package in [`PACHET_513_DIR`]: `reteta.json` checked against `SHA256SUMS`, then
+/// [`recipe_arch_513`]. Read before anything is planned, so the arena, the start, the checkpoints and the model take it.
+pub fn package_arch_513(base: &Arch) -> Result<(Arch, String), String> {
+    use super::antrenare_pachet as pk;
+    let d = PACHET_513_DIR;
+    let read = |n: &str| -> Result<Vec<u8>, String> {
+        let p = format!("{}/{}", d, n);
+        crate::fs::read_all(&p).map_err(|e| format!("--start-pachet: LIPSESTE PACHETUL: nu pot citi {} ({})", p, e.message()))
+    };
+    let sums_b = read("SHA256SUMS")?;
+    let list = pk::sums(core::str::from_utf8(&sums_b).map_err(|_| String::from("--start-pachet: SHA256SUMS nu e text"))?).map_err(|e| format!("--start-pachet: {}", e))?;
+    let want = list.iter().find(|(_, x)| x == "reteta.json").map(|(h, _)| h.clone()).ok_or_else(|| String::from("--start-pachet: reteta.json lipseste din SHA256SUMS"))?;
+    let r = read("reteta.json")?;
+    if super::antrenare::sha256_hex(&r) != want {
+        return Err(String::from("--start-pachet: reteta.json: SHA-256 nu e cel din SHA256SUMS"));
+    }
+    let json = core::str::from_utf8(&r).map_err(|_| String::from("--start-pachet: reteta.json nu e text UTF-8"))?;
+    let a = recipe_arch_513(json, base).map_err(|e| format!("--start-pachet: {}", e))?;
+    let line = format!(
+        "forma din reteta pachetului (L2, P6-605): {} straturi x E {}, {} capete, context {}{}",
+        a.layers, a.n_emb, a.heads, a.ctx, if a.layers == base.layers { " = forma #513" } else { " (modelul marit de Kronos in Windows)" }
+    );
+    Ok((a, line))
+}
+
+/// P6-605 (L2), SIMULARE: [`recipe_arch_513`] on recipes made here — 12 and 16 layers taken, 20 layers, other heads and
+/// another context refused. `Ok(line)` when every answer is the expected one.
+pub fn recipe_arch_513_self_test() -> Result<String, String> {
+    let base = train::M513;
+    let json = |opts: &str| format!("{{\"reteta\": 0, \"comanda_windows\": \"python laborator_date.py --reteta 0 {}\"}}", opts);
+    let l12 = recipe_arch_513(&json(""), &base).map(|a| a.layers);
+    let l16 = recipe_arch_513(&json("--straturi 16"), &base).map(|a| a.layers);
+    let refused = [
+        recipe_arch_513(&json("--straturi 20"), &base).is_err(),
+        recipe_arch_513(&json("--straturi 16 --capete 8"), &base).is_err(),
+        recipe_arch_513(&json("--context 256"), &base).is_err(),
+    ];
+    if l12 == Ok(12) && l16 == Ok(16) && refused.iter().all(|x| *x) {
+        Ok(String::from("forma din reteta (L2, P6-605, SIMULARE): 12 straturi -> 12, --straturi 16 -> 16; refuzate: 20 de straturi, alte capete, alt context: MERGE"))
+    } else {
+        Err(format!("forma din reteta (L2, P6-605, SIMULARE): GRESIT (12 -> {:?}, 16 -> {:?}, refuzate {:?})", l12, l16, refused))
+    }
+}
+
 /// P6-435 b (SIMULARE): the start file of the small model made in memory as Kronos's (`start_f32.kgr`: the weights of
 /// seed 1163, the keys of the way back), read through [`start_params_513`] with its own SHA-256; checked first that a
 /// wrong sum, another shape and a missing key are refused, and that the weights read are the file's, bit for bit.
