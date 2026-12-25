@@ -759,6 +759,12 @@ pub static TRAIN_513_PROBE_MAX: core::sync::atomic::AtomicUsize = core::sync::at
 /// (`test-placa … --pasi-513 N [--punct-513 M] --rata-kronos`) and, in the test build, by `gpu rata513-sim <0|1>`.
 pub static TRAIN_513_LR_KRONOS: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-612 (C-210, centre notes 24 Dec 22:05 (a) / 22:39 (1)): with `--rata-kronos`, the recipe's clock counts steps, not
+/// seconds: step k takes the rate at (k - 1) x `gpu_i14::LR_STEP_S_513` and the budget stop is reached after the same
+/// number of steps, so two probes get the same rates bit for bit (the proof M / Z / O at bit level). Only without
+/// checkpoints. Set only by the cycle (`… --rata-kronos … --rata-pe-pas`) and, in the test build, by `gpu rata513-sim 2`.
+pub static TRAIN_513_LR_PER_STEP: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-435 f: test build only (`gpu buget513-sim <K>`): with `--rata-kronos`, the recipe's clock counts as having reached
 /// its budget once step K is done (0 = the real clock), so the stop at the budget is the same on every SIMULARE run.
 /// Never set by the cycle: on the board the stop comes from the clock itself (`now >= budget` before a step, as Kronos).

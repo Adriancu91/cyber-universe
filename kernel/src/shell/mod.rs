@@ -1919,11 +1919,13 @@ fn gpu(args: &[&str]) {
             // 0 = off); on the stick it is `test-placa … --pasi-513 N [--punct-513 M] --rata-kronos`.
             #[cfg(feature = "test-gpu-sim")]
             match args.get(1).copied() {
-                Some(v @ ("0" | "1")) if args.len() == 2 => {
-                    crate::drivers::gpu_tur::TRAIN_513_LR_KRONOS.store(v == "1", core::sync::atomic::Ordering::SeqCst);
-                    out!("gpu rata513-sim: rata dupa ceasul retetei Kronos = {}\n", if v == "1" { "DA" } else { "NU" });
+                Some(v @ ("0" | "1" | "2")) if args.len() == 2 => {
+                    // P6-612: 2 = the same clock counted in steps (`--rata-pe-pas`).
+                    crate::drivers::gpu_tur::TRAIN_513_LR_KRONOS.store(v != "0", core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_LR_PER_STEP.store(v == "2", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu rata513-sim: rata dupa ceasul retetei Kronos = {}\n", match v { "1" => "DA", "2" => "DA, ceasul numara pasi (--rata-pe-pas)", _ => "NU" });
                 }
-                _ => out!("folosire: gpu rata513-sim <0|1>\n"),
+                _ => out!("folosire: gpu rata513-sim <0|1|2>\n"),
             }
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu rata513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N --rata-kronos)\n");

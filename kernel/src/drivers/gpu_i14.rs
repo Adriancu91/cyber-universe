@@ -18185,6 +18185,23 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     // C-210 (`--nefinit-unde`), read here so the checkpoint's lookup below already knows it (R10-1, e25-revizie-os).
     let nf_where = long && super::gpu_tur::TRAIN_513_NONFINITE_WHERE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-612 (C-210, centre notes 24 Dec 22:05 (a) / 22:39 (1)): `--rata-pe-pas` = the recipe's clock counted in steps
+    // (step k at (k - 1) x LR_STEP_S_513 s), so two probes get the same rates bit for bit; only on the recipe's clock,
+    // without checkpoints (their clock is in seconds) and without `--nefinit-unde`.
+    let lr_per_step = lr_clock.is_some() && super::gpu_tur::TRAIN_513_LR_PER_STEP.load(core::sync::atomic::Ordering::SeqCst);
+    if lr_per_step {
+        if ckpt_every > 0 || nf_where {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --rata-pe-pas (P6-612) merge doar fara puncte de control si fara --nefinit-unde (o proba de comparat cu alta proba); NU A RULAT, nimic trimis",
+                p, tag
+            ));
+            return Ok(false);
+        }
+        lines.push(format!(
+            "{}: kronos --gpu: {}: rata pe pas (--rata-pe-pas, P6-612, C-210 nota 22:39 (1)): ceasul retetei numara pasi, nu secunde: pasul k ia rata de la (k - 1) x {} s, oprirea la buget dupa acelasi numar de pasi; aceleasi rate, la bit, la fiecare rulare",
+            p, tag, LR_STEP_S_513
+        ));
+    }
     let mut resume: Option<Resume513> = None;
     if let Some(why) = ckpt_off_why.filter(|w| !w.is_empty()) {
         lines.push(format!("{}: kronos --gpu: {}: punctele de control (--punct-513, P6-426) NU se fac: {}", p, tag, why));
@@ -18686,6 +18703,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
         match lr_clock.as_ref() {
             Some(_) if budget_sim > 0 => done >= budget_sim,
+            // P6-612: before step done + 1 the clock of steps is at done x LR_STEP_S_513.
+            Some(c) if lr_per_step => done as f64 * LR_STEP_S_513 >= c.end_s(patch_k > 0),
             Some(c) => {
                 let now = run_secs();
                 now >= c.end_s(patch_k > 0) || now.is_nan()
@@ -18708,7 +18727,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 if clock_t0.get().is_none() {
                     clock_t0.set(crate::time::since_boot_us());
                 }
-                let x = c.at(run_secs());
+                // P6-612: step k + 1 at k x LR_STEP_S_513 on the clock of steps (`--rata-pe-pas`).
+                let x = if lr_per_step { c.at(k as f64 * LR_STEP_S_513) } else { c.at(run_secs()) };
                 if let Some(v) = step_lr.borrow_mut().get_mut(k) {
                     *v = x;
                 }
@@ -20616,6 +20636,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
         // P6-435 f: the stop at the recipe's budget (or why the clock did not reach it).
         if let Some(c) = lr_clock.as_ref().filter(|_| !urgent_stop.get()) {
+            // P6-612: on the clock of steps the clock at the end is the steps run x LR_STEP_S_513.
+            let run_secs = || if lr_per_step { losses.len() as f64 * LR_STEP_S_513 } else { run_secs() };
             if patch_k > 0 {
                 let next = budget_last.get().and_then(|b| data.first_window(b));
                 lines.push(phase_513_line(p, tag, budget_last.get(), steps, losses.len(), c.patch_s, run_secs(), budget_sim, next));
@@ -20634,8 +20656,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             if from < to {
                 let (top_k, top) = rates[from..to].iter().enumerate().fold((from, f64::MIN), |b, (i, r)| if *r > b.1 { (from + i, *r) } else { b });
                 lines.push(format!(
-                    "{}: kronos --gpu: {}: rata dupa ceas (--rata-kronos, P6-435): pasul {} {:.6e}, cea mai mare {:.6e} (pasul {}), pasul {} {:.6e}; ceasul la sfarsit {:.1} s din bugetul {} s{}",
-                    p, tag, from + 1, rates[from], top, top_k + 1, to, rates[to - 1], run_secs(), c.budget_s,
+                    "{}: kronos --gpu: {}: rata dupa ceas (--rata-kronos, P6-435): pasul {} {:.6e}, cea mai mare {:.6e} (pasul {}), pasul {} {:.6e}; ceasul{} la sfarsit {:.1} s din bugetul {} s{}",
+                    p, tag, from + 1, rates[from], top, top_k + 1, to, rates[to - 1],
+                    if lr_per_step { " pe pasi (--rata-pe-pas)" } else { "" },
+                    if lr_per_step { (to as f64) * LR_STEP_S_513 } else { run_secs() }, c.budget_s,
                     if clock_base_s > 0.0 { format!(" (reluat la {:.1} s)", clock_base_s) } else { String::new() }
                 ));
                 // P6-435 h: the time the checkpoints took, left out of the clock.
@@ -22254,6 +22278,10 @@ fn phase_513_line(p: &str, tag: &str, last: Option<usize>, steps: usize, ran: us
 }
 
 /// P6-435: the learning rate after a Kronos recipe's clock (`ClockLr`, the recipe's budget) and where it came from.
+/// P6-612 (C-210, centre notes 24 Dec 22:05 (a) / 22:39 (1)): the seconds one step counts on the clock of steps
+/// (`--rata-pe-pas`): the median step of the V4 probe at 12 x 768, lot 6 x 4 (Z 274,969 ms, 24 Dec 21:44).
+pub const LR_STEP_S_513: f64 = 0.275;
+
 struct LrClock513 {
     lr: gpu_compute::run_loop::ClockLr,
     budget_s: f64,
