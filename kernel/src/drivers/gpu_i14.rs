@@ -16238,7 +16238,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         (true, Some(d)) => {
             let (g0, gl) = d.window();
             lines.push(format!(
-                "{}: kronos --gpu: {}: R-3 (--fara-zone-moarte, P6-613; Cyber-GPU d52979c, Plan::with_dead_zones_out): dlogits {} B + dwide {} B scoase din arena = -{} MiB; fereastra de paza {:#x} ... {:#x} ({} B) in afara adreselor pe care le da alocatorul (fara pagini: o scriere acolo opreste canalul); lista finala verificata inaintea pasului 1 (dead_zones::check)",
+                "{}: kronos --gpu: {}: R-3 (--fara-zone-moarte, P6-613; Cyber-GPU d52979c, Plan::with_dead_zones_out): dlogits {} B + dwide {} B scoase din arena = -{} MiB; fereastra de paza {:#x} ... {:#x} ({} B) in afara adreselor pe care le da alocatorul (fara pagini: o scriere acolo opreste canalul); lista finala va fi verificata inaintea primului pas al rularii (dead_zones::check; randul R-3 de la capat spune DA)",
                 p, tag, d.dlogits_bytes, d.dwide_bytes, mib_comma(d.saved()), g0, g0 + gl, gl
             ));
         }
@@ -18714,7 +18714,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-613 (R-3): what `dead_zones::check` saw on step 1's list (QMDs, quiet error launches, constant / table bytes,
     // lists checked), and its refusal line (reported after the steps; nothing of that step was sent).
     let dead_seen: core::cell::Cell<Option<[usize; 5]>> = core::cell::Cell::new(None);
-    let dead_refused: core::cell::RefCell<Option<String>> = core::cell::RefCell::new(None);
+    // R24-2 (e25-revizie-os): with the step's list number (k), so that a refusal at the second batch slot's list does not say
+    // "nimic trimis" (step 1 was already sent when step 2's list is prepared).
+    let dead_refused: core::cell::RefCell<Option<(String, usize)>> = core::cell::RefCell::new(None);
     // The board addresses of the error programs that keep `dlogits` in their constants without loading it.
     let dead_quiet: Vec<u64> = [&o16_map, &xr_map, &xr3_map, &ko16_map].iter().filter_map(|m| m.as_ref().map(|m| m.va)).collect();
     let q8_wqa_pairs: core::cell::Cell<Option<u32>> = core::cell::Cell::new(None);
@@ -18780,6 +18782,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     let last_step = || budget_last.get().unwrap_or(data.len());
     let prepare = |st: &mut GpuState, k: usize| -> GpuResult<Prep> {
+        // R25-1 (e25-revizie-os): "step 1" below = the first step of THIS run (k == start): a run resumed from a checkpoint
+        // builds its profile, its masks and its once-only lines at its own first step, as a new run does at k = 0.
         // P6-427: the batch read now (from the disk, while the board still works the step before).
         let (x, y) = &data.get(k).map_err(|_| bad("antrenare-513: lotul pasului nu s-a putut citi"))?;
         let step = k as u32 + 1;
@@ -19028,17 +19032,17 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                             }
                             picks = Some(fast_picks_text(&pk));
                             // P6-280: on the first step, how many launches went to 100 KiB / to the wide `mm_tc_v9_nt`.
-                            if k == 0 && tier_on {
+                            if k == start && tier_on {
                                 let lifted = ts::v9_lift_mask(&pk).iter().filter(|l| **l).count() as u32;
                                 let widened = pk.iter().filter(|x| **x == Some(ts::TcPick::V9Nt)).count() as u32;
                                 tier_counts.set(Some((lifted, widened)));
                             }
-                            if k == 0 && dw_on {
+                            if k == start && dw_on {
                                 let narrow = pk.iter().filter(|x| **x == Some(ts::TcPick::V9nTn)).count() as u32;
                                 let wide = pk.iter().filter(|x| **x == Some(ts::TcPick::V9Tn)).count() as u32;
                                 dw_counts.set(Some((narrow, wide)));
                             }
-                            if k == 0 && (dw_filled_on || nt_filled_on) {
+                            if k == start && (dw_filled_on || nt_filled_on) {
                                 filled_nt.set(Some(pk.iter().filter(|x| **x == Some(ts::TcPick::V9Nt)).count() as u32));
                             }
                             // P6-293 (`--pas-v10`, note C-168_V10_F3b): P3p's zone finished in place (the 13 `_nt` on v10, their
@@ -19072,7 +19076,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                     let mut zb = zb;
                                     let (q2, kinds) = vs::finish(&mut zb, ctl.va, &ml, &qmds, n_in, &pk, &v, progs10)?;
                                     head_copies = v.copies.len();
-                                    if k == 0 {
+                                    if k == start {
                                         v10_kinds = Some(kinds.clone());
                                         let n = |want: vs::V10Kind| kinds.iter().filter(|x| **x == want).count() as u32;
                                         v10_counts.set(Some([n(vs::V10Kind::V10 { narrow: false }), n(vs::V10Kind::V10 { narrow: true }), n(vs::V10Kind::LnH16), n(vs::V10Kind::Copy), (v.left + off_v9) as u32]));
@@ -19089,7 +19093,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                             let first = n_in + v.copies.len();
                                             let hp = vh::HeadPrograms { v10_tn: cm[0].va, v10n_nn: cm[1].va, f16_copy: m[3].va };
                                             let (q3, hk) = vh::finish(&mut zb, ctl.va, &ml, &q2, first, &pk, &h, hp)?;
-                                            if k == 0 {
+                                            if k == start {
                                                 let n = |want: vh::HeadKind| hk.iter().filter(|x| **x == want).count() as u32;
                                                 cap_counts.set(Some([n(vh::HeadKind::Dw), n(vh::HeadKind::Dx), n(vh::HeadKind::Copy), q3.len() as u32]));
                                             }
@@ -19100,7 +19104,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                                 Some(xm) => {
                                                     use nvidia_ga104::v10_xent16 as vx;
                                                     let (qx, kx) = vx::finish(&mut zb, ctl.va, &ml, &q3, &hk, first, &h, xm.va)?;
-                                                    if k == 0 {
+                                                    if k == start {
                                                         let n = |want: vx::XentKind| kx.iter().filter(|x| **x == want).count() as u32;
                                                         x16_counts.set(Some([n(vx::XentKind::Dropped), n(vx::XentKind::XentH16), qx.len() as u32]));
                                                         x16_kinds = Some(kx);
@@ -19110,7 +19114,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                                     if let Some(om) = &o16_map {
                                                         use nvidia_ga104::v10_xent_o16 as vo16;
                                                         let ko = vo16::finish(&mut zb, ctl.va, &ml, &qx, first, &h, om.va)?;
-                                                        if k == 0 {
+                                                        if k == start {
                                                             let n = ko.iter().filter(|x| **x == vo16::O16Kind::XentO16).count() as u32;
                                                             o16_counts.set(Some([n, qx.len() as u32]));
                                                             o16_kinds = Some(ko);
@@ -19120,7 +19124,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                                         if let Some(rm) = &xr_map {
                                                             use nvidia_ga104::v10_xent_r as vr;
                                                             let kr = vr::finish(&mut zb, ctl.va, &ml, &qx, first, &h, om.va, rm.va)?;
-                                                            if k == 0 {
+                                                            if k == start {
                                                                 let n = kr.iter().filter(|x| **x == vr::RKind::XentR).count() as u32;
                                                                 xr_counts.set(Some([n, qx.len() as u32]));
                                                                 xr_kinds = Some(kr);
@@ -19131,7 +19135,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                                         if let Some(rm) = &xr3_map {
                                                             use nvidia_ga104::v10_xent_r3 as vr3;
                                                             let kr = vr3::finish(&mut zb, ctl.va, &ml, &qx, first, &h, om.va, rm.va)?;
-                                                            if k == 0 {
+                                                            if k == start {
                                                                 let n = kr.iter().filter(|x| **x == vr3::R3Kind::XentR3).count() as u32;
                                                                 xr3_counts.set(Some([n, qx.len() as u32]));
                                                                 xr3_kinds = Some(kr);
@@ -19145,7 +19149,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                                     Some(km) => {
                                                         use nvidia_ga104::v10_xent_ko16 as vko;
                                                         let (qx, kk) = vko::finish(&mut zb, ctl.va, &ml, &q3, &hk, first, &h, km.va)?;
-                                                        if k == 0 {
+                                                        if k == start {
                                                             let n = |want: vko::KoKind| kk.iter().filter(|x| **x == want).count() as u32;
                                                             ko16_counts.set(Some([n(vko::KoKind::XentKo16), n(vko::KoKind::Dropped), qx.len() as u32]));
                                                             ko16_kinds = Some(kk);
@@ -19155,7 +19159,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                                     None => q3,
                                                 },
                                             };
-                                            if k == 0 {
+                                            if k == start {
                                                 cap_kinds = Some(hk);
                                             }
                                             q3
@@ -19175,7 +19179,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                             } else {
                                                 vo::finish(&mut zb, ctl.va, &ml, &qmds, n_in, &q2, &o, &v, om.va)?
                                             };
-                                            if k == 0 {
+                                            if k == start {
                                                 let n = |want: vo::OptKind| r.kinds.iter().filter(|x| **x == want).count() as u32;
                                                 opt_counts.set(Some([n(vo::OptKind::Startup), n(vo::OptKind::OptH16), r.step.len() as u32]));
                                                 opt_kinds = Some(r.kinds.clone());
@@ -19207,13 +19211,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                     // every weight matrix fits it (k % 128, k <= 3 072, n % 64: #513 does, the small
                                     // SIMULARE model does not); otherwise the old copies, said in the report (not silent).
                                     let use_rcm = rcm_map.as_ref().filter(|_| q8_rcm_on && q.weight_launches_rows_cm().is_some());
-                                    if k == 0 {
+                                    if k == start {
                                         q8_rcm_used.set(Some(use_rcm.is_some()));
                                     }
                                     // P6-326 (`--pas-q8-dy`): `finish_dy_cm` picks the pairs itself (`Plan::dy_pairs`); the
                                     // weight copies on `q8_rows_cm` too only where `--pas-q8-rcm` is given and fits.
                                     let use_dy = rcm_map.as_ref().filter(|_| q8_dy_on);
-                                    if k == 0 && use_dy.is_some() {
+                                    if k == start && use_dy.is_some() {
                                         q8_dy_pairs.set(Some(q.dy_pairs().len() as u32));
                                     }
                                     // P6-329 (`--pas-q8-wq`): the table at `wq_zone`, written once; then `finish_wq`.
@@ -19253,7 +19257,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                                         }
                                                         Some(_) => {}
                                                     }
-                                                    if k == 0 {
+                                                    if k == start {
                                                         q8_wqa_pairs.set(Some(d.pairs.len() as u32));
                                                     }
                                                     Some(d)
@@ -19346,7 +19350,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                                 }
                                                 None => r,
                                             };
-                                            if k == 0 {
+                                            if k == start {
                                                 q8_cst_sums.set(Some(c.sums.iter().map(|x| x.sums.iter().flatten().count() as u32).sum()));
                                                 *cst_prof.borrow_mut() = Some(c);
                                                 q8_csw_pairs.set(csw_used.as_ref().map(|s| s.pairs.len() as u32));
@@ -19365,7 +19369,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                             let before = kinds.iter().filter(|x| **x == qt::Q8Kind::Product { prog: nvidia_ga104::mm_s8_v9::V9N_NT_RS.name }).count();
                                             let r = qt::finish_pp(&mut zb, ctl.va, (q2, kinds), m8[4].va, pm.va)?;
                                             let after = r.1.iter().filter(|x| **x == qt::Q8Kind::Product { prog: nvidia_ga104::mm_s8_v9::V9N_NT_RS_PP.name }).count();
-                                            if k == 0 {
+                                            if k == start {
                                                 q8_pp_products.set(Some(after.min(before) as u32));
                                             }
                                             r
@@ -19421,7 +19425,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                                 (None, Some(a), _) => qt::finish_pmax(&mut zb, ctl.va, &ml, &qmds, n_in, (q2, kinds), &q, progs8, *wp, d, a, new)?,
                                                 _ => return Err(bad("antrenare-513: zona maximelor producatorilor lipsa")),
                                             };
-                                            if k == 0 {
+                                            if k == start {
                                                 let (g, gf) = (nvidia_ga104::mm_s8_v9::V9N_NT_RS_GELU_PM.name, nvidia_ga104::mm_s8_v9::V9N_NT_RS_GELUF_PM.name);
                                                 let prods = r.1.iter().filter(|x| matches!(x, qt::Q8Kind::Product { prog } if *prog == g || *prog == gf)).count() as u32;
                                                 q8_pmax_moved.set(Some([prods, x_pairs as u32]));
@@ -19446,7 +19450,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                                 put_bytes(st.mem.writer_mut(), fz.pa + (w.base - fz.va), &w.counter_bytes)?;
                                                 let before = kinds.len();
                                                 let r = qt::finish_wsf(&mut zb, ctl.va, (q2, kinds), &w, [wm[0].va, wm[1].va, sm.va])?;
-                                                if k == 0 {
+                                                if k == start {
                                                     q8_ws_moved.set(Some(before.saturating_sub(r.1.len()) as u32));
                                                 }
                                                 r
@@ -19455,7 +19459,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                         },
                                         (Some(sm), Some(wm), Some(_)) if q8_wsu_on => {
                                             let r = qt::finish_wsu(&mut zb, ctl.va, (q2, kinds), [wm[1].va, sm.va])?;
-                                            if k == 0 {
+                                            if k == start {
                                                 let u = nvidia_ga104::q8_step::WSCALE_U.name;
                                                 let n = r.1.iter().filter(|x| matches!(x, qt::Q8Kind::Weight { prog } | qt::Q8Kind::Round { prog } if *prog == u)).count();
                                                 q8_ws_moved.set(Some(n as u32));
@@ -19469,7 +19473,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                     let (q2, kinds) = match &rw_maps {
                                         Some(rw) => {
                                             let r = qt::finish_rows_w(&mut zb, ctl.va, (q2, kinds), [m[3].va, rw[0].va, m[0].va, rw[1].va])?;
-                                            if k == 0 {
+                                            if k == start {
                                                 let ln = r.1.iter().filter(|x| matches!(x, qt::Q8Kind::LnQ8W)).count() as u32;
                                                 let rows_w = nvidia_ga104::q8_step::ROWS_W.name;
                                                 let rows = r.1.iter().filter(|x| matches!(x, qt::Q8Kind::Round { prog } if *prog == rows_w)).count() as u32;
@@ -19479,7 +19483,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                         }
                                         None => (q2, kinds),
                                     };
-                                    if k == 0 {
+                                    if k == start {
                                         let n = |f: &dyn Fn(&qt::Q8Kind) -> bool| kinds.iter().filter(|x| f(x)).count() as u32;
                                         q8_counts.set(Some([
                                             n(&|x| matches!(x, qt::Q8Kind::Product { .. })),
@@ -19503,7 +19507,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                             use nvidia_ga104::flash_step::{finish_flash, splice_dsum, FlashKind};
                                             let f = finish_flash(&mut zb, ctl.va, &ml, &qmds, n_in, plan, *fp)?;
                                             let (send, fk) = splice_dsum(&q2, &f)?;
-                                            if k == 0 {
+                                            if k == start {
                                                 let n = |x: FlashKind| fk.iter().filter(|y| **y == x).count() as u32;
                                                 fa_counts.set(Some([n(FlashKind::Fwd), n(FlashKind::Dsum), n(FlashKind::Kv), n(FlashKind::Dq)]));
                                                 *fa_fold.borrow_mut() = Some(fk.iter().enumerate().filter(|(_, x)| **x == FlashKind::Dsum).map(|(i, _)| i).collect());
@@ -19532,7 +19536,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 let mut once_parts: Vec<(usize, Vec<u64>, usize, Vec<u64>, bool)> = Vec::new();
                 // P6-613 (R-3): the launch zones of this step's chains (address, bytes), for `dead_zones::check`; only on
                 // the first list of each batch slot (the lists of every step have the same form, only the batch moves).
-                let dead_now = dead_on && k < if slots_on { 2 } else { 1 };
+                // R25-1 (e25-revizie-os): `k` is the step of the whole run; a resumed run starts at `start`, so "the first list" is k = start.
+                let dead_now = dead_on && k < start + if slots_on { 2 } else { 1 };
                 let mut dead_lists: Vec<(u64, Vec<u8>)> = Vec::new();
                 let (zb, qmds, pk) = match (accum_now, acc2.as_ref(), zs_a.as_ref()) {
                     (false, ..) => {
@@ -19666,7 +19671,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         if once_on {
                             once_parts.push((acc_n - 1, q_g.clone(), tg, qv.clone(), true));
                         }
-                        if k == 0 {
+                        if k == start {
                             accum_counts.set(Some([ta_all as u32, tg as u32, (q_g.len() - tg) as u32, q.len() as u32]));
                         }
                         (zb, q, pk)
@@ -19677,7 +19682,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 if flash_progs.is_some() && fa_counts.get().is_none_or(|c| c[1] == 0) {
                     return Err(bad("antrenare-513: NU A RULAT: pas-flash: rescrierea F7 nu s-a facut; nimic trimis"));
                 }
-                if k == 0 {
+                if k == start {
                     let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&ml, &pk)?;
                     // P6-335 (`--pas-q8-cst`): the folded `colsum` launches out, `colsum_tab` before the first `gnorm`
                     // (before `with_copies` / `with_q8`, as the note asks).
@@ -19763,7 +19768,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 // not fit (other length, copies not one block at the start) = "NU A RULAT", nothing guessed.
                 let qmds = if once_on && accum_now {
                     use nvidia_ga104::grad_accum::{weight_copy_mask_tags, weights_once};
-                    if k == 0 {
+                    if k == start {
                         let tags = mprof.as_ref().map(|pr| pr.tags()).ok_or(bad("antrenare-513: NU A RULAT: greutati o data: pasul 1 nu are profil (semnele copiilor); nimic trimis"))?;
                         *once_mask.borrow_mut() = Some(weight_copy_mask_tags(&tags));
                     }
@@ -19785,7 +19790,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     if q.len() + left_out != qmds.len() {
                         return Err(bad("antrenare-513: NU A RULAT: greutati o data: lista pasului nu iese din bucatile ei; nimic trimis"));
                     }
-                    if k == 0 {
+                    if k == start {
                         once_counts.set(Some([left_out as u32, q.len() as u32]));
                     }
                     q
@@ -19800,8 +19805,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     use nvidia_ga104::dead_zones as dzm;
                     let d = plan0.dead_zones().ok_or(bad("antrenare-513: R-3: planul nu are zonele moarte scoase"))?;
                     let refuse = |why: String| -> GpuError {
-                        *dead_refused.borrow_mut() = Some(why);
-                        bad("antrenare-513: NU A RULAT: R-3: dead_zones::check a refuzat lista; nimic trimis")
+                        *dead_refused.borrow_mut() = Some((why, k));
+                        if k == start {
+                            bad("antrenare-513: NU A RULAT: R-3: dead_zones::check a refuzat lista; nimic trimis")
+                        } else {
+                            bad("antrenare-513: OPRIT: R-3: dead_zones::check a refuzat lista pasului 2 (pasul 1 era trimis)")
+                        }
                     };
                     let (g0, gl) = d.window();
                     let mut pg = 0u64;
@@ -19837,7 +19846,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                             seen[3] += sc.table_bytes;
                         }
                     }
-                    if k == 0 {
+                    if k == start {
                         dead_seen.set(Some(seen));
                     }
                 }
@@ -20077,7 +20086,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             // P6-309 (`--pas-v10-opt`, note C-168_V10_F3d_opt-h16): the weight `f16_copy` launches `v10_opt::finish` moved
             // out of the step go once, before step 1's parts, from step 1's zone (their cbufs are there), as their own
             // submission waited for; never again (each `opt:pas` writes the copies the next step reads).
-            if k == 0 && !startup.is_empty() {
+            if k == start && !startup.is_empty() {
                 let n = startup.len();
                 put_bytes(st.mem.writer_mut(), ctx.rec.pa, &alloc::vec![0u8; 16 * (n + 1)])?;
                 let first = TOKEN_FIRST + STRIDE * *subs;
@@ -20097,7 +20106,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         return Ok(());
                     }
                 }
-            } else if k == 0 && opt_map.is_some() {
+            } else if k == start && opt_map.is_some() {
                 return Err(bad("antrenare-513: --pas-v10-opt fara lista de pornire"));
             }
             if slots_on {
@@ -20397,8 +20406,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 j.add(step as u64, data.first_window(k), &rows);
             }
             // P6-574: the step's minute on the recipe's clock (only with `--rata-kronos`: without it the clock does not run).
+            // R22-3 (e25-revizie-os): with `--rata-pe-pas` the recipe's clock is the clock of steps.
             if clock_t0.get().is_some() {
-                minutes.add(run_secs(), loss);
+                minutes.add(if lr_per_step { step as f64 * LR_STEP_S_513 } else { run_secs() }, loss);
             }
             // P6-410: the group norms of this step (steps 1-10, nothing in flight: the next step was not sent ahead).
             if let (Some(groups), true) = (probe_groups.as_ref(), k < GROUP_NORM_STEPS_513) {
@@ -20642,8 +20652,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     };
     let steps_r = run_steps();
     // P6-613 (R-3): a refusal of `dead_zones::check` comes with its own line (the QMD, the place, the word).
-    if let Some(why) = dead_refused.borrow_mut().take() {
-        lines.push(format!("{}: kronos --gpu: {}: {}; NU A RULAT, nimic trimis (paza R-3, --fara-zone-moarte)", p, tag, why));
+    if let Some((why, at)) = dead_refused.borrow_mut().take() {
+        if at == start {
+            lines.push(format!("{}: kronos --gpu: {}: {}; NU A RULAT, nimic trimis (paza R-3, --fara-zone-moarte)", p, tag, why));
+        } else {
+            lines.push(format!("{}: kronos --gpu: {}: {}; OPRIT la lista pasului {} (al doilea loc de lot): pasul 1 a rulat cu lista lui verificata, din pasul {} nu s-a trimis nimic (paza R-3, --fara-zone-moarte)", p, tag, why, at + 1, at + 1));
+        }
     }
     // P6-458: a block cut short by a stop is written with the steps it had; the load ends, the screen goes back, nothing
     // stays pinned, reserved or paced.
@@ -20751,7 +20765,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             lines.push(j.line(p, tag));
         }
         // P6-574 (C-205 p. 2): the mean loss per minute at minutes 5, 30, 120, 240, for Kronos.
-        lines.push(minutes.line(p, tag, lr_clock.is_some(), run_secs()));
+        lines.push(minutes.line(p, tag, lr_clock.is_some(), if lr_per_step { losses.len() as f64 * LR_STEP_S_513 } else { run_secs() }));
         // P6-463 (C-200): the run ended by the emergency stop from the hub (level 1), not by the budget.
         if urgent_stop.get() {
             lines.push(format!(
