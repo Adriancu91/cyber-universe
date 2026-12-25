@@ -1177,8 +1177,8 @@ pub fn package_start_513(a: &Arch) -> Result<(Vec<Vec<f32>>, String, StartKeys),
     let (params, sursa, keys) = start_params_513(a, &file, &want_s).map_err(|e| format!("--start-pachet: {}", e))?;
     drop(file);
     let line = format!(
-        "startul din pachetul Kronos {} (--start-pachet, P6-435 b): reteta {} (SHA-256 = SHA256SUMS), start_f32.kgr {} octeti, SHA-256 {}... = SHA256SUMS, kronos_gpt F32, {} tensori = forma #513 si a retetei, sursa „{}”; in locul greutatilor #513 de pe stick",
-        d, k.reteta, bytes, &want_s[..16], params.len(), sursa
+        "startul din pachetul Kronos {} (--start-pachet, P6-435 b): reteta {} (SHA-256 = SHA256SUMS), start_f32.kgr {} octeti, SHA-256 {}... = SHA256SUMS, kronos_gpt F32, {} tensori = forma retetei ({} straturi{}), sursa „{}”; in locul greutatilor #513 de pe stick",
+        d, k.reteta, bytes, &want_s[..16], params.len(), a.layers, if a.layers == 12 { ", #513" } else { "" }, sursa
     );
     Ok((params, line, keys))
 }

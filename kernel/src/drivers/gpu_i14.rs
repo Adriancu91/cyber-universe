@@ -15479,6 +15479,42 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     if split == 0 {
         return Err(bad("antrenare-513: zona inregistrarilor prea mica"));
     }
+    // R8-1 (e25-revizie-os): the recipe's shape (L2) is read before the `--lot-513` check below, which plans the arena
+    // of `a`: read after it, a 16-layer run printed (and checked) the arena of #513's 12 layers.
+    let pkg_start = super::gpu_tur::TRAIN_513_START_PACKAGE.load(core::sync::atomic::Ordering::SeqCst);
+    let shared_req = super::gpu_tur::TRAIN_513_SHARED_ZONES.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-605 (C-210 brațul B, `DRUMUL-B.md` L2): on the board a package run takes its model from the package's recipe —
+    // #513's 12 layers, or the 16 of the model Kronos grew in Windows (drumul W) — instead of `train::M513` written here;
+    // any other shape is refused by name before anything is read, planned or mapped. A 16-layer model needs the shared
+    // zones (`--zone-comune`; the only form that fits, Cyber-GPU T511). In SIMULARE the recipe's reading is checked on
+    // recipes made in memory (the small model stays).
+    let a = if board && pkg_start {
+        match am::package_arch_513(&a) {
+            Ok((a2, line)) => {
+                lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, line));
+                if a2.layers != a.layers && !shared_req {
+                    lines.push(format!("{}: kronos --gpu: {}: forma din reteta ({} straturi) cere zonele comune (--zone-comune) la capatul randului; NU A RULAT, nimic trimis", p, tag, a2.layers));
+                    return Ok(false);
+                }
+                a2
+            }
+            Err(e) => {
+                lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: {}; nimic trimis", p, tag, e));
+                return Ok(false);
+            }
+        }
+    } else {
+        a
+    };
+    if !board && pkg_start {
+        match am::recipe_arch_513_self_test() {
+            Ok(line) => lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, line)),
+            Err(e) => {
+                lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, e));
+                return Err(bad("antrenare-513: forma din reteta"));
+            }
+        }
+    }
     // P6-208 (centre note 25 Nov 14:40, point 2): the batch asked by `--lot-513 N`; before anything is sent, the arena
     // of N (the same plan options, a zero batch: the resident plan's addresses do not depend on the tokens) is checked
     // against the largest free VRAM piece; if it does not fit, back to the old batch (2) with the reason in the report.
@@ -15604,38 +15640,6 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     let per_step = if micro2 { acc_n } else { 1 };
     let micro_of =|d: Result<am::Loturi513, String>| d.and_then(|d| if micro2 { d.with_micro(acc_n) } else { Ok(d) });
-    // P6-605 (C-210 brațul B, `DRUMUL-B.md` L2): on the board a package run takes its model from the package's recipe —
-    // #513's 12 layers, or the 16 of the model Kronos grew in Windows (drumul W) — instead of `train::M513` written here;
-    // any other shape is refused by name before anything is read, planned or mapped. A 16-layer model needs the shared
-    // zones (`--zone-comune`; the only form that fits, Cyber-GPU T511). In SIMULARE the recipe's reading is checked on
-    // recipes made in memory (the small model stays).
-    let a = if board && pkg_start {
-        match am::package_arch_513(&a) {
-            Ok((a2, line)) => {
-                lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, line));
-                if a2.layers != a.layers && !shared_req {
-                    lines.push(format!("{}: kronos --gpu: {}: forma din reteta ({} straturi) cere zonele comune (--zone-comune) la capatul randului; NU A RULAT, nimic trimis", p, tag, a2.layers));
-                    return Ok(false);
-                }
-                a2
-            }
-            Err(e) => {
-                lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: {}; nimic trimis", p, tag, e));
-                return Ok(false);
-            }
-        }
-    } else {
-        a
-    };
-    if !board && pkg_start {
-        match am::recipe_arch_513_self_test() {
-            Ok(line) => lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, line)),
-            Err(e) => {
-                lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, e));
-                return Err(bad("antrenare-513: forma din reteta"));
-            }
-        }
-    }
     let load_start = |a: &train::Arch| if board { am::package_start_513(a) } else { am::sim_package_start_513(a) };
     let mut real_w: Option<Vec<Vec<f32>>> = None;
     // P6-554 (C-203 point 5): the package start's keys and SHA-256, for the run's checkpoints and its model.
@@ -20936,9 +20940,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // The rule's DP-2 / DP-3 read on this run (`judge_grow_probe` with the run in the place of (a), (r) missing); DP-4
         // against the arm's own DEDUS step (6 x 4: 356 ms, 3 x 8: 411 ms).
         let j = mm::judge_grow_probe(&none, &run, None);
-        let (arm, centre) = if acc_n == 4 { ("(b) 6 x 4", mm::DP4_STEP_6X4_MS) } else { ("(a) 3 x 8", mm::DP4_STEP_3X8_MS) };
+        // Only 6 x 4 and 3 x 8 are arms of the probe; another accumulation (2 today) has no step of its own to compare.
+        let (arm, centre) = match acc_n {
+            4 => ("(b) 6 x 4", mm::DP4_STEP_6X4_MS),
+            8 => ("(a) 3 x 8", mm::DP4_STEP_3X8_MS),
+            _ => ("- (nu e un brat al probei)", f64::NAN),
+        };
         let ms = host_med as f64 / 1000.0;
-        let dp4 = if (ms - centre).abs() <= mm::DP4_BAND * centre { mm::Answer::Yes } else { mm::Answer::No };
+        let dp4 = if centre.is_nan() { mm::Answer::NotApplicable } else if (ms - centre).abs() <= mm::DP4_BAND * centre { mm::Answer::Yes } else { mm::Answer::No };
         let word = |x: mm::Answer| match x { mm::Answer::Yes => "DA", mm::Answer::No => "NU", mm::Answer::Undecided => "NEDECIS", mm::Answer::NotApplicable => "-" };
         let (dp1, dp2, dp3) = (mm::Answer::Undecided, j.dp2, j.dp3);
         lines.push(format!(

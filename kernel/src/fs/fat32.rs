@@ -997,6 +997,12 @@ impl FileSystem for Fat32 {
         if e.is_dir && !self.read_dir(e.cluster)?.is_empty() {
             return Err(FsError::NotEmpty);
         }
+        // R16-1 (e25-revizie-os): a rename cut between its two flushes leaves one file under two names in one folder; when
+        // one of them is removed, only the name goes (the other still points at the same clusters).
+        let shared = !e.is_dir && e.cluster != 0 && {
+            let (dir, _) = self.parent_and_name(path)?;
+            self.read_dir(dir.cluster)?.iter().any(|d| !d.is_dir && d.cluster == e.cluster && d.slots != e.slots)
+        };
         // The directory entry goes first: if the clusters were freed first and the write stopped in
         // between, the entry would point at free clusters.
         for &(c, off) in &e.slots {
@@ -1005,7 +1011,7 @@ impl FileSystem for Fat32 {
         // Z9-2 (e25-revizie-os): a disk with a volatile cache may keep any order of the writes since the last flush; the
         // freed entry must be on the disk before its clusters are free for the next file.
         self.dev.flush().map_err(io)?;
-        if e.cluster != 0 {
+        if e.cluster != 0 && !shared {
             self.free_chain(e.cluster)?;
         }
         Ok(())
