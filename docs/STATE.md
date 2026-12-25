@@ -5,6 +5,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-25 19:45 RO** — sesiune programată, fără Adrian (regula 5b). **P6-617** a 67-a predare Navigator (hub `ef78cd953`, cuprinde 43–66): `js/`, `pagina/` și `media/` nou
+  (`cyber_media`: JPEG, sunete, filme) la octet; teste 15 + 55 + 236, construirea pentru nucleu, test262 48 954 / 48 974; pasul `media/` în CI. **P6-618** `wip/tuf-z7-4` unită
+  (Z7-4: `kronos` verify / `--vectori` rând cu rând), QEMU `kronos-kgr` 118 / 118, `kronos-kgr-1` 97 / 97. C-210 18:30: `cand-834g` = `0bdc50d` gata (bancul TUF); rândul PENTRU KRONOS (paza vs S = 8.192;
+  B cere cod nou: `--scara-513` doar cu `--nefinit-unde`) în hub. **Următoarea:** T-G4 (QEMU lung); restul „Primele 10” (Z4-2 p. 2, Z5-2); `e25-note` / `e25-pachete` după probe.
 - **2026-12-25 16:30 RO** — sesiune programată, fără Adrian (regula 5b). **P6-616** paza scării `--garda-scara` (C-210 07:51 / 10:05; Cyber-GPU `a35449e`;
   GR-1…GR-8 + GG-1…GG-5), oprită implicit, în `main` (și pe `wip/P6-616`). Cuvântul: înaintea lui `--nefinit-unde` / `--rata-pe-pas` (sau ultimul), doar cu `--pas-q8-adunare-2`,
   nu cu `--scara-513`; refuz cu `--doua-locuri` / `--pas-v10-opt`. Cuvântul 1/(S·n) scris la S-ul pazei și citit înapoi prin placă, listele + `check_clip` la S-ul
@@ -29,15 +33,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   rândul formei din rețetă înaintea ratei). `-513-mareste` (~2 h fără KVM) nerulat aici: TUF / CI. CI pe `722c034` pornit (`3c7a01a` a stat la coadă ~4 h).
   **Următoarea:** paza NaN după verdictul Cyber-GPU / regula Kronos S239 (nota 07:51: candidatul + CERERE de reluare din 88.000); scenariile noi în `tests/durate-ci.txt`;
   rândurile DP varianta A / M-2 (nota 21:27 (4)); `wip/tuf-z7-4`.
-- **2026-12-25 08:10 RO** — sesiune programată, fără Adrian (regula nouă C-214: nimic către Adrian, totul în hub pentru centru).
-  PREDAREA Cyber-GPU `d52979c` (R-3 partea sigură, nota 22:39 (2)): **P6-613** (`3c7a01a` [candidat]) — `--fara-zone-moarte`, imediat după `--zone-comune [--greutati-o-data]`
-  (înaintea lui `--nefinit-unde` / `--rata-pe-pas`, nu cu `--mareste-16`; oprit implicit): `with_dead_zones_out(0x101000000000)` ultimul în `build` (−228,0 MiB la lot 6),
-  fereastra în afara adreselor alocatorului (verificată pagină cu pagină), `dead_zones::check` pe lista finală a pasului 1 și a locului 2 (zonele A0 … G + tabelele
-  `-wq` / `-wqa` / `-cst` / `-csw` / `-pmax`; tăcute = `xent_o16` / `_r` / `_r3` / `_ko16`); refuz = `R-3 REFUZAT: …` + NU A RULAT, nimic trimis. Biblioteca `1951888` → `d52979c`.
-  + **RP-1** (`e25-revizie-motor` `RATA-PE-PAS.md`): cu `--rata-pe-pas`, la capăt `rata pe pas (RP-1): N pasi, pierderile si normele SHA-256 …; cu greutatile … ; liber dupa arena … MiB`.
-  QEMU: `-513-zone-moarte-refuz` (nou; pe modelul mic capul f16 e refuzat → `xent` citește `dlogits` → check refuză QMD-ul 25 la cbuf + 0x38), `-513-rata-pas` 28 / 28 (cu suma RP-1),
-  `boot`, `ghpush`. Drumul `check: DA` nu rulează în SIMULARE (capul f16 nu intră pe modelul mic): se vede doar pe placă. CERERE DE PROBĂ Z / Z-R3 în hub.
-  **Următoarea:** predările `e25-integrator` / `e25-revizie-os` pe `767590ae` (R5-1, R8-1, R8-2, R16-1, apoi `aplica-toate.sh`), `note-ec1` + `desfacere`; rândurile DP varianta A / M-2 (nota 21:27 (4)); `wip/tuf-z7-4`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
