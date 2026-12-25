@@ -18183,6 +18183,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         lines.push(format!("{}: kronos --gpu: {}: trecerea la simboluri (P6-519 pasul 4) REFUZATA inainte de primul pas: {}; nimic trimis", p, tag, ckpt_off_why.unwrap_or("fara puncte de control")));
         return Ok(false);
     }
+    // C-210 (`--nefinit-unde`), read here so the checkpoint's lookup below already knows it (R10-1, e25-revizie-os).
+    let nf_where = long && super::gpu_tur::TRAIN_513_NONFINITE_WHERE.load(core::sync::atomic::Ordering::SeqCst);
     let mut resume: Option<Resume513> = None;
     if let Some(why) = ckpt_off_why.filter(|w| !w.is_empty()) {
         lines.push(format!("{}: kronos --gpu: {}: punctele de control (--punct-513, P6-426) NU se fac: {}", p, tag, why));
@@ -18191,9 +18193,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let _ = crate::fs::create_dirs(ckpt_dir);
         // P6-525: in the report before any checkpoint is looked at, for the resume after a cut (`reluare::decide`).
         crate::shell::auto::progress(&crate::shell::reluare::signed(&ckpt_sig));
-        match ckpt_513_find(ckpt_path, &ckpt_sig, start_keys.as_ref().map(|s| s.sha.as_str()), steps, plan0.n_params) {
+        match ckpt_513_find(ckpt_path, &ckpt_sig, start_keys.as_ref().map(|s| s.sha.as_str()), steps, plan0.n_params, nf_where) {
             Ok(r) => {
                 params0 = plan0.unflat(&r.w)?;
+                // R14-1 (e25-revizie-os, centre note 24 Dec 21:08): a checkpoint from before K5, taken only by `--nefinit-unde`.
+                if r.before_k5 {
+                    lines.push(format!(
+                        "{}: kronos --gpu: {}: punctul de pe disc e fara amprenta datelor (scris inainte de K5), cu semnatura acestui rand fara amprenta si acelasi start: PRIMIT DOAR pentru --nefinit-unde (R14-1; in aceasta rulare nu se scrie nimic, punctul ramane fara amprenta); amprenta datelor de acum: {}",
+                        p, tag, nvidia_ga104::ckpt_guard::data_of(&ckpt_sig).map_or(String::from("?"), |(_, f, i)| format!("ferestre.bin {} index.json {}", f, i))
+                    ));
+                }
                 if r.from_patches {
                     lines.push(format!(
                         "{}: kronos --gpu: {}: trecerea la simboluri (P6-519 pasul 4): faza pe bucati incheiata dupa pasul {}, ceasul {:.1} s; primul pas pe simboluri {}, {}; m, v, pasul AdamW si ceasul merg mai departe",
@@ -18206,6 +18215,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     p, tag, ckpt_every, ckpt_path, r.done, steps, r.losses.last().copied().unwrap_or(f32::NAN), r.done + 1
                 ));
                 resume = Some(r);
+            }
+            // R10-1 (e25-revizie-os): `--nefinit-unde` writes no checkpoint, so it only makes sense resumed from the one on
+            // the disk; a row that does not match it (other steps, other recipe) is refused here, before `ckpt_513_guard`
+            // (which would move an agreement file) and before a start from step 1 that could never reach the bad step.
+            Err(why) if nf_where => {
+                lines.push(format!(
+                    "{}: kronos --gpu: {}: unde e primul nefinit (--nefinit-unde, R10-1) REFUZAT inainte de primul pas: proba reia doar din punctul de pe disc, iar in {} nu e punctul neterminat al acestui rand: {}; randul trebuie sa fie exact cel al rularii de reluat, plus --nefinit-unde; nimic trimis, punctul si acordul neatinse",
+                    p, tag, ckpt_path, why
+                ));
+                return Ok(false);
             }
             // P6-519 step 4: the second phase has no start of its own.
             Err(why) if after_k > 0 => {
@@ -18490,7 +18509,6 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // not a number, `g` (and `acc`) read back and `nefinit::locate` before the stop. The run then writes NO checkpoint and
     // NO end model (the probe resumes from `punct.ck` and must never write over it) and sends no step ahead (the next
     // step would write `g` while it is read). Nothing else changes: the same launches, lists, registers.
-    let nf_where = long && super::gpu_tur::TRAIN_513_NONFINITE_WHERE.load(core::sync::atomic::Ordering::SeqCst);
     let nf_plant = if board || !nf_where { 0 } else { super::gpu_tur::TRAIN_513_NONFINITE_PLANT_SIM.load(core::sync::atomic::Ordering::SeqCst) };
     if nf_where {
         lines.push(format!(
@@ -20593,7 +20611,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         if urgent_stop.get() {
             lines.push(format!(
                 "{}: kronos --gpu: {}: OPRITA DE URGENTA (C-200, nivelul 1 din hub) dupa pasul {} din {}: pasul in lucru terminat{}; se poate relua de la punct",
-                p, tag, steps_run, steps, if ckpt_on { ", punctul de control scris dupa el" } else { " (fara --punct-513: niciun punct de control)" }
+                p, tag, steps_run, steps, if nf_where { " (--nefinit-unde: niciun punct de control scris)" } else if ckpt_on { ", punctul de control scris dupa el" } else { " (fara --punct-513: niciun punct de control)" }
             ));
         }
         // P6-435 f: the stop at the recipe's budget (or why the clock did not reach it).
@@ -20603,6 +20621,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 lines.push(phase_513_line(p, tag, budget_last.get(), steps, losses.len(), c.patch_s, run_secs(), budget_sim, next));
             } else {
                 lines.push(budget_513_line(p, tag, budget_last.get(), steps, losses.len(), c.budget_s, run_secs(), budget_sim));
+            }
+            // R10-3 (e25-revizie-os): with `--nefinit-unde` the stop at the budget wrote no checkpoint (the line above says one).
+            if nf_where && budget_last.get().is_some() {
+                lines.push(format!("{}: kronos --gpu: {}: --nefinit-unde: la oprire NU s-a scris niciun punct de control; pe disc ramane punctul de la care s-a reluat", p, tag));
             }
         }
         // P6-435: the rates the recipe's clock gave (first, highest, last step of this start) and the clock at the end.
@@ -22338,6 +22360,8 @@ struct Resume513 {
     secs: f64,
     /// P6-519 step 4: it is the end of the patch phase, continued on tokens.
     from_patches: bool,
+    /// R14-1 (e25-revizie-os): a checkpoint written before K5 (no data fingerprint), taken by a run that writes nothing.
+    before_k5: bool,
 }
 
 /// P6-519 step 4: the signature of the token run that continues a patch phase whose checkpoints are signed `patch`: the
@@ -22494,7 +22518,9 @@ fn ckpt_513_checkpoint(sig: &str, start: Option<&str>, done: usize, bsz: usize, 
 
 /// P6-426: the checkpoint a run of `sig` (`steps` steps, `n_params` weights) continues from; `Err` = why it starts from
 /// step 1 (none on the disk, another row's, a finished run's, a damaged one).
-fn ckpt_513_find(path: &str, sig: &str, start: Option<&str>, steps: usize, n_params: usize) -> Result<Resume513, String> {
+/// R14-1 (e25-revizie-os): `before_k5_ok` = the run writes nothing (`--nefinit-unde`), so a checkpoint from before K5 whose
+/// signature is this run's without the fingerprint is taken; every other check below stays.
+fn ckpt_513_find(path: &str, sig: &str, start: Option<&str>, steps: usize, n_params: usize, before_k5_ok: bool) -> Result<Resume513, String> {
     use crate::shell::punct_control as pc;
     let h = match pc::head(path) {
         Ok(h) => h,
@@ -22504,7 +22530,13 @@ fn ckpt_513_find(path: &str, sig: &str, start: Option<&str>, steps: usize, n_par
     // P6-519 step 4: the end of the patch phase of the same row, for the token run that asks to continue it (its own
     // signature says so). Once: the run's first checkpoint takes its place.
     let from_patches = h.get("oprit") == Some(CKPT_513_AT_PHASE_END) && ckpt_513_after_patches(theirs).as_deref() == Some(sig);
-    if h.get("fel") != Some(CKPT_513_KIND) || !(theirs == sig || from_patches) {
+    // R14-1 (e25-revizie-os, centre note 24 Dec 21:08): the same row without the fingerprint, in the middle of its run (not a
+    // patch phase's end), only for a run that writes nothing; the strict K5 verdict stays for every other run.
+    let before_k5 = before_k5_ok
+        && h.get("oprit").is_none()
+        && nvidia_ga104::ckpt_guard::data_of(theirs).is_none()
+        && nvidia_ga104::ckpt_guard::data_of(sig).is_some_and(|(base, _, _)| base == theirs);
+    if h.get("fel") != Some(CKPT_513_KIND) || !(theirs == sig || from_patches || before_k5) {
         // P6-599 (K5): a run with the data fingerprint says whether it is the same row on other data, or a checkpoint from
         // before the fingerprint (strict: not resumed), or another row.
         if h.get("fel") == Some(CKPT_513_KIND) && nvidia_ga104::ckpt_guard::data_of(sig).is_some() {
@@ -22542,7 +22574,7 @@ fn ckpt_513_find(path: &str, sig: &str, start: Option<&str>, steps: usize, n_par
     // P6-599 (K2): all five regions, m and v too (before: losses, norms and w only; a NaN in m was resumed).
     nvidia_ga104::ckpt_guard::resume_check(&w, &m, &v, &losses, &norms)?;
     let secs = h.get("secunde").and_then(|x| u64::from_str_radix(x, 16).ok()).map(f64::from_bits).filter(|x| x.is_finite() && *x >= 0.0).unwrap_or(0.0);
-    Ok(Resume513 { done, w, m, v, losses, norms, secs, from_patches })
+    Ok(Resume513 { done, w, m, v, losses, norms, secs, from_patches, before_k5 })
 }
 
 /// P6-554, boot test: a checkpoint says the package start it began from; another start is another run, no start written
@@ -22557,7 +22589,7 @@ pub fn ckpt_513_start_self_test() {
         let ck = ckpt_513_checkpoint("s; start pachet", theirs, 1, 6, 8, one(), one(), one(), &[2.0], &[3.0], 0.0, None);
         crate::shell::punct_control::save_with(&path, &ck, crate::fs::bucati::CHUNK_MAX).expect("punct start: scrierea");
         assert_eq!(crate::shell::punct_control::head(&path).ok().and_then(|h| h.get("start").map(String::from)).as_deref(), theirs);
-        match ckpt_513_find(&path, "s; start pachet", ours, 4, 1) {
+        match ckpt_513_find(&path, "s; start pachet", ours, 4, 1, false) {
             Ok(r) => assert!(taken && r.done == 1, "punct start: {:?} reluat de {:?}", theirs, ours),
             Err(why) => assert!(!taken && why.contains("al altui start"), "punct start: {:?} / {:?}: {}", theirs, ours, why),
         }
@@ -22610,10 +22642,10 @@ pub fn ckpt_513_guard_self_test() {
     let target = g::write_target(&path, &nf);
     assert_eq!(target, format!("{}{}", path, g::DAMAGED_SUFFIX), "K2: locul punctului stricat");
     save(&target, "s", bad_m.clone());
-    let kept = ckpt_513_find(&path, "s", None, 4, 2).expect("K2: punctul bun ramane");
+    let kept = ckpt_513_find(&path, "s", None, 4, 2, false).expect("K2: punctul bun ramane");
     assert!(kept.m.iter().all(|x| x.is_finite()), "K2: punctul bun a fost atins");
     // K2-3: the damaged one, resumed from its own path, is refused and the message names `adam.m`.
-    match ckpt_513_find(&target, "s", None, 4, 2) {
+    match ckpt_513_find(&target, "s", None, 4, 2, false) {
         Err(why) => assert!(why.contains("adam.m"), "K2: refuzul nu spune zona: {}", why),
         Ok(_) => panic!("K2: un punct cu NaN in adam.m a fost reluat"),
     }
@@ -22635,16 +22667,28 @@ pub fn ckpt_513_guard_self_test() {
     let sig_a = g::with_data(base, &fps[0].0, &fps[0].1).expect("K5: semnatura a");
     let sig_b = g::with_data(base, &fps[1].0, &fps[1].1).expect("K5: semnatura b");
     save(&path, &sig_a, alloc::vec![0.1f32, 0.2]);
-    assert!(ckpt_513_find(&path, &sig_a, None, 4, 2).is_ok(), "K5: aceleasi date nu se reiau");
-    match ckpt_513_find(&path, &sig_b, None, 4, 2) {
+    assert!(ckpt_513_find(&path, &sig_a, None, 4, 2, false).is_ok(), "K5: aceleasi date nu se reiau");
+    match ckpt_513_find(&path, &sig_b, None, 4, 2, false) {
         Err(why) => assert!(why.contains("alte date"), "K5: alta lista: {}", why),
         Ok(_) => panic!("K5: o lista cu aceeasi marime si alte ferestre a fost reluata din mijloc"),
     }
     save(&path, base, alloc::vec![0.1f32, 0.2]);
-    match ckpt_513_find(&path, &sig_a, None, 4, 2) {
+    match ckpt_513_find(&path, &sig_a, None, 4, 2, false) {
         Err(why) => assert!(why.contains("fara amprenta"), "K5: punctul vechi: {}", why),
         Ok(_) => panic!("K5: un punct fara amprenta a fost reluat"),
     }
+    // R14-1 (e25-revizie-os): the same old point, by a run that writes nothing (`--nefinit-unde`): taken, and said so; another
+    // row's old point stays refused (only the row without the fingerprint is compared: the fingerprint is what is missing).
+    let r = ckpt_513_find(&path, &sig_a, None, 4, 2, true).expect("R14-1: punctul vechi, cu --nefinit-unde");
+    assert!(r.before_k5 && r.done > 0, "R14-1: punctul vechi primit fara semn");
+    assert!(ckpt_513_find(&path, &sig_a, None, 4, 2, true).is_ok_and(|r| r.before_k5), "R14-1: a doua citire");
+    let other = g::with_data("vocabular 9; lot 6 x 16; date sintetice", &fps[0].0, &fps[0].1).expect("R14-1: alt rand");
+    match ckpt_513_find(&path, &other, None, 4, 2, true) {
+        Err(why) => assert!(why.contains("fara amprenta") || why.contains("altui rand"), "R14-1: alt rand: {}", why),
+        Ok(_) => panic!("R14-1: punctul vechi al altui rand a fost reluat"),
+    }
+    save(&path, &sig_a, alloc::vec![0.1f32, 0.2]);
+    assert!(ckpt_513_find(&path, &sig_a, None, 4, 2, true).is_ok_and(|r| !r.before_k5), "R14-1: punctul cu amprenta e cel obisnuit");
     // K5 point 3: the patch phase's fingerprint is the token phase's (the change of phase still finds its checkpoint).
     let patch = g::with_data("v; lot 6 x 32; date sintetice; bucati 4", &fps[0].0, &fps[0].1).expect("K5: faza pe bucati");
     let tokens = g::with_data("v; lot 6 x 128; date sintetice; dupa bucati 4", &fps[0].0, &fps[0].1).expect("K5: faza pe simboluri");
