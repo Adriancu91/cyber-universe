@@ -15953,15 +15953,18 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // `dwide` out of the arena (`Plan::with_dead_zones_out`, after `with_fused_gelu`), both pointing into a guard window
     // with no page behind it ([`DEAD_GUARD_513`]); the final list of step 1 (and of the second batch slot) checked by
     // `dead_zones::check` before anything is sent. Only on the shared zones (one plan for every micro-batch); refused here,
-    // by name, before anything is mapped, where the plan would not keep it (F7 rebuilds the arena, the patch phase).
+    // by name, before anything is mapped, where the plan would not keep it (F7 rebuilds the arena).
+    // P6-619 (C-210 L-3, PREDAREA Cyber-GPU 9f871de): also on the patch phase (`new_patches_resident_tiles3` keeps it: the
+    // windows and the patch lists, put after the end, move too; T522) and on the token run after it. Each phase is its own
+    // run with its own plan, so the first list after the change of phase is that run's first list (`k == start`), checked
+    // by the same `dead_zones::check`; w, g, m, v keep their addresses (T522a L3-2). The quiet error program of the patch
+    // phase is `xent_ko16` (`ko16_map` is in `dead_quiet`).
     let dead_req = super::gpu_tur::TRAIN_513_DEAD_ZONES_OUT.load(core::sync::atomic::Ordering::SeqCst);
     if dead_req {
         let why = if !shared_on {
             Some("cere zonele comune (--zone-comune)")
         } else if fa_on {
             Some("nu merge cu --pas-atentie-fa (F7 reface arena)")
-        } else if patch_k > 0 || after_k > 0 {
-            Some("nu merge pe faza pe bucati")
         } else if !gelu_fast_on {
             Some("cere GELU' lipit in drumul inapoi (--pas-gelu-lipit; fara el pasul scrie dwide)")
         } else {
@@ -16233,13 +16236,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     drop(probe0);
     let varena = map_vram(st, arena_bytes)?;
     let plan0 = resident(build(varena.va)?)?;
+    // P6-619 (L-3): the phase the R-3 lines speak of (the saving differs: -57 MiB on patches, -228 MiB on tokens at lot 6).
+    let dead_phase = if patch_k > 0 { " (faza pe bucati)" } else if after_k > 0 { " (faza pe simboluri, dupa bucati)" } else { "" };
     // P6-613 (R-3): what came out of the arena and where the guard window is (CALCUL from the plan; MASURAT = the free VRAM).
     match (dead_on, plan0.dead_zones()) {
         (true, Some(d)) => {
             let (g0, gl) = d.window();
             lines.push(format!(
-                "{}: kronos --gpu: {}: R-3 (--fara-zone-moarte, P6-613; Cyber-GPU d52979c, Plan::with_dead_zones_out): dlogits {} B + dwide {} B scoase din arena = -{} MiB; fereastra de paza {:#x} ... {:#x} ({} B) in afara adreselor pe care le da alocatorul (fara pagini: o scriere acolo opreste canalul); lista finala va fi verificata inaintea primului pas al rularii (dead_zones::check; randul R-3 de la capat spune DA)",
-                p, tag, d.dlogits_bytes, d.dwide_bytes, mib_comma(d.saved()), g0, g0 + gl, gl
+                "{}: kronos --gpu: {}: R-3 (--fara-zone-moarte, P6-613; Cyber-GPU d52979c, Plan::with_dead_zones_out){}: dlogits {} B + dwide {} B scoase din arena = -{} MiB; fereastra de paza {:#x} ... {:#x} ({} B) in afara adreselor pe care le da alocatorul (fara pagini: o scriere acolo opreste canalul); lista finala va fi verificata inaintea primului pas al rularii (dead_zones::check; randul R-3 de la capat spune DA)",
+                p, tag, dead_phase, d.dlogits_bytes, d.dwide_bytes, mib_comma(d.saved()), g0, g0 + gl, gl
             ));
         }
         (true, None) => return Err(bad("antrenare-513: R-3: planul nu are zonele moarte scoase")),
@@ -19909,13 +19914,35 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     dead_lists.push((ctl.va, zb.clone()));
                     let all: Vec<u64> = qmds.iter().chain(startup.iter()).copied().collect();
                     let mut seen = [0usize; 5];
-                    for (zva, zbytes) in dead_lists.iter() {
+                    let n_lists = dead_lists.len();
+                    for (zi, (zva, zbytes)) in dead_lists.iter().enumerate() {
                         let end = zva + zbytes.len() as u64;
                         let mine: Vec<u64> = all.iter().copied().filter(|&q| q >= *zva && q < end).collect();
                         if mine.is_empty() {
                             continue;
                         }
-                        let sc = dzm::check(zbytes, *zva, &mine, &[], &d, &dead_quiet).map_err(|v| refuse(v.line()))?;
+                        // P6-619: the refusal says which zone (A0 … G) and which programs were quiet, so a refusal on the board
+                        // is read without another run.
+                        let sc = dzm::check(zbytes, *zva, &mine, &[], &d, &dead_quiet).map_err(|v| {
+                            // What every zone of the list says (the others too), so one refusal tells the whole list.
+                            let others: Vec<String> = dead_lists
+                                .iter()
+                                .enumerate()
+                                .map(|(zj, (va2, b2))| {
+                                    let e2 = va2 + b2.len() as u64;
+                                    let m2: Vec<u64> = all.iter().copied().filter(|&q| q >= *va2 && q < e2).collect();
+                                    match dzm::check(b2, *va2, &m2, &[], &d, &dead_quiet) {
+                                        Ok(sc) => format!("zona {}: DA ({} QMD, {} tacut)", zj + 1, sc.qmds, sc.quiet),
+                                        Err(v2) => format!("zona {}: {}", zj + 1, v2.line()),
+                                    }
+                                })
+                                .collect();
+                            let name = match v {
+                                dzm::Violation::Qmd { prog, .. } => progs.iter().find(|(_, pm)| pm.va == prog).map_or(String::from("program incarcat separat"), |(q, _)| q.name().into()),
+                                _ => String::from("-"),
+                            };
+                            refuse(format!("{} [{}] (zona {} din {} la {:#x}; programele tacute {:x?}; {})", v.line(), name, zi + 1, n_lists, zva, dead_quiet, others.join("; ")))
+                        })?;
                         seen[0] += sc.qmds;
                         seen[1] += sc.quiet;
                         seen[2] += sc.cbuf_bytes;
@@ -21452,8 +21479,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // P6-613 (C-210 R-3): the line the note asks for, from the plan and from step 1's check.
         if let (Some(d), Some([n, quiet, cb, tb, lists])) = (plan0.dead_zones(), dead_seen.get()) {
             lines.push(format!(
-                "{}: kronos --gpu: {}: R-3: -{} MiB (dlogits + dwide), paza la {:#x}, check: {} QMD, {} tacut{} (liber dupa arena {} MiB; {} liste, {} B de constante, {} B de tabele; Cyber-GPU dead_zones::check: DA)",
-                p, tag, mib_comma(d.saved()), d.guard, n, quiet, if quiet == 1 { "" } else { "e" }, free_after_arena_mib, lists, cb, tb
+                "{}: kronos --gpu: {}: R-3{}: -{} MiB (dlogits + dwide), paza la {:#x}, check: {} QMD, {} tacut{} (liber dupa arena {} MiB; {} liste, {} B de constante, {} B de tabele; Cyber-GPU dead_zones::check: DA)",
+                p, tag, dead_phase, mib_comma(d.saved()), d.guard, n, quiet, if quiet == 1 { "" } else { "e" }, free_after_arena_mib, lists, cb, tb
             ));
         }
         // P6-600 (VITEZA nr. 4): the weight copies left out, in words and in the journal (step 1's lists).
