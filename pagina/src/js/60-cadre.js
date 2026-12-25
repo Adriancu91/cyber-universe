@@ -701,6 +701,8 @@ function structuredClone(value, stored = false, seen = new Map()) {
       if (s.exception) return keep(new DOMException(s.message, s.name));
       if (s.imageData || s.bitmap || s.matrix || s.quad || s.point) { const c = canvasKit().cloneDrawn(s); if (c !== null) return keep(c); }
       if (s.blob) return keep(brand(oCreate(s.name !== undefined ? File.prototype : Blob.prototype), { ...s }));
+      if (s.fsHandle && landing && !S(win).api.secure()) bad('A file handle, for a page not brought safely,');
+      if (s.fsHandle) return keep(fsKit().cloneHandle(s));
       if (s.cryptoKey && landing && !S(win).api.secure()) bad('A key, for a page not brought safely,');
       if (s.cryptoKey) return keep(brand(oCreate(win.CryptoKey.prototype), { ...s, shown: undefined, listed: undefined }));
       if (s.items && tag === '[object FileList]') return keep(makeList(FileList.prototype, fileListHandler, { items: s.items.map((f) => copy(f, depth + 1)) }));

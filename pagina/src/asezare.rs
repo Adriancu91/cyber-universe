@@ -186,7 +186,7 @@ pub fn length(v: &str, em: f64, of: Option<f64>, view: (f64, f64)) -> Option<f64
         "rem" => 16.0,
         "ch" | "ex" => em / 2.0,
         "cap" => em * 0.7,
-        "ic" => em / 2.0,
+        "ic" => em,
         "rlh" => 16.0 * 1.15,
         "lh" => em * 1.15,
         "%" => of? / 100.0,
@@ -284,7 +284,7 @@ impl Style {
             }
             match self.get(&name) {
                 Some("medium") => 3.0,
-                Some("thin") => 1.0,
+                Some("thin" | "hairline") => 1.0,
                 Some("thick") => 5.0,
                 Some(v) => length(v, self.size, Some(of), view).unwrap_or(0.0),
                 None if tail == "width" => 3.0,
@@ -340,6 +340,30 @@ impl Work<'_> {
             v => length(v, up.size, Some(up.size), self.view),
         });
         let size = size.unwrap_or(up.size);
+        // (A width that is inherited is the length above, also where the border above is not drawn: CSS Borders 4.)
+        for s in ["top", "right", "bottom", "left"] {
+            let k = alloc::format!("border-{s}-width");
+            if p.get(&k).is_some_and(|v| v.eq_ignore_ascii_case("inherit")) {
+                let w = match up.p.get(&k).map(String::as_str) {
+                    None | Some("medium" | "initial" | "unset" | "inherit") => 3.0,
+                    Some("thin" | "hairline") => 1.0,
+                    Some("thick") => 5.0,
+                    Some(v) => length(v, up.size, None, self.view).unwrap_or(3.0),
+                };
+                p.insert(k, alloc::format!("{w}px"));
+            }
+            for k in [alloc::format!("padding-{s}"), alloc::format!("margin-{s}")] {
+                if p.get(&k).is_some_and(|v| v.eq_ignore_ascii_case("inherit")) {
+                    let v = up.p.get(&k).map(String::as_str).filter(|v| !matches!(*v, "initial" | "unset" | "inherit"));
+                    let v = match v {
+                        None => "0px".into(),
+                        Some(v) if v.contains('%') || v == "auto" => v.to_string(),
+                        Some(v) => length(v, up.size, None, self.view).map_or_else(|| v.to_string(), |n| alloc::format!("{n}px")),
+                    };
+                    p.insert(k, v);
+                }
+            }
+        }
         let line = match one(&p, "line-height").as_deref() {
             Some("normal" | "initial") => None,
             Some(v) => v.parse::<f64>().ok().map(|k| k * size).or_else(|| length(v, size, Some(size), self.view)),
@@ -583,11 +607,15 @@ impl Work<'_> {
         let px = |v: Option<&str>, of: Option<f64>, edge: f64| v.and_then(|v| length(v, s.size, of, view)).map(|v| if border_box { v.max(edge) } else { v + edge });
         let (given_w, given_h) = given.unwrap_or_default();
         let auto = |k: &str| s.get(k) == Some("auto");
+        // Size containment: the box is sized as if it were empty, on the contained axes (CSS Containment 2, 3.1; CSS Conditional 5, 7.4).
+        let kept = |k: &str, w: &str| s.get(k).is_some_and(|v| v.split_ascii_whitespace().any(|x| x == w));
+        let block_kept = (kept("container-type", "size") || kept("contain", "size") || kept("contain", "strict")) && natural.is_none();
+        let inline_kept = (block_kept || kept("container-type", "inline-size") || kept("contain", "inline-size")) && natural.is_none();
         let w_own = px(s.get("width"), Some(wide), ex);
         let mut w = match (given_w, w_own) {
             (Some(w), _) | (None, Some(w)) => w,
             _ if natural.is_some() || fit || matches!(s.display(), "table" | "inline-table") || s.is("width", "max-content") || s.is("width", "fit-content") => {
-                let k = natural.map(|n| n.0).unwrap_or_else(|| self.wish(el, s)) + ex;
+                let k = natural.map(|n| n.0).unwrap_or_else(|| if inline_kept { 0.0 } else { self.wish(el, s) }) + ex;
                 if natural.is_some() { k } else { k.min((wide - m[1] - m[3]).max(0.0)) }
             }
             _ => (wide - m[1] - m[3]).max(ex),
@@ -646,13 +674,26 @@ impl Work<'_> {
         } else {
             high_in += bottom;
         }
-        let mut h = h_own.unwrap_or(high_in + ey);
+        let mut h = h_own.unwrap_or(if block_kept { ey } else { high_in + ey });
         if given_h.is_none() {
             h = h.min(px(s.get("max-height"), high, ey).unwrap_or(f64::MAX)).max(px(s.get("min-height"), high, ey).unwrap_or(0.0));
         }
         if let Some((_, q)) = self.out.get_mut(first) {
             q.rects[0].h = h;
             q.extent = ((w - b[1] - b[3]).max(0.0), (h - b[0] - b[2]).max(high_in + p[0] + p[2]));
+        }
+        // (The `::before` and `::after` blocks are not laid out here; what a scroller can scroll counts them, below the rest.)
+        if scrolls {
+            let (mut wide_, mut high_) = (0.0f64, 0.0);
+            for which in ["::before", "::after"] {
+                if let Some((pw, ph)) = self.t.pseudo_block(el, which) {
+                    wide_ = wide_.max(length(&pw, s.size, Some(cw), self.view).unwrap_or(0.0));
+                    high_ += length(&ph, s.size, None, self.view).unwrap_or(0.0);
+                }
+            }
+            if let Some((_, q)) = self.out.get_mut(first).filter(|_| wide_ > 0.0 || high_ > 0.0) {
+                q.extent = (q.extent.0.max(wide_ + p[1] + p[3]), q.extent.1.max(high_in + high_ + p[0] + p[2]));
+            }
         }
         if &*s.name == "select" && self.t.is_open(el) {
             // The list that the page draws (`::picker(select)`), under its button, over everything.

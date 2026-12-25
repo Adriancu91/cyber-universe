@@ -50,7 +50,8 @@ function parseEasing(v) {
     if (a.length !== 4 || !a.every((x) => NUMBER.test(x))) bad();
     const n = a.map(Number);
     if (n[0] < 0 || n[0] > 1 || n[2] < 0 || n[2] > 1) bad();
-    return { text: `cubic-bezier(${n.join(', ')})`, at: bezier(...n) };
+    const e = EXACT_EASINGS.get(`cubic-bezier(${n.join(',')})`), exact = e !== undefined && e.every((x, i) => +cssNumber(`${x}`) === n[i]) ? e : n;
+    return { text: `cubic-bezier(${n.join(', ')})`, at: bezier(...exact) };
   }
   if (m[1] === 'steps') {
     if (a.length < 1 || a.length > 2 || !/^\+?\d+$/.test(a[0])) bad();
@@ -70,7 +71,7 @@ function parseEasing(v) {
     let most = -Infinity;
     for (const x of l) if (x[1] !== null) x[1] = most = Math.max(most, x[1]);
     for (let i = 1; i < l.length; i++) if (l[i][1] === null) { let j = i; while (l[j][1] === null) j++; const from = l[i - 1][1], n = j - i + 1; for (let k = i; k < j; k++) l[k][1] = from + (l[j][1] - from) * (k - i + 1) / n; }
-    return { text: `linear(${l.map(([v, q]) => `${v} ${+(q * 100).toFixed(4)}%`).join(', ')})`, at: (p) => {
+    return { text: `linear(${l.map(([v, q]) => `${v} ${+(q * 100).toFixed(6)}%`).join(', ')})`, at: (p) => {
       let i = l.findLastIndex((x) => x[1] <= p);
       i = Math.max(0, Math.min(l.length - 2, i));
       const [a1, b1] = l[i], [a2, b2] = l[i + 1];
@@ -144,7 +145,9 @@ function worked(v) {
     let d = 0, k = i + j + 4;
     for (; k < v.length; k++) if (v[k] === '(') d++; else if (v[k] === ')' && --d === 0) break;
     const c = v.slice(i + j, k + 1), l = linearOf(c);
-    out += v.slice(i, i + j) + (l === null ? c : linearText(l));
+    // (A whole value that is not a plain sum, `calc(sign(320px - 20px) * 180%)`, is worked out when it comes to one number.)
+    const m = l === null && c === asciiTrim(v) ? mathText(c, true) : null;
+    out += v.slice(i, i + j) + (l !== null ? linearText(l) : m !== null && !m.includes('(') ? m : c);
     i = k + 1;
   }
 }
@@ -214,7 +217,9 @@ function between(a, b, k, add = false) {
     else if (p.sum || q.sum || (p.u !== q.u && /^(?:px|%)$/.test(p.u) && /^(?:px|%)$/.test(q.u))) {
       const l = (z) => z.sum ?? (z.u === 'px' ? [z.n, 0, 0] : z.u === '%' ? [0, z.n, 0] : z.u === '' && z.n === 0 ? [0, 0, 0] : null), c = l(p), d = l(q);
       if (c === null || d === null) return null;
-      out += linearText(c.map((z, j) => (add ? z + d[j] : z + (d[j] - z) * k)));
+      const v = c.map((z, j) => (add ? z + d[j] : z + (d[j] - z) * k));
+      // (A length moving to a percentage keeps both parts: at the start it is `calc(0% + 40px)`, CSS Values 4, 10.)
+      out += !add && v[2] === 0 && v[1] === 0 && v[0] !== 0 && (c[1] !== 0 || d[1] !== 0) ? `calc(0% + ${short(v[0])}px)` : linearText(v);
     } else {
       let { u } = q, from = p.n, to = q.n;
       if (p.u !== u) { if (p.n === 0 && p.u === '') from = 0; else if (q.n === 0 && u === '') u = p.u; else return null; }
@@ -226,31 +231,125 @@ function between(a, b, k, add = false) {
 }
 const functionsOf = (t) => (lower(t) === 'none' ? [] : [...t.matchAll(/([a-z0-9]+)\(([^()]*(?:\([^()]*\)[^()]*)*)\)/gi)].map((m) => [lower(m[1]), m[2].split(',').map(asciiTrim)]));
 const SAME_FUNCTION = { scale: '1', scalex: '1', scaley: '1', scalez: '1', scale3d: '1' }, TRANSFORM_CASE = { translatex: 'translateX', translatey: 'translateY', translatez: 'translateZ', scalex: 'scaleX', scaley: 'scaleY', scalez: 'scaleZ', rotatex: 'rotateX', rotatey: 'rotateY', rotatez: 'rotateZ', skewx: 'skewX', skewy: 'skewY' };
-/** Two lists of transforms: function by function when they are alike, else by their matrices. */
+/** The function of the same kind that changes nothing. */
+const sameFunction = ([name, args]) => [name, name === 'perspective' ? ['none'] : name === 'matrix' ? ['1', '0', '0', '1', '0', '0'] : name === 'matrix3d' ? UNIT().map(String) : args.map((v) => SAME_FUNCTION[name] ?? (/^calc\(/i.test(v) ? '0px' : v.replace(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i, '0')))];
+/** Two lists of transforms: function by function while they are alike, the rest by their matrices (CSS Transforms 2, 11). */
 function transformBetween(a, b, k) {
   const x = functionsOf(a), y = functionsOf(b), out = [];
-  const nothing = ([name, args]) => [name, args.map((v) => SAME_FUNCTION[name] ?? v.replace(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i, '0'))];
+  const nothing = sameFunction;
+  const rest = (l, from) => l.slice(from).map(functionText).join(' ') || 'none';
   for (let i = 0; i < Math.max(x.length, y.length); i++) {
-    let p = x[i] ?? nothing(y[i]), q = y[i] ?? nothing(x[i]);
-    if (/^matrix/.test(p[0]) || /^matrix/.test(q[0])) return matrixBetween(a, b, k);
-    // The shapes with fewer arguments are said with more.
-    const wide = ([n, g]) => (n === 'translatex' ? ['translate', [g[0], '0px']] : n === 'translatey' ? ['translate', ['0px', g[0]]] : n === 'translate' && g.length === 1 ? ['translate', [g[0], '0px']] : n === 'scalex' ? ['scale', [g[0], '1']] : n === 'scaley' ? ['scale', ['1', g[0]]] : n === 'scale' && g.length === 1 ? ['scale', [g[0], g[0]]] : [n, g]);
-    if (p[0] !== q[0] || p[1].length !== q[1].length) { p = wide(p); q = wide(q); }
-    if (p[0] !== q[0] || p[1].length !== q[1].length) return matrixBetween(a, b, k);
-    const l = [];
-    for (let j = 0; j < p[1].length; j++) { const v = between(p[1][j], q[1][j], k); if (v === null) return matrixBetween(a, b, k); l.push(v); }
-    out.push(`${TRANSFORM_CASE[p[0]] ?? p[0]}(${l.join(', ')})`);
+    const p = x[i] ?? nothing(y[i]), q = y[i] ?? nothing(x[i]), mat = /^matrix/.test(p[0]) + /^matrix/.test(q[0]);
+    // (Two matrices are alike: they move between them as matrices, and the list goes on.)
+    const v = mat === 2 ? matrixBetween(functionText(p), functionText(q), k) : mat === 1 ? null : functionBetween(p, q, k);
+    if (v === null) { const m = matrixBetween(rest(x, i), rest(y, i), k); if (m === null) return null; out.push(m); break; }
+    out.push(v);
   }
   return out.length === 0 ? 'none' : out.join(' ');
 }
+const functionText = ([n, g]) => `${TRANSFORM_CASE[n] ?? n}(${g.join(', ')})`;
+/** The shapes with fewer arguments said with more: first in the plane, then in space. */
+const wideFunction = ([n, g]) => (n === 'translatex' ? ['translate', [g[0], '0px']] : n === 'translatey' ? ['translate', ['0px', g[0]]] : n === 'translate' && g.length === 1 ? ['translate', [g[0], '0px']] : n === 'scalex' ? ['scale', [g[0], '1']] : n === 'scaley' ? ['scale', ['1', g[0]]] : n === 'scale' && g.length === 1 ? ['scale', [g[0], g[0]]] : n === 'skew' && g.length === 1 ? ['skew', [g[0], '0deg']] : [n, g]);
+function deepFunction(f) {
+  const [n, g] = wideFunction(f);
+  return n === 'translate' ? ['translate3d', [g[0], g[1], '0px']] : n === 'translatez' ? ['translate3d', ['0px', '0px', g[0]]] : n === 'scale' ? ['scale3d', [g[0], g[1], '1']] : n === 'scalez' ? ['scale3d', ['1', '1', g[0]]]
+    : n === 'rotate' || n === 'rotatez' ? ['rotate3d', ['0', '0', '1', g[0]]] : n === 'rotatex' ? ['rotate3d', ['1', '0', '0', g[0]]] : n === 'rotatey' ? ['rotate3d', ['0', '1', '0', g[0]]] : [n, g];
+}
+/** Two functions of a list; null = they have nothing in common. */
+function functionBetween(p, q, k) {
+  const alike = () => p[0] === q[0] && p[1].length === q[1].length;
+  if (!alike()) { p = wideFunction(p); q = wideFunction(q); }
+  if (!alike()) { p = deepFunction(p); q = deepFunction(q); }
+  if (!alike()) return null;
+  if (p[0] === 'perspective') {
+    // (By how much it bends: one over the distance, which is at least 1px; `none` bends nothing.)
+    const bend = (t) => { if (lower(t) === 'none') return 0; const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)px$/i.exec(t); return m === null ? null : 1 / Math.max(1, +m[1]); };
+    const u = bend(p[1][0]), w = bend(q[1][0]);
+    if (u === null || w === null || !Number.isFinite(u) || !Number.isFinite(w)) return null;
+    const v = u + (w - u) * k;
+    return `perspective(${v <= 0 ? 'none' : `${short(1 / v)}px`})`;
+  }
+  if (p[0] === 'rotate3d') {
+    const turn = (g) => { const n = g.slice(0, 3).map(Number), a = turnOf(g[3]); return n.some(Number.isNaN) || !a ? undefined : { axis: n, angle: a.angle }; };
+    const t = turnMix(turn(p[1]), turn(q[1]), k);
+    return t === null ? null : `rotate3d(${t.axis.map(six).join(', ')}, ${six(t.angle)}deg)`;
+  }
+  const l = [];
+  for (let j = 0; j < p[1].length; j++) { const v = between(p[1][j], q[1][j], k); if (v === null) return null; l.push(v); }
+  // (What changes nothing at the end is not said.)
+  if ((p[0] === 'translate' && l[1] === '0px') || (p[0] === 'scale' && l[0] === l[1])) l.pop();
+  return functionText([p[0], l]);
+}
 /** The element whose values are mixed now: percentages are of its box. */
 let mixing = null;
+const SPACE_ALWAYS = true;
+// (Matrices of space as 16 numbers, column after column: [i * 4 + j] is m(i+1)(j+1) of DOMMatrix.)
+const UNIT = () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+/** `a` after `b` (a.multiply(b) of DOMMatrix). */
+function times(a, b) { const o = []; for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let v = 0; for (let n = 0; n < 4; n++) v += a[n * 4 + j] * b[i * 4 + n]; o.push(v); } return o; }
+const det3 = (a, b, c, d, e, f, g, h, i) => a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+function minor(m, r, c) { const l = []; for (let i = 0; i < 4; i++) if (i !== r) for (let j = 0; j < 4; j++) if (j !== c) l.push(m[i * 4 + j]); return det3(...l); }
+const det4 = (m) => [0, 1, 2, 3].reduce((s, c) => s + (c % 2 ? -1 : 1) * m[c] * minor(m, 0, c), 0);
+function inverse4(m) { const d = det4(m); if (d === 0) return null; const o = []; for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) o.push(((r + c) % 2 ? -1 : 1) * minor(m, c, r) / d); return o; }
+/** CSS Transforms 2, 13.1.1: a matrix of space cut into its bending, move, sizes, leanings and turn (a quaternion). */
+function cutSpace(src) {
+  if (src[15] === 0) return null;
+  const m = src.map((v) => v / src[15]), bent = [...m];
+  bent[3] = 0; bent[7] = 0; bent[11] = 0; bent[15] = 1;
+  if (det4(bent) === 0) return null;
+  let perspective = [0, 0, 0, 1];
+  if (m[3] !== 0 || m[7] !== 0 || m[11] !== 0) { const r = [m[3], m[7], m[11], m[15]], t = inverse4(bent); perspective = [0, 1, 2, 3].map((j) => t[j * 4] * r[0] + t[j * 4 + 1] * r[1] + t[j * 4 + 2] * r[2] + t[j * 4 + 3] * r[3]); }
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], size = (a) => Math.hypot(a[0], a[1], a[2]), mix = (a, b, s, t) => a.map((v, i) => v * s + b[i] * t);
+  const row = [0, 1, 2].map((i) => [m[i * 4], m[i * 4 + 1], m[i * 4 + 2]]), scale = [0, 0, 0], skew = [0, 0, 0];
+  scale[0] = size(row[0]);
+  if (scale[0] === 0) return null;
+  row[0] = row[0].map((v) => v / scale[0]);
+  skew[0] = dot(row[0], row[1]); row[1] = mix(row[1], row[0], 1, -skew[0]);
+  scale[1] = size(row[1]);
+  if (scale[1] === 0) return null;
+  row[1] = row[1].map((v) => v / scale[1]); skew[0] /= scale[1];
+  skew[1] = dot(row[0], row[2]); row[2] = mix(row[2], row[0], 1, -skew[1]);
+  skew[2] = dot(row[1], row[2]); row[2] = mix(row[2], row[1], 1, -skew[2]);
+  scale[2] = size(row[2]);
+  if (scale[2] === 0) return null;
+  row[2] = row[2].map((v) => v / scale[2]); skew[1] /= scale[2]; skew[2] /= scale[2];
+  const [r1, r2] = [row[1], row[2]], across = [r1[1] * r2[2] - r1[2] * r2[1], r1[2] * r2[0] - r1[0] * r2[2], r1[0] * r2[1] - r1[1] * r2[0]];
+  if (dot(row[0], across) < 0) for (let i = 0; i < 3; i++) { scale[i] = -scale[i]; row[i] = row[i].map((v) => -v); }
+  const q = [1 + row[0][0] - row[1][1] - row[2][2], 1 - row[0][0] + row[1][1] - row[2][2], 1 - row[0][0] - row[1][1] + row[2][2], 1 + row[0][0] + row[1][1] + row[2][2]].map((v) => 0.5 * Math.sqrt(Math.max(v, 0)));
+  if (row[2][1] > row[1][2]) q[0] = -q[0];
+  if (row[0][2] > row[2][0]) q[1] = -q[1];
+  if (row[1][0] > row[0][1]) q[2] = -q[2];
+  return { perspective, translate: [m[12], m[13], m[14]], scale, skew, q };
+}
+/** CSS Transforms 2, 13.1.3: the parts put back together. */
+function joinSpace(d) {
+  let m = UNIT();
+  for (let i = 0; i < 4; i++) m[i * 4 + 3] = d.perspective[i];
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) m[12 + i] += d.translate[j] * m[j * 4 + i];
+  const [x, y, z, w] = d.q, r = UNIT();
+  [[1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)], [2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)], [2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)]].forEach((l, i) => l.forEach((v, j) => { r[i * 4 + j] = v; }));
+  m = times(m, r);
+  for (const [n, at] of [[2, 9], [1, 8], [0, 4]]) if (d.skew[n]) { const t = UNIT(); t[at] = d.skew[n]; m = times(m, t); }
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) m[i * 4 + j] *= d.scale[i];
+  return m;
+}
+/** Two matrices of space, part by part; the turn along the sphere of quaternions. null = one cannot be cut. */
+function spaceBetween(a, b, k) {
+  const p = cutSpace(a), q = cutSpace(b), w = (u, v) => u + (v - u) * k;
+  if (p === null || q === null) return null;
+  const dot = Math.max(-1, Math.min(1, p.q.reduce((s, c, i) => s + c * q.q[i], 0)));
+  let turn = p.q;
+  if (Math.abs(dot) < 1 - 1e-12) { const theta = Math.acos(dot), f = Math.sin(k * theta) / Math.sqrt(1 - dot * dot), g = Math.cos(k * theta) - dot * f; turn = p.q.map((c, i) => c * g + q.q[i] * f); }
+  const m = joinSpace({ perspective: p.perspective.map((v, i) => w(v, q.perspective[i])), translate: p.translate.map((v, i) => w(v, q.translate[i])), scale: p.scale.map((v, i) => w(v, q.scale[i])), skew: p.skew.map((v, i) => w(v, q.skew[i])), q: turn });
+  return `matrix3d(${m.map((v) => `${+v.toPrecision(15) + 0}`).join(', ')})`;
+}
 /** CSS Transforms 1, 12.2: a flat matrix is cut into how far it moves, scales, turns and leans. */
 function matrixBetween(a, b, k) {
   let m, n;
   if (mixing !== null) { a = flatTransform(mixing, a); b = flatTransform(mixing, b); }
   try { m = new win.DOMMatrix(a); n = new win.DOMMatrix(b); } catch { return null; }
-  if (!m.is2D || !n.is2D) { const p = m.toFloat64Array(), q = n.toFloat64Array(); return `matrix3d(${Array.from(p, (v, i) => short(v + (q[i] - v) * k)).join(', ')})`; }
+  // (Flat ones are cut as matrices of space too, so that their leaning moves: as browsers do.)
+  if (!m.is2D || !n.is2D || SPACE_ALWAYS) { const v = spaceBetween(Array.from(m.toFloat64Array()), Array.from(n.toFloat64Array()), k); if (v === null || !m.is2D || !n.is2D) return v; const l = v.slice(9, -1).split(', '); return `matrix(${[0, 1, 4, 5, 12, 13].map((i) => l[i]).join(', ')})`; }
   const cut = (x) => {
     let [a1, b1, c1, d1] = [x.a, x.b, x.c, x.d];
     const det = a1 * d1 - b1 * c1;
@@ -268,6 +367,127 @@ function matrixBetween(a, b, k) {
   if (Math.abs(p.angle - q.angle) > 180) { if (p.angle > q.angle) p.angle -= 360; else q.angle -= 360; }
   const r = w(p.angle, q.angle) * Math.PI / 180, l = p.m.map((v, i) => w(v, q.m[i])), s = Math.sin(r), c = Math.cos(r), sx = w(p.sx, q.sx), sy = w(p.sy, q.sy);
   return `matrix(${[(l[0] * c - l[1] * s) * sx, (l[0] * s + l[1] * c) * sx, (l[2] * c - l[3] * s) * sy, (l[2] * s + l[3] * c) * sy, w(p.e, q.e), w(p.f, q.f)].map(short).join(', ')})`;
+}
+// ---- the transforms of their own: `translate`, `scale`, `rotate` (CSS Transforms 2, 8 and 9)
+
+/** `translate` as three lengths; `none` is no move. */
+function movesOf(t) {
+  const w = asciiTrim(t);
+  if (w === '' || lower(w) === 'none') return ['0px', '0px', '0px'];
+  const l = cssList(w, ' ');
+  return l.length < 1 || l.length > 3 ? null : [l[0], l[1] ?? '0px', l[2] ?? '0px'];
+}
+/** The last ones that are nothing are not said. */
+function movesText(l) {
+  const zero = (v) => v === '0px' || v === '0', out = [...l];
+  if (zero(out[2])) { out.pop(); if (zero(out[1])) out.pop(); }
+  return out.join(' ');
+}
+/** `scale` as three numbers; `none` is 1 1 1. */
+function sizesOf(t) {
+  const w = asciiTrim(t);
+  if (w === '' || lower(w) === 'none') return [1, 1, 1];
+  const l = cssList(w, ' ').map((v) => (/%$/.test(v) ? parseFloat(v) / 100 : NUMBER.test(v) ? +v : NaN));
+  if (l.length < 1 || l.length > 3 || l.some((n) => Number.isNaN(n))) return null;
+  return [l[0], l[1] ?? l[0], l[2] ?? 1];
+}
+function sizesText(l) {
+  const [x, y, z] = l.map(short);
+  return z !== '1' ? `${x} ${y} ${z}` : x === y ? x : `${x} ${y}`;
+}
+const ANGLES = { deg: 1, rad: 180 / Math.PI, grad: 0.9, turn: 360 };
+/** `rotate` as an axis and an angle in degrees; null for `none`. */
+function turnOf(t) {
+  const w = lower(asciiTrim(t));
+  if (w === '' || w === 'none') return null;
+  let axis = [0, 0, 1], angle = null;
+  const nums = [];
+  for (const v of cssList(w, ' ')) {
+    const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(deg|rad|grad|turn)$/.exec(v);
+    if (m !== null) angle = +m[1] * ANGLES[m[2]];
+    else if (v === 'x') axis = [1, 0, 0];
+    else if (v === 'y') axis = [0, 1, 0];
+    else if (v === 'z') axis = [0, 0, 1];
+    else if (NUMBER.test(v)) nums.push(+v);
+    else if (v === '0') angle = 0;
+    else return undefined;
+  }
+  if (nums.length === 3) axis = nums;
+  else if (nums.length !== 0) return undefined;
+  return angle === null ? undefined : { axis, angle };
+}
+const unit = (v) => { const n = Math.hypot(v[0], v[1], v[2]); return n === 0 ? [0, 0, 1] : v.map((x) => x / n); };
+/** (Six figures, as a browser writes a computed value back.) */
+const six = (n) => `${Math.abs(n) < 1e-9 ? 0 : +n.toPrecision(6)}`;
+function turnText({ axis, angle }) {
+  const a = axis.map(six);
+  return a[0] === '0' && a[1] === '0' && a[2] === '1' ? `${six(angle)}deg` : `${a.join(' ')} ${six(angle)}deg`;
+}
+/** A turn as a quaternion (x, y, z, w). */
+function quaternionOf({ axis, angle }) {
+  const [x, y, z] = unit(axis), h = angle * Math.PI / 360, s = Math.sin(h);
+  return [x * s, y * s, z * s, Math.cos(h)];
+}
+function turnOfQuaternion(q) {
+  const n = Math.hypot(q[0], q[1], q[2]);
+  if (n < 1e-12) return { axis: [0, 0, 1], angle: 0 };
+  return { axis: [q[0] / n, q[1] / n, q[2] / n], angle: 2 * Math.atan2(n, q[3]) * 180 / Math.PI };
+}
+/** Two turns: about the same axis by their angles, else along the sphere of quaternions (CSS Transforms 2, 13.1.3). */
+function turnBetween(a, b, k) {
+  const p = turnOf(a), q = turnOf(b);
+  if (p === undefined || q === undefined) return null;
+  if (p === null && q === null) return 'none';
+  const t = turnMix(p ?? { axis: q.axis, angle: 0 }, q ?? { axis: p.axis, angle: 0 }, k);
+  return t === null ? null : turnText(t);
+}
+function turnMix(p, q, k) {
+  if (!p || !q) return null;
+  if (p.angle === 0) p = { axis: q.axis, angle: 0 };
+  if (q.angle === 0) q = { axis: p.axis, angle: 0 };
+  const u = unit(p.axis), v = unit(q.axis);
+  if (u.every((x, i) => Math.abs(x - v[i]) < 1e-9)) return { axis: v, angle: p.angle + (q.angle - p.angle) * k };
+  let x = quaternionOf(p);
+  const y = quaternionOf(q);
+  // (The shorter way round: q and -q are the same turn; a whole turn about another axis is no turn.)
+  if (x.reduce((s, c, i) => s + c * y[i], 0) < 0) x = x.map((c) => -c);
+  const dot = Math.max(-1, Math.min(1, x.reduce((s, c, i) => s + c * y[i], 0))), theta = Math.acos(dot);
+  if (Math.abs(1 - dot * dot) < 1e-12) return turnOfQuaternion(k < 0.5 ? x : y);
+  const w = Math.sin(k * theta) / Math.sqrt(1 - dot * dot), c = Math.cos(k * theta) - dot * w;
+  return turnOfQuaternion(x.map((e, i) => e * c + y[i] * w));
+}
+/** One turn after another: the angles added about the same axis, else the quaternions multiplied. */
+function turnOnTop(under, v, how = 'add') {
+  const p = turnOf(under), q = turnOf(v);
+  if (p === undefined || q === undefined) return null;
+  if (p === null) return q === null ? 'none' : turnText({ axis: unit(q.axis), angle: q.angle });
+  if (q === null) return turnText({ axis: unit(p.axis), angle: p.angle });
+  return turnText(turnAdd(p, q));
+}
+function turnAdd(p, q) {
+  if (p.angle === 0) p = { axis: q.axis, angle: 0 };
+  if (q.angle === 0) q = { axis: p.axis, angle: 0 };
+  const u = unit(p.axis), w = unit(q.axis);
+  if (u.every((x, i) => Math.abs(x - w[i]) < 1e-9)) return { axis: w, angle: p.angle + q.angle };
+  return turnOfQuaternion(quaternionTimes(quaternionOf(p), quaternionOf(q)));
+}
+/** The turn `b`, then `a` (as `a` then `b` in a list of transforms). */
+const quaternionTimes = ([x1, y1, z1, w1], [x2, y2, z2, w2]) => [w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2, w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2, w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2];
+/** `translate`, `scale`, `rotate` between `a` and `b`; with `add`, `b` on top of `a`. */
+function ownTransformBetween(prop, a, b, k, add = false, how = 'add') {
+  if (prop === 'rotate') return add ? turnOnTop(a, b, how) : turnBetween(a, b, k);
+  if (prop === 'scale') {
+    const x = sizesOf(a), y = sizesOf(b);
+    if (x === null || y === null) return null;
+    if (lower(asciiTrim(a)) === 'none' && lower(asciiTrim(b)) === 'none') return 'none';
+    return sizesText(x.map((n, i) => (!add ? n + (y[i] - n) * k : how === 'accumulate' ? n + y[i] - 1 : n * y[i])));
+  }
+  const x = movesOf(a), y = movesOf(b);
+  if (x === null || y === null) return null;
+  if (lower(asciiTrim(a)) === 'none' && lower(asciiTrim(b)) === 'none') return 'none';
+  // (Nothing moved between a length and a percentage is said as a percentage.)
+  const l = x.map((v, i) => { const r = between(v, y[i], k, add); return r === '0px' && (/%/.test(v) || /%/.test(y[i])) ? '0%' : r; });
+  return l.includes(null) ? null : movesText(l);
 }
 /** A value that only jumps from one to the other: in the middle, but what is shown or not is shown all the way. */
 function jump(prop, a, b, k) {
@@ -325,10 +545,21 @@ function shadowBetween(a, b, k, n = 3, add = false) {
   }
   return out.length === 0 ? 'none' : out.join(', ');
 }
-const mixValues = (prop, a, b, k) => { const v = smooth(prop, a, b, k); return v === null || v === undefined ? jump(prop, a, b, k) : k < 0 || k > 1 ? notLess(prop, v) : v; };
+/** (A shape or a ray is said as in the style, also the value under the animation: a ray without its usual size.) */
+const asStyled = (prop, t) => ((prop === 'offset-path' || prop === 'clip-path' || prop === 'shape-outside') && typeof t === 'string' && t.includes('(') ? longhandValue(prop, t) || t : t);
+const mixValues = (prop, a, b, k) => { a = asStyled(prop, a); b = asStyled(prop, b); const v = smooth(prop, a, b, k); return v === null || v === undefined ? jump(prop, a, b, k) : k < 0 || k > 1 ? held(prop, notLess(prop, v)) : v; };
+/** What the property allows, after a mix or a sum that went past its ends (CSS Fonts 4: a weight from 1 to 1000, a width
+ * and an adjustment of the size not below zero). */
+function held(prop, v) {
+  if (typeof v !== 'string') return v;
+  if (prop === 'font-weight' && NUMBER.test(v)) return short(Math.max(1, Math.min(1000, +v)));
+  if ((prop === 'font-stretch' || prop === 'font-width') && /^-[\d.]+(?:e[+-]?\d+)?%$/i.test(v)) return '0%';
+  if (prop === 'font-size-adjust') return v.replace(/(^|\s)-[\d.]+(?:e[+-]?\d+)?$/i, '$10');
+  return v;
+}
 /** A custom property that a script has described moves like a property of its kind. */
 const LIKE = { length: 'left', percentage: 'left', 'length-percentage': 'left', color: 'color', integer: 'z-index', 'transform-function': 'transform', 'transform-list': 'transform' };
-const described = (prop) => S(document).described?.get(prop)?.kinds ?? null;
+const described = (prop) => describedOf(prop)?.kinds ?? null;
 function ownBetween(prop, a, b, k, how = undefined) {
   const kinds = described(prop);
   if (kinds === null) return null;
@@ -359,9 +590,109 @@ function pathBetween(a, b, k) {
   return `path("${pathText(x.map((s, i) => ({ type: s.type, values: s.values.map((v, j) => { const n = v + (y[i].values[j] - v) * k; return s.type === 'A' && (j === 3 || j === 4) ? (n > 0 ? 1 : 0) : n; }) })))}")`;
 }
 /** null = there is nothing between them. */
+/** The four sides of `border-image-*` and `mask-border-*`, each one a number, a length or a percentage. */
+const BOX_NUMBERS = /^(?:border-image|mask-border)-(?:outset|slice|width)$/;
+/** Four sides said as few as they can be (CSSOM, the shorthands of four): `0 0 0 0` is `0`; `fill` stays at the end. */
+function boxShort(v) {
+  const l = asciiTrim(v).split(/\s+(?![^()]*\))/), fill = l.filter((t) => lower(t) === 'fill'), n = l.filter((t) => lower(t) !== 'fill');
+  if (n.length === 0 || n.length > 4) return v;
+  const [a, b = a, c = a, d = b] = n, out = [a, b, c, d];
+  if (d === b) { out.pop(); if (c === a) { out.pop(); if (b === a) out.pop(); } }
+  return [...out, ...fill].join(' ');
+}
+/** The four sides said all four (and `fill` at the end); the value itself if it is not such. */
+function boxFour(v) {
+  const l = asciiTrim(v).split(/\s+(?![^()]*\))/), fill = l.filter((t) => lower(t) === 'fill'), n = l.filter((t) => lower(t) !== 'fill');
+  if (n.length === 0 || n.length > 4) return v;
+  const [a, b = a, c = a, d = b] = n;
+  return [a, b, c, d, ...fill].join(' ');
+}
+/** The layers of a value of many layers (CSS Backgrounds 3, „repeatable list”): when there are not as many on both sides,
+ * each list is said again until both have the least common multiple. */
+const LAYERED = /^(?:background-position(?:-[xy])?|mask-position(?:-[xy])?|background-size|mask-size)$/;
+function layersBetween(prop, a, b, k) {
+  const x = cssList(a, ','), y = cssList(b, ',');
+  if (x.length === y.length || x.length === 0 || y.length === 0 || x.length * y.length > 1024) return undefined;
+  const gcd = (p, q) => (q === 0 ? p : gcd(q, p % q)), n = (x.length * y.length) / gcd(x.length, y.length), out = [];
+  for (let i = 0; i < n; i++) { const v = smooth(prop, asciiTrim(x[i % x.length]), asciiTrim(y[i % y.length]), k); if (v === null || v === undefined) return null; out.push(v); }
+  return out.join(', ');
+}
+/** CSS Gaps 1: the lists of the rules in gaps. Repeats with a number are said out; without `repeat(auto, …)` the two
+ * lists are said again to their least common multiple (a „repeatable list”); with one on both sides, the items before it
+ * and after it must be as many, and the insides of the two auto repeats go to their least common multiple. */
+const GAP_MIX = /^(?:column|row)-rule-(?:width|color)$/;
+function gapTree(t) {
+  const items = gapItems(t);
+  if (items === null) return null;
+  const out = { lead: [], auto: null, trail: [] };
+  for (const item of items) {
+    const r = gapRepeat(item);
+    if (r === undefined) return null;
+    const side = out.auto === null ? out.lead : out.trail;
+    if (r === null) { if (item.length !== 1) return null; side.push(item[0]); continue; }
+    const l = r[1].map((x) => (x.length === 1 ? x[0] : null));
+    if (l.includes(null)) return null;
+    if (r[0] === 'auto') { if (out.auto !== null) return null; out.auto = l; continue; }
+    const n = +r[0];
+    if (!(n >= 1) || n * l.length > 1024) return null;
+    for (let i = 0; i < n; i++) side.push(...l);
+  }
+  return out;
+}
+/** Each item of a list of the rules in gaps through `f`, repeats kept; null = it is not such a list. */
+function gapMap(t, f) {
+  const items = gapItems(t);
+  if (items === null) return null;
+  const out = [];
+  for (const item of items) {
+    const r = gapRepeat(item);
+    if (r === undefined || (r === null && item.length !== 1)) return null;
+    if (r === null) { out.push(f(item[0])); continue; }
+    if (r[1].some((x) => x.length !== 1)) return null;
+    out.push(`repeat(${r[0]}, ${r[1].map((x) => f(x[0])).join(', ')})`);
+  }
+  return out.join(', ');
+}
+const gapGcd = (p, q) => (q === 0 ? p : gapGcd(q, p % q));
+/** Two lists item by item to their least common multiple; null = one of them does not go. */
+function gapPairs(x, y, one) {
+  if (x.length === 0 || y.length === 0) return x.length === y.length ? [] : null;
+  const n = (x.length * y.length) / gapGcd(x.length, y.length), out = [];
+  if (n > 4096) return null;
+  for (let i = 0; i < n; i++) { const v = one(x[i % x.length], y[i % y.length]); if (v === null || v === undefined) return null; out.push(v); }
+  return out;
+}
+/** A width of a rule snapped as a border is (CSS Backgrounds 4): under one pixel it is one, above it whole pixels. */
+const snapped = (v) => { const m = /^(-?[\d.]+(?:e[+-]?\d+)?)px$/i.exec(v); if (m === null) return v; const n = +m[1]; return `${n <= 0 ? 0 : n < 1 ? 1 : Math.floor(n + 1e-9)}px`; };
+/** undefined = two single values (the usual way); null = they do not go together. */
+function gapMix(prop, a, b, one) {
+  const single = (t) => !/,|repeat\(/i.test(t.replace(/\([^()]*\)/g, ''));
+  const plain = single(a) && single(b) && !/^repeat\(/i.test(a) && !/^repeat\(/i.test(b);
+  if (plain && prop !== 'row-rule-width') return undefined;
+  const x = gapTree(a), y = gapTree(b);
+  if (x === null || y === null) return null;
+  const width = prop.endsWith('width'), item = (p, q) => { const v = one(p, q); return v === null || v === undefined ? null : width ? snapped(v) : v; };
+  if ((x.auto === null) !== (y.auto === null)) return null;
+  if (x.auto === null) { const l = gapPairs(x.lead, y.lead, item); return l === null ? null : l.join(', '); }
+  if (x.lead.length !== y.lead.length || x.trail.length !== y.trail.length) return null;
+  const lead = gapPairs(x.lead, y.lead, item), inner = gapPairs(x.auto, y.auto, item), trail = gapPairs(x.trail, y.trail, item);
+  return lead === null || inner === null || trail === null ? null : [...lead, `repeat(auto, ${inner.join(', ')})`, ...trail].join(', ');
+}
 function smooth(prop, a, b, k) {
   if (a === b) return b;
+  if (GAP_MIX.test(prop)) { const v = gapMix(prop, a, b, (p, q) => (p === q ? p : between(p, q, k))); if (v !== undefined) return v; }
+  if (LAYERED.test(prop)) { const v = layersBetween(prop, a, b, k); if (v !== undefined) return v; }
+  // (Images do not move by their numbers: a gradient goes to another one at once, CSS Images 3, 2.)
+  if (/^(?:background-image|border-image-source|mask-border-source|mask-image|list-style-image)$/.test(prop)) return null;
+  if ((prop === 'transform-origin' || prop === 'perspective-origin') && a.split(/\s+(?![^()]*\))/).length !== b.split(/\s+(?![^()]*\))/).length) { const z = (t) => (t.split(/\s+(?![^()]*\))/).length === 2 ? `${t} 0px` : t); a = z(a); b = z(b); }
+  if (BOX_NUMBERS.test(prop) && (boxFour(a) !== a || boxFour(b) !== b)) { a = boxFour(a); b = boxFour(b); if (/fill/i.test(a) !== /fill/i.test(b)) return null; }
+  // (A corner and `border-spacing` have two lengths; one said is both, and a corner with the same two says one.)
+  if (prop === 'border-spacing' || /^border-(?:top|bottom|start|end)-(?:left|right|start|end)-radius$/.test(prop)) {
+    const two = (t) => { const l = asciiTrim(t).split(/\s+(?![^()]*\))/); return l.length === 1 ? `${l[0]} ${l[0]}` : t; }, x = two(a), y = two(b);
+    if (x !== a || y !== b || prop !== 'border-spacing') { const v = smooth(prop === 'border-spacing' ? prop : 'border-radius-pair', x, y, k); if (v === null) return null; const l = v.split(/\s+(?![^()]*\))/); return prop !== 'border-spacing' && l.length === 2 && l[0] === l[1] ? l[0] : v; }
+  }
   if (prop === 'transform') { const v = transformBetween(a, b, k); if (v !== null) return v; }
+  else if (prop === 'translate' || prop === 'scale' || prop === 'rotate') return ownTransformBetween(prop, a, b, k);
   else if (prop === 'd') return pathBetween(a, b, k);
   else if (prop.startsWith('--')) return ownBetween(prop, a, b, k);
   else if (prop === 'filter' || prop === 'backdrop-filter') return filterBetween(a, b, k);
@@ -371,24 +702,78 @@ function smooth(prop, a, b, k) {
     // (CSS Fonts 4: `normal` moves as `oblique 0deg`, `oblique` alone is 14deg; `italic` only jumps.)
     const angle = (t) => { const w = lower(asciiTrim(t)); if (w === 'normal') return 0; const m = /^oblique(?:\s+([+-]?(?:\d+\.?\d*|\.\d+))deg)?$/.exec(w); return m === null ? null : m[1] === undefined ? 14 : +m[1]; };
     const x = angle(a), y = angle(b);
-    if (x !== null && y !== null) { const v = Math.max(-90, Math.min(90, x + (y - x) * k)); return k === 0 ? a : k === 1 ? b : `oblique ${short(v)}deg`; }
+    if (x !== null && y !== null) { const v = Math.max(-90, Math.min(90, x + (y - x) * k)); return k === 0 ? a : k === 1 ? b : v === 0 ? 'normal' : `oblique ${short(v)}deg`; }
   }
+  // (CSS Fonts 4, 9.1: between two palettes, a mix of them.)
+  else if (prop === 'font-palette') return k <= 0 ? a : k >= 1 ? b : paletteMix(`palette-mix(in oklab, ${a}, ${b} ${short(k * 100)}%)`) ?? (k < 0.5 ? a : b);
   else if (prop === 'visibility') { if ((a === 'visible') !== (b === 'visible')) return k <= 0 ? a : k >= 1 ? b : 'visible'; }
   else if (!prop.startsWith('--') && !/^(?:font-family|content|display|position|z-index|order|counter-(?:increment|reset|set))$/.test(prop)) {
     let v = between(a, b, k);
     if (v !== null) {
       if (prop === 'opacity') v = short(Math.max(0, Math.min(1, /%$/.test(v) ? parseFloat(v) / 100 : +v)));
-      else if (/^(?:width|height|min-|max-|padding|border.*(?:width|radius)|font-size|line-height)/.test(prop)) v = v.replace(/(^|\s)-[\d.]+(px|%|)/g, '$10$2');
+      else if (/^(?:width|height|min-|max-|padding|border.*(?:width|radius|pair)|border-spacing|font-size|line-height|border-image-(?:outset|slice)|mask-border-(?:outset|slice|width))/.test(prop)) v = v.replace(/(^|\s)-[\d.]+(?:e-?\d+)?(px|%|)/g, '$10$2');
+      if (BOX_NUMBERS.test(prop)) v = boxShort(v);
       return v;
     }
-  } else if (prop === 'z-index' || prop === 'order') { if (NUMBER.test(a) && NUMBER.test(b)) return `${Math.round(+a + (+b - +a) * k)}`; }
+  } else if (prop === 'z-index' || prop === 'order') { if (NUMBER.test(a) && NUMBER.test(b)) return `${Math.floor(+a + (+b - +a) * k + 0.5 + 1e-7)}`; }
   return null;
 }
+/** CSS Transforms 2, 16: `v` accumulated on `under`, function by function while they are alike (the shorter list is
+ * made long with functions that change nothing), the rest by their matrices. null = it cannot be done. */
+function transformOnTop(under, v) {
+  const x = functionsOf(under), y = functionsOf(v), out = [];
+  const nothing = sameFunction;
+  const rest = (l, from) => l.slice(from).map(functionText).join(' ') || 'none';
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const p = x[i] ?? nothing(y[i]), q = y[i] ?? nothing(x[i]), f = /^matrix/.test(p[0]) || /^matrix/.test(q[0]) ? null : functionOnTop(p, q);
+    if (f === null) { const m = matrixOnTop(rest(x, i), rest(y, i)); if (m === null) return null; out.push(m); break; }
+    out.push(f);
+  }
+  return out.join(' ');
+}
+function functionOnTop(p, q) {
+  const alike = () => p[0] === q[0] && p[1].length === q[1].length;
+  if (!alike()) { p = wideFunction(p); q = wideFunction(q); }
+  if (!alike()) { p = deepFunction(p); q = deepFunction(q); }
+  if (!alike()) return null;
+  if (p[0] === 'perspective') {
+    const bend = (t) => { if (lower(t) === 'none') return 0; const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)px$/i.exec(t); return m === null || +m[1] <= 0 ? null : 1 / +m[1]; };
+    const u = bend(p[1][0]), w = bend(q[1][0]);
+    return u === null || w === null ? null : `perspective(${u + w <= 0 ? 'none' : `${short(1 / (u + w))}px`})`;
+  }
+  if (p[0] === 'rotate3d') {
+    const turn = (g) => { const n = g.slice(0, 3).map(Number), a = turnOf(g[3]); return n.some(Number.isNaN) || !a ? null : { axis: n, angle: a.angle }; };
+    const a = turn(p[1]), b = turn(q[1]);
+    if (a === null || b === null) return null;
+    const t = turnAdd(a, b);
+    return `rotate3d(${t.axis.map(six).join(', ')}, ${six(t.angle)}deg)`;
+  }
+  const sized = /^scale/.test(p[0]), l = [];
+  for (let j = 0; j < p[1].length; j++) { const v = between(p[1][j], q[1][j], 0, true); if (v === null) return null; l.push(sized ? `${+v - 1}` : v); }
+  return functionText([p[0], l]);
+}
+/** Two matrices accumulated by their parts: moves, leanings and bending added, sizes as a + b - 1, the turns one after the other. */
+function matrixOnTop(a, b) {
+  let m, n;
+  if (mixing !== null) { a = flatTransform(mixing, a); b = flatTransform(mixing, b); }
+  try { m = new win.DOMMatrix(a); n = new win.DOMMatrix(b); } catch { return null; }
+  const p = cutSpace(Array.from(m.toFloat64Array())), q = cutSpace(Array.from(n.toFloat64Array()));
+  if (p === null || q === null) return null;
+  const add = (u, v) => u.map((c, i) => c + v[i]);
+  const r = joinSpace({ perspective: [...add(p.perspective, q.perspective).slice(0, 3), p.perspective[3] + q.perspective[3] - 1], translate: add(p.translate, q.translate), scale: p.scale.map((c, i) => c + q.scale[i] - 1), skew: add(p.skew, q.skew), q: quaternionTimes(p.q, q.q) });
+  const t = (v) => `${+v.toPrecision(15) + 0}`;
+  return m.is2D && n.is2D ? `matrix(${[0, 1, 4, 5, 12, 13].map((i) => t(r[i])).join(', ')})` : `matrix3d(${r.map(t).join(', ')})`;
+}
 function onTop(prop, under, v, how = 'add') {
+  if (GAP_MIX.test(prop) && under !== '') { const x = gapMix(prop, under, v, (p, q) => between(p, q, 0, true)); if (x !== undefined) return x ?? v; }
   if (prop.startsWith('--')) return under === '' ? v : ownBetween(prop, under, v, 0, how) ?? v;
   if (/^(?:box|text)-shadow$/.test(prop)) { const n = prop === 'box-shadow' ? 4 : 3, x = how === 'accumulate' ? shadowBetween(under, v, 1, n, true) : null, l = x === null ? [...(shadowsOf(under || 'none') ?? []), ...(shadowsOf(v) ?? [])] : []; return x ?? (l.length === 0 ? 'none' : l.map((s) => shadowText(s, n)).join(', ')); }
   if (prop === 'vertical-align') { if (lower(under) === 'baseline' || under === '') under = '0px'; if (lower(v) === 'baseline') v = '0px'; }
-  if (/^(?:transform|filter|backdrop-filter)$/.test(prop) && how === 'accumulate' && under !== '' && under !== 'none' && v !== 'none') {
+  if ((prop === 'transform-origin' || prop === 'perspective-origin') && under !== '') { const n = (t) => t.split(/\s+(?![^()]*\))/).length, z = (t) => (n(t) === 2 ? `${t} 0px` : t); if (n(under) !== n(v)) { under = z(under); v = z(v); } }
+  if (BOX_NUMBERS.test(prop) && under !== '') { const x = boxFour(under), y = boxFour(v); if (/fill/i.test(x) !== /fill/i.test(y)) return v; const t = between(x.replace(/\s*fill/i, ''), y.replace(/\s*fill/i, ''), 0, true); return t === null ? v : boxShort(t + (/fill/i.test(y) ? ' fill' : '')); }
+  // (What cannot be cut into its parts is not accumulated: the value stays as it is.)
+  if (prop === 'transform' && how === 'accumulate' && under !== '' && under !== 'none' && v !== 'none') return transformOnTop(under, v) ?? v;
+  if (/^(?:filter|backdrop-filter)$/.test(prop) && how === 'accumulate' && under !== '' && under !== 'none' && v !== 'none') {
     const x = functionsOf(under), y = functionsOf(v);
     if (x.length === y.length && x.every((f, i) => f[0] === y[i][0] && f[1].length === y[i][1].length) && !/matrix/.test(under)) {
       const one = /^(?:scale|brightness|contrast|opacity|saturate)/;
@@ -396,8 +781,9 @@ function onTop(prop, under, v, how = 'add') {
       if (!l.includes(null)) return l.join(' ');
     }
   }
+  if (prop === 'translate' || prop === 'scale' || prop === 'rotate') return under === '' ? v : ownTransformBetween(prop, under, v, 0, true, how) ?? v;
   if (prop === 'transform' || prop === 'filter' || prop === 'backdrop-filter') return under === 'none' || under === '' ? v : v === 'none' ? under : `${under} ${v}`;
-  return under === '' ? v : between(under, v, 0, true) ?? v;
+  return under === '' ? v : held(prop, between(under, v, 0, true) ?? v);
 }
 
 // ---- timelines
@@ -610,7 +996,7 @@ const Eff = (o) => { const s = S(o); if (!s.effect) throw new TypeError('Illegal
 idl(AnimationEffect);
 
 const SIDES = ['top', 'right', 'bottom', 'left'], LONG = { margin: SIDES.map((x) => `margin-${x}`), padding: SIDES.map((x) => `padding-${x}`), inset: SIDES, 'border-width': SIDES.map((x) => `border-${x}-width`), 'border-color': SIDES.map((x) => `border-${x}-color`) };
-const NOT_ANIMATED = /^(?:animation|transition|(?:will-change|contain|direction|text-combine-upright|text-orientation|unicode-bidi|writing-mode)$)/, MORE_NAMES = new Set(['border-image-width', 'stroke', 'stroke-width', 'stroke-dashoffset', 'fill', 'fill-opacity', 'backdrop-filter', 'translate', 'scale', 'rotate', 'offset-distance', 'offset-path', 'perspective', 'text-decoration-color', 'caret-color', 'outline-color', 'outline-width', 'outline-offset', 'text-shadow', 'background-position-x', 'background-position-y',
+const NOT_ANIMATED = /^(?:animation|transition|(?:will-change|contain|container|container-name|container-type|direction|text-combine-upright|text-orientation|unicode-bidi|writing-mode)$)/, MORE_NAMES = new Set(['border-image-width', 'stroke', 'stroke-width', 'stroke-dashoffset', 'fill', 'fill-opacity', 'backdrop-filter', 'translate', 'scale', 'rotate', 'offset-distance', 'offset-path', 'perspective', 'text-decoration-color', 'caret-color', 'outline-color', 'outline-width', 'outline-offset', 'text-shadow', 'background-position-x', 'background-position-y',
   ...['top', 'right', 'bottom', 'left'].flatMap((x) => [`border-${x}-color`, `border-${x}-width`, `border-${x}-style`]), 'border-top-left-radius', 'border-top-right-radius', 'border-bottom-left-radius', 'border-bottom-right-radius']);
 /** The CSS name of a member of a keyframe; null = it names no property that can be animated. */
 function animatedName(k) {
@@ -622,7 +1008,7 @@ function animatedName(k) {
   return !NOT_ANIMATED.test(n) && (KNOWN_CSS.has(n) || MORE_NAMES.has(n)) ? n : null;
 }
 /** (What we can tell is wrong counts as nothing.) */
-const fineValue = (prop, v) => /\b(?:var|env|attr)\(/i.test(v) || /^(?:inherit|initial|unset|revert|revert-layer)$/i.test(v) || v !== '' && !/[;{}]/.test(v) && (prop !== 'opacity' || /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?$/i.test(v)) && !(/^(?:left|right|top|bottom|width|height|margin|padding)/.test(prop) && /^[a-z]+$/i.test(v) && !/^(?:auto|none|inherit|initial|unset|revert|min-content|max-content|fit-content)$/i.test(v)) && !(/color$/.test(prop) && /^[a-z]+$/i.test(v) && !/^(?:inherit|initial|unset|revert)$/i.test(v) && hCColor(v, 0, 0, 0, 1) === null);
+const fineValue = (prop, v) => /\b(?:var|env|attr)\(/i.test(v) || /^(?:inherit|initial|unset|revert|revert-layer|revert-rule)$/i.test(v) || v !== '' && !/[;{}]/.test(v) && (prop !== 'opacity' || /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?$/i.test(v)) && !(/^(?:left|right|top|bottom|width|height|margin|padding)/.test(prop) && /^[a-z]+$/i.test(v) && !/^(?:auto|none|inherit|initial|unset|revert|min-content|max-content|fit-content)$/i.test(v)) && !(/color$/.test(prop) && /^[a-z]+$/i.test(v) && !/^(?:inherit|initial|unset|revert)$/i.test(v) && hCColor(v, 0, 0, 0, 1) === null);
 /** A number, or a calculation that gives one. */
 const offsetOf = (v) => { if (typeof v !== 'string' || !v.includes('(')) return +v; const x = mathInside(v, true, 'opacity'); return typeof x === 'string' && NUMBER.test(x) ? +x : NaN; };
 function readKeyframes(v) {
@@ -708,6 +1094,8 @@ const timeGiven = (v, line = null) => {
   const n = branded(v) ? S(v).num : undefined; if (n === undefined) return finite(v); if (n !== 'unit' || !['number', 'ms', 's'].includes(S(v).u)) throw new TypeError('not a time'); return S(v).u === 's' ? S(v).v * 1000 : S(v).v; };
 idl(KeyframeEffect);
 
+/** The logical shorthands of two sides. */
+const FLOW_LONG = /^(?:margin|padding|inset|scroll-margin|scroll-padding)-(?:inline|block)$/;
 const LOGICAL = /^(margin|padding|inset|border)-(inline|block)-(start|end)(-width|-color|-style)?$|^(inline|block|min-inline|max-inline|min-block|max-block)-size$/;
 /** `margin-inline-start` is one of the four sides: which one, the element says. */
 function sideOf(el, name) {
@@ -721,36 +1109,79 @@ function sideOf(el, name) {
 }
 /** The keyframes of each property: name → [[place, value, easing, composite] …]. */
 function byProperty(e) {
-  const way = e.target !== null && (e.logical ??= e.frames.some((f) => [...f.values.keys()].some((k) => LOGICAL.test(animatedName(k) ?? '')))) ? `${hStyle(e.target.id, 'writing-mode')} ${hStyle(e.target.id, 'direction')}` : '';
+  const way = e.target !== null && (e.logical ??= e.frames.some((f) => [...f.values.keys()].some((k) => { const n = animatedName(k) ?? ''; return LOGICAL.test(n) || FLOW_LONG.test(n); }))) ? `${hStyle(e.target.id, 'writing-mode')} ${hStyle(e.target.id, 'direction')}` : '';
   if (e.byProperty && e.way === way) return e.byProperty;
   e.way = way;
   const out = new Map(), at = placed(e.frames);
   e.frames.forEach((f, i) => {
+    // (In one keyframe a longhand wins over a shorthand, then a physical property over a logical one (Web Animations 1,
+    // "computed keyframes"); in a rule of `@keyframes` the later declaration wins, as in any block.)
+    const mine = new Map();
+    const take = (n, x, rank) => { if (!fineValue(n, x)) return; const was = mine.get(n); if (was === undefined || f.ordered || rank >= was[0]) { mine.delete(n); mine.set(n, [rank, x]); } };
     for (const [k, v] of f.values) {
       const named = animatedName(k), name = named === null ? null : sideOf(e.target, named);
       if (name === null) continue;
-      const put = (n, x) => { if (!fineValue(n, x)) return; let l = out.get(n); if (!l) out.set(n, (l = [])); l.push([at[i], x, f.ease, f.composite === 'auto' ? null : f.composite]); };
-      if (LONG[name]) { const p = v.trim().split(/\s+(?![^(]*\))/), [a, b = a, c = a, d = b] = p; [a, b, c, d].forEach((x, j) => put(LONG[name][j], x)); } else put(name, asciiTrim(v));
+      const own = named === name ? 1 : 0;
+      if (LONG[name]) { const p = v.trim().split(/\s+(?![^(]*\))/), [a, b = a, c = a, d = b] = p; [a, b, c, d].forEach((x, j) => take(LONG[name][j], x, own)); }
+      else if (FLOW_LONG.test(name)) { const p = v.trim().split(/\s+(?![^(]*\))/), [a, b = a] = p; [a, b].forEach((x, j) => take(sideOf(e.target, `${name}-${j === 0 ? 'start' : 'end'}`), x, 0)); }
+      else take(name, asciiTrim(v), 2 + own);
     }
+    for (const [n, [, x]] of mine) { let l = out.get(n); if (!l) out.set(n, (l = [])); l.push([at[i], x, f.ease, f.composite === 'auto' ? null : f.composite]); }
   });
   return (e.byProperty = out);
+}
+const LINE_WIDTH = /^(?:border-(?:top|right|bottom|left|block-start|block-end|inline-start|inline-end)-width|outline-width|column-rule-width|row-rule-width)$/, LINE_WORDS = { thin: '1px', medium: '3px', thick: '5px', hairline: '1px' };
+/** The initial value as computed, where the start value of the page engine is it: its words (`auto`, `none`), the lengths of
+ * margins, paddings and corners, black for `fill`; not a length or a colour worked out from `auto` (`min-width`, `caret-color`). */
+function firstWord(el, prop) {
+  if (/^(?:margin|padding)-(?:top|right|bottom|left)$|^border-(?:top|bottom)-(?:left|right)-radius$/.test(prop)) return '0px';
+  const v = startValue(el, prop);
+  return v !== '' && (/^[a-z-]+$/i.test(v) || prop === 'fill') ? v : undefined;
 }
 const SIZE_WORDS = { 'xx-small': 9, 'x-small': 10, small: 13, medium: 16, large: 18, 'x-large': 24, 'xx-large': 32, 'xxx-large': 48, larger: 1.2, smaller: 1 / 1.2 };
 /** Of a length that cannot be negative. */
 const notLess = (prop, v) => { if (!v.startsWith('-')) return v; const w = grammarOf(prop)?.words; return w?.has('len+') && !w.has('len') && /^-[\d.]+(?:e[+-]?\d+)?px$/i.test(v) ? '0px' : v; };
 /** A value of a keyframe as a computed one: lengths in px, `inherit` and the like as what they mean for the element. */
 function computedOf(el, prop, v, base) {
+  let x = computedOne(el, prop, v, base);
+  // (A shape or a ray is said as in the style: a ray without its usual size, a path in double quotes.)
+  x = asStyled(prop, x);
+  // (Both ways of `border-spacing` are said, even when they are the same.)
+  if (prop === 'border-spacing' && typeof x === 'string' && /^\S+$/.test(asciiTrim(x)) && /\d/.test(x)) return `${asciiTrim(x)} ${asciiTrim(x)}`;
+  return x;
+}
+const STRETCHED = { 'ultra-condensed': '50%', 'extra-condensed': '62.5%', condensed: '75%', 'semi-condensed': '87.5%', normal: '100%', 'semi-expanded': '112.5%', expanded: '125%', 'extra-expanded': '150%', 'ultra-expanded': '200%' };
+function computedOne(el, prop, v, base) {
   if (/\bvar\(/i.test(v)) { v = withVariables(el, v, null); if (v === null) return base(); }
+  v = treeCounted(el, v);
   const word = lower(v);
+  // (The width of a line: its words are lengths, and what is inherited is the length even where no line is drawn,
+  // CSS Backgrounds 3, `border-width`.)
+  if (LINE_WIDTH.test(prop)) {
+    if (Object.hasOwn(LINE_WORDS, word)) return LINE_WORDS[word];
+    if (word === 'initial' || word === 'unset') return '3px';
+    if (word === 'inherit') { const p = hParent(el.id), x = p === null || hKind(p) !== ELEMENT ? '3px' : (S(wrap(p)).animated?.(S(wrap(p)), prop).get(prop) ?? hMotionStyle(p, '', prop, 0) ?? '3px'); return Object.hasOwn(LINE_WORDS, lower(x)) ? LINE_WORDS[lower(x)] : x; }
+  }
   if (word === 'inherit' || (word === 'unset' && /^(?:color|visibility|cursor|direction|font|letter-spacing|line-height|text-align|text-indent|text-shadow|text-transform|white-space|word-spacing|list-style|border-spacing|border-collapse|fill|stroke|accent-color|caret-color|quotes)/.test(prop))) { const p = hParent(el.id); const x = p === null || hKind(p) !== ELEMENT ? '' : styleOf(S(wrap(p)), prop); if (prop === 'offset-rotate' && /\d\S*\s+(?:auto|reverse)$/.test(x)) { const l = x.split(/\s+/); return `${l[1]} ${l[0]}`; } return /(?:opacity|threshold)$/.test(prop) && NUMBER.test(x) ? short(Math.max(0, Math.min(1, +x))) : x; }
-  if (word === 'revert' || word === 'revert-layer') return base();
-  if (word === 'initial' || word === 'unset') { const x = FIRST[prop] ?? INITIAL.get(prop); if (x !== undefined) return x; }
+  if (word === 'revert' || word === 'revert-layer' || word === 'revert-rule') return base();
+  if (prop === 'transform-origin' || prop === 'perspective-origin') { if (word === 'initial' || word === 'unset') return '50% 50%'; const o = originComputed(v); if (o !== null) v = o; }
+  if (/^(?:background|mask)-position-[xy]$/.test(prop) && /[a-z]{3}/i.test(v) && !/\(/.test(v)) { const o = axisComputed(v); if (o !== null) v = o; }
+  // (A width is computed as a percentage: CSS Fonts 4, 2.3.)
+  if (prop === 'font-stretch' || prop === 'font-width') { const x = STRETCHED[word === 'initial' || word === 'unset' ? 'normal' : word]; if (x !== undefined) return x; }
+  if (word === 'initial' || word === 'unset') { const x = FIRST[prop] ?? INITIAL.get(prop) ?? firstWord(el, prop); if (x !== undefined) return x; }
   if (word === 'currentcolor') { if (prop !== 'color') return styleOf(el, 'color'); const p = hParent(el.id); return p === null || hKind(p) !== ELEMENT ? 'rgb(0, 0, 0)' : styleOf(S(wrap(p)), 'color'); }
+  // (`ex-height` is the basis when none is said: CSS Fonts 5.)
+  if (prop === 'font-size-adjust' && /^ex-height\s/.test(word)) return asciiTrim(v.slice(9));
   if (prop === 'font-size' && Object.hasOwn(SIZE_WORDS, word)) { const p = hParent(el.id), k = SIZE_WORDS[word]; return k > 2 ? `${k}px` : `${short(k * (p === null || hKind(p) !== ELEMENT ? 16 : parseFloat(styleOf(S(wrap(p)), 'font-size')) || 16))}px`; }
+  if (GAP_MIX.test(prop) && (/,/.test(v.replace(/\([^()]*\)/g, '')) || /^\s*repeat\(/i.test(v))) { const x = gapMap(v, (t) => computedOne(el, prop, t, base)); if (x !== null) return x; }
   if (/color$|^(?:fill|stroke)$/.test(prop)) { const cur = /currentcolor/i.test(v) ? currentOf(el, prop) : [0, 0, 0, 1], c = hCColor(v, cur[0], cur[1], cur[2], cur[3]); return c === null ? v : c.at(-1)[0] === '#' ? colorText(c) : c.at(-1); }
   if (prop === 'offset-rotate' && /\d\S*\s+(?:auto|reverse)$/.test(word)) { const p = word.split(/\s+/); return `${p[1]} ${p[0]}`; }
   if (prop === 'font-weight') { if (word === 'normal') return '400'; if (word === 'bold') return '700'; if (word === 'bolder' || word === 'lighter') { const p = hParent(el.id), w = p === null || hKind(p) !== ELEMENT ? 400 : +(styleOf(S(wrap(p)), prop) || 400) || 400; return word === 'bolder' ? (w < 350 ? '400' : w < 550 ? '700' : '900') : w < 550 ? '100' : w < 750 ? '400' : '700'; } }
   if (prop.startsWith('--')) return described(prop) === null ? v : computedOwn(el, prop, v);
+  // (An address is computed whole, against the document: keyframes of a script have no sheet of their own.)
+  if (/\burl\(/i.test(v)) return v.replace(/\burl\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^"'()\s]+))\s*\)/gi, (all, x, y, z) => { const u = x ?? y ?? z; if (u === '' || u[0] === '#') return all; const full = /^[a-z][a-z\d+.-]*:/i.test(u) ? u : docResolve(u, docState(el)); return full ? `url("${full}")` : all; });
+  // (Container units by the containers around the element now: CSS Conditional 5, 7.6.)
+  if (/\dcq(?:[whib]|min|max)\b/i.test(v)) { const t = hInPx(el.id, v, !/^transform/.test(prop)); if (t !== null) v = t; }
   if (!/\d(?:r?em|r?ex|r?ch|r?lh|v[wh]|vmin|vmax)\b/i.test(v)) return /\bcalc\(/i.test(v) ? worked(v) : v;
   const size = (x) => parseFloat(x === null ? '16' : styleOf(x, 'font-size')) || 16;
   // (The font size itself is measured with that of the parent.)
@@ -815,11 +1246,13 @@ const under = (x, s) => { for (let id = x.id; id !== null; id = hParent(id)) if 
 
 /** The style that all the animations of an element make together now (`only` = of one property; `upTo` = without those after this one). */
 function animatedStyle(el, only = undefined, pseudo = null, upTo = null) {
-  const out = new Map();
+  const out = new Map(), strong = new Map();
+  // (What `!important` gives is over the animations, not over transitions: CSS Cascade 5, 6.1.)
+  const important = (prop) => { let v = strong.get(prop); if (v === undefined) strong.set(prop, (v = hImportant(el.id, pseudo ?? '', prop) === true)); return v; };
   for (const a of [...live].filter((a) => a.effect?.target === el && a.effect.pseudo === pseudo && a.replace !== 'removed' && (upTo === null || a === upTo || order(a, upTo) < 0)).sort(order)) {
     const e = a.effect, c = computed(e);
     if (c.progress === null) continue;
-    for (const [prop, frames] of byProperty(e)) if (only === undefined || only === prop) out.set(prop, valueAt(e, prop, frames, c.progress, c.iteration, () => out.get(prop) ?? (pseudo === null ? (prop.startsWith('--') ? computedOwn(el, prop, hStyle(el.id, prop)) : hStyle(el.id, prop) ?? startValue(el, prop)) : hPseudoStyle(el.id, pseudo, prop)) ?? ''));
+    for (const [prop, frames] of byProperty(e)) if ((only === undefined || only === prop) && (a.css?.rank === 0 || !important(prop))) out.set(prop, valueAt(e, prop, frames, c.progress, c.iteration, () => out.get(prop) ?? (pseudo === null ? (prop.startsWith('--') ? computedOwn(el, prop, hStyle(el.id, prop)) : hStyle(el.id, prop) ?? startValue(el, prop)) : hPseudoStyle(el.id, pseudo, prop)) ?? ''));
   }
   return out;
 }
@@ -891,7 +1324,9 @@ function tellFinish(a) {
 }
 function tellEvent(a, type, time, at) { events.push({ a, type, time, at, told: timeOf(a.timeline) }); tickSoon(); }
 function play(a, rewind) {
-  if (a.css && !a.owner && stateOf(a) === 'idle') a.number = nextNumber();
+  // (A CSS animation let go by its element takes its place among the others when it is first played again; played
+  // again after a cancel, it keeps it.)
+  if (a.css && !a.owner && !a.freeNumber && stateOf(a) === 'idle') { a.number = nextNumber(); a.freeNumber = true; }
   if (a.timeline?.scroll && rewind) {
     // (Its beginning is put where the range begins, when the next frame comes.)
     if (rateOf(a) < 0 && endOf(a.effect) === Infinity) fail('InvalidStateError', 'The animation has no end');
@@ -980,7 +1415,9 @@ function tickNow() {
   again = false;
   for (const el of shown) showStyle(el);
   checkpoint();
-  const list = events.splice(0).sort((x, y) => (x.at === y.at ? order(x.a, y.a) : x.at - y.at));
+  // (At the same time, what was cancelled is told before what begins: an element put elsewhere loses its animation, then gets a new one.)
+  const gone = (x) => (x.css && /cancel$/.test(x.type) ? 0 : 1);
+  const list = events.splice(0).sort((x, y) => (x.at === y.at ? gone(x) - gone(y) || order(x.a, y.a) : x.at - y.at));
   for (const { a, type, time, css, told } of list) { if (css) { css(type, time); checkpoint(); continue; } const e = makeEvent(AnimationPlaybackEvent, type); Object.assign(S(e), { currentTime: time, timelineTime: told }); dispatch(a, a.self, e); checkpoint(); }
 }
 /** "Remove replaced animations": a finished one that others, finished too, cover whole is dropped. */
@@ -1006,7 +1443,7 @@ class Animation extends EventTarget {
   }
   get id() { return An(this).label; } set id(v) { An(this).label = str(v); }
   get effect() { return An(this).effect?.self ?? null; }
-  set effect(v) { const s = An(this), old = s.effect; setEffect(s, v); if (old && old !== s.effect && old.target) showStyle(old.target, old.pseudo); updateFinished(s, false, false); }
+  set effect(v) { const s = An(this), old = s.effect; setEffect(s, v); if (s.css && old && old !== s.effect && s.css.effect === old) { s.css.effect = null; old.cssFrames = undefined; } if (old && old !== s.effect && old.target) showStyle(old.target, old.pseudo); updateFinished(s, false, false); }
   get timeline() { return An(this).timeline?.self ?? null; }
   set timeline(v) { const s = An(this), t = timelineArg(v); if (t === s.timeline) return; if (s.css) s.css.own.add('timeline'); if (t?.scroll || s.timeline?.scroll) { otherTimeline(s, t); return; } const now = nowOf(s); if (s.css && now !== null && s.effect) s.css.active = Math.max(0, Math.min(now - s.effect.timing.delay, activeOf(s.effect.timing))); s.timeline = t; if (s.start !== null) s.hold = null; updateFinished(s, false, false); }
   get startTime() { const s = An(this); return told(s.timeline, s.start); }
@@ -1164,6 +1601,6 @@ function cssScroll({ source, near, subject, axis, inset }) {
 }
 /** One of a style sheet, along a scrolled box: it is seen at once. */
 const begin = (a) => { const now = a.timeline?.scroll ? timeOf(a.timeline) : null; if (a.pending !== null && now !== null) becomeReady(a, now); };
-return { home: win, begin, clockOf, cssScroll, rangeIn, otherTimeline, otherRange, scrolled: () => { if ([...live].some((a) => a.timeline?.scroll)) { scrolledNow = true; tickSoon(); } }, order, FIRST, css: (a, b) => { cssEvents = a; cssStopped = b; }, byProperty, colorText, Animation, makeCss, freeCss, play, pause, cancel, stateOf, nowOf, computed, updateFinished, changed, smooth, computedOf, styleOf, parseEasing, live, tickSoon, animatedName, NOT_ANIMATED, activeOf, durationOf, endOf, styleFor: animatedStyle, newFrames: (e, frames) => { e.frames = frames; e.byProperty = e.logical = undefined; },
+return { home: win, begin, clockOf, cssScroll, rangeIn, otherTimeline, otherRange, scrolled: () => { if ([...live].some((a) => a.timeline?.scroll)) { scrolledNow = true; tickSoon(); } }, order, FIRST, css: (a, b) => { cssEvents = a; cssStopped = b; }, byProperty, sideOf, colorText, Animation, makeCss, freeCss, play, pause, cancel, stateOf, nowOf, computed, updateFinished, changed, smooth, computedOf, styleOf, parseEasing, live, tickSoon, animatedName, NOT_ANIMATED, activeOf, durationOf, endOf, styleFor: animatedStyle, newFrames: (e, frames) => { e.frames = frames; e.byProperty = e.logical = undefined; },
   animate, of, under, timelineOf: (d) => { const t = new DocumentTimeline(); if (!d.view) S(t).still = true; return t; }, style: animatedStyle, show: showStyle, mix: (prop, a, b, k, el = null) => { if (el !== null && /currentcolor/i.test(a + b)) current = currentOf(el, prop); try { return mixValues(prop, a, b, k); } finally { current = BLACK; } }, add: onTop };
 }

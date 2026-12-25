@@ -106,6 +106,17 @@ pub struct Function {
     pub end: usize,
     /// The whole source the function comes from (shared).
     pub text: Rc<crate::lexer::Source>,
+    /// The body was only skipped (`body` is empty): it is read at the first call (`parser::lazy_body`).
+    pub lazy: Option<LazyBody>,
+}
+
+/// Where a skipped function body starts, and what its reading needs (only the browser's own code is skipped).
+#[derive(Clone, Copy, Debug)]
+pub struct LazyBody {
+    /// The first token after `{`.
+    pub pos: usize,
+    pub module: bool,
+    pub max_depth: u32,
 }
 
 #[derive(Clone, Debug)]

@@ -255,7 +255,7 @@ function mediaArrivedWhole(m, [duration, w, h, audio, video], url) {
       m.duration = duration;
       if (s.local === 'video' && video) { m.w = w; m.h = h; }
       m.shows = video;
-      for (const [what, any] of [['audio', audio], ['video', video]]) if (any) addAv(avList(m, what), newAv(what, { name: `${++avNumber}`, kind: 'main', on: true }));
+      for (const [what, any] of [['audio', audio], ['video', video]]) if (any) { addAv(avList(m, what), newAv(what, { name: `${++avNumber}`, kind: 'main', on: true })); for (const c of m.captures ?? []) captured(c, what, true); }
       tellMedia(s, 'durationchange');
       if (m.w > 0) mediaEvent(m, 'resize');
       m.ready = 1;
@@ -288,7 +288,18 @@ function mediaReady(m) {
   mediaTurn(m);
 }
 /** A `MediaStream`: it has no end. */
-function streamArrived(m) { mediaTask(m, () => { m.duration = Infinity; tellMedia(m.s, 'durationchange'); m.ready = 1; mediaEvent(m, 'loadedmetadata'); mediaTurn(m, 0); mediaTask(m, () => { m.ready = 2; tellMedia(m.s, 'loadeddata'); unholdMedia(m); mediaReady(m); }); }); }
+function captured(c, kind, tell) {
+  const t = soundKit().newTrack({ kind, label: '' });
+  S(c).tracks.add(t);
+  if (tell) addTimer(() => c.dispatchEvent(new win.MediaStreamTrackEvent('addtrack', { track: t })), 0, false, []);
+}
+function streamArrived(m) {
+  // A film of a canvas has nothing to show before its first picture.
+  const pictures = S(m.source).tracks ? [...S(m.source).tracks].filter((t) => S(t).kind === 'video') : [];
+  if (pictures.length > 0 && pictures.every((t) => S(t).canvasEl && !S(t).wanted)) { unholdMedia(m); (X.framesWanted ??= new Set()).add(() => { if (m.source !== null) streamCame(m); }); return; }
+  streamCame(m);
+}
+function streamCame(m) { mediaTask(m, () => { m.duration = Infinity; tellMedia(m.s, 'durationchange'); m.ready = 1; mediaEvent(m, 'loadedmetadata'); mediaTurn(m, 0); mediaTask(m, () => { m.ready = 2; tellMedia(m.s, 'loadeddata'); unholdMedia(m); mediaReady(m); }); }); }
 const mayPlay = (m) => silent(m) || m.volume === 0 || hSound(0, 'allowed') || !!X.everByUser || !!X.byUser;
 function playingNow(m) { marchOn(m, true); const l = takePromises(m); promiseTask(m, () => { if (m.ready > 0) tellMedia(m.s, 'playing'); for (const p of l) p.resolve(); }); }
 function mediaPause(m) {
@@ -358,6 +369,15 @@ const goodRate = (v) => { const n = plainNumber(v); if (n < 0 || (n !== 0 && n <
 member(HTMLMediaElement, {
   get error() { return V_(this).error; }, get networkState() { return V_(this).network; }, get readyState() { return V_(this).ready; }, get seeking() { return V_(this).seeking; },
   get currentSrc() { return V_(this).url; }, get paused() { return V_(this).paused; }, get duration() { return V_(this).duration; },
+  /** A film of what the element plays (Media Capture from DOM Elements): its tracks now, and those it gets later. */
+  captureStream() {
+    const m = V_(this);
+    if (m.foreign) fail('SecurityError', 'The film comes from another site');
+    const c = new win.MediaStream();
+    (m.captures ??= []).push(c);
+    for (const what of ['audio', 'video']) if (m[what]) for (const _ of S(m[what]).list) captured(c, what, false);
+    return c;
+  },
   get srcObject() { return V_(this).source; },
   set srcObject(v) { const m = V_(this); if (v === undefined) v = null; if (v !== null && (typeof v !== 'object' || !branded(v) || !(S(v).stream || S(v).mediaSource || v instanceof Blob))) throw new TypeError('not a MediaStream or a Blob'); m.source = v; mediaLoad(m.s); },
   get buffered() { const m = V_(this); return m.ms ? timeRanges(X.sourceBuffered(m.ms)) : timeRanges(m.ready > 0 && m.duration > 0 && m.duration < Infinity ? [[0, m.duration]] : []); },

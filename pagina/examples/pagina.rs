@@ -1,5 +1,5 @@
 //! Opens an HTML file with its scripts and prints what they log: `cargo run --release --example pagina -- file.html`.
-//! `TOT=1`: also what is off until the user allows it (passkeys, accounts) or is given by the server (service workers).
+//! `DISC=1`: a disk in memory for File System Access. `TOT=1`: also what is off until the user allows it (passkeys, accounts) or is given by the server (service workers).
 //! `FONT=file.ttf` gives letters to `<canvas>` (for the usual families). `INTRARE=1`: the boxes have places, and the page may press keys itself
 //! (`__intrare.key('down', 'a', 'KeyA')`), to try editors and menus. `URL=http://…`: where the page says it is (it brings nothing from there: all it needs is in the file, pictures too; `RASPUNSURI=folder`: what it asks for with `fetch` comes from there). `AUDE=1`: at the end, the page as a reader for the blind gets it.
 #[path = "comun/inflate.rs"]
@@ -43,6 +43,10 @@ fn main() {
         tree.world.edge = input;
         tree.world.all = std::env::var_os("URL").is_some();
         tree.world.decode = Some(png::decode);
+        // `DISC=1`: a disk in memory (File System Access), with the folder `Calculator`.
+        if std::env::var_os("DISC").is_some() {
+            tree.world.disk = Some([("Calculator".to_string(), None)].into_iter().collect());
+        }
         tree.world.load = Some(|u| {
             let body = std::fs::read_to_string(u.strip_prefix("file://")?).ok()?;
             Some(cyber_pagina::Resource { url: String::new(), content_type: if u.ends_with(".xml") { "application/xml" } else { "text/html" }.into(), body })

@@ -48,7 +48,7 @@ pub struct LexError {
 
 /// Source text as code points. A surrogate without its pair (possible only in text made by a program: `eval`,
 /// `Function`) is kept as U+FFFD in `chars` and as itself in `lone`.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Source {
     pub chars: Vec<char>,
     lone: BTreeMap<usize, u16>,
@@ -137,6 +137,13 @@ impl Source {
     }
 }
 
+/// Only its length: syntax trees print it once per function.
+impl core::fmt::Debug for Source {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+        write!(f, "Source({})", self.chars.len())
+    }
+}
+
 impl core::ops::Deref for Source {
     type Target = Vec<char>;
     fn deref(&self) -> &Vec<char> {
@@ -172,12 +179,23 @@ pub struct Lexer {
     pub module: bool,
 }
 
+/// After this word, can an operand start (so that a `/` begins a regular expression)? Keywords that take an
+/// operand after them; any other name ends one.
+fn word_wants_operand(w: &[char]) -> bool {
+    const WORDS: [&str; 15] = ["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await", "extends"];
+    WORDS.iter().any(|k| k.len() == w.len() && k.chars().zip(w.iter()).all(|(a, &b)| a == b))
+}
+
 pub fn is_line_terminator(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
 
 pub fn is_whitespace(c: char) -> bool {
-    matches!(c, '\t' | '\u{000B}' | '\u{000C}' | '\u{FEFF}') || in_table(SPACE_SEPARATOR, c)
+    // The only ASCII space separator is the space itself (no search of the table for it).
+    if c.is_ascii() {
+        return matches!(c, ' ' | '\t' | '\u{000B}' | '\u{000C}');
+    }
+    c == '\u{FEFF}' || in_table(SPACE_SEPARATOR, c)
 }
 
 fn in_table(t: &[(u32, u32)], c: char) -> bool {
@@ -736,6 +754,109 @@ impl Lexer {
             push_utf16(&mut raw, cp);
             if let Some(ck) = cooked.as_mut() {
                 push_utf16(ck, cp);
+            }
+        }
+    }
+
+    /// Skips a function body whose `{` is already read, without making tokens: braces are counted, strings,
+    /// templates, comments and regular expressions passed over (a `/` is a regular expression where an operand
+    /// may start, guessed from the token before it). Only for code known to be valid (the browser's own, checked by
+    /// its tests): it is read for real at the first call (`parser::lazy_body`), which checks that it ends here.
+    /// Returns the place of the closing `}` (and stops there); `None` = not skipped (something it does not pass
+    /// over: private names, legacy literals in strict code, an invalid escape in a template), `pos` is then anywhere.
+    pub fn skip_body(&mut self, strict: bool) -> Option<usize> {
+        // Open braces: true = a template substitution `${`.
+        let mut open: Vec<bool> = alloc::vec![false];
+        let mut operand = true;
+        loop {
+            self.skip_trivia().ok()?;
+            let start = self.pos;
+            let c = self.peek(0)?;
+            if c.is_ascii_alphabetic() || c == '_' || c == '$' || (!c.is_ascii() && is_id_start(c)) || c == '\\' {
+                let rest = self.src.get(start..).unwrap_or(&[]);
+                let n = rest.iter().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '$')).count();
+                let plain = rest.get(n).is_none_or(|&d| d.is_ascii() && d != '\\');
+                if plain && n > 0 {
+                    self.pos += n;
+                } else {
+                    self.ident_name().ok()?;
+                }
+                let w = self.src.get(start..self.pos).unwrap_or(&[]);
+                operand = word_wants_operand(w);
+                continue;
+            }
+            if c.is_ascii_digit() || (c == '.' && self.peek(1).is_some_and(|d| d.is_ascii_digit())) {
+                if let Tok::Num { legacy: true, .. } = self.number().ok()? {
+                    if strict {
+                        return None;
+                    }
+                }
+                operand = false;
+                continue;
+            }
+            match c {
+                '"' | '\'' => {
+                    self.pos += 1;
+                    loop {
+                        let d = self.peek(0)?;
+                        self.pos += 1;
+                        if d == c {
+                            break;
+                        }
+                        if d == '\n' || d == '\r' {
+                            return None;
+                        }
+                        if d == '\\' {
+                            let e = self.peek(0)?;
+                            if strict && e.is_ascii_digit() && !(e == '0' && !self.peek(1).is_some_and(|f| f.is_ascii_digit())) {
+                                return None;
+                            }
+                            self.pos += if e == '\r' && self.peek(1) == Some('\n') { 2 } else { 1 };
+                        }
+                    }
+                    operand = false;
+                }
+                '`' => {
+                    self.pos += 1;
+                    let Tok::Template { cooked, tail, .. } = self.template().ok()? else { return None };
+                    cooked.as_ref()?;
+                    if !tail {
+                        open.push(true);
+                    }
+                    operand = tail.then_some(false).unwrap_or(true);
+                }
+                '#' | '@' => return None,
+                '{' => {
+                    self.pos += 1;
+                    open.push(false);
+                    operand = true;
+                }
+                '}' => {
+                    if open.pop()? {
+                        let Ok(Token { tok: Tok::Template { cooked, tail, .. }, .. }) = self.rescan_template(start) else { return None };
+                        cooked.as_ref()?;
+                        if !tail {
+                            open.push(true);
+                        }
+                        operand = !tail;
+                        continue;
+                    }
+                    if open.is_empty() {
+                        self.pos = start;
+                        return Some(start);
+                    }
+                    self.pos += 1;
+                    operand = true;
+                }
+                '/' if operand => {
+                    self.rescan_regex(start, false).ok()?;
+                    operand = false;
+                }
+                _ => {
+                    let p = self.punctuator(c)?;
+                    self.pos += p.len();
+                    operand = !matches!(p, ")" | "]" | "++" | "--");
+                }
             }
         }
     }

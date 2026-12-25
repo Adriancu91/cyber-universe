@@ -55,7 +55,7 @@ const FACE_CHECKS = {
   variant: /^[a-z][a-z\s()-]*$/i, unicodeRange: /^\s*u\+[0-9a-f?]{1,6}(?:-[0-9a-f]{1,6})?(?:\s*,\s*u\+[0-9a-f?]{1,6}(?:-[0-9a-f]{1,6})?)*\s*$/i, featureSettings: /^(?:normal|["'][\x20-\x7e]{4}["'](?:\s+(?:\d+|on|off))?(?:\s*,\s*["'][\x20-\x7e]{4}["'](?:\s+(?:\d+|on|off))?)*)$/i, variationSettings: /^(?:normal|["'][\x20-\x7e]{4}["']\s+[-+]?[\d.]+(?:\s*,\s*["'][\x20-\x7e]{4}["']\s+[-+]?[\d.]+)*)$/i,
   display: /^(?:auto|block|swap|fallback|optional)$/i, ascentOverride: /^(?:normal|\+?[\d.]+%)$/i, descentOverride: /^(?:normal|\+?[\d.]+%)$/i, lineGapOverride: /^(?:normal|\+?[\d.]+%)$/i, sizeAdjust: /^\+?[\d.]+%$/,
 };
-const facePart = (k, v) => { const t = asciiTrim(v); if (!FACE_CHECKS[k].test(t)) fail('SyntaxError', `'${v}' is not a ${FACE_PARTS[k][0]}`); return k === 'display' || k === 'style' || k === 'weight' || k === 'stretch' || k === 'variant' ? lower(t) : k === 'variationSettings' || k === 'featureSettings' ? t.replace(/'/g, '"') : t; };
+const facePart = (k, v) => { const t = asciiTrim(v); if (k === 'style' || k === 'weight' || k === 'stretch' || k === 'width') { const x = faceValue(FACE_PARTS[k][0], t); if (x === null) fail('SyntaxError', `'${v}' is not a ${FACE_PARTS[k][0]}`); return x; } if (!FACE_CHECKS[k].test(t)) fail('SyntaxError', `'${v}' is not a ${FACE_PARTS[k][0]}`); return k === 'display' || k === 'style' || k === 'weight' || k === 'stretch' || k === 'variant' ? lower(t) : k === 'variationSettings' || k === 'featureSettings' ? t.replace(/'/g, '"') : t; };
 /** The list in `src`: [{ url } or { local }], or null. */
 function faceSources(text) {
   const out = [];
@@ -203,7 +203,7 @@ const inRange = (range, text) => {
 const weightNumber = (t) => ({ normal: 400, bold: 700, bolder: 700, lighter: 300, '': 400 }[t] ?? +t);
 /** The faces that a text in this font needs: for each family the nearest ones. */
 function facesFor(set, font, text) {
-  const p = /(?:^|\s)(?:inherit|initial|unset|revert|revert-layer|default)\s*$|var\(/i.test(font) ? null : parseFont(font, 16), out = [];
+  const p = /(?:^|\s)(?:inherit|initial|unset|revert|revert-layer|revert-rule|default)\s*$|var\(/i.test(font) ? null : parseFont(font, 16), out = [];
   if (p === null) fail('SyntaxError', `'${font}' is not a font`);
   const all = facesOf(set), weight = weightNumber(p.weight), slanted = p.style !== '';
   for (const name of cutAtCommas(p.family)) {

@@ -2,7 +2,7 @@
 // how a value is written back; shorthands taken apart and put together. What they mean for the page belongs to the page
 // engine. A value that we are not sure about is kept as it is: only what is certainly wrong is refused.
 
-const WIDE = new Set(['inherit', 'initial', 'unset', 'revert', 'revert-layer']);
+const WIDE = new Set(['inherit', 'initial', 'unset', 'revert', 'revert-layer', 'revert-rule']);
 const BOX_SIDES = ['top', 'right', 'bottom', 'left'], FLOWS = ['block-start', 'block-end', 'inline-start', 'inline-end'];
 const LINE_STYLES = 'none hidden dotted dashed solid double groove ridge inset outset';
 
@@ -24,13 +24,14 @@ function defineGrammar() {
   says([...BOX_SIDES, ...FLOWS].map((f) => `padding-${f}`).join(' '), 'len+ pct+');
   says([...BOX_SIDES, ...FLOWS].map((f) => `scroll-margin-${f}`).join(' '), 'len');
   says([...BOX_SIDES, ...FLOWS].map((f) => `scroll-padding-${f}`).join(' '), 'auto len+ pct+');
-  says(`${[...BOX_SIDES, ...FLOWS].map((f) => `border-${f}-width`).join(' ')} outline-width column-rule-width row-rule-width -webkit-text-stroke-width`, 'thin medium thick len+');
+  says(`${[...BOX_SIDES, ...FLOWS].map((f) => `border-${f}-width`).join(' ')} outline-width column-rule-width row-rule-width`, 'thin medium thick hairline len+');
+  says('-webkit-text-stroke-width', 'thin medium thick len+');
   says(`${[...BOX_SIDES, ...FLOWS].map((f) => `border-${f}-style`).join(' ')} column-rule-style row-rule-style`, LINE_STYLES);
   says('outline-style', 'auto none dotted dashed solid double groove ridge inset outset');
   says(`color background-color ${[...BOX_SIDES, ...FLOWS].map((f) => `border-${f}-color`).join(' ')} text-decoration-color text-emphasis-color column-rule-color row-rule-color flood-color lighting-color stop-color -webkit-text-fill-color -webkit-text-stroke-color -webkit-tap-highlight-color`, 'color');
   says('outline-color caret-color accent-color', 'auto color');
   says('border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius border-start-start-radius border-start-end-radius border-end-start-radius border-end-end-radius', 'len+ pct+ {1,2}');
-  says('corner-top-left-shape corner-top-right-shape corner-bottom-right-shape corner-bottom-left-shape', 'any');
+  says('corner-top-left-shape corner-top-right-shape corner-bottom-right-shape corner-bottom-left-shape corner-start-start-shape corner-start-end-shape corner-end-start-shape corner-end-end-shape', 'any');
   says('opacity fill-opacity stroke-opacity stop-opacity flood-opacity shape-image-threshold', 'num pct');
   says('z-index', 'auto int');
   says('order', 'int');
@@ -87,7 +88,7 @@ function defineGrammar() {
   says('text-orientation', 'mixed upright sideways sideways-right');
   says('vertical-align', 'baseline sub super text-top text-bottom middle top bottom -webkit-baseline-middle len pct');
   says('list-style-position', 'inside outside');
-  says('list-style-image border-image-source', 'none url image');
+  says('list-style-image border-image-source mask-border-source', 'none url image');
   says('table-layout', 'auto fixed');
   says('border-collapse', 'collapse separate');
   says('empty-cells', 'show hide');
@@ -95,7 +96,7 @@ function defineGrammar() {
   says('column-count', 'auto int+');
   says('column-width', 'auto len+');
   says('column-fill', 'auto balance balance-all');
-  says('column-span', 'none all');
+  says('column-span', 'none all auto');
   says('row-gap column-gap', 'normal len+ pct+');
   says('resize', 'none both horizontal vertical block inline');
   says('user-select', 'auto text none contain all');
@@ -148,20 +149,34 @@ function defineGrammar() {
   says('animation-timeline', 'auto none ident fn #');
   says('baseline-shift', 'baseline sub super top center bottom len pct');
   says('baseline-source', 'auto first last');
-  says('border-image-outset', 'len+ num+ {1,4}');
-  says('border-image-slice', 'num+ pct+ fill {1,5}');
-  says('border-image-width', 'auto len+ pct+ num+ {1,4}');
-  says('border-image-repeat', 'stretch repeat round space {1,2}');
+  // (CSS Gaps 1: how far a rule stops before its ends and its crossings.)
+  says('column-rule-inset-cap-start column-rule-inset-cap-end column-rule-inset-junction-start column-rule-inset-junction-end row-rule-inset-cap-start row-rule-inset-cap-end row-rule-inset-junction-start row-rule-inset-junction-end', 'len pct overlap-join');
+  says('column-rule-break row-rule-break', 'none normal intersection');
+  says('column-rule-visibility-items row-rule-visibility-items', 'all around between normal');
+  says('rule-overlap', 'row-over-column column-over-row');
+  says('border-image-outset mask-border-outset', 'len+ num+ {1,4}');
+  // (CSS Borders 4: the parts of `box-shadow` as longhands of their own, each a list; `border-clip`.)
+  says('box-shadow-color', 'color #');
+  says('box-shadow-offset', 'none len {1,2} #');
+  says('box-shadow-blur', 'len+ #');
+  says('box-shadow-spread', 'len #');
+  says('box-shadow-position', 'outset inset #');
+  says('border-clip', 'normal len+ pct+ fr+ {1,99}');
+  says('border-image-slice mask-border-slice', 'num+ pct+ fill {1,5}');
+  says('border-image-width mask-border-width', 'auto len+ pct+ num+ {1,4}');
+  says('border-image-repeat mask-border-repeat', 'stretch repeat round space {1,2}');
+  says('mask-border-mode', 'luminance alpha');
   says('border-spacing', 'len+ {1,2}');
   says('box-decoration-break -webkit-box-decoration-break', 'slice clone');
   says('buffered-rendering', 'auto dynamic static');
   says('clip', 'auto fn');
   says('clip-path', 'none url fn border-box padding-box content-box margin-box fill-box stroke-box view-box {1,2}');
+  says('border-shape', 'none fn border-box padding-box content-box margin-box half-border-box fill-box stroke-box view-box {1,4}');
   says('clip-rule fill-rule', 'nonzero evenodd');
   says('color-interpolation color-interpolation-filters', 'auto srgb linearrgb');
   says('color-rendering', 'auto optimizespeed optimizequality');
   says('contain', 'none strict content size inline-size block-size layout style paint {1,6}');
-  says('contain-intrinsic-width contain-intrinsic-height contain-intrinsic-block-size contain-intrinsic-inline-size', 'auto none len+ from-element {1,3}');
+  says('contain-intrinsic-width contain-intrinsic-height contain-intrinsic-block-size contain-intrinsic-inline-size', 'auto none len+ {1,2}');
   says('container-name', 'none ident {1,99}');
   says('container-type', 'normal size inline-size scroll-state anchored {1,3}');
   says('counter-increment counter-reset counter-set', 'none ident int fn {1,99}');
@@ -175,7 +190,8 @@ function defineGrammar() {
   says('path-length', 'none len+');
   says('font-language-override', 'normal string');
   says('font-palette', 'normal light dark ident fn');
-  says('font-synthesis-weight font-synthesis-style font-synthesis-small-caps', 'auto none oblique-only');
+  says('font-synthesis-weight font-synthesis-small-caps font-synthesis-position', 'auto none');
+  says('font-synthesis-style', 'auto none oblique-only');
   says('forced-color-adjust', 'auto none preserve-parent-color');
   says('grid-auto-columns grid-auto-rows', 'auto min-content max-content len+ pct+ fr+ fn {1,99}');
   says('grid-auto-flow', 'normal row column dense {1,2}');
@@ -256,7 +272,7 @@ function defineGrammar() {
   says('column-wrap', 'auto nowrap wrap');
   // Those whose values are only looked at as a whole.
   says('align-tracks justify-tracks box-shadow color-scheme content cursor dynamic-range-limit font-family font-feature-settings font-variation-settings grid-template-columns grid-template-rows initial-letter ' +
-    'mask-border mask-position object-position offset-anchor offset-position perspective-origin position-anchor position-area position-try-fallbacks position-try-order reading-flow row-rule-break ' +
+    'mask-position object-position offset-anchor offset-position perspective-origin position-anchor position-area position-try-fallbacks position-try-order reading-flow ' +
     'scroll-initial-target scroll-marker-group scroll-target-group scroll-timeline-axis scroll-timeline-name scrollbar-color text-box-edge text-shadow transform-origin view-timeline-axis ' +
     'view-timeline-inset view-timeline-name view-transition-class view-transition-name view-transition-group view-transition-scope -webkit-box-align -webkit-box-direction -webkit-box-flex -webkit-box-ordinal-group ' +
     '-webkit-box-orient -webkit-box-pack -webkit-box-reflect -webkit-font-smoothing -webkit-locale -webkit-mask-box-image -webkit-mask-box-image-outset -webkit-mask-box-image-repeat -webkit-mask-box-image-slice -webkit-mask-box-image-source -webkit-mask-box-image-width -webkit-rtl-ordering -webkit-text-combine ' +
@@ -327,6 +343,8 @@ function functionType(f, l) {
     case 'abs': return one ? l[0] : null;
     case 'progress': { const t = l.length === 3 ? l.reduce((a, b) => (a === null ? null : sameTypes(a, b))) : null; return t === null ? null : {}; }
     case 'round': if (one) return plain(l[0]) ? {} : null; break;
+    // (CSS Values 5, "tree counting": an integer, from the place of the element; nothing inside.)
+    case 'sibling-index': case 'sibling-count': return l.length === 0 ? {} : null;
     case 'hypot': break;
   }
   if (f !== 'hypot' && l.length !== 2) return null;
@@ -395,6 +413,8 @@ function productNode(l) {
   }
   const times = (n) => (n.num === 'unit' ? unitNode(n.v * k, n.u) : { num: 'negate', l: [unitNode(n.l[0].v * k, n.l[0].u)] });
   if (rest.length === 0) return unitNode(k, 'number');
+  // (The numbers go into the one dimension beside them: `2 * 3px * x` is `6px * x`.)
+  if (k !== 1 && rest.length > 1 && rest.filter((x) => x.num === 'unit').length === 1 && rest.every((x) => x.num !== 'unit' || (x.v - x.v === 0 && k - k === 0))) { const j = rest.findIndex((x) => x.num === 'unit'); rest[j] = unitNode(rest[j].v * k, rest[j].u); k = 1; }
   if (rest.length === 1) {
     const [n] = rest;
     if (n.num === 'unit' || k === 1) return n.num === 'unit' ? times(n) : n;
@@ -409,6 +429,7 @@ function foldNode(n) {
   if ((n.num === 'min' || n.num === 'max') && l.length === 1) return l[0];
   const all = l.every((x) => x.num === 'unit' && x.u === l[0].u), v = all ? l.map((x) => x.v) : null;
   // (Percentages may be of something negative: only what does not mind that is worked out.)
+  if (n.num === 'fn' && l.length === 0) return n;
   if (n.num === 'fn') return all && (l[0].u !== 'percent' || n.f === 'hypot' || n.f === 'round' || n.f === 'mod' || n.f === 'rem') ? callNode(n, l[0].u, v) : { num: 'fn', f: n.f, way: n.way, l };
   switch (n.num) {
     case 'sum': return sumNode(l);
@@ -426,7 +447,7 @@ function callNode(n, u, [a, b, ...more]) {
     case 'tan': return num(u === 'deg' && a % 180 === 0 ? 0 * a : u === 'deg' && Math.abs(a % 180) === 90 ? ((a % 360) + 360) % 360 === 90 ? Infinity : -Infinity : Math.tan(rad));
     case 'asin': return deg(Math.asin(a)); case 'acos': return deg(Math.acos(a)); case 'atan': return deg(Math.atan(a)); case 'atan2': return deg(Math.atan2(a, b));
     case 'sqrt': return num(Math.sqrt(a)); case 'exp': return num(Math.exp(a)); case 'pow': return num(a ** b);
-    case 'log': return num(b === undefined ? Math.log(a) : b === 2 ? Math.log2(a) : b === 10 ? Math.log10(a) : Math.log(a) / Math.log(b));
+    case 'log': return num(b === undefined ? Math.log(a) : b === 1 ? NaN : b === 2 ? Math.log2(a) : b === 10 ? Math.log10(a) : Math.log(a) / Math.log(b) + 0);
     case 'sign': return num(Math.sign(a)); case 'abs': return num(Math.abs(a), u);
     case 'hypot': return num(b === undefined ? Math.abs(a) : Math.hypot(a, b, ...more), u);
     case 'mod': return num(b === 0 || Math.abs(a) === Infinity ? NaN : Math.abs(b) === Infinity ? (a >= 0 === b > 0 || a === 0 ? a : NaN) : ((x) => (x === 0 ? (b < 0 ? -0 : 0) : x))(a - b * Math.floor(a / b)), u);
@@ -476,6 +497,7 @@ function readNumber(t) {
         if (name === 'progress') { const w = /^[\t\n\f\r ]*no-clamp[\t\n\f\r ]/i.exec(t.slice(i)); if (w !== null) { i += w[0].length; return { num: 'fn', f: name, way: 'no-clamp', l: list() }; } }
         return { num: 'fn', f: name, way: way === 'nearest' ? undefined : way, l: list() };
       }
+      if (name === 'sibling-index' || name === 'sibling-count') { space(); if (t[i++] !== ')') stop(); return { num: 'fn', f: name, l: [] }; }
       if (!/^(?:calc|-webkit-calc|-moz-calc|min|max|clamp)$/.test(name)) { unknown = true; stop(); }
       if (name === 'clamp') {
         // (`none` = there is no such end.)
@@ -540,7 +562,7 @@ function mathText(t, computed = false, k = '') {
   if (n === null) return null;
   if (n === undefined) return tidyCss(t);
   const f = foldNode(n);
-  if (f.num !== 'unit') { const x = numText(sortedNode(f)); return f.num === 'fn' && !computed && /^calc\(/i.test(t) ? `calc(${x})` : x; }
+  if (f.num !== 'unit') { const x = numText(sortedNode(f)); return f.num === 'fn' && f.l.length > 0 && !computed && /^calc\(/i.test(t) ? `calc(${x})` : x; }
   if (!computed) return f.v - f.v === 0 ? `calc(${numText(f)})` : numText(f);
   if (f.v - f.v !== 0) return numText(unitNode(f.v !== f.v ? 0 : f.v < 0 ? -33554400 : 33554400, f.u));
   return numText(k === '' ? f : inGrammar(k, grammarOf(k)?.words, f));
@@ -586,7 +608,14 @@ function cssParts(v) {
   const stack = [];
   for (; i < v.length; i++) {
     const c = v[i];
-    if (c === '\\') { if (start < 0) start = i; i++; continue; }
+    if (c === '\\') {
+      if (start < 0) start = i;
+      // (A hex escape takes up to six digits and the one space after them: CSS Syntax 3, 4.3.7.)
+      let n = 0;
+      while (n < 6 && /[0-9a-f]/i.test(v[i + 1] ?? '')) { i++; n++; }
+      if (n === 0) i++; else if (/[ \t\n\f]/.test(v[i + 1] ?? '')) i++; else if (v[i + 1] === '\r') i += v[i + 2] === '\n' ? 2 : 1;
+      continue;
+    }
     if (c === '"' || c === "'") {
       if (start < 0) start = i;
       for (i++; i < v.length && v[i] !== c; i++) { if (v[i] === '\n') return null; if (v[i] === '\\') i++; }
@@ -695,7 +724,7 @@ function shadowText(parts, most, inset) {
     const sizes = [];
     for (const p of l) {
       const [type, text] = cssPart(p), c = type === 'ident' || type === 'colorfn' || p[0] === '#' ? cssColor(p) : null;
-      if (c !== null) { if (color !== '' || (sizes.length > 0 && sizes.end)) return null; color = c; if (sizes.length) sizes.end = true; } else if (inset && type === 'ident' && lower(text) === 'inset') { if (inside !== '') return null; inside = 'inset'; if (sizes.length) sizes.end = true; } else if (type === 'len' || type === 'math' || text === '0') { if (sizes.end) return null; sizes.push(text === '0' ? '0px' : text); } else return null;
+      if (c !== null) { if (color !== '') return null; color = c; if (sizes.length) sizes.end = true; } else if (inset && type === 'ident' && lower(text) === 'inset') { if (inside !== '') return null; inside = 'inset'; if (sizes.length) sizes.end = true; } else if (type === 'len' || (type === 'math' && !text.includes('%')) || text === '0') { if (sizes.end) return null; sizes.push(text === '0' ? '0px' : text); } else return null;
     }
     if (sizes.length < 2 || sizes.length > most || /^-/.test(sizes[2] ?? '')) return null;
     out.push([color, ...sizes, inside].filter((x) => x !== '').join(' '));
@@ -715,6 +744,15 @@ const shorter = (name, t) => {
   if (name.endsWith('linear-gradient') && /^(?:180deg|to bottom)$/.test(l[0])) l.shift();
   return `${name}(${l.join(', ')})`;
 };
+/** A `cubic-bezier()` is written with six digits, but it moves with all of them (as a browser keeps the numbers it read):
+ * the written text → the numbers as they came. */
+const EXACT_EASINGS = new Map();
+function keepExact(t, text) {
+  const n = /^cubic-bezier\(([^()]*)\)$/i.exec(t)?.[1].split(',').map((x) => +asciiTrim(x));
+  if (n === undefined || n.length !== 4 || !n.every(Number.isFinite) || n.every((x) => `${x}` === cssNumber(`${x}`))) return;
+  if (EXACT_EASINGS.size > 256) EXACT_EASINGS.clear();
+  EXACT_EASINGS.set(lower(text).replace(/\s+/g, ''), n);
+}
 function cssPart(t) {
   const c = t[0];
   if (c === '"' || c === "'") return ['string', c === '"' && !t.includes('\\') ? t : cssString(unquoted(t))];
@@ -733,6 +771,7 @@ function cssPart(t) {
   if (t.endsWith(')')) {
     if (MATH.test(t)) { const x = mathText(t); return x === null ? ['wrong', t] : ['math', x]; }
     const l = lower(t.slice(0, t.indexOf('('))), name = Object.hasOwn(FUNCTION_NAMES, l) ? FUNCTION_NAMES[l] : l, text = shorter(l, numbersIn(zerosIn(l, tidyCss(`${l}${t.slice(l.length)}`)))).replace(l, name);
+    if (l === 'cubic-bezier') keepExact(t, text);
     return [IMAGE_FN.test(t) ? 'image' : COLOR_FN.test(t) ? 'colorfn' : 'fn', text];
   }
   return [/^-?-?[a-z_\u0080-\uffff\\][\w\u0080-\uffff\\-]*$/i.test(t) || /\\/.test(t) ? 'ident' : 'other', t];
@@ -755,10 +794,140 @@ function grammarOf(k) {
   return g;
 }
 /** One part as the grammar takes it, or null. */
+/** An image as it is written back (CSS Images 3 and 4): gradients and `cross-fade()` checked by their grammar, without
+ * what goes without saying; `light-dark()` of two images. null = wrong. What is not checked here stays as it is. */
+const GRADIENT_NAME = /^((?:repeating-)?(linear|radial|conic)-gradient)\(/i;
+const GRADIENT_WORDS = /^(?:to|at|in|from|top|left|right|bottom|center|circle|ellipse|closest-side|farthest-side|closest-corner|farthest-corner|none|shorter|longer|increasing|decreasing|hue|x-start|x-end|y-start|y-end)$/i;
+/** `image-set()` as it is written back (CSS Images 4, 2.2): each option an image or a string (as `url()`), then a resolution
+ * (`1x` if none) and `type()`, in that order; `-webkit-image-set()` is the same function. null = wrong. */
+function imageSetChecked(t, image, el = null) {
+  if (/light-dark\(/i.test(t)) return null;
+  const args = layersOf(cssParts(t.slice(t.indexOf('(') + 1, -1)) ?? []);
+  if (args === null || args.length === 0) return null;
+  const out = [];
+  for (const a of args) {
+    if (a.length === 0 || a.length > 3) return null;
+    const [kind, text] = cssPart(a[0]);
+    const img = kind === 'string' ? `url(${text})` : kind === 'url' ? text : kind === 'image' && !/^(?:-webkit-)?image-set\(/i.test(a[0]) ? image(a[0]) : null;
+    if (img === null) return null;
+    let res = null, type = null;
+    for (const p of a.slice(1)) {
+      if (/^type\(/i.test(p) && p.endsWith(')') && type === null) {
+        const inner = cssParts(p.slice(5, -1)) ?? [];
+        if (inner.length !== 1 || cssPart(inner[0])[0] !== 'string') return null;
+        type = `type(${cssPart(inner[0])[1]})`;
+        continue;
+      }
+      if (res !== null) return null;
+      const [k, x] = cssPart(p);
+      if (k === 'other' && /^[\d.+-]/.test(x) && /(?:x|dppx|dpi|dpcm)$/i.test(x)) {
+        if (parseFloat(x) < 0) return null;
+        res = lower(x);
+      } else if (k === 'math' && /(?:x|dppx|dpi|dpcm)\b/i.test(p)) res = x;
+      else return null;
+    }
+    // (As computed, for an element: the gradients worked out, the resolution in `dppx`.)
+    const shown = el !== null && GRADIENT_NAME.test(img) ? gradientComputed(el, img) ?? img : img;
+    const r = el === null || res === null || /^[a-z-]+\(/i.test(res) ? res ?? (el === null ? '1x' : '1dppx') : imageSetComputed(el, ` ${res}`).trim();
+    out.push([shown, r, type].filter((x) => x !== null).join(' '));
+  }
+  return `image-set(${out.join(', ')})`;
+}
+function imageChecked(t) {
+  if (/\b(?:var|env|attr)\(/i.test(t)) return t;
+  const isColor = (p) => !GRADIENT_WORDS.test(p) && (p[0] === '#' || COLOR_FN.test(p) || (/^[a-z-]+$/i.test(p) && cssColor(p) !== null));
+  const image = (p) => { const [type, text] = cssPart(p); return type === 'url' ? text : type === 'image' ? imageChecked(text) : null; };
+  if (/^light-dark\(/i.test(t)) {
+    const args = layersOf(cssParts(t.slice(11, -1)) ?? []);
+    if (args === null || args.length !== 2 || args.some((a) => a.length !== 1)) return null;
+    const x = args.map(([p]) => (lower(p) === 'none' ? 'none' : image(p)));
+    return x.includes(null) ? null : `light-dark(${x.join(', ')})`;
+  }
+  if (/^(?:-webkit-)?image-set\(/i.test(t)) return imageSetChecked(t, image);
+  if (/^cross-fade\(/i.test(t)) {
+    const args = layersOf(cssParts(t.slice(11, -1)) ?? []);
+    if (args === null) return null;
+    const out = [];
+    for (const a of args) {
+      const pct = a.filter((p) => cssPart(p)[0] === 'pct'), rest = a.filter((p) => cssPart(p)[0] !== 'pct');
+      if (pct.length > 1 || rest.length !== 1) return null;
+      const n = pct.length ? parseFloat(pct[0]) : 0;
+      if (n < 0 || n > 100) return null;
+      const x = isColor(rest[0]) ? cssColor(rest[0]) ?? rest[0] : image(rest[0]);
+      if (x === null) return null;
+      out.push(pct.length ? `${x} ${pct[0]}` : x);
+    }
+    return `cross-fade(${out.join(', ')})`;
+  }
+  const m = GRADIENT_NAME.exec(t);
+  if (m === null) return t;
+  const kind = lower(m[2]), args = layersOf(cssParts(t.slice(m[0].length, -1)) ?? []);
+  if (args === null) return null;
+  let head = null, stops = args;
+  if (!args[0].some(isColor)) { head = args[0]; stops = args.slice(1); }
+  if (stops.length === 0) return null;
+  // The stops: a colour with at most two places, and between two of them at most one hint (a place alone).
+  const place = (p) => { const [type, text] = cssPart(p); return p === '0' || type === 'pct' || (kind === 'conic' ? type === 'angle' : type === 'len') || (type === 'math' && (kind === 'conic' ? !/\d(?:px|em|rem|vw|vh)\b/.test(text) : !/(?:deg|rad|grad|turn)\b/.test(text))); };
+  let hint = true;
+  for (let i = 0; i < stops.length; i++) {
+    const s = stops[i], colors = s.filter(isColor).length;
+    if (colors === 0) { if (s.length !== 1 || !place(s[0]) || hint || i === stops.length - 1) return null; hint = true; continue; }
+    if (colors !== 1 || s.length > 3 || !s.every((p) => isColor(p) || place(p))) return null;
+    hint = false;
+  }
+  let said = '';
+  if (head !== null) {
+    // (`in <colour space> [<hue> hue]?` may stand before or after the rest.)
+    const into = head.findIndex((p) => lower(p) === 'in');
+    let space = [], rest = head;
+    if (into >= 0) {
+      const n = head[into + 2] !== undefined && /^(?:shorter|longer|increasing|decreasing)$/i.test(head[into + 2]) && lower(head[into + 3] ?? '') === 'hue' ? 4 : 2;
+      if (head[into + 1] === undefined || cssPart(head[into + 1])[0] !== 'ident') return null;
+      space = head.slice(into, into + n); rest = [...head.slice(0, into), ...head.slice(into + n)];
+      if (into > 0 && into + n < head.length) return null;
+    }
+    const words = [];
+    const lp = (p, positive) => { const [type, text] = cssPart(p); if (p === '0') return '0px'; if (type !== 'len' && type !== 'pct' && type !== 'math') return null; return positive && text[0] === '-' ? null : text; };
+    if (kind === 'linear') {
+      if (rest.length && lower(rest[0]) === 'to') {
+        const w = rest.slice(1).map(lower), h = w.filter((x) => x === 'left' || x === 'right'), v = w.filter((x) => x === 'top' || x === 'bottom');
+        if (w.length < 1 || w.length > 2 || h.length > 1 || v.length > 1 || h.length + v.length !== w.length) return null;
+        const dir = `to ${[...h, ...v].join(' ')}`;
+        if (dir !== 'to bottom' || space.length) words.push(dir);
+      } else if (rest.length === 1) {
+        const [type, text] = cssPart(rest[0]);
+        if (!(type === 'angle' || rest[0] === '0' || (type === 'math' && /(?:deg|rad|grad|turn)\b/.test(text)))) return null;
+        if (text !== '180deg' || space.length) words.push(rest[0] === '0' ? '0deg' : text);
+      } else if (rest.length) return null;
+    } else {
+      const at = rest.findIndex((p) => lower(p) === 'at'), before = at < 0 ? rest : rest.slice(0, at), where = at < 0 ? null : rest.slice(at + 1);
+      if (where !== null && (where.length === 0 || readPosition(where) === null)) return null;
+      if (kind === 'radial') {
+        const shapes = before.filter((p) => /^(?:circle|ellipse)$/i.test(p)).map(lower), extents = before.filter((p) => /^(?:closest|farthest)-(?:side|corner)$/i.test(p)).map(lower), sizes = before.filter((p) => !/^(?:circle|ellipse|(?:closest|farthest)-(?:side|corner))$/i.test(p));
+        if (shapes.length > 1 || extents.length > 1 || (extents.length && sizes.length) || sizes.length > 2) return null;
+        const v = sizes.map((p) => lp(p, true));
+        if (v.includes(null)) return null;
+        const shape = shapes[0] ?? (v.length === 1 ? 'circle' : 'ellipse');
+        if (shape === 'circle' && (v.length > 1 || (v.length === 1 && cssPart(sizes[0])[0] === 'pct'))) return null;
+        if (shape === 'ellipse' && v.length === 1) return null;
+        if (v.length) words.push(...v); else { if (shape === 'circle') words.push('circle'); if (extents.length && extents[0] !== 'farthest-corner') words.push(extents[0]); }
+      } else {
+        const from = before.findIndex((p) => lower(p) === 'from');
+        if ((from < 0 && before.length) || (from >= 0 && (from !== 0 || before.length !== 2))) return null;
+        if (from >= 0) { const [type, text] = cssPart(before[1]); if (!(type === 'angle' || before[1] === '0' || (type === 'math' && /(?:deg|rad|grad|turn)\b/.test(text)))) return null; words.push(`from ${before[1] === '0' ? '0deg' : text}`); }
+      }
+      if (where !== null) words.push(`at ${where.join(' ')}`);
+    }
+    if (space.length) words.push(space.map(lower).join(' '));
+    said = words.join(' ');
+  }
+  return `${m[1].toLowerCase()}(${[...(said ? [said] : []), ...stops.map((s) => s.join(' '))].join(', ')})`;
+}
 function takePart(g, t) {
   let [type, text] = cssPart(t);
   const w = g.words;
   if ((type === 'fn' || type === 'image') && HAS_MATH.test(text)) { text = mathInside(text); if (text === null) return null; }
+  if (w.has('image') && (type === 'image' || (type === 'colorfn' && /^light-dark\(/i.test(text)))) return imageChecked(text);
   if (type === 'ident') {
     const l = lower(text);
     if (w.has(l) && !/^(?:any|len|pct|num|int|time|angle|color|url|image|string|ident|fn|fr)$/.test(l)) return l;
@@ -782,16 +951,324 @@ function takePart(g, t) {
   if (type === 'colorfn' || t[0] === '#') return w.has('color') ? cssColor(t) : null;
   return w.has(type) || (type === 'image' && w.has('fn')) ? text : null;
 }
+/** CSS Gaps 1: the rules in gaps take lists, `[ <one> | repeat( <integer [1,∞]> , <one># ) ]#`, with at most one
+ * `repeat( auto , <one># )` among them. */
+const GAP_LIST = /^(?:column|row)-rule-(?:width|color|style)$/;
+/** The items of a list cut at its commas, as parts; null = an item is empty. */
+function gapItems(v) {
+  const parts = cssParts(v);
+  if (parts === null) return null;
+  const out = [[]];
+  for (const p of parts) { if (p === ',') out.push([]); else out.at(-1).push(p); }
+  return out.some((x) => x.length === 0) ? null : out;
+}
+/** `repeat( n , … )` → [count, its items as parts]; null when the item is not one. */
+function gapRepeat(item) {
+  if (item.length !== 1 || !/^repeat\(/i.test(item[0]) || !item[0].endsWith(')')) return null;
+  const inner = gapItems(item[0].slice(7, -1));
+  if (inner === null || inner.length < 2 || inner[0].length !== 1) return undefined;
+  let n = lower(inner[0][0]);
+  if (n !== 'auto') {
+    if (/^\+?\d+$/.test(n)) n = `${+n}`;
+    else if (MATH.test(n)) { const x = mathInside(n, true, ''); if (x === null || !/^\d+$/.test(x)) return undefined; if (+x < 1) return undefined; n = mathInside(n) ?? n; return [n, inner.slice(1)]; }
+    else return undefined;
+    if (+n < 1) return undefined;
+  }
+  return [n, inner.slice(1)];
+}
+/** A list of the rules in gaps as it is read back; undefined = a single value (the usual way), null = not one. */
+function gapListValue(k, v) {
+  const items = gapItems(v);
+  if (items === null) return null;
+  if (items.length === 1 && gapRepeat(items[0]) === null) return undefined;
+  const one = (x) => { if (x.length !== 1 || /^repeat\(/i.test(x[0])) return null; const t = longhandValue(k, x[0]); return t === null || WIDE.has(t) ? null : t; };
+  let autos = 0;
+  const out = [];
+  for (const item of items) {
+    const r = gapRepeat(item);
+    if (r === undefined) return null;
+    if (r === null) { const t = one(item); if (t === null) return null; out.push(t); continue; }
+    if (r[0] === 'auto' && ++autos > 1) return null;
+    const l = r[1].map(one);
+    if (l.includes(null)) return null;
+    out.push(`repeat(${r[0]}, ${l.join(', ')})`);
+  }
+  return out.join(', ');
+}
+/** `column-rule`, `row-rule`: a list of `<width> || <style> || <color>`, with repeats as in the longhands → [width, style, color]. */
+function gapRuleRead(parts, v) {
+  const items = gapItems(v);
+  if (items === null) return null;
+  const P = ['column-rule-width', 'column-rule-style', 'column-rule-color'], out = [[], [], []];
+  const rule = (x) => { if (x.some((t) => WIDE.has(lower(t)) || /^repeat\(/i.test(t))) return null; const l = readMixed(P, x); return l === null || l.includes(null) || l.includes(undefined) ? null : l; };
+  let autos = 0;
+  for (const item of items) {
+    const r = gapRepeat(item);
+    if (r === undefined) return null;
+    if (r === null) { const l = rule(item); if (l === null) return null; l.forEach((t, i) => out[i].push(t)); continue; }
+    if (r[0] === 'auto' && ++autos > 1) return null;
+    const l = r[1].map(rule);
+    if (l.includes(null)) return null;
+    for (let i = 0; i < 3; i++) out[i].push(`repeat(${r[0]}, ${l.map((x) => x[i]).join(', ')})`);
+  }
+  return out.map((x) => x.join(', '));
+}
+/** The three longhands put back together; '' when their lists are not alike. */
+function gapRuleWrite([w, s, c]) {
+  const P = ['column-rule-width', 'column-rule-style', 'column-rule-color'];
+  const tree = (t) => { const items = gapItems(t); if (items === null) return null; const out = []; for (const item of items) { const r = gapRepeat(item); if (r === undefined) return null; out.push(r === null ? (item.length === 1 ? item[0] : null) : [r[0], r[1].map((x) => (x.length === 1 ? x[0] : null))]); } return out; };
+  const [a, b, d] = [w, s, c].map(tree);
+  if (a === null || b === null || d === null || a.length !== b.length || a.length !== d.length) return '';
+  const leaf = (x, y, z) => { const l = [x, y, z], kept = l.filter((t, i) => t !== INITIAL.get(P[i])); return kept.length ? kept.join(' ') : x; };
+  const out = [];
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i], y = b[i], z = d[i];
+    if (typeof x === 'string' && typeof y === 'string' && typeof z === 'string') { out.push(leaf(x, y, z)); continue; }
+    if (!Array.isArray(x) || !Array.isArray(y) || !Array.isArray(z) || x[0] !== y[0] || x[0] !== z[0] || x[1].length !== y[1].length || x[1].length !== z[1].length) return '';
+    out.push(`repeat(${x[0]}, ${x[1].map((t, j) => leaf(t, y[1][j], z[1][j])).join(', ')})`);
+  }
+  return out.join(', ');
+}
+const INTRINSIC = /^contain-intrinsic-(?:width|height|block-size|inline-size)$/;
+/** CSS Borders 4: the shape of a corner, `<corner-shape-value>`; each word is a `superellipse()`. */
+const CORNER_SHAPE = /^corner-(?:top|bottom|start|end)-(?:left|right|start|end)-shape$/;
+const CORNER_WORDS = { round: '1', scoop: '-1', bevel: '0', notch: '-infinity', square: 'infinity', squircle: '2' };
+/** One shape as it is written back (the word itself, the number of `superellipse()` as a number); null = not one. */
+function cornerShapeValue(v) {
+  const l = cssParts(v);
+  if (l === null || l.length !== 1) return null;
+  const t = l[0], w = lower(t);
+  if (Object.hasOwn(CORNER_WORDS, w)) return w;
+  const m = /^superellipse\(([\s\S]*)\)$/i.exec(t);
+  if (m === null) return null;
+  const a = cssParts(m[1]);
+  if (a === null || a.length !== 1) return null;
+  const x = lower(a[0]);
+  if (x === 'infinity' || x === '-infinity') return `superellipse(${x})`;
+  const [type, text] = cssPart(a[0]);
+  if (type === 'num') return `superellipse(${text})`;
+  if (type !== 'math') return null;
+  const n = readNumber(a[0]), kinds = n ? numberWords(n) : [];
+  return kinds.length === 1 && kinds[0] === 'num' ? `superellipse(${text})` : null;
+}
+/** The computed shape: always a `superellipse()`. */
+function cornerShapeComputed(v) {
+  const w = lower(v.trim());
+  return Object.hasOwn(CORNER_WORDS, w) ? `superellipse(${CORNER_WORDS[w]})` : v;
+}
+/** CSS Sizing 4: `auto? [ none | <length [0,∞]> ]` (no percentages), or null. */
+function intrinsicValue(l) {
+  if (l.length < 1 || l.length > 2 || (l.length === 2 && lower(l[0]) !== 'auto')) return null;
+  const last = l.at(-1), w = lower(last);
+  const x = w === 'none' ? 'none' : w === 'auto' || cssPart(last)[0] === 'pct' ? null : longhandValue('column-width', last);
+  return x === null ? null : l.length === 2 ? `auto ${x}` : x;
+}
+/** The parts of `box-shadow` and `border-clip` (CSS Borders 4) keep a `0` as it is written, as the other browsers do; a list of
+ * colours is said in `rgb()`. */
+const ZERO_KEPT = new Set(['box-shadow-offset', 'box-shadow-blur', 'box-shadow-spread', 'border-clip', 'box-shadow-color']);
+let keepingZero = false;
+function zeroKept(k, v, x) {
+  const a = layersOf(cssParts(v) ?? []) ?? [], b = layersOf(cssParts(x) ?? []) ?? [];
+  if (a.length !== b.length || a.some((l, i) => l.length !== b[i].length)) return x;
+  if (k === 'box-shadow-color') return b.length > 1 ? b.map((l) => { const c = hCColor(l[0], 0, 0, 0, 1); return c === null || /currentcolor/i.test(l[0]) ? l[0] : rgbText(c.slice(0, 4)); }).join(', ') : x;
+  return b.map((l, i) => l.map((t, j) => (/^[+-]?0*\.?0+$/.test(a[i][j]) && t === '0px' ? '0' : t)).join(' ')).join(', ');
+}
 /** The value of a longhand as it is read back, or null when it is not one. */
+/** `container-type`: `normal`, or each of `[size | inline-size] || scroll-state || anchored` at most once; `container-name`:
+ * `none`, or names (escapes kept) that are not `and`, `or`, `not`, `none` (CSS Conditional 5, 7.4). `undefined` = the grammar decides. */
+function containerValue(k, v) {
+  const l = cssParts(v);
+  if (l === null || l.length === 0) return null;
+  if (k === 'container-type') {
+    const w = l.map(lower);
+    if (w.length === 1 && w[0] === 'normal') return undefined;
+    if (new Set(w).size !== w.length || w.includes('normal') || (w.includes('size') && w.includes('inline-size'))) return null;
+    // (Written in the order of the grammar.)
+    const order = ['size', 'inline-size', 'scroll-state', 'anchored'];
+    return w.every((x) => order.includes(x)) ? order.filter((x) => w.includes(x)).join(' ') : undefined;
+  }
+  if (l.length === 1 && lower(l[0]) === 'none') return 'none';
+  const name = /^(?:--|-?(?:[a-z_\u0080-\uffff]|\\[^\n]))(?:[\w\u0080-\uffff-]|\\[^\n])*$/i;
+  return l.every((p) => name.test(p) && !/^(?:none|and|or|not|default|initial|inherit|unset|revert|revert-layer|revert-rule)$/i.test(p)) ? l.join(' ') : null;
+}
+/** The longhands of letters read after CSS Fonts 4 (what may stand together, the shortest writing); undefined = not here. */
+const FONT_READ = new Set(['font-variant-ligatures', 'font-variant-numeric', 'font-variant-east-asian', 'font-variant-alternates', 'font-feature-settings', 'font-variation-settings', 'font-language-override', 'font-weight', 'font-style', 'font-size-adjust', 'font-synthesis', 'font-palette']);
+const FONT_GROUPS = {
+  'font-variant-ligatures': [['common-ligatures', 'no-common-ligatures'], ['discretionary-ligatures', 'no-discretionary-ligatures'], ['historical-ligatures', 'no-historical-ligatures'], ['contextual', 'no-contextual']],
+  'font-variant-numeric': [['lining-nums', 'oldstyle-nums'], ['proportional-nums', 'tabular-nums'], ['diagonal-fractions', 'stacked-fractions'], ['ordinal'], ['slashed-zero']],
+  'font-variant-east-asian': [['jis78', 'jis83', 'jis90', 'jis04', 'simplified', 'traditional'], ['full-width', 'proportional-width'], ['ruby']],
+  'font-synthesis': [['weight'], ['style', 'oblique-only'], ['small-caps'], ['position']],
+};
+/** A 4-letter tag of OpenType (`"liga"`): what is between the quotes, or null. */
+/** A number given by a function (`calc(2 * 3)`, `sign(1em - 1px)`, `sibling-index()`): its text, or null. */
+const fontNumber = ([t, n]) => (t === 'math' && (mathOf(n)?.[1] === '' || (mathOf(n) === null && /\b(?:sign|sibling-index|sibling-count)\(/i.test(n))) ? n : t === 'fn' && /^sibling-(?:index|count)\(\)$/i.test(n) ? n : null);
+const fontTag = (t, n = 4) => { if (!/^["']/.test(t)) return null; const x = unquoted(t); return x.length === n && /^[\x20-\x7e]+$/.test(x) ? x : null; };
+function fontValue(k, v) {
+  const parts = cssParts(v);
+  if (parts === null || parts.length === 0) return null;
+  const l = parts.map((x) => (x === ',' ? ',' : x)), typed = l.map((x) => (x === ',' ? [',', ','] : cssPart(x))), word = (i) => (typed[i][0] === 'ident' ? lower(typed[i][1]) : null);
+  const alone = l.length === 1 ? word(0) : null;
+  const groups = FONT_GROUPS[k];
+  if (groups) {
+    if (alone === 'normal' && k !== 'font-synthesis') return 'normal';
+    if (alone === 'none' && (k === 'font-variant-ligatures' || k === 'font-synthesis')) return 'none';
+    const got = [];
+    for (let i = 0; i < l.length; i++) {
+      const w = word(i), g = w === null ? -1 : groups.findIndex((x) => x.includes(w));
+      if (g < 0 || got[g] !== undefined) return null;
+      got[g] = w;
+    }
+    return got.filter((x) => x !== undefined).join(' ');
+  }
+  if (k === 'font-variant-alternates') {
+    if (alone === 'normal') return 'normal';
+    const order = ['stylistic', 'historical-forms', 'styleset', 'character-variant', 'swash', 'ornaments', 'annotation'], got = [];
+    for (const [t, x] of typed) {
+      const name = t === 'ident' ? lower(x) : t === 'fn' ? lower(x.slice(0, x.indexOf('('))) : null, at = order.indexOf(name);
+      if (at < 0 || got[at] !== undefined || (t === 'ident') !== (name === 'historical-forms')) return null;
+      if (t === 'ident') { got[at] = name; continue; }
+      const args = x.slice(x.indexOf('(') + 1, -1).split(',').map((a) => a.trim());
+      if (args.some((a) => !/^-?[a-z_\u0080-\uffff][\w\u0080-\uffff-]*$/i.test(a)) || (args.length > 1 && name !== 'styleset' && name !== 'character-variant')) return null;
+      got[at] = `${name}(${args.join(', ')})`;
+    }
+    return got.filter((x) => x !== undefined).join(' ');
+  }
+  if (k === 'font-feature-settings' || k === 'font-variation-settings') {
+    if (alone === 'normal') return 'normal';
+    const out = [];
+    let item = [];
+    for (const x of [...typed, [',', ',']]) {
+      if (x[0] !== ',') { item.push(x); continue; }
+      const tag = item[0]?.[0] === 'string' ? fontTag(item[0][1]) : null;
+      if (tag === null || item.length > 2) return null;
+      const [t, n] = item[1] ?? [];
+      if (k === 'font-feature-settings') {
+        if (t === undefined || (t === 'ident' && lower(n) === 'on') || (t === 'num' && n === '1')) out.push(cssString(tag));
+        else if (t === 'ident' && lower(n) === 'off') out.push(`${cssString(tag)} 0`);
+        else if (t === 'num' && /^\d+$/.test(n)) out.push(`${cssString(tag)} ${n}`);
+        else if (fontNumber([t, n]) !== null) out.push(`${cssString(tag)} ${n}`);
+        else return null;
+      } else if (t === 'num' || fontNumber([t, n]) !== null) out.push(`${cssString(tag)} ${n}`);
+      else return null;
+      item = [];
+    }
+    return out.join(', ');
+  }
+  if (k === 'font-language-override') {
+    if (alone === 'normal') return 'normal';
+    if (l.length !== 1 || typed[0][0] !== 'string') return null;
+    const x = unquoted(l[0]);
+    return x.length >= 1 && x.length <= 4 && /^[\x20-\x7e]+$/.test(x) && x.trim() !== '' ? cssString(x.trimEnd()) : null;
+  }
+  if (k === 'font-weight') {
+    if (l.length !== 1) return null;
+    if (['normal', 'bold', 'bolder', 'lighter'].includes(alone)) return alone;
+    const [t, n] = typed[0];
+    if (t === 'num') return +l[0] >= 1 && +l[0] <= 1000 ? n : null;
+    return t === 'math' && mathOf(n)?.[1] === '' ? n : undefined;
+  }
+  if (k === 'font-style') {
+    if (l.length === 1 && ['normal', 'italic', 'oblique', 'left', 'right'].includes(alone)) return alone;
+    if (l.length !== 2 || word(0) !== 'oblique') return null;
+    const [t, n] = typed[1];
+    if (t === 'angle') { const d = parseFloat(n) * ({ deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360 }[n.replace(/^[-+\d.e]+/i, '')] ?? NaN); return !(Math.abs(d) <= 90) ? null : d === 0 ? 'normal' : `oblique ${n}`; }
+    return t === 'math' ? `oblique ${n}` : null;
+  }
+  if (k === 'font-size-adjust') {
+    if (alone === 'none' || alone === 'from-font') return alone;
+    const bases = ['ex-height', 'cap-height', 'ch-width', 'ic-width', 'ic-height'];
+    let i = 0, basis = 'ex-height';
+    if (l.length === 2) { if (!bases.includes(word(0))) return null; basis = word(0); i = 1; } else if (l.length !== 1) return null;
+    const [t, n] = typed[i], w = word(i);
+    const amount = w === 'from-font' ? w : t === 'num' && +n >= 0 ? n : fontNumber([t, n]);
+    return amount === null ? null : basis === 'ex-height' ? amount : `${basis} ${amount}`;
+  }
+  if (k === 'font-palette') {
+    if (l.length === 1 && l[0] === '--') return '--';
+    if (l.length !== 1 || typed[0][0] !== 'ident') return typed.length === 1 && /^palette-mix\(/i.test(l[0]) && l[0].endsWith(')') ? paletteMix(l[0]) : null;
+    return ['normal', 'light', 'dark'].includes(alone) ? alone : /^--/.test(l[0]) ? l[0] : null;
+  }
+  return undefined;
+}
+const MIX_RECT = new Set(['srgb', 'srgb-linear', 'display-p3', 'display-p3-linear', 'a98-rgb', 'prophoto-rgb', 'rec2020', 'lab', 'oklab', 'xyz', 'xyz-d50', 'xyz-d65']), MIX_POLAR = new Set(['hsl', 'hwb', 'lch', 'oklch']);
+/** `palette-mix()` as it is written back (CSS Fonts 4, 9.3; like `color-mix()`), or null when it is not one. */
+function paletteMix(t) {
+  const inner = t.slice(t.indexOf('(') + 1, -1), list = layersOf(cssParts(inner) ?? []);
+  if (list === null || list.length === 0 || list[0].length === 0) return null;
+  let how = [];
+  if (lower(list[0][0]) === 'in') {
+    const w = list.shift().slice(1).map(lower);
+    if (w.length === 0 || list.length === 0) return null;
+    if (w[0] === 'xyz') w[0] = 'xyz-d65';
+    if (MIX_RECT.has(w[0])) { if (w.length !== 1) return null; }
+    else if (MIX_POLAR.has(w[0])) { if (w.length === 3 ? w[2] !== 'hue' || !['shorter', 'longer', 'increasing', 'decreasing'].includes(w[1]) : w.length !== 1) return null; if (w[1] === 'shorter') w.length = 1; }
+    else return null;
+    how = w;
+  }
+  const all = [];
+  for (const x of list) {
+    if (x.length > 2) return null;
+    const kinds = x.map(cssPart), at = kinds.findIndex(([k]) => k === 'pct' || k === 'math');
+    if (x.length === 2 && at < 0) return null;
+    const name = x.length === 2 ? x[1 - at] : x[0], lw = lower(name);
+    const palette = /^palette-mix\(/i.test(name) && name.endsWith(')') ? paletteMix(name) : ['normal', 'light', 'dark'].includes(lw) ? lw : /^--/.test(name) && cssPart(name)[0] === 'ident' ? name : null;
+    if (palette === null) return null;
+    let p = null;
+    if (at >= 0) {
+      const [k, v] = kinds[at];
+      if (k === 'pct') { const n = parseFloat(v); if (!(n >= 0 && n <= 100)) return null; p = v; } else if (k === 'math') p = v; else return null;
+    }
+    all.push([palette, p]);
+  }
+  mixPercents(all);
+  return `palette-mix(${how.length && how[0] !== 'oklab' ? `in ${how.join(' ')}, ` : ''}${all.map(([c, p]) => (p === null ? c : `${c} ${p}`)).join(', ')})`;
+}
+/** The percentages of a mix as they are written back: the missing ones share what is left; two halves, or one whole, are not said. */
+function mixPercents(all) {
+  if (!all.every((x) => x[1] === null || !x[1].includes('('))) return;
+  const sum = all.reduce((a, x) => a + (x[1] === null ? 0 : parseFloat(x[1])), 0), open = all.filter((x) => x[1] === null).length;
+  if (open > 0 && open < all.length) for (const x of all) x[1] ??= `${cssNumber(`${Math.max(0, 100 - sum) / open}`)}%`;
+  if (all.length === 2 && all.every((x) => parseFloat(x[1]) === 50)) for (const x of all) x[1] = null;
+  if (all.length === 1 && parseFloat(all[0][1]) === 100) all[0][1] = null;
+}
+/** `math-depth` (MathML Core, 3.3): `auto-add`, `add(<integer>)` or an `<integer>` (a calculation of numbers is one); null = wrong. */
+function mathDepthValue(v) {
+  const t = asciiTrim(v), w = lower(t);
+  if (w === 'auto-add') return w;
+  const whole = (x) => {
+    x = asciiTrim(x);
+    if (/^[+-]?\d+$/.test(x)) return `${+x}`;
+    if (!MATH.test(x)) return null;
+    const n = readNumber(x), ty = n ? numType(n) : null;
+    return ty !== null && Object.keys(ty).every((k) => k === 'hint') && Object.keys(ty).length === 0 ? mathText(x) : null;
+  };
+  const add = /^add\(([\s\S]*)\)$/i.exec(t);
+  if (add) { const l = cssParts(add[1]); if (l === null || l.includes(',')) return null; const n = whole(add[1]); return n === null ? null : `add(${n})`; }
+  return whole(t);
+}
+/** A name of a family of several words may not hold a generic one (`cursive serif`): CSS Fonts 4, 4.1. (The reserved words may: `initial bongo`.) */
+function familyWords(l) {
+  for (const n of layersOf(l) ?? []) if (n.length > 1 && n.some((x) => cssPart(x)[0] === 'ident' && GENERIC.has(lower(x)))) return null;
+  return fontFamily(l);
+}
 function longhandValue(k, v) {
   const l = lower(v);
   if (WIDE.has(l)) return l;
+  if (FONT_READ.has(k) && !/\b(?:var|env|attr|if|inherit|random|random-item)\(/i.test(v)) { const x = fontValue(k, v); if (x !== undefined) return x; }
+  if (k === 'math-depth' && !/\b(?:var|env|attr|if|inherit|random|random-item)\(/i.test(v)) return mathDepthValue(v);
+  if (ZERO_KEPT.has(k) && !keepingZero && !/\b(?:var|env)\(/i.test(v)) { keepingZero = true; let x; try { x = longhandValue(k, v); } finally { keepingZero = false; } return x === null ? null : zeroKept(k, v, x); }
+  if (GAP_LIST.test(k)) { const x = gapListValue(k, v); if (x !== undefined) return x; }
+  if ((k === 'container-type' || k === 'container-name') && !/\b(?:var|env)\(/i.test(v)) { const x = containerValue(k, v); if (x !== undefined) return x; }
   const g = grammarOf(k);
   if (POSITIONED.has(k)) return placeValue(k, l, v);
+  if (k === 'clip-path' || k === 'shape-outside' || k === 'offset-path') { const x = shapedValue(k, v); if (x !== undefined) return x; }
+  if (k === 'border-shape' && !/\b(?:var|env)\(/i.test(v)) return borderShapeValue(v);
   if (k === 'box-shadow' || k === 'text-shadow') { const s = l === 'none' ? null : cssParts(v); return s === null ? (l === 'none' ? l : null) : /\b(?:var|env)\(/.test(l) ? anyValue(k, v) : shadowText(s, k === 'box-shadow' ? 4 : 3, k === 'box-shadow'); }
   if (k === 'cursor' && /^-?[a-z-]+$/.test(l) && !CURSORS.has(l)) return null;
   if (k in TRANSITION_NAME_WORDS) return transitionNameValue(k, v);
   if (k === 'animation-range-start' || k === 'animation-range-end') return cssRangeValue(k, v);
+  if (CORNER_SHAPE.test(k)) return /\b(?:var|env)\(/i.test(v) ? anyValue(k, v) : cornerShapeValue(v);
+  if (INTRINSIC.test(k)) { const l = cssParts(v); return l === null ? null : intrinsicValue(l); }
   if (g === null || g.any) return k === 'aspect-ratio' ? ratioText(anyValue(k, v)) : anyValue(k, v);
   const parts = cssParts(v);
   if (parts === null || parts.length === 0) return null;
@@ -829,9 +1306,248 @@ function longhandValue(k, v) {
   if (k === 'translate') for (const x of out) for (const i of [2, 1]) if (x.length === i + 1 && x[i] === '0px') x.pop();
   if (k === 'rotate' && out[0].length === 1 && /^[-\d.]+$/.test(out[0][0])) return null;
   if (k === 'stroke-dasharray') return out.flat().join(', ');
+  // (`border-area` and `text` only go together, in this order: CSS Backgrounds 4.)
+  if (k === 'background-clip') for (const x of out) if (x.length === 2) { if (!(x.includes('text') && x.includes('border-area'))) return null; x.splice(0, 2, 'border-area', 'text'); }
+  // (`[ <number> | <percentage> ]{1,4} && fill?`: the numbers as few as say the same, then `fill`: CSS Backgrounds 3.)
+  if (k === 'border-image-slice' || k === 'mask-border-slice') {
+    const x = out[0], at = x.indexOf('fill');
+    if (x.lastIndexOf('fill') !== at || (at > 0 && at < x.length - 1)) return null;
+    const n = x.filter((t) => t !== 'fill');
+    if (n.length < 1 || n.length > 4) return null;
+    const v = [n[0], n[1] ?? n[0], n[2] ?? n[0], n[3] ?? n[1] ?? n[0]], c = v[3] !== v[1] ? 4 : v[2] !== v[0] ? 3 : v[1] !== v[0] ? 2 : 1;
+    return `${v.slice(0, c).join(' ')}${at >= 0 ? ' fill' : ''}`;
+  }
+  // (One axis only, an edge then how far from it: CSS Backgrounds 4.)
+  if (k === 'background-position-x' || k === 'background-position-y') { const edge = k.endsWith('x') ? /^(?:left|right|x-start|x-end)$/ : /^(?:top|bottom|y-start|y-end)$/; for (const x of out) if (x.length === 2 && (!edge.test(x[0]) || /^[a-z-]+$/i.test(x[1]))) return null; }
+  // (`[ auto | reverse ] || <angle>`, the word first: CSS Motion.)
+  if (k === 'offset-rotate' && out[0].length === 2) { const x = out[0], w = (t) => t === 'auto' || t === 'reverse'; if (w(x[0]) === w(x[1])) return null; if (!w(x[0])) x.reverse(); }
   if (k === 'background-size' || k === 'mask-size') for (const x of out) if (x.length === 1 && /^[-+.\dc]/.test(x[0]) && x[0] !== 'cover' && x[0] !== 'contain') x.push('auto');
-  if (g.most === 2) for (const x of out) if (x[0] === x[1] && /radius$|^(?:background|mask)-(?:size|repeat)$/.test(k) && (x[0] === 'auto' || !k.endsWith('-size'))) x.pop();
+  if (g.most === 2) for (const x of out) if (x[0] === x[1] && /radius$|^(?:background|mask)-(?:size|repeat)$|^(?:border-image|mask-border)-repeat$/.test(k) && (x[0] === 'auto' || !k.endsWith('-size'))) x.pop();
   return out.map((x) => x.join(' ')).join(', ');
+}
+/** `clip-path`, `shape-outside`, `offset-path` with a basic shape, `ray()` or a box (CSS Shapes 1 and 2, CSS Masking,
+ * CSS Motion): checked by the grammar of the shape and written as the other browsers write it, the box after the shape
+ * and left out when it is the usual one. undefined = not a value read here (an address, an image, `shape()`, `var()`). */
+function shapedValue(k, v) {
+  const p = cssParts(v);
+  if (p === null || p.length === 0 || p.length > 2 || p.some((x) => /\b(?:var|env|attr)\(/i.test(x))) return undefined;
+  const boxes = k === 'offset-path' ? ['content-box', 'padding-box', 'border-box', 'fill-box', 'stroke-box', 'view-box'] : k === 'clip-path' ? ['content-box', 'padding-box', 'border-box', 'margin-box', 'half-border-box', 'fill-box', 'stroke-box', 'view-box'] : ['content-box', 'padding-box', 'border-box', 'margin-box', 'half-border-box'];
+  const usual = k === 'shape-outside' ? 'margin-box' : 'border-box';
+  let shape = null, box = null;
+  for (const x of p) {
+    const [type, text] = cssPart(x);
+    if (type === 'ident') { const w = lower(text); if (p.length === 1 && w === 'none') return undefined; if (box !== null || !boxes.includes(w)) return null; box = w; continue; }
+    if (type !== 'fn' || shape !== null) return type === 'url' || type === 'image' ? undefined : null;
+    shape = x;
+  }
+  if (shape === null) return box;
+  const name = lower(shape.slice(0, shape.indexOf('(')));
+  if (name === 'ray' && k !== 'offset-path') return null;
+  const inner = cssParts(shape.slice(name.length + 1, -1));
+  if (inner === null) return null;
+  const t = basicShape(name, inner, k);
+  if (t === undefined) return undefined;
+  return t === null ? null : box === null || box === usual ? t : `${t} ${box}`;
+}
+/** CSS Borders 4, `border-shape`: `none | [ <basic-shape> <geometry-box>? ]{1,2}`, as it is written back; null = wrong.
+ * `parts` = the shapes with their boxes, when they are wanted. */
+const SHAPE_BOXES = ['content-box', 'padding-box', 'border-box', 'margin-box', 'half-border-box', 'fill-box', 'stroke-box', 'view-box'];
+function borderShapeParts(v) {
+  const p = cssParts(v);
+  if (p === null || p.length === 0) return null;
+  const l = [];
+  for (const x of p) {
+    const [type, text] = cssPart(x);
+    if (type === 'fn') { l.push({ shape: x, box: null }); continue; }
+    const w = type === 'ident' ? lower(text) : '';
+    if (!SHAPE_BOXES.includes(w) || l.length === 0 || l.at(-1).box !== null) return null;
+    l.at(-1).box = w;
+  }
+  if (l.length < 1 || l.length > 2) return null;
+  // (One shape stands in the middle of the border; of two, the outer one is at the border box, the inner one at the padding box.)
+  const usual = l.length === 1 ? ['half-border-box'] : ['border-box', 'padding-box'];
+  l.forEach((g, i) => { g.box ??= usual[i]; });
+  return l;
+}
+function borderShapeText(l) {
+  const usual = l.length === 1 ? ['half-border-box'] : ['border-box', 'padding-box'];
+  return l.map((g, i) => (g.box === usual[i] ? g.shape : `${g.shape} ${g.box}`)).join(' ');
+}
+function borderShapeValue(v) {
+  if (lower(asciiTrim(v)) === 'none') return 'none';
+  const l = borderShapeParts(v);
+  if (l === null) return null;
+  for (const g of l) { const t = shapedValue('clip-path', g.shape); if (typeof t !== 'string' || !t.includes('(')) return null; g.shape = t; }
+  return borderShapeText(l);
+}
+/** One basic shape (its name and the parts inside it), as it is written back; null = wrong, undefined = not known here. */
+function basicShape(name, l, k) {
+  const lp = (x, positive) => { if (x === undefined) return null; const [type, text] = cssPart(x); if (x === '0') return '0px'; if (type === 'len' || type === 'pct') return positive && text[0] === '-' ? null : text; return type === 'math' && !/(?:deg|rad|turn|grad)\b/.test(text) ? text : null; };
+  const word = (x) => (x !== undefined && cssPart(x)[0] === 'ident' ? lower(x) : null);
+  const at = (rest) => { if (rest.length === 0 || rest.length === 3 || rest.length > 4) return null; const xy = readPosition(rest); return xy === null ? null : xy.join(' '); };
+  const fewest = (a) => { const x = [...a]; if (x.length === 4 && x[3] === x[1]) x.pop(); if (x.length === 3 && x[2] === x[0]) x.pop(); if (x.length === 2 && x[1] === x[0]) x.pop(); return x; };
+  // `round <'border-radius'>`: '' = nothing to say, null = wrong.
+  const rounded = (r) => {
+    if (r.length === 0) return null;
+    const cut = r.indexOf('/'), a = cut < 0 ? r : r.slice(0, cut), b = cut < 0 ? a : r.slice(cut + 1);
+    if (a.length < 1 || a.length > 4 || b.length < 1 || b.length > 4 || b.includes('/')) return null;
+    const x = a.map((y) => lp(y, true)), y = b.map((z) => lp(z, true));
+    if (x.includes(null) || y.includes(null)) return null;
+    const full = (q) => [q[0], q[1] ?? q[0], q[2] ?? q[0], q[3] ?? q[1] ?? q[0]];
+    const fx = full(x), fy = full(y);
+    if ([...fx, ...fy].every((z) => /^0(?:px|%)?$/.test(z) || z === '0px')) return '';
+    const sx = fewest(fx), sy = fewest(fy);
+    return ` round ${sx.join(' ')}${fy.join() === fx.join() ? '' : ` / ${sy.join(' ')}`}`;
+  };
+  const split = (word_) => { const i = l.findIndex((x) => word(x) === word_); return i < 0 ? [l, null] : [l.slice(0, i), l.slice(i + 1)]; };
+  if (l.includes(',') && !['polygon', 'path', 'shape'].includes(name)) return null;
+  switch (name) {
+    case 'inset': {
+      const [a, r] = split('round'), x = a.map((y) => lp(y, false));
+      if (x.length < 1 || x.length > 4 || x.includes(null)) return null;
+      const round = r === null ? '' : rounded(r);
+      return round === null ? null : `inset(${fewest([x[0], x[1] ?? x[0], x[2] ?? x[0], x[3] ?? x[1] ?? x[0]]).join(' ')}${round})`;
+    }
+    case 'xywh':
+    case 'rect': {
+      const [a, r] = split('round'), x = a.map((y, i) => (name === 'rect' && word(y) === 'auto' ? 'auto' : lp(y, name === 'xywh' && i > 1)));
+      if (x.length !== 4 || x.includes(null)) return null;
+      const round = r === null ? '' : rounded(r);
+      return round === null ? null : `${name}(${x.join(' ')}${round})`;
+    }
+    case 'circle':
+    case 'ellipse': {
+      // (At `shape-outside` an ellipse has no radius or both, as its tests ask; `clip-path` still takes one, as its
+      // tests ask. The corners are of CSS Shapes 2.)
+      const [a, r] = split('at'), most = name === 'circle' ? 1 : 2;
+      if (a.length > most || (name === 'ellipse' && a.length === 1 && k === 'shape-outside')) return null;
+      const sizes = a.map((x) => (['closest-side', 'farthest-side', 'closest-corner', 'farthest-corner'].includes(word(x)) ? word(x) : lp(x, true)));
+      if (sizes.includes(null)) return null;
+      const place = r === null ? '' : at(r);
+      if (place === null) return null;
+      const said = sizes.every((x) => x === 'closest-side') ? [] : sizes;
+      return `${name}(${[...said, ...(place === '' ? [] : [`at ${place}`])].join(' ')})`;
+    }
+    case 'shape': {
+      // CSS Shapes 2: `shape( <fill-rule>? from <position> , <shape-command># )`.
+      const g = layersOf(l);
+      if (g === null || g.length < 2) return null;
+      const head = g[0];
+      let i = 0, rule = '';
+      if (['nonzero', 'evenodd'].includes(word(head[0]))) { if (word(head[0]) === 'evenodd') rule = 'evenodd '; i = 1; }
+      if (word(head[i]) !== 'from') return null;
+      const start = at(head.slice(i + 1));
+      if (start === null) return null;
+      const pair = (q) => { if (q.length !== 2) return null; const x = q.map((y) => (word(y) === null ? lp(y, false) : null)); return x.includes(null) ? null : x.join(' '); };
+      // (The end of a command: a position after `to`, two lengths after `by`.)
+      const end = (q, by) => (q.length === 0 ? null : by ? pair(q) : at(q));
+      // A control point: after `to` a position, or two lengths with where they are from (`origin` goes without saying);
+      // after `by` two lengths (`start` goes without saying).
+      const control = (q, by) => {
+        const f = q.findIndex((x) => word(x) === 'from');
+        if (f < 0) return by ? pair(q) : pair(q) ?? at(q);
+        const w = word(q[f + 1]);
+        if (f !== 2 || q.length !== 4 || !['start', 'end', 'origin'].includes(w)) return null;
+        const c = pair(q.slice(0, 2));
+        return c === null ? null : w === (by ? 'start' : 'origin') ? c : `${c} from ${w}`;
+      };
+      const out = [];
+      for (const q of g.slice(1)) {
+        const c = word(q[0]);
+        if (c === 'close') { if (q.length !== 1) return null; out.push('close'); continue; }
+        const how = word(q[1]), by = how === 'by', rest = q.slice(2);
+        if (how !== 'to' && !by) return null;
+        if (c === 'move' || c === 'line') { const e = end(rest, by); if (e === null) return null; out.push(`${c} ${how} ${e}`); continue; }
+        if (c === 'hline' || c === 'vline') {
+          if (rest.length !== 1) return null;
+          const w = word(rest[0]), words = c === 'hline' ? ['left', 'center', 'right', 'x-start', 'x-end'] : ['top', 'center', 'bottom', 'y-start', 'y-end'];
+          const x = w !== null ? (!by && words.includes(w) ? w : null) : lp(rest[0], false);
+          if (x === null) return null;
+          out.push(`${c} ${how} ${x}`);
+          continue;
+        }
+        if (c === 'curve' || c === 'smooth') {
+          const wi = rest.findIndex((x) => word(x) === 'with');
+          if (c === 'curve' && wi < 0) return null;
+          const e = end(wi < 0 ? rest : rest.slice(0, wi), by);
+          if (e === null) return null;
+          let text = `${c} ${how} ${e}`;
+          if (wi >= 0) {
+            const cs = rest.slice(wi + 1), cut = cs.indexOf('/'), parts = cut < 0 ? [cs] : [cs.slice(0, cut), cs.slice(cut + 1)];
+            if (parts.length > (c === 'curve' ? 2 : 1) || parts.some((x) => x.length === 0 || x.includes('/'))) return null;
+            const t = parts.map((x) => control(x, by));
+            if (t.includes(null)) return null;
+            text += ` with ${t.join(' / ')}`;
+          }
+          out.push(text);
+          continue;
+        }
+        if (c === 'arc') {
+          const oi = rest.findIndex((x) => word(x) === 'of');
+          if (oi < 0) return null;
+          const e = end(rest.slice(0, oi), by), tail = rest.slice(oi + 1), radii = [];
+          if (e === null) return null;
+          let j = 0;
+          while (j < tail.length && radii.length < 2 && word(tail[j]) === null && lp(tail[j], false) !== null) radii.push(lp(tail[j++], false));
+          if (radii.length === 0) return null;
+          let sweep = null, size = null, turn = null;
+          for (; j < tail.length; j++) {
+            const w = word(tail[j]);
+            if (w === 'cw' || w === 'ccw') { if (sweep !== null) return null; sweep = w; } else if (w === 'large' || w === 'small') { if (size !== null) return null; size = w; } else if (w === 'rotate' && turn === null) {
+              const [type, text] = cssPart(tail[j + 1] ?? '');
+              if (type !== 'angle' && !(type === 'math' && /(?:deg|rad|turn|grad)\b/.test(text))) return null;
+              turn = text; j++;
+            } else return null;
+          }
+          out.push(`arc ${how} ${e} of ${radii.join(' ')}${sweep === 'cw' ? ' cw' : ''}${size === 'large' ? ' large' : ''}${turn !== null && !/^[+-]?0(?:\.0*)?(?:deg|rad|grad|turn)$/.test(turn) ? ` rotate ${turn}` : ''}`);
+          continue;
+        }
+        return null;
+      }
+      return `shape(${rule}from ${start}, ${out.join(', ')})`;
+    }
+    case 'polygon': {
+      const g = layersOf(l);
+      if (g === null) return null;
+      let head = [];
+      if (g[0].length > 0 && word(g[0][0]) !== null) {
+        const h = g.shift();
+        let i = 0;
+        if (['nonzero', 'evenodd'].includes(word(h[0]))) { if (word(h[0]) === 'evenodd') head.push('evenodd'); i = 1; }
+        if (word(h[i]) === 'round') { const [type, text] = cssPart(h[i + 1] ?? ''); if (!((type === 'len' && text[0] !== '-') || h[i + 1] === '0' || type === 'math')) return null; if (!/^0(?:px)?$/.test(h[i + 1])) head.push(`round ${text}`); i += 2; }
+        if (i !== h.length || i === 0) return null;
+      }
+      if (g.length === 0) return null;
+      const points = g.map((q) => (q.length === 2 ? [lp(q[0], false), lp(q[1], false)] : [null]));
+      if (points.some((q) => q.includes(null))) return null;
+      return `polygon(${[...(head.length ? [head.join(' ')] : []), ...points.map((q) => q.join(' '))].join(', ')})`;
+    }
+    case 'path': {
+      const g = layersOf(l);
+      if (g === null || g.length > 2 || g.some((q) => q.length !== 1)) return null;
+      let rule = '';
+      if (g.length === 2) { const w = word(g[0][0]); if (k === 'offset-path' || !['nonzero', 'evenodd'].includes(w)) return null; if (w === 'evenodd') rule = 'evenodd, '; }
+      const [type, text] = cssPart(g.at(-1)[0]);
+      if (type !== 'string') return null;
+      const steps = pathSteps(unquoted(text));
+      if (steps.length === 0 || !steps.whole) return null;
+      return `path(${rule}"${pathText(steps)}")`;
+    }
+    case 'ray': {
+      let angle = null, size = null, contain = false, place = null;
+      for (let i = 0; i < l.length; i++) {
+        const [type, text] = cssPart(l[i]), w = word(l[i]);
+        if (type === 'angle' || (type === 'math' && /(?:deg|rad|turn|grad)\b/.test(text))) { if (angle !== null) return null; angle = text; continue; }
+        if (['closest-side', 'closest-corner', 'farthest-side', 'farthest-corner', 'sides'].includes(w)) { if (size !== null) return null; size = w; continue; }
+        if (w === 'contain') { if (contain) return null; contain = true; continue; }
+        if (w === 'at' && place === null) { let j = i + 1; while (j < l.length && j - i <= 4 && isPlace(l[j])) j++; place = at(l.slice(i + 1, j)); if (place === null) return null; i = j - 1; continue; }
+        return null;
+      }
+      if (angle === null) return null;
+      return `ray(${[angle, ...(size !== null && size !== 'closest-side' ? [size] : []), ...(contain ? ['contain'] : []), ...(place !== null ? [`at ${place}`] : [])].join(' ')})`;
+    }
+  }
+  return undefined;
 }
 /** `animation-range-start` / `-end` (CSS Animations 2): `[ normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#`. */
 const CSS_RANGE_NAMES = new Set(['cover', 'contain', 'entry', 'exit', 'entry-crossing', 'exit-crossing']);
@@ -839,7 +1555,7 @@ const CSS_RANGE_NAMES = new Set(['cover', 'contain', 'entry', 'exit', 'entry-cro
 function cssRangeAt(l, i) {
   const p = l[i];
   if (p === undefined || p === ',') return null;
-  const w = lower(p), at = (t) => { if (t === undefined || t === ',' || /^(?:auto|inherit|initial|unset|revert|revert-layer)$/i.test(t)) return null; const x = longhandValue('margin-top', t); return x === null || x === 'auto' ? null : x; };
+  const w = lower(p), at = (t) => { if (t === undefined || t === ',' || /^(?:auto|inherit|initial|unset|revert|revert-layer|revert-rule)$/i.test(t)) return null; const x = longhandValue('margin-top', t); return x === null || x === 'auto' ? null : x; };
   if (w === 'normal') return { name: null, at: 'normal', n: 1 };
   if (CSS_RANGE_NAMES.has(w)) { const x = at(l[i + 1]); return { name: w, at: x, n: x === null ? 1 : 2 }; }
   const x = at(p);
@@ -901,17 +1617,54 @@ function placeValue(k, l, v) {
   return x === null ? null : x.join(' ');
 }
 const SHARE = /opacity$|^shape-image-threshold$/;
-const AUTO_IN_LIST = /^(?:background-size|mask-size|border-image-width|contain-intrinsic-|grid-auto-|offset-rotate|hyphenate-limit-chars|text-decoration-inset)/;
+const AUTO_IN_LIST = /^(?:background-size|mask-size|border-image-width|mask-border-width|contain-intrinsic-|grid-auto-|offset-rotate|hyphenate-limit-chars|text-decoration-inset)/;
 const MOVING = /^(?:transition-property|animation-name|(?:transition|animation)-timing-function)$/;
 /** The lists of transitions and animations: what their grammar does not say; null = wrong. */
 function movingParts(k, l) {
   if (k === 'transition-property') return l.some((x) => lower(x) === 'default' || WIDE.has(lower(x)) || (x === 'none' && l.length > 1)) ? null : l;
   if (k === 'animation-name') {
-    const out = l.map((x) => (x[0] !== '"' ? (lower(x) === 'default' || WIDE.has(lower(x)) ? null : x) : ((n) => (n === '' ? null : /^(?:none|default|initial|inherit|unset|revert|revert-layer)$/i.test(n) ? x : win.CSS.escape(n)))(unquoted(x).replace(/\\([0-9a-f]{1,6})\s?/gi, (_, h) => String.fromCodePoint(Math.min(0x10ffff, parseInt(h, 16)))))));
+    const out = l.map((x) => (x[0] !== '"' ? (lower(x) === 'default' || WIDE.has(lower(x)) ? null : x) : ((n) => (n === '' ? null : /^(?:none|default|initial|inherit|unset|revert|revert-layer|revert-rule)$/i.test(n) ? x : win.CSS.escape(n)))(unquoted(x).replace(/\\([0-9a-f]{1,6})\s?/gi, (_, h) => String.fromCodePoint(Math.min(0x10ffff, parseInt(h, 16)))))));
     return out.includes(null) ? null : out;
   }
-  const out = l.map((x) => { if (/calc|var\(|sign|min\(|max\(|clamp/i.test(x)) return x; try { return parseEasing(x).text; } catch { return null; } });
+  const out = l.map((x) => {
+    if (/^linear\(/i.test(x)) return linearSaid(x);
+    if (/calc|var\(|sign|min\(|max\(|clamp|sibling-(?:index|count)\(/i.test(x)) return /^steps\(/i.test(x) && !/var\(|sibling-/i.test(x) && /NaN/.test(mathInside(x, false) ?? '') ? null : x;
+    try { return parseEasing(x).text; } catch { return null; }
+  });
   return out.includes(null) ? null : out;
+}
+/** `linear(…)` as it is said (CSS Easing 2): each stop as written, its number first, sums of percentages made short; null = wrong. */
+function linearSaid(x) {
+  const m = /^linear\((.*)\)$/is.exec(asciiTrim(x)), stops = m === null ? null : layersOf(cssParts(m[1]) ?? []);
+  if (stops === null || stops.length < 2) return null;
+  const said = [], worked = [];
+  for (const g of stops) {
+    const n = g.findIndex((t) => NUMBER_TEXT.test(t) || (MATH.test(t) && /^-?[\d.e+-]+$/i.test(mathInside(t, true) ?? ''))), at = g.filter((_, i) => i !== n);
+    if (n < 0 || at.length > 2 || (n !== 0 && n !== g.length - 1)) return null;
+    const pct = at.map((t) => { const w = MATH.test(t) ? mathInside(t, true) : t; return w !== null && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%$/i.test(w) ? [MATH.test(t) ? mathInside(t, false) ?? t : `${+w.slice(0, -1)}%`, w] : null; });
+    if (pct.includes(null)) return null;
+    const num = NUMBER_TEXT.test(g[n]) ? `${+g[n]}` : mathInside(g[n], false) ?? g[n], v = NUMBER_TEXT.test(g[n]) ? num : mathInside(g[n], true);
+    said.push([num, ...pct.map((p) => p[0])].join(' '));
+    worked.push([v, ...pct.map((p) => p[1])].join(' '));
+  }
+  let e;
+  try { e = parseEasing(`linear(${worked.join(', ')})`); } catch { return null; }
+  // (A sum that is not a number, `calc(0/0)`, is 0, and the stops are said placed.)
+  return /NaN/.test(said.join()) ? e.text : `linear(${said.join(', ')})`;
+}
+const NUMBER_TEXT = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+/** A list of easings as computed: `linear(…)` with every stop placed, sums worked out, the x of `cubic-bezier()` kept between 0 and 1. */
+function easingsWorked(t) {
+  if (!/(?:linear|cubic-bezier)\(/i.test(t)) return t;
+  return listOf(t).map((x) => {
+    const w = MATH.test(x) || HAS_MATH.test(x) ? mathInside(x, true) ?? x : x;
+    try {
+      if (/^linear\(/i.test(w)) return parseEasing(w).text;
+      const c = /^cubic-bezier\((.*)\)$/i.exec(w), n = c === null ? null : c[1].split(',').map((y) => +asciiTrim(y));
+      if (n !== null && n.length === 4 && n.every((y) => y - y === 0)) { n[0] = Math.min(1, Math.max(0, n[0])); n[2] = Math.min(1, Math.max(0, n[2])); return parseEasing(`cubic-bezier(${n.join(', ')})`).text; }
+    } catch { /* as it is */ }
+    return x;
+  }).join(', ');
 }
 /** A sum of numbers or times (`calc(2 * 3s)`) → [number, "" or "s"]; null = we cannot tell. */
 function mathOf(t) {
@@ -958,6 +1711,136 @@ function anyValue(k, v) {
   }
   return out;
 }
+// ---- the descriptors of `@font-face` (CSS Fonts 4, 4.1–4.11)
+
+const FACE_DESCRIPTORS = new Set('src font-weight font-style font-stretch size-adjust ascent-override descent-override line-gap-override font-display'.split(' '));
+const FONT_FORMATS = new Set('collection embedded-opentype opentype svg truetype woff woff2'.split(' '));
+const FONT_TECHS = new Set('features-opentype features-aat features-graphite color-colrv0 color-colrv1 color-svg color-sbix color-cbdt variations variations-avarv2 palettes incremental'.split(' '));
+const URL_MODIFIER = /^(?:cross-origin\(\s*(?:anonymous|use-credentials)\s*\)|integrity\(\s*(?:"[^"]*"|'[^']*')\s*\)|referrer-policy\(\s*[\w-]+\s*\))$/i;
+const GOOD_URL = /^url\(\s*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|(?:[^\s"'()\\]|\\[^\n])*)\s*\)$/is;
+/** The text of a string or a name without its escapes (CSS Syntax 3, 4.3.7). */
+const cssUnescape = (t) => t.replace(/\\([0-9a-f]{1,6})[ \t\n]?|\\(\n)|\\(.)/gis, (_, h, n, c) => (h ? String.fromCodePoint(parseInt(h, 16) === 0 || parseInt(h, 16) > 0x10ffff || (parseInt(h, 16) >= 0xd800 && parseInt(h, 16) <= 0xdfff) ? 0xfffd : parseInt(h, 16)) : n ? '' : c));
+/** One source of `src`: `url() [format()]? [tech()]?` or `local(<family-name>)`; null = it is dropped. */
+function faceSource(l) {
+  if (l.length === 0) return null;
+  const first = l[0];
+  if (/^local\(/i.test(first)) {
+    if (l.length !== 1 || !first.endsWith(')')) return null;
+    const inner = cssParts(first.slice(first.indexOf('(') + 1, -1)) ?? [];
+    if (inner.length === 0 || inner.includes(',')) return null;
+    const t = inner.map(cssPart);
+    if (t.length === 1 && t[0][0] === 'string') return `local(${t[0][1]})`;
+    if (!t.every((x) => x[0] === 'ident') || (t.length === 1 && (WIDE.has(lower(t[0][1])) || lower(t[0][1]) === 'default'))) return null;
+    // (Written back as a string: CSSOM 1, "serialize a local()".)
+    return `local(${cssString(t.map((x) => cssUnescape(x[1])).join(' '))})`;
+  }
+  // (After a string, the modifiers of the request: CSS Values 5, 4.5.4.)
+  const m = /^url\(\s*("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')\s+(.*?)\s*\)$/is.exec(first);
+  let mods = '';
+  if (m !== null) {
+    const l = cssParts(m[2]) ?? [];
+    const kinds = l.map((x) => lower(x.slice(0, x.indexOf('('))));
+    if (l.length === 0 || !l.every((x) => URL_MODIFIER.test(x)) || new Set(kinds).size !== kinds.length) return null;
+    mods = ` ${l.map((x) => tidyCss(x)).join(' ')}`;
+  } else if (!/^url\(/i.test(first) || !GOOD_URL.test(first)) return null;
+  const u = m !== null ? [null, m[1].slice(1, -1)] : /^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|(.*?))\s*\)$/is.exec(first);
+  let out = `url(${cssString(cssUnescape(u[1] ?? u[2] ?? u[3]))}${mods})`, i = 1;
+  const fn = (name) => (i < l.length && new RegExp(`^${name}\\(`, 'i').test(l[i]) && l[i].endsWith(')') ? (cssParts(l[i++].slice(name.length + 1, -1)) ?? []) : undefined);
+  const f = fn('format');
+  if (f !== undefined) {
+    if (f.length !== 1) return null;
+    const [k, x] = cssPart(f[0]);
+    if (k === 'string') { if (unquoted(x) === '') return null; out += ` format(${x})`; } else if (k === 'ident' && FONT_FORMATS.has(lower(x))) out += ` format(${lower(x)})`; else return null;
+  }
+  const t = fn('tech');
+  if (t !== undefined) {
+    const words = [];
+    for (let j = 0; j < t.length; j++) {
+      if (j % 2 === 1) { if (t[j] !== ',') return null; continue; }
+      if (cssPart(t[j])[0] !== 'ident' || !FONT_TECHS.has(lower(t[j]))) return null;
+      words.push(lower(t[j]));
+    }
+    if (words.length === 0 || t.length % 2 === 0) return null;
+    out += ` tech(${words.join(', ')})`;
+  }
+  return i === l.length ? out : null;
+}
+/** A number of `font-weight` in `@font-face`: `normal`, `bold` or 1–1000 (`calc()` as it is). */
+function faceWeight(p) {
+  const x = longhandValue('font-weight', p), [k] = cssPart(p);
+  if (x === null || WIDE.has(x) || x === 'lighter' || x === 'bolder' || (k === 'num' && !(parseFloat(p) >= 1 && parseFloat(p) <= 1000))) return null;
+  return x;
+}
+/** The value of a descriptor of `@font-face` as it is written back, or null when it is wrong. */
+function faceValue(k, v) {
+  const parts = cssParts(v);
+  if (parts === null || parts.length === 0) return null;
+  const one = parts.length === 1 ? lower(parts[0]) : null;
+  if (WIDE.has(one)) return null;
+  const range = (f) => { if (one === 'auto') return 'auto'; if (parts.length > 2 || parts.includes(',')) return null; const l = parts.map(f); return l.some((x) => x === null) ? null : l[1] === undefined || l[0] === l[1] ? l[0] : `${l[0]} ${l[1]}`; };
+  const percent = (p) => { const [t, x] = cssPart(p); return (t === 'pct' && !x.startsWith('-')) || (t === 'math' && /%/.test(x) && longhandValue('font-stretch', p) !== null) ? x : null; };
+  switch (k) {
+    case 'src': {
+      const out = [];
+      let cur = [];
+      for (const p of [...parts, ',']) { if (p === ',') { const x = faceSource(cur); if (x !== null) out.push(x); cur = []; } else cur.push(p); }
+      return out.length ? out.join(', ') : null;
+    }
+    case 'font-weight': return range(faceWeight);
+    case 'font-stretch': return range((p) => { const x = longhandValue('font-stretch', p); return x === null || WIDE.has(x) || (cssPart(p)[0] === 'pct' && p.startsWith('-')) ? null : x; });
+    case 'font-style': {
+      if (one === 'auto' || one === 'normal' || one === 'italic') return one;
+      if (lower(parts[0]) !== 'oblique' || parts.length > 3 || parts.includes(',')) return null;
+      if (parts.length === 1) return 'oblique';
+      const a = parts.slice(1).map((p) => { const x = longhandValue('font-style', `oblique ${p}`); return x === null ? null : x === 'normal' ? '0deg' : x.replace(/^oblique\s+/i, ''); });
+      if (a.some((x) => x === null)) return null;
+      const zero = (x) => /^0(?:deg|rad|grad|turn)$/.test(x);
+      if (a.length === 1 || a[0] === a[1]) return zero(a[0]) ? 'normal' : `oblique ${a[0]}`;
+      return `oblique ${a[0]} ${a[1]}`;
+    }
+    case 'size-adjust': return parts.length === 1 ? percent(parts[0]) : null;
+    case 'ascent-override': case 'descent-override': case 'line-gap-override':
+      return parts.length === 1 ? (one === 'normal' ? 'normal' : percent(parts[0])) : null;
+    case 'font-display': return /^(?:auto|block|swap|fallback|optional)$/.test(one ?? '') ? one : null;
+  }
+  return anyValue(k, v);
+}
+// ---- the descriptors of `@font-palette-values` (CSS Fonts 4, 9.2)
+
+const PALETTE_DESCRIPTORS = new Set(['font-family', 'base-palette', 'override-colors']);
+/** A colour that needs nothing of an element: not `currentcolor`, a system colour or `light-dark()` (CSS Color 5, `<absolute-color-base>`). */
+const absoluteColor = (t) => { const c = cssColor(t); return c === null || /\b(?:currentcolor|light-dark)\b/i.test(t) || (t.match(/-?[a-z][\w-]*/gi) ?? []).some((w) => SYSTEM_COLORS.has(lower(w))) ? null : c; };
+/** The value of a descriptor of `@font-palette-values` as it is written back, or null when it is wrong (or not one of them). */
+function paletteValue(k, v) {
+  const parts = cssParts(v);
+  if (!PALETTE_DESCRIPTORS.has(k) || parts === null || parts.length === 0) return null;
+  const whole = (t) => { const [x, n] = cssPart(t); return x === 'num' && /^\+?\d+$/.test(t) ? n : null; };
+  switch (k) {
+    case 'font-family': {
+      const l = layersOf(parts);
+      if (l === null || l.some((n) => n.length === 1 && cssPart(n[0])[0] === 'ident' && GENERIC.has(lower(n[0])) || n.some((x) => cssPart(x)[0] === 'fn'))) return null;
+      return fontFamily(parts);
+    }
+    case 'base-palette': {
+      if (parts.length !== 1) return null;
+      const w = lower(parts[0]);
+      return w === 'light' || w === 'dark' ? w : whole(parts[0]);
+    }
+    case 'override-colors': {
+      const l = layersOf(parts);
+      if (l === null) return null;
+      const out = [];
+      for (const x of l) {
+        if (x.length !== 2) return null;
+        const n = whole(x[0]), c = absoluteColor(x[1]);
+        if (n === null || c === null) return null;
+        out.push(`${n} ${c}`);
+      }
+      return out.join(', ');
+    }
+  }
+  return null;
+}
 const ZERO_IS_LENGTH = new Set('border-spacing outline-offset text-underline-offset perspective-origin transform-origin object-position mask-position grid-template-columns grid-template-rows'.split(' '));
 
 // ---- shorthands
@@ -998,6 +1881,13 @@ function anyOrder(name, parts, many = 1, first = 0) {
 const isX = (p) => /^(?:left|right|x-start|x-end)$/i.test(p), isY = (p) => /^(?:top|bottom|y-start|y-end)$/i.test(p), isMiddle = (p) => /^center$/i.test(p);
 const isPlace = (p) => isX(p) || isY(p) || isMiddle(p) || ['len', 'pct', 'math'].includes(cssPart(p)[0]) || cssPart(p)[1] === '0';
 /** One to four parts of a position → [x, y], or null. */
+/** A position written so that it reads back the same: an offset from an edge on one axis wants one on the other too. */
+function placePair(x, y) {
+  const edged = (t) => /^(?:left|right|top|bottom|x-start|x-end|y-start|y-end)\s/i.test(t), bare = (t) => !edged(t) && /^[-+.\d]|^calc\(/i.test(t);
+  if (edged(x) && bare(y)) return `${x} top ${y}`;
+  if (edged(y) && bare(x)) return `left ${x} ${y}`;
+  return `${x} ${y}`;
+}
 function readPosition(l) {
   const t = (p) => { const [k, x] = cssPart(p); return k === 'ident' ? lower(x) : x === '0' ? '0px' : x; }, far = (p) => !isX(p) && !isY(p) && !isMiddle(p);
   if (l.length < 1 || !l.every(isPlace)) return null;
@@ -1023,7 +1913,7 @@ function fontFamily(l) {
   const out = [];
   for (const n of names) {
     const t = n.map(cssPart);
-    if (t.length === 1 && t[0][0] === 'string') out.push(familyText(unquoted(t[0][1]))); else if (t.length === 1 && t[0][0] === 'fn') out.push(t[0][1]); else if (t.every((x) => x[0] === 'ident')) { if (t.length === 1 && (WIDE.has(lower(t[0][1])) || lower(t[0][1]) === 'default')) return null; const w = t.map((x) => x[1]).join(' '); out.push(GENERIC.has(lower(w)) ? lower(w) : w); } else return null;
+    if (t.length === 1 && t[0][0] === 'string') out.push(familyText(unquoted(t[0][1]))); else if (t.length === 1 && t[0][0] === 'fn' && /^(?:generic|var|env|attr|if)\(/i.test(t[0][1])) out.push(t[0][1]); else if (t.every((x) => x[0] === 'ident')) { if (t.length === 1 && (WIDE.has(lower(t[0][1])) || lower(t[0][1]) === 'default')) return null; const w = t.map((x) => x[1]).join(' '); out.push(GENERIC.has(lower(w)) ? lower(w) : w); } else return null;
   }
   return out.join(', ');
 }
@@ -1038,7 +1928,7 @@ function layered(name, parts, order, none) {
     for (const g of layers) {
       const got = parts.map(() => null);
       for (const p of g) {
-        const i = order.find((j) => got[j] === null && longhandValue(parts[j], p) !== null && !(parts[j].endsWith('-duration') && /^auto$/i.test(p)));
+        const i = order.find((j) => got[j] === null && longhandValue(parts[j], p) !== null && !(parts[j] === 'transition-duration' && /^auto$/i.test(p)));
         if (i === undefined || WIDE.has(lower(p))) return null;
         got[i] = longhandValue(parts[i], p);
       }
@@ -1051,17 +1941,20 @@ function layered(name, parts, order, none) {
     if (cols.some((c) => c.length !== n)) return '';
     return cols[0].map((_, i) => {
       const x = cols.map((c) => c[i]), dur = parts.findIndex((k) => k.endsWith('-duration')), del = parts.findIndex((k) => k.endsWith('-delay'));
-      return x.filter((t, j) => t !== INITIAL.get(parts[j]) || (j === dur && x[del] !== '0s')).join(' ') || (none === undefined ? 'none' : INITIAL.get(parts[none]));
+      // (A name that another part could take as its word, `reverse`, `ease`, comes back only after that part is said: else it would be read as it.)
+      const last = order[order.length - 1], word = /^-?[a-z][\w-]*$/i.test(x[last]) && lower(x[last]) !== 'none' ? x[last] : null, said = new Set();
+      if (word !== null) parts.forEach((k, j) => { if (j !== last && longhandValue(k, word) !== null) said.add(j); });
+      return x.filter((t, j) => said.has(j) || (t !== INITIAL.get(parts[j]) && !(j === dur && t === '0s')) || (j === dur && x[del] !== '0s')).join(' ') || (none === undefined ? 'none' : INITIAL.get(parts[none]));
     }).join(', ');
   });
 }
 function defineShorthands() {
   for (const x of ('background-image:none background-position-x:0% background-position-y:0% background-size:auto background-repeat:repeat background-attachment:scroll background-origin:padding-box background-clip:border-box background-color:transparent ' +
-    'border-image-source:none border-image-slice:100% border-image-width:1 border-image-outset:0 border-image-repeat:stretch outline-width:medium outline-style:none outline-color:auto list-style-position:outside list-style-image:none list-style-type:disc ' +
-    'column-rule-width:medium column-rule-style:none column-rule-color:currentcolor flex-direction:row flex-wrap:nowrap text-decoration-line:none text-decoration-thickness:auto text-decoration-style:solid text-decoration-color:currentcolor ' +
+    'border-image-source:none border-image-slice:100% border-image-width:1 border-image-outset:0 border-image-repeat:stretch mask-border-source:none mask-border-slice:0 mask-border-width:auto mask-border-outset:0 mask-border-repeat:stretch mask-border-mode:alpha outline-width:medium outline-style:none outline-color:auto list-style-position:outside list-style-image:none list-style-type:disc ' +
+    'column-rule-width:medium column-rule-style:none column-rule-color:currentcolor row-rule-width:medium row-rule-style:none row-rule-color:currentcolor column-rule-inset-cap-start:0px column-rule-inset-cap-end:0px row-rule-inset-cap-start:0px row-rule-inset-cap-end:0px column-rule-inset-junction-start:0% column-rule-inset-junction-end:0% row-rule-inset-junction-start:0% row-rule-inset-junction-end:0% flex-direction:row flex-wrap:nowrap text-decoration-line:none text-decoration-thickness:auto text-decoration-style:solid text-decoration-color:currentcolor ' +
     'text-emphasis-style:none text-emphasis-color:currentcolor column-width:auto column-count:auto font-style:normal font-variant-ligatures:normal font-variant-caps:normal font-variant-alternates:normal font-variant-numeric:normal ' +
     'font-variant-east-asian:normal font-variant-position:normal font-variant-emoji:normal font-weight:normal font-stretch:normal line-height:normal font-size-adjust:none font-kerning:auto font-optical-sizing:auto font-feature-settings:normal font-language-override:normal ' +
-    'font-variation-settings:normal transition-property:all transition-duration:0s transition-timing-function:ease transition-delay:0s transition-behavior:normal animation-duration:0s animation-timing-function:ease animation-delay:0s animation-iteration-count:1 ' +
+    'font-variation-settings:normal transition-property:all transition-duration:0s transition-timing-function:ease transition-delay:0s transition-behavior:normal animation-duration:auto animation-timing-function:ease animation-delay:0s animation-iteration-count:1 ' +
     'animation-direction:normal animation-fill-mode:none animation-play-state:running animation-name:none animation-timeline:auto -webkit-text-stroke-width:0px -webkit-text-stroke-color:currentcolor').split(' ')) { const i = x.indexOf(':'); INITIAL.set(x.slice(0, i), x.slice(i + 1)); }
   for (const f of [...BOX_SIDES, ...FLOWS]) { INITIAL.set(`border-${f}-width`, 'medium'); INITIAL.set(`border-${f}-style`, 'none'); INITIAL.set(`border-${f}-color`, 'currentcolor'); }
   const edge = (side) => [`border-${side}-width`, `border-${side}-style`, `border-${side}-color`];
@@ -1070,16 +1963,25 @@ function defineShorthands() {
     (l) => { const v = l.length ? readMixed(edge('top'), l) : null; return v && [...v.flatMap((x) => [x, x, x, x]), ...IMAGE_PARTS.map((k) => INITIAL.get(k))]; },
     (v) => (IMAGE_PARTS.every((k, i) => v[12 + i] === INITIAL.get(k)) && [0, 4, 8].every((i) => v.slice(i, i + 4).every((x) => x === v[i])) ? SHORTHANDS.get('border-top').write([v[0], v[4], v[8]]) : ''));
   for (const w of ['width', 'style', 'color']) four(`border-${w}`, BOX_SIDES.map((s) => `border-${s}-${w}`));
-  short('border-image', IMAGE_PARTS, (l) => {
-    const i = l.findIndex((p) => /^none$/i.test(p) || ['url', 'image'].includes(cssPart(p)[0])), rest = l.filter((p, j) => j !== i), out = IMAGE_PARTS.map((k) => INITIAL.get(k)), seen = [[], [], []];
-    if (i >= 0) out[0] = longhandValue(IMAGE_PARTS[0], l[i]);
+  // (`mask-border` is said as `border-image`, CSS Masking 1, 8.7.)
+  for (const [name, PARTS] of [['border-image', IMAGE_PARTS], ['mask-border', IMAGE_PARTS.map((k) => k.replace('border-image', 'mask-border'))]]) short(name, PARTS, (l) => {
+    const i = l.findIndex((p) => /^none$/i.test(p) || ['url', 'image'].includes(cssPart(p)[0])), rest = l.filter((p, j) => j !== i), out = PARTS.map((k) => INITIAL.get(k)), seen = [[], [], []];
+    if (i >= 0) out[0] = longhandValue(PARTS[0], l[i]);
     let at = 0; const repeat = [];
     for (const p of rest) { if (p === '/') { if (++at > 2) return null; } else if (/^(?:stretch|repeat|round|space)$/i.test(p)) repeat.push(lower(p)); else if (/^(?:fill|auto)$/i.test(p) || ['num', 'pct', 'len', 'math'].includes(cssPart(p)[0])) seen[at].push(cssPart(p)[1]); else return null; }
-    seen.forEach((x, j) => { if (x.length) out[j + 1] = x.join(' '); });
-    if (repeat.length) out[4] = repeat.join(' ');
+    // (The slashes need the slice before them and something after them; each piece is checked as its longhand; the
+    // image and the repeat do not go inside the pieces, and the repeat is one run.)
+    if (at > 0 && seen[0].length === 0) return null;
+    if (at > 0 && seen[at].length === 0) return null;
+    const inPieces = l.map((p, j) => j !== i && !/^(?:stretch|repeat|round|space)$/i.test(p)), a = inPieces.indexOf(true), b = inPieces.lastIndexOf(true);
+    if (i >= 0 && a >= 0 && i > a && i < b) return null;
+    const rep = l.map((p) => /^(?:stretch|repeat|round|space)$/i.test(p)), r0 = rep.indexOf(true), r1 = rep.lastIndexOf(true);
+    if (r0 >= 0 && (rep.slice(r0, r1 + 1).includes(false) || (a >= 0 && r0 > a && r0 < b))) return null;
+    for (let j = 0; j < 3; j++) if (seen[j].length) { const x = longhandValue(PARTS[j + 1], seen[j].join(' ')); if (x === null || WIDE.has(x)) return null; out[j + 1] = x; }
+    if (repeat.length) { const x = longhandValue(PARTS[4], repeat.join(' ')); if (x === null || WIDE.has(x)) return null; out[4] = x; }
     return l.length ? out : null;
   }, (v) => {
-    const d = IMAGE_PARTS.map((k) => INITIAL.get(k)), out = v[0] === d[0] ? [] : [v[0]];
+    const d = PARTS.map((k) => INITIAL.get(k)), out = v[0] === d[0] ? [] : [v[0]];
     if (v[1] !== d[1] || v[2] !== d[2] || v[3] !== d[3]) out.push(v[1] + (v[2] !== d[2] || v[3] !== d[3] ? ` / ${v[2] === d[2] && v[3] !== d[3] ? '' : `${v[2]} `}${v[3] !== d[3] ? `/ ${v[3]}` : ''}`.trimEnd() : ''));
     if (v[4] !== d[4]) out.push(v[4]);
     return out.join(' ') || 'none';
@@ -1099,15 +2001,153 @@ function defineShorthands() {
     short('border-radius', R, (l) => { const i = l.indexOf('/'), a = box(i < 0 ? l : l.slice(0, i)), b = i < 0 ? a : box(l.slice(i + 1)); return a && b && a.map((x, j) => (x === b[j] ? x : `${x} ${b[j]}`)); },
       (v) => { const p = v.map((x) => cssParts(x)), a = tell(p.map((x) => x[0])), b = tell(p.map((x) => x[1] ?? x[0])); return a === b ? a : `${a} / ${b}`; });
   }
+  {
+    // CSS Borders 4: the shapes of the corners (`corner-*-shape`), the radii of a side (`border-<side>-radius`), and
+    // both together for all the corners (`corner`), a side (`corner-<side>`) or one corner (`corner-<corner>`).
+    const FOUR = ['top-left', 'top-right', 'bottom-right', 'bottom-left'], ONE = [...FOUR, 'start-start', 'start-end', 'end-start', 'end-end'];
+    const SIDES = { top: ['top-left', 'top-right'], right: ['top-right', 'bottom-right'], bottom: ['bottom-left', 'bottom-right'], left: ['top-left', 'bottom-left'],
+      'block-start': ['start-start', 'start-end'], 'block-end': ['end-start', 'end-end'], 'inline-start': ['start-start', 'end-start'], 'inline-end': ['start-end', 'end-end'] };
+    const shapeOf = (c) => `corner-${c}-shape`, radiusOf = (c) => `border-${c}-radius`;
+    const radius = (p) => { const x = longhandValue('border-top-left-radius', p); return x === null || WIDE.has(x) || x.includes(' ') ? null : x; };
+    // n values for n corners (1, 2 or 4), the missing ones copied as `border-radius` copies them.
+    const spread = (l, n) => (n === 4 ? (l.length > 4 ? null : [l[0], l[1] ?? l[0], l[2] ?? l[0], l[3] ?? l[1] ?? l[0]]) : l.length > n ? null : [l[0], l[1] ?? l[0]].slice(0, n));
+    const tell = (v) => (v.length === 4 ? (v[3] !== v[1] ? v : v[2] !== v[0] ? v.slice(0, 3) : v[1] !== v[0] ? v.slice(0, 2) : v.slice(0, 1)) : v.length === 2 && v[0] === v[1] ? v.slice(0, 1) : v).join(' ');
+    /** The radii of n corners: `across{1,n} [ / down{1,n} ]?`, and for one corner also `across down`. */
+    const radiiRead = (l, n) => {
+      const at = l.indexOf('/');
+      if (at < 0 && n === 1 && l.length === 2) { const x = radius(l[0]), y = radius(l[1]); return x && y ? [x === y ? x : `${x} ${y}`] : null; }
+      const a = at < 0 ? l : l.slice(0, at), b = at < 0 ? null : l.slice(at + 1);
+      if (a.length === 0 || (b !== null && (b.length === 0 || b.includes('/')))) return null;
+      const x = a.map(radius), y = b === null ? x : b.map(radius);
+      if (x.includes(null) || y.includes(null)) return null;
+      const h = spread(x, n), w = spread(y, n);
+      return h && w && h.map((p, i) => (p === w[i] ? p : `${p} ${w[i]}`));
+    };
+    const radiiWrite = (v) => { const p = v.map((x) => cssParts(x) ?? [x]), a = tell(p.map((x) => x[0])), b = tell(p.map((x) => x[1] ?? x[0])); return a === b ? a : `${a} / ${b}`; };
+    const shapesRead = (l, n) => { const v = l.map(cornerShapeValue); return l.length === 0 || v.includes(null) ? null : spread(v, n); };
+    const isRound = (x) => x === 'round' || x === 'superellipse(1)';
+    for (const [side, cs] of Object.entries(SIDES)) {
+      short(`corner-${side}-shape`, cs.map(shapeOf), (l) => shapesRead(l, 2), (v) => tell(v));
+      short(`border-${side}-radius`, cs.map(radiusOf), (l) => radiiRead(l, 2), radiiWrite);
+    }
+    short('corner-shape', FOUR.map(shapeOf), (l) => shapesRead(l, 4), (v) => tell(v));
+    // `<shapes> || <radii>`: each a run of its own, one before the other; what is missing takes its first value.
+    const both = (name, cs) => short(name, [...cs.map(radiusOf), ...cs.map(shapeOf)], (l) => {
+      if (l.length === 0 || l.some((p) => WIDE.has(lower(p)) || p === ',')) return null;
+      const shaped = l.map((p) => p !== '/' && cornerShapeValue(p) !== null), first = shaped.indexOf(true), last = shaped.lastIndexOf(true), n = cs.length;
+      if (first >= 0 && (shaped.slice(first, last + 1).includes(false) || (first > 0 && last < l.length - 1))) return null;
+      const s = first < 0 ? cs.map(() => 'round') : shapesRead(l.slice(first, last + 1), n), rest = first < 0 ? l : [...l.slice(0, first), ...l.slice(last + 1)];
+      const r = rest.length === 0 ? cs.map(() => '0px') : radiiRead(rest, n);
+      return s && r ? [...r, ...s] : null;
+    }, (v) => {
+      const n = cs.length, r = v.slice(0, n), s = v.slice(n), round = s.every(isRound), zero = r.every((x) => x === '0px');
+      return [...(round ? [] : [tell(s)]), ...(zero && !round ? [] : [n === 1 ? r[0] : radiiWrite(r)])].join(' ');
+    });
+    both('corner', FOUR);
+    for (const [side, cs] of Object.entries(SIDES)) both(`corner-${side}`, cs);
+    for (const c of ONE) both(`corner-${c}`, [c]);
+  }
   two('overflow', 'overflow-x', 'overflow-y'); two('overscroll-behavior', 'overscroll-behavior-x', 'overscroll-behavior-y');
-  two('gap', 'row-gap', 'column-gap'); two('contain-intrinsic-size', 'contain-intrinsic-width', 'contain-intrinsic-height');
+  two('gap', 'row-gap', 'column-gap'); short('contain-intrinsic-size', ['contain-intrinsic-width', 'contain-intrinsic-height'], (l) => {
+    // One or two values, each `auto? [ none | <length> ]`; the second is the first when missing.
+    const out = [];
+    for (let i = 0; i < l.length; i++) {
+      if (WIDE.has(lower(l[i]))) return null;
+      const g = lower(l[i]) === 'auto' ? [l[i], l[++i]] : [l[i]];
+      if (g.includes(undefined)) return null;
+      const x = intrinsicValue(g);
+      if (x === null) return null;
+      out.push(x);
+    }
+    return out.length < 1 || out.length > 2 ? null : [out[0], out[1] ?? out[0]];
+  }, ([x, y]) => (x === y ? x : `${x} ${y}`));
   anyOrder('outline', ['outline-width', 'outline-style', 'outline-color'], 1, 1);
-  anyOrder('column-rule', ['column-rule-width', 'column-rule-style', 'column-rule-color']);
+  // (CSS Gaps 1: the rules of both gaps, each a list; `rule` is both, `rule-width` and its like both of one kind.)
+  for (const g of ['column', 'row']) short(`${g}-rule`, [`${g}-rule-width`, `${g}-rule-style`, `${g}-rule-color`], gapRuleRead, gapRuleWrite);
+  short('rule', ['column-rule-width', 'column-rule-style', 'column-rule-color', 'row-rule-width', 'row-rule-style', 'row-rule-color'], (l, v) => { const x = gapRuleRead(l, v); return x === null ? null : [...x, ...x]; },
+    (v) => (v.slice(0, 3).every((x, i) => x === v[i + 3]) ? gapRuleWrite(v.slice(0, 3)) : ''));
+  // (Where the rules stop: `cap` at the ends, `junction` at the crossings; `start` and `end` each say both.)
+  const sameAll = (name, parts) => short(name, parts, (l, v) => { if (l.length !== 1) return null; const x = longhandValue(parts[0], l[0]); return x === null || WIDE.has(x) ? null : parts.map(() => x); }, (v) => (v.every((x) => x === v[0]) ? v[0] : ''));
+  const insetRead = (l) => {
+    const groups = [[]];
+    for (const t of l) { if (t === '/') groups.push([]); else groups.at(-1).push(t); }
+    if (groups.length > 2 || groups.some((g) => g.length < 1 || g.length > 2)) return null;
+    const v = groups.map((g) => g.map((t) => { const x = longhandValue('column-rule-inset-cap-start', t); return x === null || WIDE.has(x) ? null : x; }));
+    if (v.flat().includes(null)) return null;
+    const cap = [v[0][0], v[0][1] ?? v[0][0]], junction = v[1] ? [v[1][0], v[1][1] ?? v[1][0]] : cap;
+    return [...cap, ...junction];
+  };
+  const insetWrite = (v) => (v.every((x) => x === v[0]) ? v[0] : `${v[0]} ${v[1]} / ${v[2]} ${v[3]}`);
+  const both = (name, parts, read, write) => short(name, parts, (l, v) => { const x = read(l, v); return x === null ? null : [...x, ...x]; }, (v) => { const n = v.length / 2; return v.slice(0, n).every((x, i) => x === v[i + n]) ? write(v.slice(0, n)) : ''; });
+  const pairRead = (part) => (l) => { if (l.length < 1 || l.length > 2) return null; const x = l.map((t) => longhandValue(part, t)); return x.some((t) => t === null || WIDE.has(t)) ? null : [x[0], x[1] ?? x[0]]; }, pairWrite = ([x, y]) => (x === y ? x : `${x} ${y}`);
+  const R = (g, p) => `${g}-rule-inset-${p}`;
+  for (const g of ['column', 'row']) {
+    two(`${g}-rule-inset-cap`, R(g, 'cap-start'), R(g, 'cap-end'));
+    two(`${g}-rule-inset-junction`, R(g, 'junction-start'), R(g, 'junction-end'));
+    sameAll(`${g}-rule-inset-start`, [R(g, 'cap-start'), R(g, 'junction-start')]);
+    sameAll(`${g}-rule-inset-end`, [R(g, 'cap-end'), R(g, 'junction-end')]);
+    short(`${g}-rule-inset`, ['cap-start', 'cap-end', 'junction-start', 'junction-end'].map((p) => R(g, p)), insetRead, insetWrite);
+  }
+  both('rule-inset-cap', [R('column', 'cap-start'), R('column', 'cap-end'), R('row', 'cap-start'), R('row', 'cap-end')], pairRead(R('column', 'cap-start')), pairWrite);
+  both('rule-inset-junction', [R('column', 'junction-start'), R('column', 'junction-end'), R('row', 'junction-start'), R('row', 'junction-end')], pairRead(R('column', 'junction-start')), pairWrite);
+  sameAll('rule-inset-start', [R('column', 'cap-start'), R('column', 'junction-start'), R('row', 'cap-start'), R('row', 'junction-start')]);
+  sameAll('rule-inset-end', [R('column', 'cap-end'), R('column', 'junction-end'), R('row', 'cap-end'), R('row', 'junction-end')]);
+  both('rule-inset', ['column', 'row'].flatMap((g) => ['cap-start', 'cap-end', 'junction-start', 'junction-end'].map((p) => R(g, p))), insetRead, insetWrite);
+  sameAll('rule-break', ['column-rule-break', 'row-rule-break']);
+  sameAll('rule-visibility-items', ['column-rule-visibility-items', 'row-rule-visibility-items']);
+  for (const w of ['width', 'style', 'color']) short(`rule-${w}`, [`column-rule-${w}`, `row-rule-${w}`], (l, v) => { const x = longhandValue(`column-rule-${w}`, v); return x === null || WIDE.has(x) ? null : [x, x]; }, ([a, b]) => (a === b ? a : ''));
   anyOrder('-webkit-text-stroke', ['-webkit-text-stroke-width', '-webkit-text-stroke-color']);
   anyOrder('flex-flow', ['flex-direction', 'flex-wrap']);
   anyOrder('text-decoration', ['text-decoration-line', 'text-decoration-thickness', 'text-decoration-style', 'text-decoration-color'], 4);
   anyOrder('text-emphasis', ['text-emphasis-color', 'text-emphasis-style'], 3, 1);
-  anyOrder('columns', ['column-width', 'column-count']);
+  // CSS Multicol 2: `<'column-width'> || <'column-count'> [ / <'column-height'> ]?`; a bare 0 is a width (a count is at least 1).
+  // `offset` (CSS Motion 1): `[ <'offset-position'>? [ <'offset-path'> [ <'offset-distance'> || <'offset-rotate'> ]? ]? ]! [ / <'offset-anchor'> ]?`.
+  short('offset', ['offset-position', 'offset-path', 'offset-distance', 'offset-rotate', 'offset-anchor'], (l) => {
+    if (l.some((p) => WIDE.has(lower(p)) || p === ',')) return null;
+    const cut = l.indexOf('/'), head = cut < 0 ? l : l.slice(0, cut), tail = cut < 0 ? [] : l.slice(cut + 1);
+    if (cut >= 0 && (tail.length === 0 || tail.includes('/'))) return null;
+    const anchor = cut < 0 ? 'auto' : longhandValue('offset-anchor', tail.join(' '));
+    if (anchor === null || head.length === 0) return null;
+    const pathStart = (p) => /^(?:none|content-box|padding-box|border-box|fill-box|stroke-box|view-box)$/i.test(p) || (/^[a-z-]+\(/i.test(p) && !MATH.test(p));
+    const at = head.findIndex(pathStart), lead = at < 0 ? head : head.slice(0, at);
+    const place = lead.length === 0 ? 'normal' : longhandValue('offset-position', lead.join(' '));
+    if (place === null) return null;
+    if (at < 0) return [place, 'none', '0px', 'auto', anchor];
+    // The path: a shape or a box, or both.
+    let n = 1;
+    if (at + 1 < head.length && pathStart(head[at + 1]) && longhandValue('offset-path', `${head[at]} ${head[at + 1]}`) !== null) n = 2;
+    const path = longhandValue('offset-path', head.slice(at, at + n).join(' '));
+    if (path === null) return null;
+    const rest = head.slice(at + n), d = rest.findIndex((p) => longhandValue('offset-distance', p) !== null);
+    const distance = d < 0 ? '0px' : longhandValue('offset-distance', rest[d]), turn = d < 0 ? rest : [...rest.slice(0, d), ...rest.slice(d + 1)];
+    if (turn.length > 2 || (d > 0 && d < rest.length - 1 && turn.length === 2)) return null;
+    const rotate = turn.length === 0 ? 'auto' : longhandValue('offset-rotate', turn.join(' '));
+    return rotate === null ? null : [place, path, distance, rotate, anchor];
+  }, ([place, path, distance, rotate, anchor]) => {
+    const moved = !/^0(?:px)?$/.test(distance), turned = !/^auto(?: 0(?:deg|rad|grad|turn))?$/.test(rotate);
+    const l = [...(place !== 'normal' ? [place] : []), ...(path !== 'none' || moved || turned || place === 'normal' ? [path] : []), ...(moved ? [distance] : []), ...(turned ? [rotate] : [])];
+    return `${l.join(' ')}${anchor !== 'auto' ? ` / ${anchor}` : ''}`;
+  });
+  short('columns', ['column-width', 'column-count', 'column-height'], (l) => {
+    const at = l.indexOf('/'), head = at < 0 ? l : l.slice(0, at), tail = at < 0 ? [] : l.slice(at + 1);
+    if (head.length < 1 || head.length > 2 || (at >= 0 && tail.length !== 1) || l.some((p) => WIDE.has(lower(p)))) return null;
+    const width = (p) => longhandValue('column-width', p), count = (p) => { const x = longhandValue('column-count', p); return x === null || x === '0' ? null : x; };
+    let best = null;
+    // Each part is the width, the count or `auto` (whichever is left); the first way that works wins.
+    const ways = head.length === 1 ? [['w'], ['c']] : [['w', 'c'], ['c', 'w']];
+    for (const way of ways) {
+      let w = 'auto', c = 'auto', ok = true;
+      head.forEach((p, i) => {
+        if (lower(p) === 'auto') return;
+        const x = way[i] === 'w' ? width(p) : count(p);
+        if (x === null || x === 'auto') ok = false; else if (way[i] === 'w') w = x; else c = x;
+      });
+      if (ok) { best = [w, c]; break; }
+    }
+    if (best === null) return null;
+    const h = tail.length ? longhandValue('column-height', tail[0]) : 'auto';
+    return h === null ? null : [...best, h];
+  }, ([w, c, h]) => { const l = [w, c].filter((x) => x !== 'auto'); return `${l.length ? l.join(' ') : 'auto'}${h === 'auto' ? '' : ` / ${h}`}`; });
   short('marker', ['marker-start', 'marker-mid', 'marker-end'], (l) => { const x = l.length === 1 ? longhandValue('marker-start', l[0]) : null; return x === null ? null : [x, x, x]; }, ([a, b, c]) => (a === b && b === c ? a : ''));
   short('list-style', ['list-style-position', 'list-style-image', 'list-style-type'], (l) => {
     let nones = 0, pos = null, image = null, type = null;
@@ -1148,8 +2188,15 @@ function defineShorthands() {
     }, (v) => { const same = (x) => (/^-?[a-z_\u0080-\uffff][\w\u0080-\uffff-]*$/i.test(x) && x !== 'auto' ? x : 'auto'), l = [...v]; if (l.length === 4 && l[3] === same(l[1])) l.pop(); if (l.length === 3 && l[2] === same(l[0])) l.pop(); if (l.length === 2 && l[1] === same(l[0])) l.pop(); return l.join(' / '); });
     lines('grid-row', ['grid-row-start', 'grid-row-end']); lines('grid-column', ['grid-column-start', 'grid-column-end']); lines('grid-area', ['grid-row-start', 'grid-column-start', 'grid-row-end', 'grid-column-end']);
   }
-  short('container', ['container-name', 'container-type'], (l) => { const i = l.indexOf('/'); if (l.length === 0 || i === 0 || i === l.length - 1) return null; return [(i < 0 ? l : l.slice(0, i)).join(' '), i < 0 ? 'normal' : lower(l.slice(i + 1).join(' '))]; }, ([n, t]) => (t === 'normal' ? n : `${n} / ${t}`));
-  short('font-synthesis', ['font-synthesis-weight', 'font-synthesis-style', 'font-synthesis-small-caps'], (l) => { const w = l.map(lower); if (w.length === 1 && w[0] === 'none') return ['none', 'none', 'none']; return w.length && w.every((x, i) => ['weight', 'style', 'small-caps'].includes(x) && w.indexOf(x) === i) ? ['weight', 'style', 'small-caps'].map((x) => (w.includes(x) ? 'auto' : 'none')) : null; }, (v) => ['weight', 'style', 'small-caps'].filter((x, i) => v[i] === 'auto').join(' ') || 'none');
+  short('container', ['container-name', 'container-type'], (l) => { const i = l.indexOf('/'); if (l.length === 0 || i === 0 || i === l.length - 1 || l.indexOf('/', i + 1) >= 0) return null; const n = longhandValue('container-name', (i < 0 ? l : l.slice(0, i)).join(' ')), t = i < 0 ? 'normal' : longhandValue('container-type', l.slice(i + 1).join(' ')); return n === null || t === null || WIDE.has(n) || WIDE.has(t) ? null : [n, t]; }, ([n, t]) => (t === 'normal' ? n : `${n} / ${t}`));
+  // (CSS Fonts 4, 3.8: `none | [weight || [style | oblique-only] || small-caps || position]`; what is not said is `none`.)
+  short('font-synthesis', ['font-synthesis-weight', 'font-synthesis-style', 'font-synthesis-small-caps', 'font-synthesis-position'], (l) => {
+    const w = l.map(lower);
+    if (w.length === 1 && w[0] === 'none') return ['none', 'none', 'none', 'none'];
+    const out = ['none', 'none', 'none', 'none'], at = { weight: 0, style: 1, 'oblique-only': 1, 'small-caps': 2, position: 3 };
+    for (const x of w) { const i = Object.hasOwn(at, x) ? at[x] : -1; if (i < 0 || out[i] !== 'none') return null; out[i] = x === 'oblique-only' ? x : 'auto'; }
+    return w.length ? out : null;
+  }, (v) => { if (v.some((x, i) => x !== 'none' && x !== 'auto' && !(i === 1 && x === 'oblique-only'))) return ''; return ['weight', v[1] === 'oblique-only' ? 'oblique-only' : 'style', 'small-caps', 'position'].filter((x, i) => v[i] !== 'none').join(' ') || 'none'; });
   {
     const C = new Map([['normal', ['collapse', 'wrap']], ['pre', ['preserve', 'nowrap']], ['pre-wrap', ['preserve', 'wrap']], ['pre-line', ['preserve-breaks', 'wrap']], ['nowrap', ['collapse', 'nowrap']]]), P = ['white-space-collapse', 'text-wrap-mode'];
     short('white-space', P, (l) => (l.length === 1 && C.get(lower(l[0]))) || (l.length && (() => { const got = [null, null]; for (const p of l) { const i = P.findIndex((k, j) => got[j] === null && longhandValue(k, p) !== null); if (i < 0) return null; got[i] = lower(p); } return [got[0] ?? 'collapse', got[1] ?? 'wrap']; })()) || null,
@@ -1160,15 +2207,69 @@ function defineShorthands() {
   // -- position, background
 
   short('background-position', ['background-position-x', 'background-position-y'], (l) => { const p = layersOf(l)?.map(readPosition); return !p || p.includes(null) ? null : [p.map((x) => x[0]).join(', '), p.map((x) => x[1]).join(', ')]; },
-    ([x, y]) => { const a = listOf(x), b = listOf(y); return a.length !== b.length ? '' : a.map((p, i) => `${p} ${b[i]}`).join(', '); });
+    ([x, y]) => { const a = listOf(x), b = listOf(y); return a.length !== b.length ? '' : a.map((p, i) => placePair(p, b[i])).join(', '); });
   const LAYER = ['background-image', 'background-position-x', 'background-position-y', 'background-size', 'background-repeat', 'background-attachment', 'background-origin', 'background-clip'];
+  const CLIP_WORDS = /^(?:border-area|text)$/i;
+  // CSS Masking 1: `mask` takes layers like `background`; it also puts `mask-border` back to its first values.
+  {
+    const MASK = ['mask-image', 'mask-position', 'mask-size', 'mask-repeat', 'mask-origin', 'mask-clip', 'mask-composite', 'mask-mode'];
+    const MASK_BORDER = ['mask-border-source', 'mask-border-slice', 'mask-border-width', 'mask-border-outset', 'mask-border-repeat'];
+    const FIRST = ['none', '0% 0%', 'auto', 'repeat', 'border-box', 'border-box', 'add', 'match-source'];
+    const BOX = /^(?:border-box|padding-box|content-box|fill-box|stroke-box|view-box)$/i;
+    short('mask', [...MASK, ...MASK_BORDER], (l) => {
+      const layers = layersOf(l);
+      if (layers === null) return null;
+      const cols = MASK.map(() => []);
+      for (const parts of layers) {
+        const v = MASK.map(() => null), boxes = [];
+        for (let i = 0; i < parts.length; i++) {
+          const p = parts[i], w = lower(p);
+          if (WIDE.has(w)) return null;
+          if (v[1] === null && isPlace(p)) {
+            let e = i;
+            while (e < parts.length && e < i + 4 && parts[e] !== '/' && isPlace(parts[e])) e++;
+            const at = longhandValue('mask-position', parts.slice(i, e).join(' '));
+            if (at === null) return null;
+            v[1] = at; i = e - 1;
+            if (parts[e] === '/') { let z = longhandValue('mask-size', parts.slice(e + 1, e + 3).join(' ')), used = 2; if (z === null || parts.length < e + 3 || /^(?:cover|contain)\b|\b(?:cover|contain)$/.test(z) && z.includes(' ')) { z = longhandValue('mask-size', parts[e + 1] ?? ''); used = 1; } if (z === null) return null; v[2] = z; i = e + used; }
+            continue;
+          }
+          if (v[3] === null) { const two_ = parts[i + 1] !== undefined ? longhandValue('mask-repeat', `${p} ${parts[i + 1]}`) : null, one = longhandValue('mask-repeat', p); if (two_ !== null && one !== null) { v[3] = two_; i++; continue; } if (one !== null) { v[3] = one; continue; } }
+          if (BOX.test(p)) { boxes.push(w); if (boxes.length > 2) return null; continue; }
+          if (w === 'no-clip') { if (v[5] !== null) return null; v[5] = w; continue; }
+          const k = [0, 6, 7].find((j) => v[j] === null && longhandValue(MASK[j], p) !== null);
+          if (k === undefined || (k === 7 && w === 'auto')) return null;
+          v[k] = longhandValue(MASK[k], p);
+        }
+        if (boxes.length === 2 && v[5] !== null) return null;
+        if (boxes.length) { v[4] = boxes[0]; v[5] ??= boxes[1] ?? boxes[0]; }
+        MASK.forEach((k, j) => cols[j].push(v[j] ?? FIRST[j]));
+      }
+      return [...cols.map((c) => c.join(', ')), ...MASK_BORDER.map((k) => INITIAL.get(k))];
+    }, (v) => {
+      if (MASK_BORDER.some((k, i) => v[8 + i] !== INITIAL.get(k))) return '';
+      const cols = v.slice(0, 8).map(listOf), n = cols[0].length;
+      if (cols.some((c) => c.length !== n)) return '';
+      return cols[0].map((_, i) => {
+        const x = cols.map((c) => c[i]), out = [];
+        if (x[0] !== 'none') out.push(x[0]);
+        if (x[1] !== FIRST[1] || x[2] !== FIRST[2]) out.push(x[1]);
+        if (x[2] !== FIRST[2]) out.push(`/ ${x[2]}`);
+        if (x[3] !== FIRST[3]) out.push(x[3]);
+        if (x[4] === x[5]) { if (x[4] !== 'border-box') out.push(x[4]); } else if (x[4] === 'border-box' && x[5] === 'no-clip') out.push('no-clip'); else out.push(x[4], x[5]);
+        if (x[6] !== FIRST[6]) out.push(x[6]);
+        if (x[7] !== FIRST[7]) out.push(x[7]);
+        return out.join(' ') || 'none';
+      }).join(', ');
+    });
+  }
   short('background', [...LAYER, 'background-color'], (l) => {
     const layers = layersOf(l);
     if (layers === null) return null;
     const cols = LAYER.map(() => []);
     let ink = 'transparent';
     for (const [n, parts] of layers.entries()) {
-      const v = LAYER.map(() => null);
+      const v = LAYER.map(() => null), clips = [];
       let color = null;
       for (let i = 0; i < parts.length; i++) {
         const p = parts[i];
@@ -1183,11 +2284,15 @@ function defineShorthands() {
           continue;
         }
         if (v[4] === null) { const two_ = parts[i + 1] !== undefined ? longhandValue(LAYER[4], `${p} ${parts[i + 1]}`) : null, one = longhandValue(LAYER[4], p); if (two_ !== null && one !== null) { v[4] = two_; i++; continue; } if (one !== null && !WIDE.has(one)) { v[4] = one; continue; } }
+        if (CLIP_WORDS.test(p)) { const w = lower(p); if (clips.includes(w)) return null; clips.push(w); continue; }
         const k = [0, 5, 6, 7].find((j) => v[j] === null && !WIDE.has(lower(p)) && longhandValue(LAYER[j], p) !== null);
         if (k !== undefined) { v[k] = longhandValue(LAYER[k], p); continue; }
         if (color === null && n === layers.length - 1 && !WIDE.has(lower(p))) { color = longhandValue('background-color', p); if (color !== null) { ink = color; continue; } }
         return null;
       }
+      // (`border-area` and `text` are of the clip, with at most one box before them, which is then the origin;
+      // `border-area` alone puts the origin at the border box: CSS Backgrounds 4.)
+      if (clips.length) { if (v[7] !== null) return null; v[7] = clips.length === 2 ? 'border-area text' : clips[0]; if (v[6] === null && clips.includes('border-area')) v[6] = 'border-box'; }
       if (v[6] !== null && v[7] === null) v[7] = v[6];
       LAYER.forEach((name, j) => cols[j].push(v[j] ?? INITIAL.get(name)));
     }
@@ -1198,11 +2303,11 @@ function defineShorthands() {
     return cols[0].map((_, i) => {
       const x = cols.map((c) => c[i]), out = [], d = LAYER.map((k) => INITIAL.get(k));
       if (x[0] !== d[0]) out.push(x[0]);
-      if (x[1] !== d[1] || x[2] !== d[2] || x[3] !== d[3]) out.push(`${x[1]} ${x[2]}`);
+      if (x[1] !== d[1] || x[2] !== d[2] || x[3] !== d[3]) out.push(placePair(x[1], x[2]));
       if (x[3] !== d[3]) out.push(`/ ${x[3]}`);
       if (x[4] !== d[4]) out.push(x[4]);
       if (x[5] !== d[5]) out.push(x[5]);
-      if (x[6] !== d[6] || x[7] !== d[7]) { out.push(x[6]); if (x[7] !== x[6]) out.push(x[7]); }
+      if (/border-area/.test(x[7]) && x[6] === 'border-box') out.push(x[7]); else if (x[6] !== d[6] || x[7] !== d[7]) { out.push(x[6]); if (x[7] !== x[6]) out.push(x[7]); }
       if (i === n - 1 && v[8] !== 'transparent') out.push(v[8]);
       return out.join(' ') || 'none';
     }).join(', ');
@@ -1218,6 +2323,9 @@ function defineShorthands() {
     for (const p of l) { if (/^(?:normal|none)$/i.test(p) || WIDE.has(lower(p))) return null; const i = VARIANTS.findIndex((k) => longhandValue(k, p) !== null), x = i < 0 ? null : longhandValue(VARIANTS[i], `${got[i]} ${p}`); if (x === null) return null; got[i] = x; }
     return l.length ? got.map((x) => x || 'normal') : null;
   }, (v) => (v.every((x) => x === 'normal') ? 'normal' : v[0] === 'none' ? (v.slice(1).every((x) => x === 'normal') ? 'none' : '') : v.filter((x) => x !== 'normal').join(' ')));
+  // (In `font` a width is a keyword: a percentage that is one is written as it, CSS Fonts 4, 2.8.)
+  const STRETCH_WORDS = { 50: 'ultra-condensed', 62.5: 'extra-condensed', 75: 'condensed', 87.5: 'semi-condensed', 100: 'normal', 112.5: 'semi-expanded', 125: 'expanded', 150: 'extra-expanded', 200: 'ultra-expanded' };
+  const stretchWord = (t) => { if (/^[a-z-]+$/i.test(t)) return t; const m = /^(?:calc\(\s*)?([\d.]+)%(?:\s*\))?$/i.exec(t); return m === null || (m[0].startsWith('calc') !== m[0].endsWith(')')) ? null : STRETCH_WORDS[+m[1]] ?? null; };
   const FONT_RESET = ['font-size-adjust', 'font-kerning', 'font-optical-sizing', 'font-feature-settings', 'font-language-override', 'font-variation-settings'];
   const FONT_PARTS = ['font-style', ...VARIANTS, 'font-weight', 'font-stretch', 'font-size', 'line-height', 'font-family', ...FONT_RESET];
   short('font', FONT_PARTS, (l) => {
@@ -1227,7 +2335,7 @@ function defineShorthands() {
       const p = l[i], k = lower(p);
       if (k === 'normal') continue;
       if (longhandValue('font-size', p) !== null && !WIDE.has(k) && !(cssPart(p)[0] === 'num' && +p !== 0)) break;
-      if (!v.has('font-style') && longhandValue('font-style', p) !== null && cssPart(p)[0] === 'ident') { let s = k; if (k === 'oblique' && cssPart(l[i + 1] ?? '')[0] === 'angle') s += ` ${cssPart(l[++i])[1]}`; v.set('font-style', s); } else if (!v.has('font-variant-caps') && k === 'small-caps') v.set('font-variant-caps', k);
+      if (!v.has('font-style') && longhandValue('font-style', p) !== null && cssPart(p)[0] === 'ident') { let s = k; if (k === 'oblique' && cssPart(l[i + 1] ?? '')[0] === 'angle') { if (longhandValue('font-style', `oblique ${l[i + 1]}`) === null) return null; s += ` ${cssPart(l[++i])[1]}`; } v.set('font-style', s); } else if (!v.has('font-variant-caps') && k === 'small-caps') v.set('font-variant-caps', k);
       else if (!v.has('font-weight') && longhandValue('font-weight', p) !== null) v.set('font-weight', longhandValue('font-weight', p)); else if (!v.has('font-stretch') && cssPart(p)[0] === 'ident' && longhandValue('font-stretch', p) !== null) v.set('font-stretch', k); else return null;
     }
     if (i > 4 || l[i] === undefined) return null;
@@ -1239,8 +2347,8 @@ function defineShorthands() {
     return FONT_PARTS.map((k) => v.get(k) ?? INITIAL.get(k));
   }, (v) => {
     const at = (k) => v[FONT_PARTS.indexOf(k)];
-    if (FONT_RESET.some((k) => at(k) !== INITIAL.get(k)) || VARIANTS.some((k) => at(k) !== 'normal' && !(k === 'font-variant-caps' && at(k) === 'small-caps')) || /%/.test(at('font-stretch'))) return '';
-    const out = ['font-style', 'font-variant-caps', 'font-weight', 'font-stretch'].map(at).filter((x) => x !== 'normal');
+    if (FONT_RESET.some((k) => at(k) !== INITIAL.get(k)) || VARIANTS.some((k) => at(k) !== 'normal' && !(k === 'font-variant-caps' && at(k) === 'small-caps')) || stretchWord(at('font-stretch')) === null) return '';
+    const out = ['font-style', 'font-variant-caps', 'font-weight', 'font-stretch'].map((k) => (k === 'font-stretch' ? stretchWord(at(k)) : at(k))).filter((x) => x !== 'normal');
     out.push(at('font-size'));
     if (at('line-height') !== 'normal') out.push('/', at('line-height'));
     return [...out, at('font-family')].join(' ');
@@ -1276,12 +2384,12 @@ function defineShorthands() {
   }
 
   // Shorthands that stay one piece: what they hold is kept as it was written.
-  for (const k of 'grid grid-template mask offset scroll-timeline view-timeline position-try caret corner-shape text-box rule -webkit-mask-box-image line-clamp font-palette'.split(' ')) if (!GRAMMAR.has(k)) GRAMMAR.set(k, 'any');
+  for (const k of 'grid grid-template offset scroll-timeline view-timeline position-try caret text-box rule -webkit-mask-box-image line-clamp font-palette'.split(' ')) if (!GRAMMAR.has(k)) GRAMMAR.set(k, 'any');
   for (const [name, s] of SHORTHANDS) for (const k of s.parts) { if (!IN_SHORT.has(k)) IN_SHORT.set(k, []); IN_SHORT.get(k).push(name); }
   for (const l of IN_SHORT.values()) l.sort((a, b) => SHORTHANDS.get(b).parts.length - SHORTHANDS.get(a).parts.length);
 }
 if (NEW_CSS) defineShorthands();
-const WHOLE = new Set('grid grid-template mask offset scroll-timeline view-timeline position-try animation-range caret corner-shape text-box rule'.split(' '));
+const WHOLE = new Set('grid grid-template offset scroll-timeline view-timeline position-try animation-range caret text-box rule'.split(' '));
 /** All properties: what `in` and `CSS.supports` know. */
 const KNOWN_CSS = (CSS_.known ??= new Set([...GRAMMAR.keys(), ...SHORTHANDS.keys(), ...ALIASES.keys(), 'all']));
 /** The longhands in the order of `getComputedStyle`. */
@@ -1297,7 +2405,7 @@ function cssTaken(k, v) {
   if (known !== undefined) return known;
   // The most common ones, quickly: `12px`, `0.5`, `50%`, and simple functions with numbers.
   const c = v.charCodeAt(0);
-  if ((c >= 48 && c <= 57) || c === 45) {
+  if (((c >= 48 && c <= 57) || c === 45) && k !== 'font-weight') {
     const g = grammarOf(k), m = g === null || g.any || k === 'rotate' || k === 'background-size' || k === 'mask-size' ? null : PLAIN_NUMBER.exec(v);
     if (m !== null && g.quick(m[1], c === 45) && (m[1] !== '%' || !SHARE.test(k)) && (v.length < 8 || !v.includes('.') || v.replace(/\D/g, '').length < 7)) { if (seen.size < 1000) seen.set(v, v); return v; }
   } else if (v.length > 12 && v.charCodeAt(v.length - 1) === 41 && GRAMMAR.get(k) === 'none fn {1,99}' && PLAIN_FUNCTIONS.test(v) && !(v.includes('0') && /[( ]0[,)]/.test(v))) return v;
@@ -1309,13 +2417,29 @@ function cssTaken(k, v) {
 const PLAIN_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d{0,5}[1-9])?(px|%|em|rem|vh|vw|s|ms|deg)?$/;
 const PLAIN_FUNCTIONS = /^(?:(?:translate(?:3d|[XYZ])?|scale(?:3d|[XYZ])?|rotate(?:3d|[XYZ])?|skew[XY]?|matrix(?:3d)?)\(-?\d+(?:\.\d{1,6})?(?:px|%|em|deg)?(?:, -?\d+(?:\.\d{1,6})?(?:px|%|em|deg)?)*\)(?: (?=[a-z])|$))+$/;
 const HAS_VAR = /(?:^|[^\w-])(?:var|env|attr|if|inherit|--[\w-]+)\(/i;
+/** Outside a custom property, a `{}` block may only be a whole fallback of a substitution (`var(--x, {a, b})`): CSS Values 5. */
+function wholeBlocks(v) {
+  let q = '';
+  for (let i = 0; i < v.length; i++) {
+    const c = v[i];
+    if (c === '\\') { i++; continue; }
+    if (q) { if (c === q) q = ''; continue; }
+    if (c === '"' || c === "'") { q = c; continue; }
+    if (c !== '{') continue;
+    let d = 0, j = i;
+    for (; j < v.length; j++) { if (v[j] === '{') d++; else if (v[j] === '}' && --d === 0) break; }
+    if (!/,\s*$/.test(v.slice(0, i)) || !/^\s*\)/.test(v.slice(j + 1))) return false;
+    i = j;
+  }
+  return true;
+}
 function readCssValue(k, v) {
   if (k.startsWith('--')) return v;
   const s = SHORTHANDS.get(k), l = lower(v);
-  if (v.includes('(') && HAS_VAR.test(v)) { if (cssParts(v) === null) return null; return s ? s.parts.map((p) => [p, '', k, v]) : v; }
-  if (s === undefined) return k === 'all' ? (WIDE.has(l) ? l : null) : k === 'font-family' ? (WIDE.has(l) ? l : fontFamily(cssParts(v) ?? [])) : longhandValue(k, v);
+  if (v.includes('(') && HAS_VAR.test(v)) { if (cssParts(v) === null || !wholeBlocks(v)) return null; return s ? s.parts.map((p) => [p, '', k, v]) : v; }
+  if (s === undefined) return k === 'all' ? (WIDE.has(l) ? l : null) : k === 'font-family' ? (WIDE.has(l) ? l : familyWords(cssParts(v) ?? [])) : longhandValue(k, v);
   if (WIDE.has(l)) return s.parts.map((p) => [p, l]);
-  if (k === 'font' && /^(?:caption|icon|menu|message-box|small-caption|status-bar|-apple-system[\w-]*)$/.test(l)) return s.parts.map((p) => [p, '', k, l]);
+  if (k === 'font' && /^(?:caption|icon|menu|message-box|small-caption|status-bar|-apple-system[\w-]*)$/.test(l)) return s.parts.map((p) => (/^font-variant-/.test(p) ? [p, '', k, l, 'normal'] : [p, '', k, l]));
   const parts = cssParts(v), got = parts && parts.length ? s.read(parts, v) : null;
   return got === null || got.includes(null) || got.includes(undefined) ? null : s.parts.map((p, i) => [p, got[i]]);
 }
@@ -1336,7 +2460,10 @@ function readDeclarations(t, descriptors = false) {
     if (m) { important = true; v = v.slice(0, m.index); }
     if (v === '' && !k.startsWith('--')) return;
     if (!/^(?:-?[a-z_]|--|\\)/i.test(k) || /[\s(){}]/.test(k.replace(/\\./g, ''))) return;
-    if (descriptors && (DESCRIPTORS.has(k) || !KNOWN_CSS.has(k))) { const x = anyValue(k, v); if (x !== null) { map.delete(k); map.set(k, [x, false]); } return; }
+    // (Of no element, a descriptor has no place in a tree to count: CSS Values 5, "tree counting".)
+    if ((descriptors === true || descriptors === 'font-face') && /(?:^|[^\w-])sibling-(?:index|count)\(/i.test(v.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""'))) return;
+    // (A keyframe takes no `!important` and of the animation properties only how it goes on and how it adds up: CSS Animations 1, 3.)
+    if (descriptors === 'keyframe') { if (important || (/^animation(?:-|$)/.test(k) && k !== 'animation-timing-function' && k !== 'animation-composition')) return; } else if (descriptors === 'font-face' && FACE_DESCRIPTORS.has(k)) { const x = faceValue(k, v); if (x !== null) { map.delete(k); map.set(k, [x, false]); } return; } else if (descriptors === 'palette') { const x = WIDE.has(lower(v)) || important ? null : paletteValue(k, v); if (x !== null) { map.delete(k); map.set(k, [x, false]); } return; } else if (descriptors && (DESCRIPTORS.has(k) || !KNOWN_CSS.has(k))) { const x = anyValue(k, v); if (x !== null) { map.delete(k); map.set(k, [x, false]); } return; }
     declare(map, k, v, important, true);
   };
   for (let i = 0; i < t.length; i++) {
@@ -1387,7 +2514,7 @@ function declare(map, k, v, important, last = false) {
     return put(k, [x, important]);
   }
   let changed = false;
-  for (const p of x) changed = put(p[0], p.length > 2 ? [p[1], important, p[2], p[3]] : [p[1], important]) || changed;
+  for (const p of x) changed = put(p[0], p.length > 4 ? [p[1], important, p[2], p[3], p[4]] : p.length > 2 ? [p[1], important, p[2], p[3]] : [p[1], important]) || changed;
   return changed;
 }
 const flowNames = new Map();
@@ -1407,6 +2534,9 @@ function declaredValue(map, k) {
   return shorthandText(k, s, s.parts.map((p) => map.get(p) ?? wide)) ?? '';
 }
 function shorthandText(k, s, list) {
+  // (A part that a system font sets to a known value, `font: menu` for `font-variant-*`, is that value for other shorthands.)
+  // (Only when another part is said apart: alone they still wait for the font, CSSOM.)
+  if (list.some((e) => e?.[4] && e[2] !== k) && list.some((e) => e !== undefined && e[2] === undefined)) list = list.map((e) => (e?.[4] && e[2] !== k ? [e[4], e[1]] : e));
   const a = list[0];
   if (a === undefined || list.some((e) => e === undefined || e[1] !== a[1])) return null;
   if (a[2] !== undefined || list.some((e) => e[2] !== undefined)) return list.every((e) => e[2] === k && e[3] === a[3]) ? a[3] : null;
@@ -1467,8 +2597,10 @@ function undeclare(map, k) {
 // ---- conditions: CSS.supports(text), @supports
 
 /** Is this a property with a value that it takes? */
-const supportsValue = (k, v) => { const n = cssNameOf(k.trim()), t = v.trim(); return n.startsWith('--') ? n.length > 2 && cssParts(t) !== null : KNOWN_CSS.has(n) && t !== '' && !/!/.test(t) && cssTaken(n, t) !== null; };
+const supportsValue = (k, v) => { const n = cssNameOf(k.trim()), t = v.trim(); return n.startsWith('--') ? n.length > 2 && cssParts(t) !== null : KNOWN_CSS.has(n) && t !== '' && !/!/.test(t.replace(/\\[\s\S]/g, '')) && cssTaken(n, t) !== null; };
 /** A condition of @supports; null = not one. */
+/** The rules `@…` that we know (`at-rule()`, CSS Conditional 5, 8.1); `@charset` is no rule. */
+const KNOWN_AT_RULES = new Set('import namespace media supports font-face keyframes page counter-style font-feature-values font-palette-values property layer container scope starting-style view-transition position-try swash annotation ornaments stylistic styleset character-variant historical-forms top-left-corner top-left top-center top-right top-right-corner bottom-left-corner bottom-left bottom-center bottom-right bottom-right-corner left-top left-middle left-bottom right-top right-middle right-bottom'.split(' '));
 function supportsText(t) {
   let i = 0;
   const space = () => { while (/\s/.test(t[i] ?? '')) i++; };
@@ -1479,7 +2611,7 @@ function supportsText(t) {
     if (e < 0 || (f === null && t[i] !== '(')) return null;
     const inside = t.slice(i + (f ? f[0].length : 1), e);
     i = e + 1; space();
-    if (f !== null) { const n = lower(f[1]); return n === 'selector' ? hFull('selector', inside, false, true) !== null : n === 'font-tech' || n === 'font-format' ? /^\s*(?:woff2?|truetype|opentype|features-opentype|variations|color-colrv0)\s*$/i.test(inside) : false; }
+    if (f !== null) { const n = lower(f[1]); return n === 'selector' ? hFull('selector', inside, false, true) !== null : n === 'font-tech' || n === 'font-format' ? /^\s*(?:woff2?|truetype|opentype|features-opentype|variations|color-colrv0)\s*$/i.test(inside) : n === 'at-rule' ? KNOWN_AT_RULES.has(lower(/^\s*@([\w-]+)\s*$/.exec(inside)?.[1] ?? '')) : false; }
     const m = /^\s*(-?-?[\w-]+)\s*:(.*)$/s.exec(inside);
     if (m !== null) return supportsValue(m[1], m[2].replace(/!\s*important\s*$/i, ''));
     const deep = supportsText(inside);

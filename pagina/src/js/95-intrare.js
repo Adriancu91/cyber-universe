@@ -324,13 +324,25 @@ function stoppable(target, type) {
   return s.some((n) => S(n).listeners?.some((l) => l.type === type && !l.passive));
 }
 const touches = new Map();
+/** May a finger pan from `s`: no `touch-action: none` (nor one without panning) on the way up? */
+function pans(s) {
+  for (let x = s, n = 0; x && x.k === ELEMENT && n < 4096; n++) {
+    const a = hStyle(x.id, 'touch-action') ?? 'auto';
+    if (a === 'none' || (a !== 'auto' && a !== 'manipulation' && !a.includes('pan'))) return false;
+    const p = hParent(x.id);
+    x = p === null ? null : S(wrap(p));
+  }
+  return true;
+}
 function inputTouch(type, node, x, y, id) {
   node = underPointer(node, x, y);
   if (type === 'end') userPressed(inputView);
   if (type === 'start') {
     const p = newPointer(id + 2, 'touch', touches.size === 0);
     X.pointers.set(p.id, p);
-    touches.set(id, { p, target: inputTarget(node), hit: null, moved: false, stopped: false, over: false, x, y });
+    const target = inputTarget(node);
+    // (What `touch-action` allows is settled when the finger goes down, before the page hears of it.)
+    touches.set(id, { p, target, hit: null, moved: false, stopped: false, over: false, x, y, pans: S(target).k === ELEMENT && pans(S(target)) });
   }
   const t = touches.get(id);
   if (!t) return false;
@@ -366,6 +378,9 @@ function inputTouch(type, node, x, y, id) {
   const cancelable = type !== 'cancel' && !(type === 'move' && t.over) && stoppable(t.target, name);
   const e = inputEvent(TouchEvent, name, { bubbles: true, cancelable, composed: true, view: inputView, ...held, touches: all, targetTouches: all.filter((a) => a.target === t.target), changedTouches: [changed] });
   if (!dispatch(s, t.target, e)) t.stopped = true;
+  // (A finger that moves pans what scrolls under it, unless the page stopped it or `touch-action` forbids it; the page
+  // then hears `pointercancel`, Pointer Events 3, 11.)
+  if (type === 'move' && t.moved && !t.stopped && !t.slide && s.k === ELEMENT && connected(s) && t.pans && (run.movementX !== 0 || run.movementY !== 0) && chainScroll(s, () => [-run.movementX, -run.movementY])) finish('cancel', 0);
   // (A finger moves what slides, like the mouse.)
   if (type === 'start' && !t.stopped && s.k === ELEMENT && s.ns === HTML && s.local === 'input' && inputType(s) === 'range' && !isDisabled(s) && connected(s)) t.slide = s;
   if (t.slide && type !== 'cancel') { if (connected(t.slide)) valueChosen(t.slide, slideTo(t.slide, x, y), type === 'end'); }
@@ -529,6 +544,8 @@ function keyDefault(s, self, key) {
   if ((arrow || SLIDES.has(key)) && arrowKey(s, key)) return;
   if ((arrow || key === 'Home' || key === 'End') && s.ns === HTML && (s.local === 'textarea' || (s.local === 'input' && TEXT_TYPES.has(inputType(s)))) && !isDisabled(s)) { caretGoes(s, key); return; }
   if (s.local === 'select' && s.ns === HTML && key.length === 1 && key !== ' ' && !isDisabled(s)) { typeLine(s, key); return; }
+  // (The keys that scroll, where they do nothing else.)
+  if (SCROLL_KEYS.has(key) && !held.ctrlKey && !held.metaKey && !held.altKey && !isEditable(s) && !(s.ns === HTML && ['input', 'select', 'textarea', 'button', 'summary', 'option'].includes(s.local)) && !(s.ns === HTML && hAttr(s.id, 'contenteditable') !== null)) { keyScroll(s, key, held.shiftKey); return; }
   if (!isEditable(s)) return;
   const number = s.local === 'input' && inputType(s) === 'number', value = s.raw ?? self.value;
   const [a, b] = s.raw !== undefined || number ? s.selection ?? [value.length, value.length] : selectionOf(s);

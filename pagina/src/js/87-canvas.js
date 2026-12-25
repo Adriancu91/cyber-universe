@@ -12,13 +12,27 @@ lazy('DOMQuad DOMPointReadOnly DOMPoint DOMMatrixReadOnly DOMMatrix WebKitCSSMat
 // (A picture whose elements are never drawn on still has a file.)
 mixin([G.HTMLCanvasElement], {
   getContext(contextId, options = null) { const s = E(this), k = canvasKit(); if (arguments.length < 1) few(1, arguments.length); return k.contextOf(s, k.Context2D, contextId, options); },
-  toDataURL(type = undefined, quality = undefined) { const b = canvasKit().canvasFile(E(this)); return b === null ? 'data:,' : `data:image/png;base64,${b.toBase64()}`; },
+  toDataURL(type = undefined, quality = undefined) { const b = canvasKit().canvasFile(E(this), type, quality); return b === null ? 'data:,' : `data:${b.type};base64,${b.bytes.toBase64()}`; },
   toBlob(callback, type = undefined, quality = undefined) {
     const s = E(this);
     if (arguments.length < 1) few(1, arguments.length);
     if (typeof callback !== 'function') throw new TypeError('not a function');
-    const b = canvasKit().canvasFile(s);
-    addTimer(() => { rApply(callback, undefined, [b === null ? null : brand(oCreate(Blob.prototype), { blob: true, bytes: b, type: 'image/png' })]); }, 0, false, []);
+    const b = canvasKit().canvasFile(s, type, quality);
+    addTimer(() => { rApply(callback, undefined, [b === null ? null : brand(oCreate(Blob.prototype), { blob: true, bytes: b.bytes, type: b.type })]); }, 0, false, []);
+  },
+  /** A film of what is drawn (Media Capture from DOM Elements): a stream with one picture track. */
+  captureStream(frameRequestRate = undefined) {
+    const s = E(this);
+    let rate = null;
+    if (frameRequestRate !== undefined) {
+      rate = +frameRequestRate;
+      if (!Number.isFinite(rate)) throw new TypeError('The frame rate is not a finite number');
+      if (rate < 0) fail('NotSupportedError', 'The frame rate cannot be negative');
+    }
+    if (s.drawing?.tainted) fail('SecurityError', 'The canvas has pictures of another site');
+    const k = captureKit(), t = k.newTrack({ kind: 'video', label: '', canvasEl: this, rate });
+    oSetProto(t, k.C.prototype);
+    return new win.MediaStream([t]);
   },
   transferControlToOffscreen() {
     const s = E(this);
@@ -31,6 +45,26 @@ mixin([G.HTMLCanvasElement], {
   },
 });
 idl(G.HTMLCanvasElement, { name: 'HTMLCanvasElement' });
+// (Made with the first stream: it needs MediaStreamTrack, which comes with Web Audio.)
+let captureParts = null;
+function captureKit() {
+  if (captureParts) return captureParts;
+  const { newTrack, MediaStreamTrack } = soundKit();
+  const C_ = (o) => { const s = branded(o) ? S(o) : null; if (!s?.track || !s.canvasEl) throw new TypeError('Illegal invocation'); return s; };
+  class CanvasCaptureMediaStreamTrack extends MediaStreamTrack {
+    constructor() { illegal(); }
+    get canvas() { return C_(this).canvasEl; }
+    /** The next picture is taken when the page is drawn next (here nobody watches: only the rule is kept). */
+    requestFrame() { C_(this).wanted = true; if (X.framesWanted?.size) framesTaken(); }
+    getSettings() { const s = C_(this), c = s.canvasEl, out = { width: c.width, height: c.height }; if (s.rate !== null) out.frameRate = s.rate; return out; }
+    clone() { const s = C_(this), t = newTrack({ ...s.info, state: s.state }); oSetProto(t, CanvasCaptureMediaStreamTrack.prototype); return t; }
+  }
+  idl(CanvasCaptureMediaStreamTrack);
+  return (captureParts = { C: CanvasCaptureMediaStreamTrack, newTrack });
+}
+lazy('CanvasCaptureMediaStreamTrack', captureKit);
+/** Films of canvases that wait for their first picture (a drawing or `requestFrame()` after the capture began). */
+function framesTaken() { const l = [...X.framesWanted]; X.framesWanted.clear(); for (const f of l) addTimer(f, 0, false, []); }
 
 function makeCanvasKit() {
 /** Numbers of things kept by desen.rs are freed when nobody holds their object any more. */
@@ -110,6 +144,8 @@ function matrixFromText(t) {
     const x = re.exec(text);
     if (!x) bad();
     const name = lower(x[1]), parts = x[2].split(',').map((p) => {
+      // (`perspective(none)` bends nothing.)
+      if (name === 'perspective' && lower(asciiTrim(p)) === 'none') return { v: Infinity, u: 'px' };
       const n = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(px|deg|rad|grad|turn|in|cm|mm|pt|pc|q)?\s*$/i.exec(p);
       if (!n) bad();
       return { v: +n[1], u: lower(n[2] ?? '') };
@@ -140,7 +176,7 @@ function matrixFromText(t) {
       case 'skew': count(1, 2); n = flat([1, tan(angle(1)), tan(angle(0)), 1, 0, 0]); break;
       case 'skewx': count(1); n = flat([1, 0, tan(angle(0)), 1, 0, 0]); break;
       case 'skewy': count(1); n = flat([1, tan(angle(0)), 0, 1, 0, 0]); break;
-      case 'perspective': count(1); n = unitMatrix(); n[11] = len(0) > 0 ? -1 / len(0) : 0; is2D = false; break;
+      case 'perspective': count(1); n = unitMatrix(); n[11] = len(0) > 0 && len(0) < Infinity ? -1 / len(0) : 0; is2D = false; break;
       default: bad();
     }
     m = product(m, n);
@@ -350,12 +386,13 @@ const isCanvasElement = (s) => s.k === ELEMENT && s.local === 'canvas' && s.ns =
 function isSource(v) {
   if (!branded(v)) return false;
   const s = S(v);
-  return !!s.bitmap || !!s.offscreen || (s.k === ELEMENT && ((s.ns === HTML && ['img', 'canvas', 'video'].includes(s.local)) || (s.ns === SVG && s.local === 'image')));
+  return !!s.bitmap || !!s.offscreen || !!s.videoFrame || (s.k === ELEMENT && ((s.ns === HTML && ['img', 'canvas', 'video'].includes(s.local)) || (s.ns === SVG && s.local === 'image')));
 }
 /** "Check the usability of the image argument": { picture or canvas, w, h, tainted }, or null when there is nothing to draw yet. */
 function sourceOf(v) {
   const s = S(v);
   if (s.bitmap) { if (s.picture === null) fail('InvalidStateError', 'The bitmap is closed'); return s; }
+  if (s.videoFrame) return frameKit().pictureOf(s);
   if (s.offscreen || isCanvasElement(s)) {
     const [w, h] = canvasSize(s);
     if (s.detached) fail('InvalidStateError', 'The canvas was given away');
@@ -522,7 +559,7 @@ const sendShadow = ({ number, now }) => hCShadow(number, ...now.shade, now.shado
 function setMatrix(s, m) { s.now.m = m; hCMatrix(s.number, ...m); }
 const flatProduct = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
 /** The drawing was work for the processor: the script pays for it. */
-const paid = (work) => { if (work > 4096) charge(work >> 5); };
+const paid = (work) => { if (X.framesWanted?.size) framesTaken(); if (work > 4096) charge(work >> 5); };
 /** (path or rule, rule) → [number of the path or null, even?] */
 function pathAndRule(a, b, n) {
   let path = null;
@@ -838,13 +875,19 @@ function newRenderer(s, options) {
   if (s.k === ELEMENT) hCShow(number, s.id);
   return brand(oCreate(ImageBitmapRenderingContext.prototype), { canvas: s });
 }
-/** The file with what is on a canvas: always PNG, the only type that every browser has to know. */
-function canvasFile(s) {
+/** The file with what is on a canvas, `{ bytes, type }`: JPEG when asked (the type compared without ASCII case), with the
+ *  quality if it is a number from 0 to 1 (else 0.92); every other type is PNG, the one every browser has to know. */
+function canvasFile(s, type = undefined, quality = undefined) {
+  const t = type === undefined ? 'image/png' : `${type}`.replace(/[A-Z]+/g, (c) => c.toLowerCase());
   const [w, h] = canvasSize(s);
   if (s.drawing?.tainted) fail('SecurityError', 'The canvas has pictures of another site');
   if (w === 0 || h === 0) return null;
+  if (t === 'image/jpeg') {
+    const b = hCPng(drawingOf(s), 1, typeof quality === 'number' && quality >= 0 && quality <= 1 ? quality : 0.92);
+    return b === null ? null : { bytes: new Uint8Array(b[0]), type: b[1] ? 'image/jpeg' : 'image/png' };
+  }
   const b = hCPng(drawingOf(s));
-  return b === null ? null : new Uint8Array(b);
+  return b === null ? null : { bytes: new Uint8Array(b), type: 'image/png' };
 }
 class CanvasRenderingContext2D { constructor() { illegal(); } get canvas() { return C(this).canvas.self; } }
 if (!frame?.worker) { contextMixin(CanvasRenderingContext2D); idl(CanvasRenderingContext2D); }
@@ -886,9 +929,10 @@ class OffscreenCanvas extends EventTarget {
     const s = O(this);
     dict(options);
     if (s.detached) fail('InvalidStateError', 'The canvas was given away');
-    const b = canvasFile(s);
+    const quality = options?.quality === undefined ? undefined : +options.quality, type = options?.type === undefined ? undefined : `${options.type}`;
+    const b = canvasFile(s, type, quality);
     if (b === null) fail('IndexSizeError', 'The canvas has no size');
-    return brand(oCreate(Blob.prototype), { blob: true, bytes: b, type: 'image/png' });
+    return brand(oCreate(Blob.prototype), { blob: true, bytes: b.bytes, type: b.type });
   }
 }
 idl(OffscreenCanvas);

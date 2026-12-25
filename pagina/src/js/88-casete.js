@@ -135,18 +135,55 @@ function canMoveBy(s, dx, dy, win_) {
 /** The default action of a wheel turned over `s` (state) by (dx, dy) pixels: the nearest box around it, in the flat tree,
  *  that the user may scroll and that can still move that way takes it; else the window, else the page around the frame
  *  (CSSOM View, "scroll chaining"). For a page engine that does not choose itself. */
-function wheelScroll(s, dx, dy) {
+function wheelScroll(s, dx, dy) { chainScroll(s, () => [dx, dy]); }
+/** The same chaining for the keys that scroll, as browsers do: arrows by 40 px, PageUp / PageDown and the space bar (with
+ *  Shift: up) by most of what is seen: relative scrolls; Home / End to the ends: absolute ones. */
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', ' ', 'Home', 'End']);
+function keyScroll(s, key, shift) {
+  chainScroll(s, (x, win_) => {
+    const h = win_ ? viewOfState(x)[1] : clientSize(x, 1), page = Math.max(40, h * 0.875);
+    switch (key) {
+      case 'ArrowUp': return [0, -40];
+      case 'ArrowDown': return [0, 40];
+      case 'ArrowLeft': return [-40, 0];
+      case 'ArrowRight': return [40, 0];
+      case 'PageUp': return [0, -page];
+      case 'PageDown': return [0, page];
+      case ' ': return [0, shift ? -page : page];
+      case 'Home': return [0, -1e9];
+      case 'End': return [0, 1e9];
+    }
+    return [0, 0];
+  }, key === 'Home' || key === 'End');
+}
+/** Can the user focus `s` because it is a box that scrolls what overflows it, with nothing inside that takes the focus
+ *  ("keyboard-focusable scrollers", as browsers do; HTML lets them: "scrollable regions" are focusable areas)? */
+function focusScroller(s) {
+  if (s.ns !== HTML || !laidOut() || !scrollsInside(s) || !/auto|scroll|overlay/.test(`${hStyle(s.id, 'overflow-x') ?? ''} ${hStyle(s.id, 'overflow-y') ?? ''}`)) return false;
+  if (scrollSizeOf(s, 0) <= clientSize(s, 0) && scrollSizeOf(s, 1) <= clientSize(s, 1)) return false;
+  for (const id of hQuery(s.id, '*', false) ?? []) { const c = S(wrap(id)); if (focusable(c) || tabPlace(c) !== null) return false; }
+  return true;
+}
+/** `amount(box, isWindow)` = by how much; `absolute`: to the end it points to, not by it. Did something scroll? */
+function chainScroll(s, amount, absolute = false) {
+  const go = (key, dx, dy) => scrollTo_(key, absolute ? { top: dy > 0 ? 1e9 : 0, behavior: 'instant' } : { left: dx, top: dy, behavior: 'instant' }, !absolute, () => null);
   // (A target that has left the page: its window.)
   let x = s.k !== DOCUMENT && !connected(s) ? rootState_(docState(s)) : s;
   for (let n = 0; x && n < 4096; n++) {
     const d = docState(x);
     if (!alive_(d)) return;
-    if (x.k === ELEMENT && !isWindow(x) && scrollsInside(x) && canMoveBy(x, dx, dy, false)) { scrollTo_(x.id, { left: dx, top: dy, behavior: 'instant' }, true, () => null); return; }
+    let [dx, dy] = x.k === ELEMENT && !isWindow(x) ? amount(x, false) : [0, 0];
+    if (x.k === ELEMENT && !isWindow(x) && scrollsInside(x) && canMoveBy(x, dx, dy, false)) { go(x.id, dx, dy); return true; }
+    // (A box that scrolls on that axis, with `overscroll-behavior: contain` or `none` there, lets nothing go on to the boxes
+    // around: CSS Overscroll Behavior 1.)
+    const holds = (k, d) => d !== 0 && /auto|scroll|hidden|overlay/.test(hStyle(x.id, `overflow-${k}`) ?? '') && !/^(auto)?$/.test(hStyle(x.id, `overscroll-behavior-${k}`) ?? '');
+    if (x.k === ELEMENT && !isWindow(x) && scrollsInside(x) && (holds('x', dx) || holds('y', dy))) return false;
     const p = x.k !== DOCUMENT && hParent(x.id) !== null || x.host ? eventParentNode(wrap(x.id)) : null;
     if (p !== null && p !== undefined && S(p).k !== DOCUMENT) { x = S(p); continue; }
     // The window of this page, then the frame in the page around it.
     const root = rootState_(d);
-    if (root !== null && canMoveBy(root, dx, dy, true)) { scrollTo_(S(d.view).api.pageKey(), { left: dx, top: dy, behavior: 'instant' }, true, () => null); return; }
+    if (root !== null) [dx, dy] = amount(root, true);
+    if (root !== null && canMoveBy(root, dx, dy, true)) { go(S(d.view).api.pageKey(), dx, dy); return true; }
     // (The element of the frame, as a state.)
     x = S(d.view).frame ?? null;
   }
@@ -172,12 +209,12 @@ function scrollTo_(key, { left, top, behavior = 'auto' }, by, usual) {
   const to = [num(left, x), num(top, y)], smooth = behavior === 'smooth' || (behavior === 'auto' && (usual() ?? '') === 'smooth');
   if (now) now.stop();
   const p = Promise.withResolvers();
-  if (!smooth) { scrollBox(key, to[0], to[1]); addTimer(() => p.resolve({ interrupted: false }), 16, false, []); return p.promise; }
-  glide(key, [x, y], to, p);
+  if (!smooth) { scrollBox(key, to[0], to[1], by); addTimer(() => p.resolve({ interrupted: false }), 16, false, []); return p.promise; }
+  glide(key, [x, y], to, p, by);
   return p.promise;
 }
 /** A scroll that can be seen: about a quarter of a second. */
-function glide(key, from, to, p) {
+function glide(key, from, to, p, by = false) {
   const began = hNow(), long = 250;
   // (Where it ends is known only by the page engine: it stops there.)
   hSetScroll(key, to[0], to[1]);
@@ -190,7 +227,7 @@ function glide(key, from, to, p) {
     // Somebody else has moved it.
     if (Math.abs(now[0] - g.at[0]) > 1 || Math.abs(now[1] - g.at[1]) > 1) { g.stop(); return; }
     const t = Math.min(1, (hNow() - began) / long), e = t * t * (3 - 2 * t);
-    scrollBox(key, from[0] + (end[0] - from[0]) * e, from[1] + (end[1] - from[1]) * e);
+    scrollBox(key, from[0] + (end[0] - from[0]) * e, from[1] + (end[1] - from[1]) * e, by);
     g.at = hScroll(key);
     if (t < 1) g.timer = addTimer(step, 16, false, []); else { X.gliding.delete(key); p.resolve({ interrupted: false }); }
   };

@@ -12,6 +12,8 @@ pub(crate) enum Kind {
     Length,
     Angle,
     Density,
+    /// (Seconds: only container queries ask.)
+    Time,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Val {

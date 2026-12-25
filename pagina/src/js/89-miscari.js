@@ -46,7 +46,7 @@ function recOf(el, pseudo) {
 }
 const commas = (t) => { const out = []; let d = 0, from = 0; for (let i = 0; i <= t.length; i++) { const c = t[i]; if (c === '(') d++; else if (c === ')') d--; else if (i === t.length || (c === ',' && d === 0)) { out.push(asciiTrim(t.slice(from, i))); from = i + 1; } } return out; };
 /** The first value of a property: what the page engine does not say. */
-const firstOf = (p) => K.FIRST[p] ?? INITIAL.get(p) ?? (/^(?:margin|padding|min-|scroll-)/.test(p) ? '0px' : /^(?:top|right|bottom|left|width|height)$/.test(p) ? 'auto' : /^max-|shadow$/.test(p) ? 'none' : '');
+const firstOf = (p) => K.FIRST[p] ?? INITIAL.get(p) ?? START_VALUES.get(p) ?? (/^(?:margin|padding|min-|scroll-)/.test(p) ? '0px' : /^(?:top|right|bottom|left|width|height)$/.test(p) ? 'auto' : /^max-|shadow$/.test(p) ? 'none' : '');
 const NOW = 0, BEFORE = 1, STARTING = 2, SAID = 3;
 const ask = (r, p, when = NOW) => hMotionStyle(r.el.id, r.pseudo, p, when) ?? firstOf(p);
 const valued = (r, p, when = NOW) => { const v = ask(r, p, when); return p.startsWith('--') ? asciiTrim(computedOwn(r.el, p, v) ?? '') : K.computedOf(r.el, p, v, () => v); };
@@ -73,14 +73,14 @@ function transitionsOf(r) {
     for (let i = names.length - 1; i >= 0; i--) {
       const n = names[i].startsWith('--') ? names[i] : lower(names[i]);
       if (n === 'none' && names.length === 1) return null;
-      if (n !== prop && !(n === 'all' && (!prop.startsWith('--') || true)) && physical(n) !== prop && !SHORTHANDS.get(n)?.parts.some((p) => p === prop || physical(p) === prop)) continue;
+      if (n !== prop && !(n === 'all' && (!prop.startsWith('--') || true)) && K.sideOf(r.el, ALIASES.get(n) ?? n) !== prop && !SHORTHANDS.get(n)?.parts.some((p) => p === prop || K.sideOf(r.el, p) === prop)) continue;
       return { duration: Math.max(0, timeOfText(at(durations, i))), delay: timeOfText(at(delays, i)), easing: at(easings, i), discrete: lower(at(ways, i)) === 'allow-discrete' };
     }
     return null;
   };
 }
 /** Can it go from one value to the other? */
-const goes = (prop, a, b, m) => a !== b && K.animatedName(camel(prop)) !== null && (m.discrete ? true : (!prop.startsWith('--') || S(document).described?.has(prop)) && K.smooth(prop, a, b, 0.5) !== null && !(SIZED_.test(prop) && (!/\d/.test(a) || !/\d/.test(b))));
+const goes = (prop, a, b, m) => a !== b && K.animatedName(camel(prop)) !== null && (m.discrete ? true : (!prop.startsWith('--') || describedOf(prop) !== undefined) && K.smooth(prop, a, b, 0.5) !== null && !(SIZED_.test(prop) && (!/\d/.test(a) || !/\d/.test(b))));
 const SIZED_ = /^(?:width|height|top|right|bottom|left|min-|max-|margin|padding)/;
 const LINEAR = parseEasing('linear');
 const frameOf = (offset, values) => ({ offset, easing: 'linear', ease: LINEAR, composite: 'auto', values });
@@ -149,15 +149,12 @@ function keyframesIn(root) {
   const sheets = [...sheetsOf({ root }), ...(root.adopted ?? [])].map(S).filter((s) => !s.disabled), known = root.keyframes;
   for (const s of sheets) rulesIn(s);
   if (known && known.sheets.length === sheets.length && known.sheets.every((s, i) => s === sheets[i] && known.stamps[i] === s.stamp)) return known.names;
-  const names = new Map();
-  const walk = (rules) => {
-    for (const x of rules) {
-      if (x.type === 7) names.set(x.name, x);
-      else if (x.type === 3) { const c = x.self.styleSheet; if (c && !S(c).foreign) walk(rulesIn(S(c))); }
-      else if (/^@(?:media|supports|layer|container)\b/i.test(x.head) && x.rules.length > 0 && (!/^@media/i.test(x.head) || win.matchMedia(headRest(x)).matches) && x.self.matches !== false) walk(x.rules);
-    }
-  };
-  for (const s of sheets) { const m = s.owner ? hAttr(s.owner.id, 'media') : null; if (m === null || win.matchMedia(m).matches) walk(s.rules); }
+  const names = new Map(), found = [];
+  // (Among rules of one name the one in the strongest cascade layer wins, then the later one: CSS Cascade 5, 6.4.3.)
+  const shown = sheets.filter((s) => { const m = s.owner ? hAttr(s.owner.id, 'media') : null; return m === null || win.matchMedia(m).matches; });
+  const strength = inLayers(shown, (x, layer) => { if (x.type === 7) found.push([x, layer]); }, (x) => x.type === 3 || (x.rules.length > 0 && (!/^@media/i.test(x.head) || win.matchMedia(headRest(x)).matches) && x.self.matches !== false));
+  const best = new Map();
+  for (const [x, layer] of found) { const k = strength(layer), was = best.get(x.name); if (was === undefined || k >= was) { best.set(x.name, k); names.set(x.name, x); } }
   root.keyframes = { sheets, stamps: sheets.map((s) => s.stamp), names };
   return names;
 }
@@ -171,17 +168,19 @@ function keyframesFor(el, name) {
   return name.startsWith('-ua-') ? docState(el).uaFrames?.get(name) ?? null : null;
 }
 /** The keyframes of a rule, in order. */
+/** (A keyframe whose easing has a `var()` takes that of the animation, as all the browsers do.) */
 function framesOfRule(rule, easing) {
   const out = [];
   for (const x of rule.rules) {
-    const map = styleMap(x.decl), own = map.get('animation-timing-function')?.[0], how = map.get('animation-composition')?.[0], text = own === undefined ? easing : commas(own)[0], ease = easingOf(text), composite = how === undefined || !['replace', 'add', 'accumulate'].includes(lower(how)) ? 'auto' : lower(how);
+    const map = styleMap(x.decl), said = map.get('animation-timing-function')?.[0], own = said !== undefined && /\bvar\(/i.test(said) ? undefined : said, how = map.get('animation-composition')?.[0], text = own === undefined ? easing : commas(own)[0], ease = easingOf(text), composite = how === undefined || !['replace', 'add', 'accumulate'].includes(lower(how)) ? 'auto' : lower(how);
     for (const t of x.head.split(',')) {
       const sum = /^\s*calc\(/i.test(t) ? mathOf(t.trim()) : null, offset = sum !== null ? (sum[1] === '%' ? sum[0] / 100 : NaN) : parseFloat(t) / 100;
       if (!(offset >= 0 && offset <= 1)) continue;
       let f = out.find((y) => y.offset === offset && y.ease.text === ease.text && y.composite === composite);
-      if (f === undefined) out.push((f = { offset, easing: ease.text, ease, composite, values: new Map() }));
+      if (f === undefined) out.push((f = { offset, easing: ease.text, ease, composite, values: new Map(), ordered: true }));
       for (const [p, v] of map) {
-        const name = p.startsWith('--') ? p : physical(p), k = camel(name);
+        // (A logical property stays so: which side it is, the element says when it moves.)
+        const name = p.startsWith('--') ? p : ALIASES.get(p) ?? p, k = camel(name);
         if (v[1] || SHORTHANDS.has(p) || K.animatedName(k) === null) continue;
         for (const y of out) if (y.offset === offset) y.values.delete(k);
         f.values.set(k, v[0]);
@@ -204,7 +203,8 @@ function shownFrames(r, e) {
   }
   return list.map((f) => {
     const o = { offset: f.offset, computedOffset: f.offset, easing: f.ease.text, composite: f.composite };
-    for (const [k, v] of f.values) { const p = K.animatedName(k), x = K.computedOf(r.el, p, v, () => ask(r, p)), c = /color$/.test(p) ? hCColor(x, 0, 0, 0, 1) : null; oDefine(o, k, { value: c === null ? x : K.colorText(c), writable: true, enumerable: true, configurable: true }); }
+    // (A logical property is said as the physical one it is for the element.)
+    for (const [k, v] of f.values) { const p = K.sideOf(r.el, K.animatedName(k)), x = K.computedOf(r.el, p, v, () => ask(r, p)), c = /color$/.test(p) ? hCColor(x, 0, 0, 0, 1) : null; oDefine(o, camel(p), { value: c === null ? x : K.colorText(c), writable: true, enumerable: true, configurable: true }); }
     return o;
   });
 }
@@ -332,7 +332,8 @@ function cssEvents(a, events) {
     if (duration > 0 && active === whole && n === e.timing.iterations && iteration > 0 && Number.isInteger(n + e.timing.iterationStart)) iteration--;
   }
   if (phase === 'idle' && was === 'idle') return;
-  const when = (t) => (a.start === null || a.rate === 0 ? -Infinity : a.start + t / a.rate), from = Math.max(0, Math.min(-delay, whole)), to = Math.max(0, Math.min(whole + (e?.timing.endDelay ?? 0), whole)), put = (kind, x, t) => tell(a, kind, x, when(t), events);
+  // (One that its element has let go, played again by a script, tells nothing more but its cancel: CSS Transitions 2 and CSS Animations 2, the owning element.)
+  const when = (t) => (a.start === null || a.rate === 0 ? -Infinity : a.start + t / a.rate), from = Math.max(0, Math.min(-delay, whole)), to = Math.max(0, Math.min(whole + (e?.timing.endDelay ?? 0), whole)), put = (kind, x, t) => { if (a.owner) tell(a, kind, x, when(t), events); };
   c.phase = phase;
   const last = c.iteration, lived = c.active;
   c.iteration = iteration; c.active = active;
@@ -388,7 +389,7 @@ function update(d, l) {
     const fresh = l[i + 2] || !!r.gone;
     r.gone = false;
     if (fresh) stopAll(r);
-    restyle(r, fresh, new Set(l[i + 3] === '' ? [] : l[i + 3].split(' ').map((p) => (p.startsWith('--') ? p : physical(p)))));
+    restyle(r, fresh, new Set(l[i + 3] === '' ? [] : l[i + 3].split(' ').map((p) => (p.startsWith('--') ? p : K.sideOf(r.el, ALIASES.get(p) ?? p)))));
   }
   for (const r of [...recs.all]) {
     if (!seen.has(r)) { if (docState(r.el) !== d || !isShown(r) || (r.pseudo !== '' && /^(?:|none|normal)$/.test(ask(r, 'content')) && /^::(?:before|after)$/.test(r.pseudo))) { stopAll(r); recs.delete(r); continue; } restyle(r, false, new Set()); }

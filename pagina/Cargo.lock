@@ -7,8 +7,13 @@ name = "cyber_js"
 version = "0.1.0"
 
 [[package]]
+name = "cyber_media"
+version = "0.1.0"
+
+[[package]]
 name = "cyber_pagina"
 version = "0.1.0"
 dependencies = [
  "cyber_js",
+ "cyber_media",
 ]

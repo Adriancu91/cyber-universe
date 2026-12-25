@@ -1173,6 +1173,25 @@ fn animations_of_scripts() {
     assert_eq!(shown.last().map(String::as_str), Some("opacity: 1; transform: translateX(100px)"));
 }
 
+/// `!important` is over animations, not over transitions; a hex escape in a name; what was cancelled is told first.
+#[test]
+fn important_over_animations() {
+    let mut tree = Arbore::new(true);
+    tree.world.url = "https://exemplu.ro/pagina.html".into();
+    tree.world.now_ms = Some(now);
+    tree.world.styled = true;
+    tree.open("<style>@keyframes xyz { to { left: 5px } } #d { color: rgb(0, 128, 0) !important; background-color: white }</style><div id=d></div><div id=c></div><script>\
+        const s = getComputedStyle(d), a = d.animate([{ color: 'red', backgroundColor: 'black' }, { color: 'blue', backgroundColor: 'black' }], 100000);\
+        console.log(s.color, s.backgroundColor); a.effect.setKeyframes([{ color: 'red' }, { color: 'red' }]); console.log(s.color, s.backgroundColor);\
+        c.style.animation = 'x\\\\79 z 100s paused'; console.log(c.getAnimations()[0]?.animationName);\
+        const told = []; for (const t of ['animationstart', 'animationcancel']) c.addEventListener(t, () => told.push(t));\
+        requestAnimationFrame(() => requestAnimationFrame(() => { d.append(c); setTimeout(() => console.log(told.slice(0, 2).join()), 200); }));</script>");
+    let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+    p.load();
+    assert_eq!(lines(&mut p), ["rgb(0, 128, 0) rgb(0, 0, 0)", "rgb(0, 128, 0) rgb(255, 255, 255)", "xyz", "animationstart,animationcancel"]);
+    assert!(!p.page_mut().world.animated.iter().any(|x| x.1.split(';').any(|d| d.trim().starts_with("color:"))));
+}
+
 /// View transitions: the names in the style, the pseudo-elements with the sheet of the browser, their animations, the end.
 #[test]
 fn view_transitions() {
@@ -2113,6 +2132,21 @@ fn styled(html: &str) -> Page<Arbore> {
     let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
     p.load();
     p
+}
+
+/// The answers about the style that moves are kept while nothing changes: each change is seen at once, a transition
+/// that comes with a class later, and one of a pseudo-element.
+#[test]
+fn motion_answers_follow_each_change() {
+    run(|| {
+        let mut p = styled(
+            "<style>#a { width: 10px } #a.on { transition: width 1s linear } #a.w { width: 50px } #b::before { content: 'x'; width: 0px; transition: width 1s linear } #b.w::before { width: 20px }</style><div id=a></div><div id=b></div><script>\
+             document.addEventListener('transitionrun', (e) => console.log(e.target.id, e.propertyName, e.pseudoElement));\
+             addEventListener('load', () => { getComputedStyle(a).width; a.classList.add('w'); console.log(a.getAnimations().length, getComputedStyle(a).width); a.classList.remove('w'); getComputedStyle(a).width;\
+             a.classList.add('on'); getComputedStyle(a).width; a.classList.add('w'); console.log(a.getAnimations().length); b.classList.add('w'); console.log(document.getAnimations().length) })</script>",
+        );
+        assert_eq!(lines(&mut p), ["0 50px", "1", "2", "a width ", "b width ::before"]);
+    });
 }
 
 /// Transitions and animations of style sheets: they begin when the style changes, turn back from where they are, tell their events
@@ -3861,4 +3895,764 @@ fn opaque_answers_that_are_blocked() {
         });
         assert_eq!(l, ["TypeError opaque TypeError TypeError opaque"]);
     });
+}
+
+/// CSS Gaps 1: the rules in gaps as lists, with repeats; read, written back, computed and moved.
+#[test]
+fn lists_of_rules_in_gaps() {
+    let mut tree = Arbore::new(true);
+    tree.world.url = "https://exemplu.ro/pagina.html".into();
+    tree.world.now_ms = Some(now);
+    tree.world.styled = true;
+    tree.open("<div id=d></div><script>\
+        const t = (p, v) => { d.style.cssText = ''; d.style.setProperty(p, v); return d.style.getPropertyValue(p); };\
+        console.log(t('row-rule-width', 'repeat(2, thin, 10px), 5px'), '|', t('column-rule-color', 'red, repeat(auto, blue)'), '|', t('row-rule-width', 'repeat(auto, 1px), repeat(auto, 2px)'), '|', t('row-rule-width', 'repeat(0, 1px)'), '|', t('column-rule-width', '10px,,20px'));\
+        console.log(t('rule', 'repeat(2, 5px solid red), dotted'), '|', d.style.rowRuleStyle, '|', t('rule-width', '1px, 2px'), d.style.columnRuleWidth);\
+        d.style.cssText = 'column-rule-style: solid; column-rule-color: red, blue'; console.log(getComputedStyle(d).columnRuleColor);\
+        d.style.cssText = 'column-rule-style: solid; column-rule-width: repeat(auto, 10px, 20px)';\
+        const a = d.animate([{ columnRuleWidth: 'repeat(auto, 30px)' }, { columnRuleWidth: 'repeat(auto, 50px)' }], { duration: 1000, composite: 'accumulate' }); a.pause(); a.currentTime = 500;\
+        console.log(getComputedStyle(d).columnRuleWidth); a.cancel();\
+        const b = d.animate([{ columnRuleWidth: 'repeat(2, 10px)' }, { columnRuleWidth: '25px' }], 1000); b.pause(); b.currentTime = 500; console.log(getComputedStyle(d).columnRuleWidth);</script>");
+    let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+    p.load();
+    assert_eq!(
+        lines(&mut p),
+        [
+            "repeat(2, thin, 10px), 5px | red, repeat(auto, blue) |  |  | ",
+            "repeat(2, 5px solid red), dotted | repeat(2, solid), dotted | 1px, 2px 1px, 2px",
+            "rgb(255, 0, 0), rgb(0, 0, 255)",
+            "repeat(auto, 50px, 60px)",
+            "17px, 17px",
+        ]
+    );
+    // (Where the rules stop, and the shorthands of both gaps.)
+    let mut tree = Arbore::new(true);
+    tree.world.url = "https://exemplu.ro/pagina.html".into();
+    tree.world.styled = true;
+    tree.open("<div id=d></div><script>        const t = (p, v, q = p) => { d.style.cssText = ''; d.style.setProperty(p, v); return d.style.getPropertyValue(q); };        console.log(t('rule-inset', '10px 20px'), '|', t('column-rule-inset', '10px / 20px', 'column-rule-inset-junction'), '|', t('row-rule-inset', 'overlap-join 10px 20px'), '|', t('rule-inset-start', 'overlap-join', 'row-rule-inset-junction-start'), '|', t('rule-break', 'intersection', 'rule-break'));        d.style.cssText = 'rule-inset: 5% 10% / 15%; rule-visibility-items: around'; const s = getComputedStyle(d); console.log(s.rowRuleInset, '|', s.ruleInsetEnd, '|', s.columnRuleInsetJunctionStart, '|', s.ruleVisibilityItems);</script>");
+    let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+    p.load();
+    assert_eq!(lines(&mut p), ["10px 20px / 10px 20px | 20px |  | overlap-join | intersection", "5% 10% / 15% 15% |  | 15% | around"]);
+}
+
+/// The prelude is read on skips (its function bodies at their first call): reading them later gives the same
+/// tree as reading it at once, and the skipping really leaves most of it out (24 Dec 2026).
+#[test]
+fn prelude_read_on_skips() {
+    let (whole, skipped) = cyber_js::parser::check_lazy_reading(&cyber_pagina::prelude(), Limits::default().max_nesting).expect("the same tree");
+    assert!(skipped * 3 < whole, "skipped {skipped} of {whole}");
+}
+
+#[test]
+fn corner_shapes() {
+    // CSS Borders 4: `corner-*-shape` and the shorthands of the corners, read and written back.
+    run(|| {
+        let mut p = open(
+            "<div id=d></div><script>
+            const d = document.getElementById('d'), s = d.style;
+            s.corner = '10px 20px / 5px bevel'; console.log(s.corner, s.cornerTopRightShape, s.borderTopRightRadius);
+            s.cssText = 'corner-top: round 10% / 2rem'; console.log(s.cornerTop, s.cornerTopLeftShape);
+            s.cssText = 'corner-shape: superellipse(.5) scoop superellipse(.5) scoop'; console.log(s.cornerShape, s.cornerBottomLeftShape);
+            s.cssText = 'corner-top-left: 10px / 5px notch'; console.log(s.cornerTopLeft, s.borderTopLeftRadius);
+            s.cssText = 'border-left-radius: 1px 2% / 3px'; console.log(s.borderLeftRadius, s.borderBottomLeftRadius);
+            s.cssText = ''; for (const v of ['auto', 'round 10px round', 'superellipse(1 2)', '10px / bevel']) { s.corner = v; s.cornerShape = v; } console.log(s.cssText === '');</script>",
+        );
+        assert_eq!(
+            lines(&mut p),
+            [
+                "bevel 10px 20px / 5px bevel 20px 5px",
+                "10% / 2rem round",
+                "superellipse(0.5) scoop scoop",
+                "notch 10px 5px 10px 5px",
+                "1px 2% / 3px 2% 3px",
+                "true"
+            ]
+        );
+    });
+}
+
+#[test]
+fn logical_sides() {
+    // CSS Logical 1: the logical longhands are the physical ones of the writing mode and the direction; the later one wins.
+    // CSS Borders 4: a width is kept as a length, but `getComputedStyle` gives 0 where the border is not drawn.
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        (tree.world.styled, tree.world.laid) = (true, true);
+        tree.open(
+            "<style>.a { margin-left: 1px; margin-inline-start: 5px } .b { margin-inline-start: 5px; margin-left: 1px }</style>
+            <div id=a class=a></div><div id=b class=b></div>
+            <div id=c style='direction: rtl; margin-inline-start: 7px; writing-mode: vertical-rl; border-block-start: 3px solid red'></div>
+            <div id=e style='border-top: 5px none'><div id=f style='border-top-style: solid; border-top-width: inherit'></div></div>
+            <script>
+            const c = (id, k) => getComputedStyle(document.getElementById(id)).getPropertyValue(k);
+            console.log(c('a', 'margin-left'), c('b', 'margin-left'), c('a', 'margin-inline-start'));
+            console.log(c('c', 'margin-bottom'), c('c', 'margin-left'), c('c', 'border-right-width'), c('c', 'border-top-width'));
+            console.log(c('e', 'border-top-width'), c('f', 'border-top-width'));
+            document.getElementById('f').style.borderTopWidth = 'hairline'; console.log(c('f', 'border-top-width'));</script>",
+        );
+        let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["5px 1px 5px", "7px 0px 3px 0px", "0px 5px", "1px"]);
+    });
+}
+
+#[test]
+fn shadow_parts() {
+    // CSS Borders 4 (proposals): the parts of `box-shadow` as lists, `border-clip`, `border-shape` with its boxes.
+    run(|| {
+        let mut p = styled(
+            "<div id=t></div><script>
+            const s = t.style, c = getComputedStyle(t), out = [];
+            for (const [k, v] of [['box-shadow-offset', '0 0'], ['box-shadow-offset', '10px 10px, 1px 2px'], ['box-shadow-color', 'red, blue'], ['box-shadow-blur', '-1px'], ['border-clip', '0 1fr'], ['border-shape', 'circle() border-box circle() content-box'], ['border-shape', 'padding-box circle()']]) { s.cssText = ''; s.setProperty(k, v); out.push(s.getPropertyValue(k) + ' / ' + c.getPropertyValue(k)); }
+            console.log(out.join(' | '));</script>",
+        );
+        assert_eq!(
+            lines(&mut p),
+            ["0 0 / 0px | 10px 10px, 1px 2px / 10px, 1px 2px | rgb(255, 0, 0), rgb(0, 0, 255) / rgb(255, 0, 0), rgb(0, 0, 255) |  / 0px | 0 1fr / 0 1fr | circle() circle() content-box / circle() circle() content-box |  / none"]
+        );
+    });
+}
+
+#[test]
+fn tree_counting() {
+    // CSS Values 5: `sibling-index()` and `sibling-count()` are numbers in the computed value, also in a box and in a
+    // keyframe; one with something inside is no value, and a descriptor takes none.
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        (tree.world.styled, tree.world.laid) = (true, true);
+        tree.open(
+            "<style>#t { width: calc(10px * sibling-index()); z-index: sibling-count(); height: 5px }
+            @keyframes k { from { top: calc(100px * sibling-index()) } to { top: 0px } }
+            #m { animation: k 1000s step-end; position: absolute }
+            @page { margin: 9px; margin: calc(1px * sibling-index()) }</style>
+            <div><p></p><p id=rm></p><div id=t></div><b id=m></b></div>
+            <script>
+            const t = document.getElementById('t'), s = getComputedStyle(t), e = document.createElement('div');
+            console.log(s.width, s.zIndex, t.offsetWidth, getComputedStyle(document.getElementById('m')).top);
+            e.style.left = 'calc(1px * sibling-index(2))'; e.style.zIndex = 'calc(sibling-index())'; e.style.rotate = 'calc(sibling-index() * 2rad * pi)';
+            console.log(JSON.stringify(e.style.left), e.style.zIndex, e.style.rotate, document.styleSheets[0].cssRules[3].style.margin);
+            document.getElementById('rm').remove();
+            console.log(s.width, s.zIndex, t.offsetWidth, getComputedStyle(document.getElementById('m')).top);</script>",
+        );
+        let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["30px 4 30 400px", "\"\" sibling-index() calc(360deg * sibling-index()) 9px", "20px 3 20 300px"]);
+    });
+}
+
+#[test]
+fn variables_later() {
+    // CSS Variables 1–2: a shorthand with `var()` is taken apart when its variables are known; a cycle makes its custom
+    // properties invalid (no fallback for them); `revert-layer` left by the variables rolls back (to the layer below: in the
+    // same layer, `aa` does not count, CSS Cascade 5); `{}` around a fallback.
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        (tree.world.styled, tree.world.laid) = (true, true);
+        tree.open(
+            "<style>#a { --m: 3px 5px 7px 11px; margin: var(--m) }
+            #b { --x: var(--y, z); --y: var(--x); --w: var(--x, ok); --e: ; color: var(--no, {rgb(1, 2, 3)}) }
+            #c { --e: ; --q: aa; --q: var(--e) revert-layer; --n: 20; width: calc(var(--n)px + 1px) }</style>
+            <div id=a></div><div id=b></div><div id=c></div>
+            <script>
+            const c = (id) => getComputedStyle(document.getElementById(id));
+            console.log(c('a').marginLeft, c('a').marginTop, c('a').marginBottom);
+            console.log(JSON.stringify([c('b').getPropertyValue('--x'), c('b').getPropertyValue('--y'), c('b').getPropertyValue('--w')]), c('b').color);
+            console.log(c('c').getPropertyValue('--q'));</script>",
+        );
+        let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["11px 3px 7px", "[\"\",\"\",\"ok\"] rgb(1, 2, 3)", ""]);
+    });
+}
+
+#[test]
+fn flow_keywords() {
+    // CSS Writing Modes 4: the values of SVG 1.1 as the new ones, `sideways-right` as `sideways`, `digits` with 2 to 4;
+    // what is not of the grammar is no declaration; `text-orientation` and `text-combine-upright` are inherited.
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        (tree.world.styled, tree.world.laid) = (true, true);
+        tree.open(
+            "<style>#a { writing-mode: tb-rl; writing-mode: foo; text-orientation: sideways-right; text-combine-upright: digits }
+            #b { text-combine-upright: digits calc(2 + 1) } #c { text-combine-upright: digits calc(3 * 1.0) }</style>
+            <div id=a><span id=s></span></div><div id=b></div><div id=c></div>
+            <script>
+            const c = (id) => getComputedStyle(document.getElementById(id));
+            console.log(c('a').writingMode, c('a').textOrientation, c('a').textCombineUpright, c('s').textOrientation, c('s').textCombineUpright);
+            console.log(c('b').textCombineUpright, c('c').textCombineUpright);</script>",
+        );
+        let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["vertical-rl sideways digits 2 sideways digits 2", "digits 3 none"]);
+    });
+}
+
+#[test]
+fn at_property() {
+    // CSS Properties and Values API 1: `@property` from a sheet — a wrong `syntax` is `*`, a wrong `initial-value` drops the
+    // rule; `inherits: false` is not inherited and starts with its initial value, as computed; a script's registration wins.
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        (tree.world.styled, tree.world.laid) = (true, true);
+        tree.open(
+            "<style>@property --a { syntax: '<length>'; inherits: false; initial-value: 4px }
+            @property --c { syntax: '<color>'; inherits: true; initial-value: green }
+            @property --d { syntax: '<angle>'; inherits: false; initial-value: 1turn }
+            @property --bad { syntax: '<length>'; inherits: false; initial-value: 3em }
+            @property --s { syntax: <length>; inherits: maybe; initial-value: x }
+            #o { --a: 9px; --c: blue; --bad: 1px } #i { width: var(--a) }</style>
+            <div id=o><div id=i></div></div>
+            <script>
+            const c = (id, k) => getComputedStyle(document.getElementById(id)).getPropertyValue(k);
+            const r = document.styleSheets[0].cssRules;
+            console.log(r.length, r[3].syntax, r[3].inherits, r[3].initialValue);
+            console.log(c('o', '--a'), c('i', '--a'), c('i', 'width'), c('i', '--c'), c('i', '--d'), c('i', '--bad'));
+            CSS.registerProperty({ name: '--d', syntax: '<time>', inherits: false, initialValue: '1000ms' });
+            console.log(c('i', '--d'));</script>",
+        );
+        let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["6 * true x", "9px 4px 4px rgb(0, 0, 255) 360deg 1px", "1s"]);
+    });
+}
+
+#[test]
+fn registered_computed() {
+    // CSS Properties and Values API 1, 2.4: a registered property as computed — `calc()` worked out, lengths in `px` (of the
+    // letters; of the screen only in an initial value), integers rounded, `<transform-list>` with its numbers worked out.
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        (tree.world.styled, tree.world.laid) = (true, true);
+        tree.open(
+            "<style>@property --v { syntax: '<length>'; inherits: false; initial-value: 10vw }
+            #a { font-size: 10px; --l: calc(14em + 10px); --i: calc(2.6 + 3.1); --t: scale(calc(2 + 1)); --w: 13vw; --r: 1in }</style>
+            <div id=a></div>
+            <script>
+            for (const [n, s] of [['--l', '<length>'], ['--i', '<integer>'], ['--t', '<transform-list>'], ['--w', '<length>'], ['--r', '<length>']]) CSS.registerProperty({ name: n, syntax: s, inherits: false, initialValue: s === '<transform-list>' ? 'scale(1)' : '0' });
+            const c = getComputedStyle(document.getElementById('a'));
+            console.log(['--l', '--i', '--t', '--w', '--r', '--v'].map((k) => c.getPropertyValue(k)).join(' | '));</script>",
+        );
+        let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["150px | 6 | scale(3) | 13vw | 96px | 102.4px"]);
+    });
+}
+
+#[test]
+fn registered_invalid() {
+    // CSS Properties and Values API 1, 2.4 and 4: a `var()` that does not work in a registered property is `unset` (with `*`, the
+    // guaranteed-invalid value); `inherits` and `initialValue` may be left out; a colour that is no colour is `unset`.
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        (tree.world.styled, tree.world.laid) = (true, true);
+        tree.open(
+            "<style>#o { color: rgb(1, 1, 1); --l: 42px; --a: 42px } #i { --l: var(--nu); --a: var(--nu); --c: url(x); color: var(--c); --n: red; width: var(--n, 10px) }
+            @property --x { syntax: '<length>'; inherits: false; initial-value: 0px }</style>
+            <div id=o><div id=i></div></div>
+            <script>
+            CSS.registerProperty({ name: '--l', syntax: '<length>' });
+            CSS.registerProperty({ name: '--a', syntax: '*', initialValue: '0px' });
+            CSS.registerProperty({ name: '--n', syntax: '<length>', inherits: false });
+            const c = getComputedStyle(document.getElementById('i'));
+            console.log(JSON.stringify(['--l', '--a', 'color', 'width'].map((k) => c.getPropertyValue(k))), document.styleSheets[0].cssRules[2].cssText);</script>",
+        );
+        let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["[\"42px\",\"\",\"rgb(1, 1, 1)\",\"10px\"] @property --x { syntax: \"<length>\"; inherits: false; initial-value: 0px; }"]);
+    });
+}
+
+#[test]
+fn container_queries() {
+    // CSS Conditional 5, 7: `@container` read and written back (a wrong prelude drops the rule), answered by the nearest
+    // container that fits the query (by name and `container-type`), with the size of its content box; `style()`; container units.
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        (tree.world.styled, tree.world.laid) = (true, true);
+        tree.open(
+            "<style>#o { container: Mare / inline-size; width: 400px; --x: da }
+            #m { container-type: size; width: 200px; height: 100px; padding: 10px }
+            @container (width > 300px) { #a { color: green } }
+            @container Mare (width > 300px) { #b { color: green } }
+            @container (min-width: 300px) or (unknown) { #c { color: red } }
+            @container style(--x: da) and (height: 100px) { #d { color: green } }
+            @container nu-e (width) { #e { color: red } }
+            @container screen and (width) { #f { color: red } }
+            #g { margin-left: 10cqi; margin-top: 10cqb }</style>
+            <div id=o><div id=m><span id=a></span><span id=b></span><span id=c></span><span id=d></span><span id=e></span><span id=g></span></div></div>
+            <script>
+            const c = (id, k) => getComputedStyle(document.getElementById(id)).getPropertyValue(k);
+            const r = document.styleSheets[0].cssRules;
+            console.log(r.length, r[2].conditionText, r[3].containerName, r[3].containerQuery, r[5].conditionText);
+            console.log(c('a', 'color'), c('b', 'color'), c('c', 'color'), c('d', 'color'), c('e', 'color'), c('g', 'margin-left'), c('g', 'margin-top'), c('o', 'container-name'));</script>",
+        );
+        let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["8 (width > 300px) Mare (width > 300px) style(--x: da) and (height: 100px)", "rgb(0, 0, 0) rgb(0, 128, 0) rgb(0, 0, 0) rgb(0, 128, 0) rgb(0, 0, 0) 20px 10px Mare"]);
+    });
+}
+
+#[test]
+fn container_query_units() {
+    // CSS Conditional 5, 7.6: in a query, `rem` … by the root's letters, `lh` by the container's line, `cq*` by the containers
+    // above the one asked (else the window); `cqi` / `cqb` in the writing mode of the element; a pseudo-element's own element
+    // may be its container.
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        (tree.world.styled, tree.world.laid) = (true, true);
+        tree.open(
+            "<style>:root { font-size: 10px } .s { container-type: size } .i { container-type: inline-size }
+            #p { width: 300px; height: 80px } #c { width: 30px; height: 30px; line-height: 3px }
+            @container (width = 3rem) { #a { color: green } }
+            @container (width = 10cqw) { #b { color: green } }
+            @container (width = 10lh) { #d { color: green } }
+            #e { margin-left: 10cqi; margin-top: 10cqb; writing-mode: vertical-rl }
+            #c::before { content: 'x'; font-size: 10cqw }</style>
+            <div id=p class=i><div id=c class=s><span id=a></span><span id=b></span><span id=d></span><span id=e></span></div></div>
+            <script>
+            const c = (id, k, x) => getComputedStyle(document.getElementById(id), x).getPropertyValue(k);
+            console.log(c('a', 'color'), c('b', 'color'), c('d', 'color'), c('e', 'margin-left'), c('e', 'margin-top'), c('c', 'font-size', '::before'));</script>",
+        );
+        let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["rgb(0, 128, 0) rgb(0, 128, 0) rgb(0, 128, 0) 3px 3px 3px"]);
+    });
+}
+
+#[test]
+fn container_style_registered() {
+    // CSS Conditional 5, 7.4: `style()` with a registered property compares computed values (`0.5em` = `10px` with letters of
+    // 20px, `initial` = the initial value, `style(--x)` = not the initial value); an unregistered one compares the text as it
+    // is; `var()` in a size feature is worked out on the container.
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        (tree.world.styled, tree.world.laid) = (true, true);
+        tree.open(
+            "<style>@property --l { syntax: '<length>'; inherits: false; initial-value: 10px }
+            #o { font-size: 20px; container-type: inline-size; width: 200px; --w: 100px } #m { --l: 0.5em; --s: a  b }
+            @container style(--l: 10px) { #a { color: green } }
+            @container style(--l: initial) { #b { color: green } }
+            @container not style(--l) { #c { color: green } }
+            @container style(--s: a b) { #d { color: red } }
+            @container (width > var(--w)) { #e { color: green } }</style>
+            <div id=o><div id=m><span id=a></span><span id=b></span><span id=c></span><span id=d></span></div><span id=e></span></div>
+            <script>
+            const c = (id) => getComputedStyle(document.getElementById(id)).color;
+            console.log(c('a'), c('b'), c('c'), c('d'), c('e'));</script>",
+        );
+        let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["rgb(0, 128, 0) rgb(0, 128, 0) rgb(0, 128, 0) rgb(0, 0, 0) rgb(0, 128, 0)"]);
+    });
+}
+
+#[test]
+fn container_scrollable() {
+    // CSS Conditional 5, 7.5: `scroll-state(scrollable: …)` by how far the container can still scroll, after the layout and
+    // after each scroll; `overflow: hidden` is no scrolling for the user.
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        (tree.world.styled, tree.world.laid) = (true, true);
+        tree.open(
+            "<style>.s { container-type: scroll-state; overflow: auto; width: 100px; height: 50px } .h { overflow: hidden }
+            .s > div { height: 200px } span { --t: no; --b: no }
+            @container scroll-state(scrollable: top) { span { --t: yes } }
+            @container scroll-state(scrollable: block-end) { span { --b: yes } }</style>
+            <div id=s class=s><div><span id=a></span></div></div><div class='s h'><div><span id=h></span></div></div>
+            <script>
+            const c = (id) => { const s = getComputedStyle(document.getElementById(id)); return s.getPropertyValue('--t') + s.getPropertyValue('--b'); };
+            const before = c('a'); document.getElementById('s').scrollTop = 150;
+            console.log(before, c('a'), c('h'));</script>",
+        );
+        let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["noyes yesno nono"]);
+    });
+}
+
+#[test]
+fn container_scrolled() {
+    // CSS Conditional 5, 7.5: `scroll-state(scrolled: …)` by the way the last relative scroll went, each axis kept apart;
+    // an absolute scroll does not change it. CSSOM View: in `direction: rtl` `scrollLeft` goes from 0 below zero.
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        (tree.world.styled, tree.world.laid) = (true, true);
+        tree.open(
+            "<style>.s { container-type: scroll-state; overflow: scroll; width: 100px; height: 100px } .s > div { height: 600px; width: 600px }
+            span { --w: none }
+            @container scroll-state(scrolled: top) { span { --w: top } }
+            @container scroll-state(scrolled: bottom) { span { --w: bottom } }
+            @container scroll-state(scrolled: inline-end) { span { --x: end } }</style>
+            <div id=s class=s><div><span id=a></span></div></div><div id=r class=s style='direction: rtl'><div><span id=b></span></div></div>
+            <script>
+            const s = document.getElementById('s'), r = document.getElementById('r'), w = (id) => getComputedStyle(document.getElementById(id)).getPropertyValue('--w');
+            const out = [w('a')];
+            s.scrollTop = 200; out.push(w('a'));
+            s.scrollBy(0, -50); out.push(w('a'));
+            s.scrollBy(100, 0); out.push(w('a'));
+            s.scrollBy(0, 300); out.push(w('a'), s.scrollTop);
+            r.scrollBy(-150, 0); out.push(r.scrollLeft, getComputedStyle(document.getElementById('b')).getPropertyValue('--x'));
+            r.scrollLeft = -10000; out.push(r.scrollLeft);
+            console.log(out.join(' '));</script>",
+        );
+        let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["none none top top bottom 450 -150 end -500"]);
+    });
+}
+
+#[test]
+fn container_scrollable_more() {
+    // CSS Conditional 5, 7.5: an `::after` block with content is scrolled too; the root answers for the window.
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        (tree.world.styled, tree.world.laid) = (true, true);
+        tree.open(
+            "<style>:root { container-type: scroll-state } body { margin: 0 } #s { height: 5000px }
+            .s { container-type: scroll-state; overflow: auto; width: 100px; height: 100px } .s::after { content: ' '; display: block; height: 1000px }
+            span { --b: no; --t: no } #r { --b: no; --t: no }
+            @container scroll-state(scrollable: bottom) { span, #r { --b: yes } }
+            @container scroll-state(scrollable: top) { span, #r { --t: yes } }</style>
+            <div id=s><div class=s><span id=a></span></div><p id=r></p></div>
+            <script>
+            const v = (id) => { const s = getComputedStyle(document.getElementById(id)); return s.getPropertyValue('--t') + s.getPropertyValue('--b'); };
+            onload = () => console.log(v('a'), v('r'));</script>",
+        );
+        let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["noyes noyes"]);
+        p.page_mut().set_scroll(None, 0.0, 100.0);
+        p.run_script("console.log(scrollY, v('r'))", "t").unwrap();
+        assert_eq!(lines(&mut p), ["100 yesyes"]);
+    });
+}
+
+#[test]
+fn match_container() {
+    // `Element.matchContainer` (CSSWG proposal, PR 13551): the query written again, the answer by the container around now,
+    // `SyntaxError` for a query that is not one.
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        (tree.world.styled, tree.world.laid) = (true, true);
+        tree.open(
+            "<style>.c { container-type: inline-size; width: 200px }</style><div id=c class=c><div id=t></div></div>
+            <script>
+            const t = document.getElementById('t'), q = t.matchContainer('(WIDTH>100px),(width < 50px)');
+            const out = [q.query, q.matches];
+            document.getElementById('c').style.width = '80px'; out.push(q.matches);
+            t.remove(); out.push(q.matches);
+            try { t.matchContainer('???') } catch (e) { out.push(e.name) }
+            console.log(out.join(' '));</script>",
+        );
+        let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["(width > 100px), (width < 50px) true false false SyntaxError"]);
+    });
+}
+
+#[test]
+fn container_units_elsewhere() {
+    // CSS Conditional 5, 7.6: container units in animations (by the containers now), in `@media` (as the small viewport)
+    // and in SVG lengths; `container-type` is not animated.
+    run(|| {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        (tree.world.styled, tree.world.laid) = (true, true);
+        tree.open(
+            "<style>#c { container-type: size; width: 200px; height: 100px } #a { position: relative }</style>
+            <div id=c><div id=a></div><svg><rect id=r width='10cqw' height='10cqh'/></svg></div>
+            <script>
+            const a = document.getElementById('a'), r = document.getElementById('r');
+            const x = a.animate({ top: ['20cqw', '40cqw'], containerType: ['normal', 'normal'] }, 1000); x.pause(); x.currentTime = 500;
+            const out = [getComputedStyle(a).top, matchMedia('(width: 100cqw)').matches, r.width.baseVal.value, r.height.baseVal.value, getComputedStyle(document.getElementById('c')).containerType];
+            document.getElementById('c').style.width = '300px'; out.push(getComputedStyle(a).top);
+            console.log(out.join(' '));</script>",
+        );
+        let mut p = Page::new(tree, Limits { max_steps: 100_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["60px true 20 10 size 90px"]);
+    });
+}
+
+#[test]
+fn conditional_small_things() {
+    // `container-type` in the order of the grammar, an escaped `!` in a name, brackets left open in `CSS.supports`.
+    let mut p = open("<div id=d style='container-type: scroll-state inline-size'></div><script>\
+        console.log(d.style.containerType, CSS.supports('container-name', '\\\\!x'), CSS.supports('selector(::details-content:hover'), CSS.supports('(color: red'))</script>");
+    assert_eq!(lines(&mut p), ["inline-size scroll-state true true true"]);
+}
+
+#[test]
+fn attr_and_if() {
+    // `attr()` with its kinds and fallbacks, `if()` with `style()`, `media()`, `supports()` and `else` (CSS Values 5).
+    let mut p = styled("<style>#d { --n: attr(data-n number); --w: attr(data-n px); --s: attr(data-s); --t: attr(data-c type(<color>), blue); --m: attr(data-x, \"none\"); \
+        --i: if(style(--k: 1): one; else: two); --j: if(media(width > 1px): wide; else: narrow); --u: if(supports(display: grid): yes; else: no); --v: if(supports(display: nothing): yes; else: no) } \
+        #d { width: attr(data-n px) }</style><div id=d data-n=' 12 ' data-s='a\"b' data-c=red style='--k: 1'></div><script>\
+        const c = getComputedStyle(d); console.log(['--n', '--w', '--s', '--t', '--m', '--i', '--j', '--u', '--v'].map((k) => c.getPropertyValue(k)).join('|'))</script>");
+    assert_eq!(lines(&mut p), ["12|12px|\"a\\\"b\"|red|\"none\"|one|wide|yes|no"]);
+}
+
+#[test]
+fn attr_tainted_urls() {
+    // What came from an attribute does not make an address; a colour from it may stand beside one (CSS Values 5, 7.7.2).
+    let mut p = styled("<style>#d { background-image: image-set(attr(data-u)); color: attr(data-c type(<color>)) } #e { --x: attr(data-u); background-image: image-set(var(--x)) }</style>\
+        <div id=d data-u='https://example.com/a.png' data-c=green></div><div id=e data-u='https://example.com/a.png'></div><script>\
+        console.log(getComputedStyle(d).backgroundImage, getComputedStyle(d).color, getComputedStyle(e).backgroundImage)</script>");
+    assert_eq!(lines(&mut p), ["none rgb(0, 128, 0) none"]);
+}
+
+#[test]
+fn revert_rule() {
+    // `revert-rule`: as if the rule that says it were not there, also from `if()` (CSS Cascade 5).
+    let mut p = styled("<style>#d { color: green } #d { color: red; color: revert-rule } #e { color: green } #e { --k: 1; color: if(style(--k: 2): red; else: revert-rule) } #f { color: red; color: revert-rule }</style>\
+        <div id=d></div><div id=e></div><div id=f></div><script>console.log(getComputedStyle(d).color, getComputedStyle(e).color, getComputedStyle(f).color, CSS.supports('color', 'revert-rule'))</script>");
+    assert_eq!(lines(&mut p), ["rgb(0, 128, 0) rgb(0, 128, 0) rgb(0, 0, 0) true"]);
+}
+
+#[test]
+fn image_sets() {
+    // `image-set()` written back and computed (CSS Images 4): strings as addresses, `1x` when nothing is said, `dppx`.
+    let mut p = styled("<div id=d></div><script>d.style.backgroundImage = \"-webkit-image-set('a.png', url(b.png) 192dpi type('image/png'))\"; \
+        console.log(d.style.backgroundImage); console.log(getComputedStyle(d).backgroundImage); d.style.backgroundImage = 'image-set(url(a.png) -1x)'; console.log(d.style.backgroundImage)</script>");
+    assert_eq!(lines(&mut p), ["image-set(url(\"a.png\") 1x, url(\"b.png\") 192dpi type(\"image/png\"))", "image-set(url(\"https://exemplu.ro/a.png\") 1dppx, url(\"https://exemplu.ro/b.png\") 2dppx type(\"image/png\"))", "image-set(url(\"a.png\") 1x, url(\"b.png\") 192dpi type(\"image/png\"))"]);
+}
+
+#[test]
+fn cascade_layers() {
+    // `@layer`: the order in which layers first appear, sub-layers below what their layer says itself, what is in no layer
+    // above all, `!important` the other way round, `revert-layer` to the layer below (CSS Cascade 5).
+    let mut p = styled("<style>@layer b, a; @layer a { #d { color: green } } @layer b { #d { color: red } } \
+        @layer { #e { color: green } @layer { #e { color: red } } } #f { color: green } @layer { #f#f { color: red } } \
+        @layer x { #g { color: green !important } } #g { color: red !important } @layer y { #h { color: green } } #h { color: revert-layer }</style>\
+        <div id=d></div><div id=e></div><div id=f></div><div id=g></div><div id=h></div><script>\
+        console.log(['d', 'e', 'f', 'g', 'h'].map((x) => getComputedStyle(document.getElementById(x)).color).join(' '))</script>");
+    assert_eq!(lines(&mut p), ["rgb(0, 128, 0) rgb(0, 128, 0) rgb(0, 128, 0) rgb(0, 128, 0) rgb(0, 128, 0)"]);
+}
+
+#[test]
+fn layered_named_rules() {
+    // Among `@property` rules for one name and `@keyframes` rules of one name, the strongest layer wins (what is in none
+    // above all), then the later one (CSS Cascade 5, 6.4.3).
+    let mut p = styled("<style>@layer base, top; #d { color: var(--c) } @layer top { @property --c { syntax: '<color>'; inherits: false; initial-value: green } } \
+        @layer base { @property --c { syntax: '<color>'; inherits: false; initial-value: red } } \
+        #e { animation: k 1s paused } @keyframes k { from { color: green } } @layer { @keyframes k { from { color: red } } }</style>\
+        <div id=d></div><div id=e></div><script>\
+        console.log(['d', 'e'].map((x) => getComputedStyle(document.getElementById(x)).color).join(' '))</script>");
+    assert_eq!(lines(&mut p), ["rgb(0, 128, 0) rgb(0, 128, 0)"]);
+}
+
+#[test]
+fn scope_rules() {
+    // `@scope`: roots, limits (also `to (:scope)`), `:scope` and the implicit `:scope` in front, no root without `:scope`,
+    // the parent of the sheet when there is no start, declarations said right in it (CSS Cascade 6, 2.5).
+    let mut p = styled("<style>@scope (.a) to (.c) { span { color: green } .a { color: red } :scope { z-index: 1 } } \
+        @scope (.x) to (:scope) { * { color: red } }</style>\
+        <div class=a id=a><span id=s1></span><div class=c><span id=s2></span></div></div><span id=s3></span>\
+        <div class=x><span id=s4></span></div><div id=w><style>@scope { b { z-index: 2 } z-index: 3 }</style><b id=b></b></div><b id=b2></b><script>\
+        const c = (x) => getComputedStyle(document.getElementById(x));\
+        console.log([c('s1').color, c('s2').color, c('s3').color, c('a').color, c('a').zIndex, c('s4').color, c('b').zIndex, c('b2').zIndex, c('w').zIndex].join(' '))</script>");
+    assert_eq!(lines(&mut p), ["rgb(0, 128, 0) rgb(0, 0, 0) rgb(0, 0, 0) rgb(0, 0, 0) 1 rgb(0, 0, 0) 2 auto 3"]);
+}
+
+#[test]
+fn scope_proximity() {
+    // Specificity first, then the nearer root, then the order; `@scope` in `@scope`; a deep chain stays quick.
+    let mut p = styled("<style>@scope (.l) { span { color: rgb(1, 1, 1) } } @scope (.d) { span { color: rgb(2, 2, 2) } } \
+        @scope (.o) { span[id] { z-index: 5 } } @scope (.i) { [id] { z-index: 6 } } \
+        @scope (.o) { @scope (> .i) { :scope { order: 7 } } }</style>\
+        <div class='l o'><div class='d i'><span id=s></span></div></div><script>\
+        const x = getComputedStyle(document.getElementById('s')), i = getComputedStyle(document.querySelector('.i'));\
+        console.log([x.color, x.zIndex, i.order].join(' '))</script>");
+    assert_eq!(lines(&mut p), ["rgb(2, 2, 2) 5 7"]);
+}
+
+#[test]
+fn font_longhands() {
+    // CSS Fonts 4: what may stand together, the shortest writing, and a few computed values.
+    let mut p = styled("<div id=d></div><script>\
+        const s = (k, v) => { d.style[k] = ''; d.style[k] = v; return d.style[k] || '-'; };\
+        console.log([s('fontVariantLigatures', 'no-contextual common-ligatures'), s('fontVariantNumeric', 'lining-nums oldstyle-nums'), s('fontFeatureSettings', '\"dlig\" 1, \"smcp\" on, \"liga\" off'), \
+        s('fontFeatureSettings', '\"aaaaa\"'), s('fontVariationSettings', \"'wght' 100px\"), s('fontLanguageOverride', '\"ENG \"'), s('fontWeight', '0'), s('fontStyle', 'oblique 0deg'), \
+        s('fontSizeAdjust', 'ex-height 0.5'), s('fontFamily', 'cursive serif'), s('fontVariantAlternates', 'styleset(a,b) swash(c)')].join(' | '));\
+        d.style.cssText = 'font-weight: normal; font-feature-settings: \"tnum\", \"hist\"; font-stretch: condensed';\
+        const c = getComputedStyle(d); console.log([c.fontWeight, c.fontFeatureSettings, c.fontStretch].join(' | '))</script>");
+    assert_eq!(lines(&mut p), [
+        "common-ligatures no-contextual | - | \"dlig\", \"smcp\", \"liga\" 0 | - | - | \"ENG\" | - | normal | 0.5 | - | styleset(a, b) swash(c)",
+        "400 | \"hist\", \"tnum\" | 75%",
+    ]);
+}
+
+#[test]
+fn imports_in_place() {
+    // `@import` when the page engine brings files itself: read at once and put in place with `scope()`, `layer()` and the
+    // conditions; a named layer whose sheet did not come is still in the order; `load` on `<style>` (a sheet that is not there
+    // is only missing); `@supports` tests.
+    let mut p = styled("<style>@import url(data:text/css,b%7Bcolor:green%7D) scope((.s)); \
+        @import url('data:text/css,i{z-index:2}') layer(A) (min-width: 1px); @import url(nu.css) layer(B); \
+        @import url('data:text/css,i{top:1px}') (max-width: 1px); @import url('data:text/css,i{left:2px}') supports(display: block !important); \
+        @layer B { i { order: 1 } } @layer A { i { order: 2 } }</style>\
+        <div class=s><b id=b1></b></div><b id=b2></b><i id=i></i><script>\
+        const c = (x) => getComputedStyle(document.getElementById(x));\
+        const s = document.createElement('style'); s.textContent = '@import url(nu.css);'; s.onload = () => console.log('load'); s.onerror = () => console.log('error'); document.head.append(s);\
+        console.log([c('b1').color, c('b2').color, c('i').zIndex, c('i').order, c('i').top, c('i').left].join(' '))</script>");
+    assert_eq!(lines(&mut p), ["rgb(0, 128, 0) rgb(0, 0, 0) 2 1 auto 2px", "load"]);
+}
+
+#[test]
+fn font_face_descriptors() {
+    // CSS Fonts 4: the descriptors of `@font-face`, what may be said and how it is written back; a wrong source of `src` is left out.
+    let mut p = styled("<style id=s>@font-face { font-family: A; src: local(two  idents), url(x.ttf) format(opentype) tech(color-COLRv0, variations), \
+        url(y.ttf) tech(xyzzy), url(z.ttf) format(\"woff2\"); font-weight: 500 500; font-style: oblique 0deg 10deg; font-stretch: auto; \
+        size-adjust: -1%; ascent-override: 90%; font-display: swap }</style><script>\
+        const r = s.sheet.cssRules[0].style; r.fontWeight = 'lighter'; console.log(r.cssText); r.fontWeight = '1000.5'; r.fontStyle = 'oblique 20deg 20deg'; r.fontWeight = 'bold 100';\
+        console.log([r.fontWeight, r.fontStyle].join(' | '))</script>");
+    assert_eq!(lines(&mut p), [
+        "font-family: A; src: local(\"two idents\"), url(\"x.ttf\") format(opentype) tech(color-colrv0, variations), url(\"z.ttf\") format(\"woff2\"); font-weight: 500; font-style: oblique 0deg 10deg; font-stretch: auto; ascent-override: 90%; font-display: swap;",
+        "bold 100 | oblique 20deg",
+    ]);
+}
+
+#[test]
+fn font_shorthand() {
+    // CSS Fonts 4, 2.8: `font` taken apart in the cascade (what is wrong sets nothing), the longhands it sets back, the fonts of the
+    // system, and `getComputedStyle().font` put together from the computed longhands.
+    let mut p = styled("<div id=d style='font-variant-ligatures: none'><i id=a style='font: oblique 30deg calc(200 + 300) condensed 20px/1.5 \"A B\", serif'></i>\
+        <i id=b style='font: 0.9 24px x'></i><i id=c style='font: menu'></i></div><script>\
+        const c = (x) => getComputedStyle(document.getElementById(x));\
+        console.log([c('a').fontStyle, c('a').fontWeight, c('a').fontStretch, c('a').fontSize, c('a').lineHeight, c('a').fontFamily, c('a').fontVariantLigatures].join(' | '));\
+        console.log([c('a').font, c('b').fontSize, c('c').font].join(' | '))</script>");
+    assert_eq!(lines(&mut p), [
+        "oblique 30deg | 500 | 75% | 20px | 30px | \"A B\", serif | normal",
+        "oblique 30deg 500 condensed 20px / 30px \"A B\", serif | 16px | 13px system-ui",
+    ]);
+}
+
+#[test]
+fn palette_mix_and_values() {
+    // CSS Fonts 4, 9.2–9.3: `palette-mix()` written back with the percentages filled in, as computed and between two
+    // palettes in a transition; `@font-palette-values` keeps only right descriptors of absolute colours.
+    let mut p = styled("<style>@font-palette-values --p { font-family: a, serif; font-family: b; base-palette: \"x\"; base-palette: 2;\
+        override-colors: 0 currentcolor; override-colors: 1 #123; font-weight: 4 } @font-palette-values A { }</style>\
+        <i id=a style='font-palette: palette-mix(in oklab, 30% light, dark)'></i><i id=b style='font-palette: palette-mix(in srgb, dark calc(50%), light)'></i>\
+        <i id=c style='font-palette: palette-mix(in oklab, dark 150%, light)'></i><script>\
+        const r = document.styleSheets[0].cssRules, c = (x) => document.getElementById(x);\
+        console.log([r.length, r[0].fontFamily, r[0].basePalette, r[0].overrideColors, r[0].cssText.includes('font-weight')].join(' | '));\
+        console.log([c('a').style.fontPalette, getComputedStyle(c('b')).fontPalette, c('c').style.fontPalette].join(' | '))</script>");
+    assert_eq!(lines(&mut p), ["1 | b | 2 | 1 rgb(17, 34, 51) | false", "palette-mix(light 30%, dark 70%) | palette-mix(in srgb, dark, light) | "]);
+}
+
+#[test]
+fn font_synthesis_parts() {
+    // CSS Fonts 4, 3.8: the shorthand from its four longhands (`oblique-only`, `position`), and all of them inherited.
+    let mut p = styled("<div id=d style='font-synthesis: position oblique-only; font-variant: small-caps ordinal'><i id=a></i></div><script>\
+        const d = document.getElementById('d'), a = getComputedStyle(document.getElementById('a'));\
+        console.log([d.style.fontSynthesis, d.style.fontSynthesisWeight, d.style.fontSynthesisStyle, a.fontSynthesis, a.fontSynthesisPosition, a.fontVariantCaps, a.fontVariantNumeric].join(' | '))</script>");
+    assert_eq!(lines(&mut p), ["oblique-only position | none | oblique-only | oblique-only position | auto | small-caps | ordinal"]);
+}
+
+#[test]
+fn font_feature_values() {
+    // CSS Fonts 4, 6.9: the blocks merged in their fixed order, names at their first place with their last value, what is
+    // wrong left out; the maps are live and always the same objects.
+    let mut p = styled("<style>@font-feature-values Ex { @styleset { b: 1 2; a: -1; c: 3; b: 4; } font-display: swap; @swash { x: 1 2; y: 5; }\
+        @blah { z: 1 } } @font-feature-value X { }</style><script>\
+        const r = document.styleSheets[0].cssRules;\
+        console.log([r.length, r[0].cssText, r[0].styleset === r[0].styleset, [...r[0].styleset.keys()].join()].join(' | '));\
+        r[0].swash.set('q', [7]); r[0].styleset.delete('b');\
+        console.log(r[0].cssText)</script>");
+    assert_eq!(lines(&mut p), [
+        "1 | @font-feature-values Ex { font-display: swap; @swash { y: 5; } @styleset { b: 4; c: 3; } } | true | b,c",
+        "@font-feature-values Ex { font-display: swap; @swash { y: 5; q: 7; } @styleset { c: 3; } }",
+    ]);
+}
+
+#[test]
+fn fonts_and_reverts() {
+    // CSS Fonts 4: `font-feature-settings` computed short, `font-style` held after a sum, a width in `font` as a keyword.
+    // CSS Cascade 5: `all: revert`, `revert-rule` to what is under it, a cycle with `revert-layer` as `unset`.
+    let mut p = styled("<style>div { display: inline } .r { all: revert } #f { font-feature-settings: \"vert\" 1, \"aalt\" off }\
+        @layer { #c { color: green } } @layer { #c { color: red } #c { color: revert-layer } } @layer { #c { color: revert-rule } }\
+        @layer a { #y { color: revert-rule !important } } @layer b { #y { color: revert-layer } }</style>\
+        <div id=r class=r></div><i id=f style='font-style: oblique calc(6 * 20deg)'></i><b id=c></b><p style='color: blue'><b id=y></b></p><script>\
+        const c = (x) => getComputedStyle(document.getElementById(x)), s = document.getElementById('f').style;\
+        s.fontStretch = '62.5%'; s.fontSize = '10px'; s.fontFamily = 'serif';\
+        console.log([c('r').display, c('f').fontFeatureSettings, c('f').fontStyle, c('c').color, c('y').color].join(' | '));\
+        console.log(s.font)</script>");
+    assert_eq!(lines(&mut p), ["block | \"aalt\" 0, \"vert\" | oblique 90deg | rgb(0, 128, 0) | rgb(0, 0, 255)", ""]);
+}
+
+#[test]
+fn font_sizes_worked_out() {
+    // CSS Fonts 4, 2.5: a sum in `font-size` is worked out in px (of the parent, of the root, never below zero);
+    // HTML 15.3.5: `<font size>`.
+    let mut p = styled("<style>:root { font-size: 12px; line-height: 20px } #a { font-size: 40px }</style>\
+        <div id=a><i id=b style='font-size: calc(30% + 40px)'></i><i id=c style='font-size: calc(10px - 0.5em)'></i>\
+        <i id=d style='font-size: calc(sign(1rem - 1px) * 2rem)'></i><i id=e style='font-size: 1lh'></i></div>\
+        <font id=f size=+2></font><font id=g size=1></font><font id=h size=x></font><script>\
+        const c = (x) => getComputedStyle(document.getElementById(x)).fontSize;\
+        console.log(['b', 'c', 'd', 'e', 'f', 'g', 'h'].map(c).join(' '))</script>");
+    assert_eq!(lines(&mut p), ["52px 0px 24px 20px 24px 10px 12px"]);
+}
+
+#[test]
+fn font_names_and_moving_letters() {
+    // CSS Fonts 4, 4.1: reserved words inside a name of several words; an unknown function is no name.
+    // In animations: values held within their ranges, ends with `sign()` worked out, widths as percentages.
+    let mut p = styled("<div id=t></div><div style='font-stretch: ultra-expanded'><div id=u></div></div><script>\
+        const t = document.getElementById('t'), s = t.style, c = getComputedStyle(t);\
+        s.fontFamily = 'initial bongo'; const a = s.fontFamily; s.fontFamily = 'simple()'; console.log(a + ' | ' + s.fontFamily);\
+        const go = (el, k, f, at) => { const x = el.animate(f, 1000); x.pause(); x.currentTime = at; const v = getComputedStyle(el)[k]; x.cancel(); return v; };\
+        const u = document.getElementById('u');\
+        s.fontWeight = '700'; console.log([go(t, 'fontWeight', [{ fontWeight: '500', composite: 'add' }, { fontWeight: '500', composite: 'add' }], 500),\
+          go(t, 'fontStyle', { fontStyle: ['oblique -90deg', 'oblique 90deg'] }, 500), go(t, 'fontStretch', { fontStretch: ['100%', 'calc(sign(20rem - 20px) * 180%)'] }, 500),\
+          go(u, 'fontStretch', { fontStretch: ['initial', 'inherit'] }, 300)].join(' | '))</script>");
+    assert_eq!(lines(&mut p), ["initial bongo | initial bongo", "1000 | normal | 140% | 130%"]);
+}
+
+#[test]
+fn math_depth_and_style() {
+    // MathML Core, 3.3–3.4: both inherited; `math-depth` a whole number, by itself or from the parent's.
+    let mut p = styled("<div style='math-depth: 5; math-style: compact'><i id=a></i><i id=b style='math-depth: auto-add'></i>\
+        <i id=c style='math-depth: add(-15)'></i><i id=d style='math-depth: 3.14'></i><i id=e style='math-depth: add(calc(3*4 - 5))'></i></div><script>\
+        const c = (x) => getComputedStyle(document.getElementById(x));\
+        console.log(['a', 'b', 'c', 'd', 'e'].map((x) => c(x).mathDepth).join(' ') + ' ' + c('a').mathStyle)</script>");
+    assert_eq!(lines(&mut p), ["5 6 -10 5 12 compact"]);
+}
+
+#[test]
+fn the_root_is_a_block() {
+    // CSS Display 3, 2.7: the root's box is a block one; `initial` is not what the browser's sheet says.
+    let mut p = styled("<style>:root { display: inline-flex; view-transition-name: initial }</style><script>\
+        const c = getComputedStyle(document.documentElement); console.log(c.display + ' ' + c.viewTransitionName);\
+        document.documentElement.style.display = 'contents'; console.log(c.display)</script>");
+    assert_eq!(lines(&mut p), ["flex none", "block"]);
 }

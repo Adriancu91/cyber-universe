@@ -62,6 +62,30 @@ pub struct Prog {
     ncounters: u32,
     unicode: bool,
     vmode: bool,
+    /// Where a match may start, when that can be seen from the program (a speed-up only: `None` = anywhere).
+    first: Option<First>,
+}
+
+/// The code units a match can start with: the ASCII ones in a bit set, all the others together in `other`; `zero` = a
+/// path that starts with `^` (not multiline) can match at index 0 only.
+#[derive(Clone, Debug)]
+struct First {
+    ascii: [u64; 2],
+    other: bool,
+    zero: bool,
+}
+
+impl First {
+    fn may(&self, s: &[u16], pos: usize) -> bool {
+        if pos == 0 && self.zero {
+            return true;
+        }
+        match s.get(pos) {
+            None => false,
+            Some(&u) if u < 128 => self.ascii[(u >> 6) as usize] & (1u64 << (u & 63)) != 0,
+            Some(_) => self.other,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -521,7 +545,72 @@ pub fn compile(p: &Pattern, flags: &str) -> Result<Prog, CompileError> {
     c.node(&p.root, &cx)?;
     c.emit(I::Save(1));
     c.emit(I::Match);
-    Ok(Prog { code: c.code, classes: c.classes, backrefs: c.backrefs, ncap: p.group_count, ncounters: c.counters, unicode, vmode: flags.contains('v') })
+    let mut prog = Prog { code: c.code, classes: c.classes, backrefs: c.backrefs, ncap: p.group_count, ncounters: c.counters, unicode, vmode: flags.contains('v'), first: None };
+    prog.first = first_units(&prog);
+    Ok(prog)
+}
+
+/// Follows every path from the start of the program to its first instruction that reads a character, and collects what
+/// that one accepts. Anything harder to follow (lookarounds, boundaries, back references, an empty path) gives up: `None`.
+fn first_units(p: &Prog) -> Option<First> {
+    let m = M { p, s: &[], caps: Vec::new(), counters: Vec::new(), starts: Vec::new(), steps: 0, depth: 0 };
+    let mut f = First { ascii: [0; 2], other: false, zero: false };
+    let mut seen = vec![false; p.code.len()];
+    let mut todo: Vec<u32> = vec![0];
+    let add = |f: &mut First, ok: &dyn Fn(u32) -> bool| {
+        for x in 0..128u32 {
+            if ok(x) {
+                f.ascii[(x >> 6) as usize] |= 1u64 << (x & 63);
+            }
+        }
+    };
+    while let Some(pc) = todo.pop() {
+        let Some(slot) = seen.get_mut(pc as usize) else { return None };
+        if *slot {
+            continue;
+        }
+        *slot = true;
+        if todo.len() > 4096 {
+            return None;
+        }
+        match p.code.get(pc as usize)? {
+            I::Save(_) | I::CounterInit(_) => todo.push(pc + 1),
+            I::Jmp(t) => todo.push(*t),
+            I::Split { first, second } => {
+                todo.push(*first);
+                todo.push(*second);
+            }
+            I::Rep { min, max, iter, exit, .. } => {
+                if *max == 0 {
+                    todo.push(*exit);
+                } else if *min > 0 {
+                    todo.push(*iter);
+                } else {
+                    todo.push(*iter);
+                    todo.push(*exit);
+                }
+            }
+            I::RepIter { body, .. } => todo.push(*body),
+            I::Start { multi: false } => f.zero = true,
+            I::Char { c, icase, back: false } => {
+                let (c, icase, u) = (*c, *icase, p.unicode);
+                add(&mut f, &|x| x == c || (icase && canonicalize(x, u) == canonicalize(c, u)));
+                f.other |= c >= 128 || icase;
+            }
+            I::Any { dotall, back: false } => {
+                let d = *dotall;
+                add(&mut f, &|x| d || !is_line_term(x));
+                f.other = true;
+            }
+            I::Class { idx, icase, back: false } => {
+                let (idx, icase) = (*idx, *icase);
+                add(&mut f, &|x| m.class_match(idx, x, icase));
+                f.other = true;
+            }
+            _ => return None,
+        }
+    }
+    Some(f)
 }
 
 enum Bt {
@@ -832,6 +921,11 @@ impl M<'_> {
         }
         i == x.len() && j == y.len()
     }
+}
+
+/// Can a match start at `pos`? (`false` only when it surely cannot.)
+pub fn may_start(p: &Prog, s: &[u16], pos: usize) -> bool {
+    p.first.as_ref().is_none_or(|f| f.may(s, pos))
 }
 
 /// Matches at exactly `start`; the capture slots (2 per group, group 0 = the match) on success.

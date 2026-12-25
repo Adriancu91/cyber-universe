@@ -26,6 +26,13 @@ function showFocus(s) {
   hFocus(s ? s.id : null, s ? X.ringOn : false, ...hosts);
 }
 /** The focus goes to `s`, or (null) to the document `doc` itself: away from what had it there. `always` = even if it was not there at all (a click). */
+/** Is it being rendered (HTML, "focusable area")? Not under `display: none`, a closed dialog or popover, `hidden`, nor under
+ * something only a transition keeps on the screen on its way to `display: none` (it is inert: CSS Display 4). */
+function shownNow(s) {
+  if (hiddenNow(s)) return false;
+  for (let x = s; x; x = shownParent(x)) if (x.k === ELEMENT && ((hStyle(x.id, 'display') === 'none' && !(x === s && s.local === 'area')) || x.motions?.get('')?.running.get('display')?.css?.end === 'none')) return false;
+  return true;
+}
 function focusElement(s, doc = docState(s), always = false) {
   // A label that cannot have the focus gives it to its field.
   if (s && s.local === 'label' && s.ns === HTML && !s.focusHere && !canFocus(s)) { const c = s.self.control; if (c === null) return; s = S(c); }
@@ -37,7 +44,7 @@ function focusElement(s, doc = docState(s), always = false) {
   }
   const here = s?.focusHere;
   if (here) s.focusHere = false;
-  const able = () => connected(s) && (here || canFocus(s));
+  const able = () => connected(s) && (here || (canFocus(s) && shownNow(s)));
   if (s && (!able() || maybeInert(s))) return;
   if (X.picking && X.picking !== s) pickerGone();
   if (!doc.view) return;

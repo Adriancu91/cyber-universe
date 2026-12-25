@@ -603,6 +603,23 @@ pub trait Pagina {
     /// attribute (`opacity: 0.4; transform: translate(3px, 0px)`); "" = none any more. It is stronger than all the sheets
     /// and the attribute, but not than `!important`. `computed_style` answers without it.
     fn set_animated_style(&mut self, _el: Node, _style: &str) {}
+    /// Does the value of `property` for `el` (`pseudo` = "" for the element itself, else `::before` …) come from a
+    /// declaration with `!important` (of the page, of the user or of the browser's own sheet)? Then animations do not
+    /// change it, though transitions still do (CSS Cascade 5, 6.1); the bridge leaves it out of what it gives through
+    /// `set_animated_style`. `false` = as before: animations are over everything.
+    fn important(&mut self, _el: Node, _pseudo: &str, _property: &str) -> bool {
+        false
+    }
+    /// `CSS.registerProperty` in the document `doc` (CSS Properties and Values API 1, 4): from now on the custom property `name`
+    /// is of the kind `syntax` ("*" = any; the bridge has checked it and `initial`), inherits or not, and starts with `initial`
+    /// (`None` = the guaranteed-invalid value). It wins over the `@property` rules of the sheets, which the page engine reads
+    /// itself, with the same meaning (the last valid one, of the document or of a shadow tree in it, counts).
+    fn register_property(&mut self, _doc: Node, _name: &str, _syntax: &str, _inherits: bool, _initial: Option<&str>) {}
+    /// How the custom property `name` is registered in the document of `el`, by a script or by `@property`: (syntax, inherits,
+    /// initial value). `None` = it is not.
+    fn registration(&mut self, _el: Node, _name: &str) -> Option<(String, bool, Option<String>)> {
+        None
+    }
     /// What the animations written in SVG (`<animate>`, `<animateTransform>`, `<animateMotion>`) make of an attribute in this
     /// moment (`width` = "12.5", `transform` = "matrix(…) rotate(3)"): the element is drawn with it, though `attr` goes on
     /// giving the old one; `None` = none any more. Properties of CSS come through `set_animated_style`.
@@ -809,6 +826,21 @@ pub trait Pagina {
     }
     /// The page engine keeps it between the ends of what can be scrolled.
     fn set_scroll(&mut self, _el: Option<Node>, _x: f64, _y: f64) {}
+    /// A relative scroll (`scrollBy`, the wheel, a finger, the keys) has just moved `el`: the sign of the move on each axis
+    /// (0 = not on that one; the axis then keeps its last way). For `scroll-state(scrolled: …)` (CSS Conditional 5, 7.5).
+    fn scrolled_toward(&mut self, _el: Option<Node>, _x: i8, _y: i8) {}
+    /// Does a container query (the prelude of an `@container` rule, without the name of the rule) hold for `el` now?
+    /// For `Element.matchContainer` (CSSWG proposal, PR 13551). `None` = not known (model: `Arbore::container_matches`,
+    /// with `containere::read`, `containere::When::holds` and the host's `containere::Ask`).
+    fn container_matches(&mut self, _el: Node, _query: &str) -> Option<bool> {
+        None
+    }
+    /// A value with its container units (`cqw` …, CSS Conditional 5, 7.6) worked out in px for `el` (also the letters of
+    /// the root and the lines); `angles` = angles in `deg` too. For the values that animations reach. `None` = not known
+    /// (model: `Arbore::in_px`, with `Styles::in_px`).
+    fn in_px(&mut self, _el: Node, _value: &str, _angles: bool) -> Option<String> {
+        None
+    }
     /// Something a script changed has to be drawn.
     fn redraw(&mut self) {}
 
@@ -908,7 +940,7 @@ pub trait Pagina {
     fn may_sound(&self) -> bool {
         true
     }
-    /// The sound in a file (MP3, AAC, Ogg, Opus, FLAC …); WAV is read without asking. `None` = not known.
+    /// The sound in a file (MP3, AAC, Opus …); WAV, FLAC and Ogg Vorbis are read without asking (`cyber_media`). `None` = not known.
     fn decode_sound(&mut self, _file: &[u8]) -> Option<crate::sunet::Sound> {
         None
     }
@@ -979,6 +1011,51 @@ pub trait Pagina {
     /// (`cookies::Jar::clear_site`), the answers remembered for it (`cache::Cache::clear_site`; the text = `Request::partition`).
     /// What it has kept itself (storage, databases, files) is removed through the functions below.
     fn clear_site(&mut self, _url: &str, _cookies: bool, _cache: Option<&str>) {}
+    /// Does the person have files here that pages may open when they choose them (File System Access)? `false` = the
+    /// pickers (`showOpenFilePicker` …) are not there, and pages keep what they open in the browser.
+    fn has_disk(&self) -> bool {
+        false
+    }
+    /// The system's Open / Save / Folder window. `kind`: 0 open (one or, with `multiple`, more files), 1 save (the file is
+    /// made, empty, if it is not there), 2 a folder. `accept`: "description|mime .ext .ext,mime .ext;…" (may be empty);
+    /// `suggested`: the name offered for saving; `start`: where to begin — a path, `:documents` (`:desktop`, `:downloads`,
+    /// `:music`, `:pictures`, `:videos`) or empty. The answer: the chosen paths, cut at '/'; `None` = the person gave up.
+    fn pick_files(&mut self, _kind: u8, _multiple: bool, _accept: &str, _suggested: &str, _start: &str) -> Option<Vec<String>> {
+        None
+    }
+    /// What is at a path: 0 nothing, 1 a file, 2 a folder.
+    fn disk_kind(&mut self, _path: &str) -> u8 {
+        0
+    }
+    /// The names in a folder and whether each is a folder.
+    fn disk_list(&mut self, _path: &str) -> Option<Vec<(String, bool)>> {
+        None
+    }
+    /// A file's bytes and when it last changed (ms since 1970).
+    fn disk_read(&mut self, _path: &str) -> Option<(Vec<u8>, f64)> {
+        None
+    }
+    /// The file now holds these bytes (it is there already).
+    fn disk_write(&mut self, _path: &str, _bytes: &[u8]) -> bool {
+        false
+    }
+    /// Makes an empty file or folder (its folder is there).
+    fn disk_make(&mut self, _path: &str, _folder: bool) -> bool {
+        false
+    }
+    /// Removes a file or a folder (with what is in it only if `recursive`).
+    fn disk_remove(&mut self, _path: &str, _recursive: bool) -> bool {
+        false
+    }
+    /// Moves or renames (nothing is at `to`).
+    fn disk_rename(&mut self, _from: &str, _to: &str) -> bool {
+        false
+    }
+    /// The page asks to read (or with `write`, also to change) what is at a path, after the person did something; the host
+    /// asks the person. `true` = allowed.
+    fn disk_allow(&mut self, _path: &str, _write: bool) -> bool {
+        false
+    }
     /// What a site has kept with `indexedDB`: the entries whose name begins with `prefix`, in any order. `None` =
     /// this page engine keeps nothing (databases then last as long as the page).
     fn database(&mut self, _origin: &str, _prefix: &str) -> Option<Vec<(String, Vec<u8>)>> {

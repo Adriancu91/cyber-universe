@@ -277,6 +277,10 @@ jobs:
         if: matrix.parte == 'stick'
         run: cd pagina && cargo test --release && cargo build --release --lib --target x86_64-unknown-none
 
+      - name: Sunetele, filmele și pozele cyber_media — testele proprii + construirea pentru ținta nucleului (media/, agentul Navigator, predarea 67)
+        if: matrix.parte == 'stick'
+        run: cd media && cargo test --release && cargo build --release --lib --target x86_64-unknown-none
+
       - name: Decodoarele de imagini (PNG, JPEG progresiv, GIF, WebP) față de PIL, pe gazdă (tools/imagini-host, P6-TUF-92)
         if: matrix.parte == 'stick'
         run: cd tools/imagini-host && cargo test --release

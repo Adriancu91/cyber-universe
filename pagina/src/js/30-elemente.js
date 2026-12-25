@@ -744,10 +744,11 @@ function setStyle(s, k, value, p) {
   if (v === '' && value !== '' && k.startsWith('--')) v = ' ';
   if (v === '') { if (undeclare(styleMap(s), k)) writeStyle(s); return; }
   if (p !== '' && p !== 'important') return;
+  if (s.descriptors === 'font-face' && FACE_DESCRIPTORS.has(k)) { const x = faceValue(k, v); if (x !== null) { styleMap(s).set(k, [x, false]); writeStyle(s); } return; }
   if (s.descriptors && !KNOWN_CSS.has(k) && DESCRIPTORS.has(k)) { const x = anyValue(k, v); if (x !== null) { styleMap(s).set(k, [x, false]); writeStyle(s); } return; }
   if (declare(styleMap(s), k, v, p === 'important')) writeStyle(s);
 }
-const styleValue = (s, k) => { if (!s.computed) return declaredValue(styleMap(s), k); styleMoves(docState(s.computed)); return s.pseudo === null ? computedValue(s.computed, k) : pseudoValue(s, k); };
+const styleValue = (s, k) => { if (!s.computed) return declaredValue(styleMap(s), k); styleMoves(docState(s.computed)); if (s.pseudo !== null) return pseudoValue(s, k); const v = computedValue(s.computed, k); return k === 'transform' && typeof v === 'string' && v !== '' && v !== 'none' ? matrixText(s.computed, v) : v; };
 /** Transitions and animations of the style sheets begin when a style is looked at (89-miscari.js). */
 const styleMoves = (d) => { if (!X.motionless && d.view) S(d.view).api.styleMoves?.(); };
 /** A pseudo-element as it is asked for: `::before`, null = that of the element itself, '' = there is no such thing. */
@@ -768,6 +769,8 @@ function pseudoValue(s, k) {
   const moved = s.computed.pseudoMoves?.(s.computed, k, s.pseudo).get(k);
   if (moved !== undefined) return k === 'transform' && moved !== 'none' ? matrixText(s.computed, moved) : moved;
   const ask = (p) => hPseudoStyle(s.computed.id, s.pseudo, p), v = ask(k);
+  // (A number counted in the tree comes as a sum to work out.)
+  if (v !== null && v.includes('(') && !k.startsWith('--') && HAS_MATH.test(v) && /\bcalc\(\s*[\d.]+[a-z%]*(?:\s*[*/+-]\s*[\d.]+[a-z%]*)*\s*\)/i.test(v)) return mathInside(v, true, SHORTHANDS.has(k) ? '' : k) ?? v;
   if (v !== null) return v;
   const x = SHORTHANDS.get(k);
   // (Those of a view transition always are: what the page engine does not know has its first value.)
@@ -778,6 +781,7 @@ function pseudoValue(s, k) {
   return l.includes('') ? '' : x.write(l);
 }
 /** (What the page engine leaves as a calculation is worked out here.) */
+const WIDTH_NAMES = { '50%': 'ultra-condensed', '62.5%': 'extra-condensed', '75%': 'condensed', '87.5%': 'semi-condensed', '100%': 'normal', '112.5%': 'semi-expanded', '125%': 'expanded', '150%': 'extra-expanded', '200%': 'ultra-expanded' };
 function computedValue(el, k) {
   let v = computedText(el, k);
   // (While an element has a transition of its own, it keeps its names to itself: CSS View Transitions 2.)
@@ -786,23 +790,56 @@ function computedValue(el, k) {
     if (k === 'line-height' && /^[\d.]+$/.test(v)) v = `${+(+v * (parseFloat(styleAsNow(el, 'font-size')) || 16)).toPrecision(6)}px`;
     else if (/^stroke-(?:dash|width)/.test(k) && /\d(?![\w.%])/.test(v) && !v.includes('(')) v = v.replace(/(^|[\s,])([+-]?[\d.]+)(?=$|[\s,])/g, '$1$2px');
     else if (k === 'paint-order' && v !== 'normal') v = longhandValue(k, v) ?? 'normal';
+    // (CSSOM, "resolved value": the origins in pixels of the box, also while they move.)
+    else if (k === 'transform-origin' || k === 'perspective-origin') { const [w, h] = unbentSize(el); v = originPx(v, w, h) ?? v; }
+    else if ((IMAGE_PROPS.has(k) || k === 'content') && /image-set\(/i.test(v)) v = addressesComputed(el, imageSetsComputed(el, v));
+    else if (IMAGE_PROPS.has(k) && /gradient\(/i.test(v)) v = imagesComputed(el, v);
+    else if ((k === 'box-shadow' || k === 'text-shadow') && v !== 'none') v = shadowComputed(el, v, k === 'box-shadow') ?? v;
+    else if (k === 'background-clip') v = longhandValue(k, v) ?? v;
+    // (CSS Borders 4: the parts of a shadow as computed: lengths in pixels, an offset of two equal lengths said once, colours in `rgb()`.)
+    else if (/^box-shadow-(?:offset|blur|spread|color)$/.test(k)) v = shadowPartComputed(el, k, v) ?? v;
+    else if (POSITION_PROPS.has(k)) v = placesComputed(k, v) ?? v;
+    // (A shape that cannot be read is no declaration: what is left is the first value, as when nothing else is said.)
+    // (The shapes of the border as computed; two that are the same are one.)
+    else if (k === 'border-shape' && v.includes('(')) { const l = borderShapeParts(v); if (l !== null) { for (const g of l) g.shape = shapeComputed(g.shape, 'clip-path') ?? g.shape; if (l.length === 2 && l[0].shape === l[1].shape && l[0].box === l[1].box) l.pop(); v = borderShapeText(l); } }
+    else if ((k === 'clip-path' || k === 'shape-outside' || k === 'offset-path') && v.includes('(') && !v.includes('url(')) { const c = shapedValue(k, v); v = c === null ? 'none' : shapeComputed(c !== undefined && /^shape\(/i.test(c) ? c : v, k) ?? v; }
+    else if (CORNER_SHAPE.test(k)) v = cornerShapeComputed(v);
+    // (A border is never narrower than nothing, also when a sum says so.)
+    else if (/^border-(?:top|right|bottom|left|block-start|block-end|inline-start|inline-end)-width$/.test(k)) { if (/^-[\d.]+(?:e[+-]?\d+)?px$/.test(v) || /^(?:none|hidden)$/i.test(styleAsNow(el, `${k.slice(0, -6)}-style`) || 'none')) v = '0px'; }
+    else if (k === 'offset-rotate') { const l = lower(v).trim().split(/\s+/); if (l[0] === 'reverse' && (l.length === 1 || /^-?[\d.]+(?:e[+-]?\d+)?deg$/.test(l[1]))) v = `auto ${+((l.length === 1 ? 0 : parseFloat(l[1])) + 180).toFixed(6)}deg`; }
     else if (k === 'd' && v.startsWith('path(')) { const s = absolutePath(pathSteps(unquoted(v.slice(5, -1).trim()))); v = s.length === 0 ? 'none' : `path("${pathText(s)}")`; }
     // (An address as it was written: the page engine may leave it so.)
-    else if (v.includes('url(') && !k.startsWith('--')) v = v.replace(/url\("([^"\\]*)"\)/g, (all, u) => { if (u === '' || u[0] === '#' || /^[a-z][a-z\d+.-]*:/i.test(u)) return all; const full = hResolve(u, baseUrl(docState(el))); return full ? `url("${full}")` : all; });
+    else if (v.includes('url(') && !k.startsWith('--')) v = addressesComputed(el, v);
   }
- if (k.endsWith('opacity') && typeof v === 'string' && /^[+-]?[\d.]+%?$/.test(v)) return numText(inGrammar(k, grammarOf(k)?.words, readNumber(v))); if (typeof v === 'string' && v.includes('(') && !k.startsWith('--') && HAS_MATH.test(v)) { v = mathInside(v, true, SHORTHANDS.has(k) ? '' : k) ?? v; if (k.startsWith('animation-range')) v = computedMotion(k, v); } return v; }
+ if (k.endsWith('opacity') && typeof v === 'string' && /^[+-]?[\d.]+%?$/.test(v)) return numText(inGrammar(k, grammarOf(k)?.words, readNumber(v))); if (typeof v === 'string' && v.includes('(') && !k.startsWith('--') && HAS_MATH.test(v)) { v = mathInside(v, true, SHORTHANDS.has(k) ? '' : k) ?? v; if (k.startsWith('animation-range')) v = computedMotion(k, v); if (k === 'font-weight' && /^[+-]?[\d.]+(?:e[+-]?\d+)?$/i.test(v)) v = `${+Math.min(1000, Math.max(1, +v)).toPrecision(6)}`; if (k === 'font-palette' && /^palette-mix\(/i.test(v)) v = paletteMix(v) ?? v; if (k === 'font-style') v = obliqueHeld(v); if (k === 'font-feature-settings' || k === 'font-variation-settings') v = tagsInOrder(k, v); } return v; }
+/** `oblique` with its angle between -90deg and 90deg, `oblique 0deg` = `normal` (CSS Fonts 4, 2.4), after a sum is worked out. */
+const obliqueHeld = (v) => { const m = /^oblique\s+([+-]?[\d.]+(?:e[+-]?\d+)?)deg$/i.exec(v); if (m === null) return v; const d = Math.max(-90, Math.min(90, +m[1])); return d === 0 ? 'normal' : `oblique ${+d.toFixed(6)}deg`; };
+/** The tags of `font-feature-settings` / `font-variation-settings` as computed: once each (the last), in order, `1` not said. */
+function tagsInOrder(k, v) {
+  const l = layersOf(cssParts(v) ?? []);
+  if (l === null || l.some((x) => x.length > 2 || !/^["']/.test(x[0]))) return v;
+  const m = new Map();
+  for (const [t, n] of l) { const tag = unquoted(t); m.delete(tag); m.set(tag, n === undefined || (n === '1' && k === 'font-feature-settings') ? '' : ` ${n}`); }
+  return [...m].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([t, n]) => `${cssString(t)}${n}`).join(', ');
+}
 const styleAsNow = (el, k) => el.animated?.(el, k).get(k) ?? hStyle(el.id, k) ?? '';
 const SIZED_NOW = new Set(['width', 'height', 'line-height']);
 /** (94-toate.js) */
 let computedOwn = (el, k, said) => said;
+/** How a custom property is registered (CSS Properties and Values API): undefined = it is not. */
+let describedOf = (k) => S(document).described?.get(k);
 function computedText(el, k) {
-  if (k.startsWith('--')) return computedOwn(el, k, el.animated?.(el, k).get(k) ?? hStyle(el.id, k) ?? (el.style ? styleMap(el.style).get(k)?.[0] : undefined)) ?? '';
-  let moved = el.animated?.(el, k).get(k);
+  // (What the element says itself only if the page engine knows nothing of it; `unset` or `inherit` with nothing above is nothing.)
+  if (k.startsWith('--')) return computedOwn(el, k, treeCounted(el, el.animated?.(el, k).get(k)) ?? hStyle(el.id, k) ?? (el.style ? [styleMap(el.style).get(k)?.[0]].find((v) => v !== undefined && !WIDE.has(lower(asciiTrim(v)))) : undefined)) ?? '';
+  let moved = treeCounted(el, el.animated?.(el, k).get(k));
   // (What a script reads of a size is how large it is, of a line how high.)
   if (moved !== undefined && moved.includes('%') && /^(?:margin|padding)-/.test(k)) { const p = hParent(el.id), w = p === null ? NaN : parseFloat(hStyle(p, 'width') ?? ''); if (w - w === 0) { const t = moved.replace(/([+-]?[\d.]+)%/g, (_, n) => `${+n * w / 100}px`); moved = t.includes('(') ? mathInside(t, true, k) ?? moved : t; } }
   else if (moved !== undefined && SIZED_NOW.has(k) && !/^[\d.]+px$/.test(moved)) { const now = hStyle(el.id, k); if (/^-?[\d.]+px$/.test(now ?? '')) moved = now; }
-  const v = moved ?? el.smilCss?.get(k) ?? (el.smil?.has(k) ? shapeStyle(el, k) : null) ?? hStyle(el.id, k) ?? (el.ns === SVG ? shapeStyle(el, k) : null);
-  if (/^(?:transition|animation)-/.test(k)) return computedMotion(k, v);
+  // (`animation` and `transition` are put together from their longhands, as they are resolved.)
+  // (A shorthand with a longhand that moves now is put together from its longhands, as they are now.)
+  const short = moved === undefined && el.animated !== undefined && SHORTHANDS.get(k)?.parts.some((p) => el.animated(el, p).has(p));
+  const v = k === 'animation' || k === 'transition' || k === 'font' || short ? null : moved ?? el.smilCss?.get(k) ?? (el.smil?.has(k) ? shapeStyle(el, k) : null) ?? hStyle(el.id, k) ?? (el.ns === SVG ? shapeStyle(el, k) : null);
+  if (/^(?:transition|animation)-/.test(k)) return motionStyle(el, k, v);
   if (el.ns === SVG && (k === 'width' || k === 'height') && DRAWN_SIZE.has(el.local) && v !== null && v !== undefined && !/^[\d.]+px$/.test(v) && rendered(el) && !svgHidden(el)) return drawnSize(el, k, v);
   if (el.ns === SVG && k === 'transform' && (v === null || v === undefined || v === 'none')) { const t = hAttr(el.id, TRANSFORM_ATTR[el.local] ?? 'transform'), l = t === null || (el.style && styleMap(el.style).has('transform')) ? null : transformsOf(t); if (l !== null && l.length > 0) return `matrix(${l.reduce((a, r) => mulMatrix(a, r.m), SAME_MATRIX).map((n) => `${+n.toPrecision(6) + 0}`).join(', ')})`; }
   if (el.ns === SVG && (k === 'width' || k === 'height') && (v === null || v === undefined || (el.local === 'svg' && svgAbove(el) !== null && !(el.style && styleMap(el.style).has(k)))) && !DRAWN_SIZE.has(el.local)) return 'auto';
@@ -811,9 +848,58 @@ function computedText(el, k) {
   const s = SHORTHANDS.get(k);
   // (What the element itself says, if the page engine does not know the property.)
   if (s === undefined) { const own = el.style ? styleMap(el.style).get(k)?.[0] : undefined; return own && !WIDE.has(lower(own)) && !HAS_VAR.test(own) ? own : startValue(el, k); }
-  const l = s.parts.map((p) => (/^(?:transition|animation)$/.test(k) ? computedMotion(p, hStyle(el.id, p)) : el.animated?.(el, p).get(p) ?? hStyle(el.id, p) ?? (startValue(el, p) || INITIAL.get(p)) ?? '')).map((x, i) => (x.includes('(') && HAS_MATH.test(x) ? mathInside(x, true, s.parts[i]) ?? x : x));
+  // (`font` from the longhands as computed; a width that has a name is said by it: CSS Fonts 4, 2.8.)
+  if (k === 'font') return s.write(s.parts.map((p) => { const x = computedValue(el, p); return p === 'font-stretch' ? WIDTH_NAMES[x] ?? x : p === 'font-weight' && x === '400' ? 'normal' : x; }));
+  const l = s.parts.map((p) => (/^(?:transition|animation)$/.test(k) ? motionStyle(el, p, hStyle(el.id, p)) : el.animated?.(el, p).get(p) ?? hStyle(el.id, p) ?? (startValue(el, p) || INITIAL.get(p)) ?? '')).map((x, i) => (x.includes('(') && HAS_MATH.test(x) ? mathInside(x, true, s.parts[i]) ?? x : x));
+  // (The gradients of images are as computed.)
+  s.parts.forEach((p, i) => { if (IMAGE_PROPS.has(p) && /gradient\(/i.test(l[i])) l[i] = imagesComputed(el, l[i]); });
+  // (The shapes of the corners are each a `superellipse()`.)
+  if (k.startsWith('corner')) s.parts.forEach((p, i) => { if (CORNER_SHAPE.test(p)) l[i] = cornerShapeComputed(l[i]); });
   if (k === 'text-decoration') { const i = s.parts.indexOf('text-decoration-color'); if (i >= 0 && l[i] === hStyle(el.id, 'color')) l[i] = 'currentcolor'; }
   return l.includes('') ? '' : s.write(l);
+}
+/** A longhand of transitions and animations as `getComputedStyle` gives it: container units worked out, and `auto` as a
+ * duration said `0s` while the animation goes with the time of the page (CSS Animations 2, the resolved value). */
+function motionStyle(el, k, v) {
+  const timed = /-(?:duration|delay|iteration-count)$/.test(k);
+  if (timed && typeof v === 'string' && /\dcq(?:w|h|i|b|min|max)\b/i.test(v)) v = containerUnits(el, v);
+  // (A number counted in the tree comes in already; `jump-none` still takes at least 2.)
+  if (/-timing-function$/.test(k) && typeof v === 'string' && /steps\(/i.test(v) && /jump-none/i.test(v) && !/\(.*\(/.test(v)) v = workedSteps(el, v);
+  let t = computedMotion(k, v);
+  if (timed && t.includes('(') && HAS_MATH.test(t)) t = mathInside(t, true, k) ?? t;
+  if (/-timing-function$/.test(k)) { if (/steps\(/i.test(t) && /\(.*\(/.test(t)) t = workedSteps(el, t); t = easingsWorked(t); }
+  if (k === 'animation-duration' && /\bauto\b/.test(t) && motionStyle(el, 'animation-timeline', hStyle(el.id, 'animation-timeline')) === 'auto') t = t.split(/\s*,\s*/).map((x) => (x === 'auto' ? '0s' : x)).join(', ');
+  return t;
+}
+/** `sibling-index()` and `sibling-count()` in `t` said as the numbers they are for the element (CSS Values 5, "tree counting"). */
+function treeCounted(el, t) {
+  if (typeof t !== 'string' || !/sibling-(?:index|count)\(/i.test(t)) return t;
+  const count = (back) => { let n = 1; for (let c = back ? hPrev(el.id) : hNext(el.id); c !== null; c = back ? hPrev(c) : hNext(c)) if (hKind(c) === ELEMENT) n++; return n; };
+  const i = count(true);
+  return t.replace(/(?<![\w-])sibling-index\(\s*\)/gi, `${i}`).replace(/(?<![\w-])sibling-count\(\s*\)/gi, () => `${i + count(false) - 1}`);
+}
+/** `steps()` with a sum for its number: worked out for the element, rounded, and at least 1 (2 for `jump-none`). */
+function workedSteps(el, t) {
+  t = treeCounted(el, t);
+  const v = mathInside(t, true, '') ?? t;
+  return v.replace(/steps\(\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*(?:,\s*([a-z-]+)\s*)?\)/gi, (all, n, how) => {
+    const c = Math.max(how !== undefined && lower(how) === 'jump-none' ? 2 : 1, Math.round(+n));
+    try { return parseEasing(`steps(${c}${how === undefined ? '' : `, ${how}`})`).text; } catch { return all; }
+  });
+}
+/** Lengths in container units (`2cqw`) as pixels: of the nearest container that has that side, else of the small viewport. */
+function containerUnits(el, v) {
+  const box = (both) => {
+    for (let p = hParent(el.id); p !== null && hKind(p) === ELEMENT; p = hParent(p)) {
+      const c = lower(hStyle(p, 'container-type') ?? '');
+      if (c.split(/\s+/).includes('size') || (!both && c.split(/\s+/).includes('inline-size'))) return [parseFloat(hStyle(p, 'width') ?? '') || 0, parseFloat(hStyle(p, 'height') ?? '') || 0];
+    }
+    return hViewport();
+  };
+  return v.replace(/([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)cq(w|h|i|b|min|max)\b/gi, (_, n, u) => {
+    const t = lower(u), [w, h] = box(t !== 'w' && t !== 'i'), s = t === 'w' || t === 'i' ? w : t === 'h' || t === 'b' ? h : t === 'min' ? Math.min(w, h) : Math.max(w, h);
+    return `${+(n * s / 100).toPrecision(6)}px`;
+  });
 }
 const DRAWN_SIZE = new Set(['rect', 'image', 'foreignObject']), TRANSFORM_ATTR = { pattern: 'patternTransform', linearGradient: 'gradientTransform', radialGradient: 'gradientTransform' };
 /** The side of a shape as it is drawn ("resolved value"): `auto` and percentages are worked out. */
@@ -822,13 +908,22 @@ function drawnSize(e, k, v) {
   const px = v.replace(/([+-]?[\d.]+)%/g, (_, n) => `${+n * viewportOf(e)[k === 'width' ? 0 : 1] / 100}px`);
   return px.includes('(') ? mathInside(px, true, k) ?? v : px;
 }
-/** What an animation makes of `transform`, as one matrix; percentages are of the box. */
-function matrixText(el, v) { v = flatTransform(el, v); try { return `${new win.DOMMatrix(v)}`; } catch { return v; } }
+/** `transform` as `getComputedStyle` says it (its resolved value, CSSOM): one matrix; percentages are of the box. */
+function matrixText(el, v) {
+  v = flatTransform(el, v);
+  try {
+    const m = new win.DOMMatrix(v);
+    // (A matrix whose numbers move only in the plane is said as a flat one; what is left of reckoning is not a move.)
+    const no = (v, n = 0) => Math.abs(v - n) < 1e-12, flat = no(m.m13) && no(m.m14) && no(m.m23) && no(m.m24) && no(m.m31) && no(m.m32) && no(m.m33, 1) && no(m.m34) && no(m.m43) && no(m.m44, 1);
+    return flat && !m.is2D ? `${new win.DOMMatrix([m.a, m.b, m.c, m.d, m.e, m.f])}` : `${m}`;
+  } catch { return v; }
+}
 /** The same transform with every percentage worked out. */
 function flatTransform(el, v) {
   const r = v.includes('%') ? [parseFloat(hStyle(el.id, 'width')) || 0, parseFloat(hStyle(el.id, 'height')) || 0] : null;
   const px = (t, i) => t.replace(/([+-]?[\d.]+)%/g, (_, n) => `${+n * r[i] / 100}px`), plain = r === null ? v : v.replace(/(translate(?:3d|x|y)?)\(([^()]*(?:\([^()]*\)[^()]*)*)\)/gi, (_, f, a) => `${f}(${a.split(',').map((x, i) => px(x, /y$/i.test(f) ? 1 : Math.min(i, 1))).join(',')})`);
-  return plain.replace(/calc\(([+-]?[\d.]+)px \+ ([+-]?[\d.]+)px\)/g, (_, a, b) => `${+a + +b}px`);
+  // (A bending nearer than 1px is 1px when it is used: CSS Transforms 2, `perspective()`.)
+  return plain.replace(/perspective\(\s*([+-]?[\d.]+(?:e[+-]?\d+)?)px\s*\)/gi, (all, n) => (+n < 1 ? 'perspective(1px)' : all)).replace(/calc\(([+-]?[\d.]+(?:e[+-]?\d+)?)px ([+-]) ([+-]?[\d.]+(?:e[+-]?\d+)?)px\)/gi, (_, a, o, b) => `${o === '+' ? +a + +b : +a - +b}px`);
 }
 idl(CSSStyleDeclaration);
 oDefine(CSSStyleDeclaration.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
@@ -846,7 +941,8 @@ const styleHandler = {
   },
   has(t, k) { return k in t || (typeof k === 'string' && (/^\d+$/.test(k) ? +k < styleNames(S(t)).length : (cssKeys.get(k) ?? cssKey(k)) !== '')); },
   ownKeys(t) { X.styleNames?.(); return [...styleNames(S(t)).map((_, i) => `${i}`), ...rOwnKeys(t)]; },
-  getOwnPropertyDescriptor(t, k) { const n = typeof k === 'string' && /^\d+$/.test(k) ? styleNames(S(t))[k] : undefined; return n === undefined ? oGetDesc(t, k) : { value: n, writable: false, enumerable: true, configurable: true }; },
+  // (Who asks what a name is goes on to the class, where the names are attributes: made now, as for `ownKeys`.)
+  getOwnPropertyDescriptor(t, k) { if (X.styleNames && typeof k === 'string' && !(k in t)) X.styleNames(); const n = typeof k === 'string' && /^\d+$/.test(k) ? styleNames(S(t))[k] : undefined; return n === undefined ? oGetDesc(t, k) : { value: n, writable: false, enumerable: true, configurable: true }; },
 };
 const cssKeys = new Map();
 /** The property that a script names so (`marginTop`, `margin-top`, `webkitTransform`), '' = none. */
@@ -1909,4 +2005,276 @@ function focusInside(s) {
   }
   return first;
 }
-const canFocus = (s) => (focusable(s) || (s.local === 'option' && openListOf(s) !== null && !optionOff(s.id)) || (tabPlace(s) !== null && !isDisabled(s)) || (s.ns === HTML && hAttr(s.id, 'contenteditable') !== null && editWord(s.id) !== 'false' && editWord(s.id) !== null)) && (s.ns !== SVG || !svgHidden(s)) && !(s.local === 'button' && isListButton(s));
+const canFocus = (s) => (focusable(s) || focusScroller(s) || (s.local === 'option' && openListOf(s) !== null && !optionOff(s.id)) || (tabPlace(s) !== null && !isDisabled(s)) || (s.ns === HTML && hAttr(s.id, 'contenteditable') !== null && editWord(s.id) !== 'false' && editWord(s.id) !== null)) && (s.ns !== SVG || !svgHidden(s)) && !(s.local === 'button' && isListButton(s));
+
+/** The properties whose value is a `<position>` (or a list of them, or one axis of it): as computed, each axis is a
+ * `<length-percentage>` (CSS Values 4: `left` 0%, `center` 50%, `right 10px` `calc(100% - 10px)`). */
+const POSITION_PROPS = new Set(['background-position', 'background-position-x', 'background-position-y', 'mask-position', 'object-position', 'offset-anchor', 'offset-position']);
+/** One axis as computed (`l` = its parts: a word, a length, or both); null = not worked out here. */
+function axisPart(l) {
+  const at = { left: 0, top: 0, 'x-start': 0, 'y-start': 0, center: 50, right: 100, bottom: 100, 'x-end': 100, 'y-end': 100 }, n = (t) => (t === '0' ? '0px' : t);
+  const w = l.length > 0 ? at[lower(l[0])] : undefined;
+  if (l.length === 1) return w === undefined ? n(l[0]) : `${w}%`;
+  if (l.length !== 2 || w === undefined || w === 50) return null;
+  if (w === 0) return n(l[1]);
+  const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(%|[a-z]+)?$/i.exec(l[1]);
+  if (m === null) return null;
+  if (m[2] === '%') return `${+(100 - +m[1]).toFixed(6)}%`;
+  if (+m[1] === 0) return '100%';
+  return m[2] === undefined ? null : +m[1] < 0 ? `calc(100% + ${-m[1]}${m[2]})` : `calc(100% - ${l[1]})`;
+}
+/** The value of one of `POSITION_PROPS` as computed; null = not worked out here (left as the page engine says it). */
+function placesComputed(k, v) {
+  const p = cssParts(v);
+  if (p === null || p.length === 0 || (p.length === 1 && /^(?:auto|normal|none)$/i.test(p[0]))) return null;
+  const layers = layersOf(p);
+  if (layers === null) return null;
+  const axis = k.endsWith('-x') || k.endsWith('-y');
+  // (A start or an end alone, in a single layer, stays a word, as the other browsers say it.)
+  if (axis && layers.length === 1 && layers[0].length === 1 && /^[xy]-(?:start|end)$/i.test(layers[0][0])) return null;
+  const out = [];
+  for (const g of layers) {
+    if (axis) { const a = axisPart(g); if (a === null) return null; out.push(a); continue; }
+    const xy = readPosition(g);
+    if (xy === null) return null;
+    const a = xy.map((t) => axisPart(cssParts(t) ?? []));
+    if (a.includes(null)) return null;
+    out.push(a.join(' '));
+  }
+  return out.join(', ');
+}
+/** A length, a percentage or a sum of both (`calc(1% + 2px)`) as [px, %, written with %]; null = something else. */
+function lpSum(t) {
+  const one = (x) => { const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(px|%)?$/i.exec(x); return m === null || (m[2] === undefined && +m[1] !== 0) ? null : m[2] === '%' ? [0, +m[1], true] : [+m[1], 0, false]; };
+  const s = one(t) ?? (/^calc\(\s*\S+\s*\)$/i.test(t) ? one(t.slice(5, -1).trim()) : null);
+  if (s !== null) return s;
+  const m = /^calc\(\s*(\S+)\s+([+-])\s+(\S+)\s*\)$/i.exec(t);
+  if (m === null) return null;
+  const a = one(m[1]), b = one(m[3]), k = m[2] === '-' ? -1 : 1;
+  return a === null || b === null ? null : [a[0] + k * b[0], a[1] + k * b[1], a[2] || b[2]];
+}
+const lpSumSaid = ([px, pct, cent]) => { const n = (x) => +x.toFixed(4) + 0; if (px === 0) return cent ? `${n(pct)}%` : '0px'; if (pct === 0 && !cent) return `${n(px)}px`; return `calc(${n(pct)}% ${px < 0 ? '-' : '+'} ${n(Math.abs(px))}px)`; };
+/** A shape of `clip-path`, `shape-outside`, `offset-path` as computed (CSS Shapes 1, 3.1.1): the place in percentages,
+ * no radius below 0, `rect()` and `xywh()` as `inset()`. null = left as the page engine says it. */
+function shapeComputed(v, k) {
+  const p = cssParts(v);
+  if (p === null || p.length === 0 || p.length > 2) return null;
+  const i = p.findIndex((x) => /^[a-z-]+\(/i.test(x));
+  if (i < 0) return null;
+  const f = p[i], name = lower(f.slice(0, f.indexOf('('))), inner = cssParts(f.slice(name.length + 1, -1));
+  if (inner === null) return null;
+  let out = null;
+  const roundAt = inner.findIndex((x) => lower(x) === 'round'), round = roundAt < 0 ? '' : ` ${inner.slice(roundAt).join(' ')}`, box = roundAt < 0 ? inner : inner.slice(0, roundAt);
+  if (name === 'rect' || name === 'xywh') {
+    const l = box.map((x) => (lower(x) === 'auto' ? 'auto' : lpSum(x)));
+    if (l.length !== 4 || l.includes(null)) return null;
+    const from = (x) => (x === 'auto' ? [0, 0, true] : [-x[0], 100 - x[1], true]), side = (x) => (x === 'auto' ? [0, 0, true] : x);
+    const sides = name === 'rect' ? [side(l[0]), from(l[1]), from(l[2]), side(l[3])] : [l[1], [-(l[0][0] + l[2][0]), 100 - l[0][1] - l[2][1], true], [-(l[1][0] + l[3][0]), 100 - l[1][1] - l[3][1], true], l[0]];
+    const t = sides.map(lpSumSaid), n = t[3] !== t[1] ? 4 : t[2] !== t[0] ? 3 : t[1] !== t[0] ? 2 : 1;
+    out = `inset(${t.slice(0, n).join(' ')}${round})`;
+  } else if (name === 'circle' || name === 'ellipse' || name === 'ray') {
+    const at = inner.findIndex((x) => lower(x) === 'at');
+    const head = (at < 0 ? inner : inner.slice(0, at)).map((x) => { const q = lpSum(x); return q !== null && name !== 'ray' && q[1] === 0 && q[0] < 0 ? '0px' : q !== null && /^calc\(/i.test(x) ? lpSumSaid(q) : x; });
+    let place = '';
+    if (at >= 0) { const xy = readPosition(inner.slice(at + 1)); if (xy === null) return null; const a = xy.map((t) => axisPart(cssParts(t) ?? [])).map((t) => { const q = t === null ? null : lpSum(t); return q === null ? t : lpSumSaid(q); }); if (a.includes(null)) return null; place = ` at ${a.join(' ')}`; }
+    out = `${name}(${head.join(' ')}${place})`.replace('( at', '(at');
+  } else if (name === 'shape') {
+    out = shapeFnComputed(inner);
+    if (out === null) return null;
+  } else if (name === 'path' && k === 'shape-outside') {
+    // (Each step from the corner of the box, as for `d`.)
+    const g = layersOf(inner), last = g?.at(-1);
+    if (!last || last.length !== 1 || !/^["']/.test(last[0])) return null;
+    const steps = pathSteps(unquoted(last[0]));
+    if (steps.length === 0) return null;
+    out = `path(${g.length === 2 ? `${g[0].join(' ')}, ` : ''}"${pathText(absolutePath(steps))}")`;
+  } else return null;
+  return p.length === 2 ? (i === 0 ? `${out} ${p[1]}` : `${out} ${p[0]}`) : out;
+}
+/** A colour [r, g, b, a] (0 to 1) as `rgb()` or `rgba()`. */
+function rgbText([r, g, b, a]) { const x = [r, g, b].map((v) => Math.min(255, Math.round(Math.max(0, Math.min(1, v)) * 255))); return a >= 1 ? `rgb(${x.join(', ')})` : `rgba(${x.join(', ')}, ${+Math.max(0, a).toFixed(3)})`; }
+/** Shadows as computed (CSS Backgrounds 3): the colour first, worked out; every length said; `inset` last. */
+function shadowPartComputed(el, k, v) {
+  const layers = layersOf(cssParts(v) ?? []);
+  if (layers === null) return null;
+  if (k === 'box-shadow-color') { const said = hCColor(hStyle(el.id, 'color') ?? 'black', 0, 0, 0, 1), cur = said ? said.slice(0, 4) : [0, 0, 0, 1]; return layers.map((l) => { const c = l.length === 1 ? hCColor(l[0], ...cur) : null; return c === null ? l.join(' ') : rgbText(c.slice(0, 4)); }).join(', '); }
+  return layers.map((l) => { const w = l.map((p) => (/^[+-]?0*\.?0+$/.test(p) ? '0px' : p)); return k !== 'box-shadow-offset' || w.length < 2 ? w.join(' ') : w[0] === w[1] ? w[0] : l.join(' '); }).join(', ');
+}
+function shadowComputed(el, v, box) {
+  const layers = layersOf(cssParts(v) ?? []);
+  if (layers === null) return null;
+  const said = hCColor(hStyle(el.id, 'color') ?? 'black', 0, 0, 0, 1), cur = said ? said.slice(0, 4) : [0, 0, 0, 1];
+  const out = [];
+  for (const l of layers) {
+    let color = null, inset = false;
+    const sizes = [];
+    for (const p of l) {
+      if (box && lower(p) === 'inset') { inset = true; continue; }
+      const [type, text] = cssPart(p);
+      if (type === 'len' || type === 'math' || p === '0') { sizes.push(p === '0' ? '0px' : text); continue; }
+      const c = hCColor(p, ...cur);
+      if (c === null || color !== null) return null;
+      color = /^(?:#[\da-f]+|[a-z]+|(?:rgba?|hsla?|hwb)\(.*\))$/i.test(p) ? rgbText(c) : p;
+    }
+    const most = box ? 4 : 3;
+    if (sizes.length < 2 || sizes.length > most) return null;
+    while (sizes.length < most) sizes.push('0px');
+    out.push([color ?? rgbText(cur), ...sizes, ...(inset ? ['inset'] : [])].join(' '));
+  }
+  return out.join(', ');
+}
+/** The properties that take images (and so gradients). */
+const IMAGE_PROPS = new Set(['background-image', 'mask-image', 'mask', 'border-image-source', 'mask-border-source', 'shape-outside', 'list-style-image']);
+const GRADIENT_FN = /^(?:repeating-)?(linear|radial|conic)-gradient\(/i;
+/** A list of images with their gradients as computed (CSS Images 3 and 4): what is not a gradient stays as it is. */
+/** The addresses of a value as computed: quoted, and whole when the page engine leaves them so. */
+const addressesComputed = (el, v) => v.replace(/url\(\s*([^"'()\s\\]+)\s*\)/gi, 'url("$1")').replace(/url\("([^"\\]*)"\)/g, (all, u) => { if (u === '' || u[0] === '#' || /^[a-z][a-z\d+.-]*:/i.test(u)) return all; const full = hResolve(u, baseUrl(docState(el))); return full ? `url("${full}")` : all; });
+/** Each `image-set()` of a value as computed (also when it came from `var()` or `attr()`): its options written back, the
+ * gradients worked out, the resolutions in `dppx`. */
+function imageSetsComputed(el, v) {
+  const items = layersOf(cssParts(v) ?? []);
+  if (items === null) return v;
+  const image = (p) => { const [type, text] = cssPart(p); return type === 'url' ? text : type === 'image' ? imageChecked(text) : null; };
+  return items.map((it) => it.map((p) => (/^(?:-webkit-)?image-set\(/i.test(p) && p.endsWith(')') ? imageSetChecked(p, image, el) ?? p : GRADIENT_FN.test(p) && p.endsWith(')') ? gradientComputed(el, p) ?? p : p)).join(' ')).join(', ');
+}
+/** The resolutions of `image-set()` as computed: in `dppx` (CSS Values 4: 96dpi = 2.54dpcm = 1dppx = 1x). */
+const imageSetComputed = (el, v) => v.replace(/(\s)([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(x|dppx|dpi|dpcm)(?=[\s,)]|$)/gi, (all, sp, n, u) => {
+  const k = { x: 1, dppx: 1, dpi: 1 / 96, dpcm: 2.54 / 96 }[lower(u)];
+  return `${sp}${Math.max(0, +(+n * k).toPrecision(6))}dppx`;
+});
+function imagesComputed(el, v) {
+  const items = layersOf(cssParts(v) ?? []);
+  if (items === null) return v;
+  return items.map((it) => it.map((p) => (GRADIENT_FN.test(p) && p.endsWith(')') ? gradientComputed(el, p) ?? p : p)).join(' ')).join(', ');
+}
+function gradientComputed(el, f) {
+  const m = GRADIENT_FN.exec(f), kind = lower(m[1]), args = layersOf(cssParts(f.slice(m[0].length, -1)) ?? []);
+  if (args === null) return null;
+  const said = hCColor(hStyle(el.id, 'color') ?? 'black', 0, 0, 0, 1), cur = said ? said.slice(0, 4) : [0, 0, 0, 1];
+  const OLD = /^(?:#[\da-f]+|[a-z]+|(?:rgba?|hsla?|hwb)\(.*\))$/i, NOT = /^(?:to|at|from|in|circle|ellipse|closest-side|closest-corner|farthest-side|farthest-corner|left|right|top|bottom|center|x-start|x-end|y-start|y-end|none|shorter|longer|increasing|decreasing|hue)$/i;
+  const colorOf_ = (p) => { if (NOT.test(p) || /^[-+.\d]/.test(p)) return null; const c = hCColor(p, ...cur); return c === null ? null : OLD.test(p) ? rgbText(c) : p; };
+  const fontPx = () => parseFloat(styleAsNow(el, 'font-size')) || 16;
+  const linePx = () => { const h = lower(styleAsNow(el, 'line-height')); return /px$/.test(h) ? parseFloat(h) : /^[\d.]+$/.test(h) ? +h * fontPx() : 1.2 * fontPx(); };
+  const deg = (t) => { const x = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(deg|rad|grad|turn)$/i.exec(t); return x === null ? t : `${+(+x[1] * { deg: 1, rad: 180 / Math.PI, grad: 0.9, turn: 360 }[lower(x[2])]).toPrecision(6)}deg`; };
+  // (A length as computed: `0` with its unit, em and rem in pixels.)
+  const len = (t, positive) => {
+    if (t === '0') return '0px';
+    let out = t.replace(/([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(r?em|lh)\b/gi, (_, n, u) => `${+(+n * (lower(u) === 'rem' ? 16 : lower(u) === 'lh' ? linePx() : fontPx())).toPrecision(6)}px`);
+    if (/^calc\(/i.test(out)) { const q = lpSum(out); if (q !== null) out = lpSumSaid(q); }
+    return positive && /^-[\d.]/.test(out) ? '0px' : deg(out);
+  };
+  // (A position: across, then down, each worked out; the words as percentages.)
+  const AXIS = { left: '0%', top: '0%', center: '50%', right: '100%', bottom: '100%' };
+  const place = (q) => { const l = q.map((x) => len(x)), t = placeSaid(l); if (t !== null) return t; const xy = readPosition(l); return xy === null ? l.join(' ') : xy.map((x) => AXIS[lower(x)] ?? x).join(' '); };
+  let head = null, stops = args;
+  if (!args[0].some((p) => colorOf_(p) !== null)) { head = args[0]; stops = args.slice(1); }
+  const out = [];
+  if (head !== null) {
+    const at = head.findIndex((p) => lower(p) === 'at'), into = head.findIndex((p) => lower(p) === 'in');
+    const space = into < 0 ? [] : head.slice(into, at > into ? at : undefined);
+    const main = head.filter((p, i) => !(into >= 0 && i >= into && (at < into || i < at))), a = main.findIndex((p) => lower(p) === 'at');
+    const before = a < 0 ? main : main.slice(0, a), where = a < 0 ? null : place(main.slice(a + 1));
+    const words = [];
+    if (kind === 'linear') {
+      if (before.length && lower(before[0]) === 'to') { const sides = before.slice(1).map(lower); words.push(`to ${[...sides.filter((x) => x === 'left' || x === 'right'), ...sides.filter((x) => x !== 'left' && x !== 'right')].join(' ')}`); } else words.push(...before.map((x) => deg(x)));
+    } else if (kind === 'radial') {
+      const shape = before.find((p) => /^(?:circle|ellipse)$/i.test(p)), size = before.filter((p) => !/^(?:circle|ellipse)$/i.test(p)), word = size.length === 1 && /^[a-z-]+$/i.test(size[0]) ? lower(size[0]) : null;
+      if (word !== null) { if (word !== 'farthest-corner' || (shape && lower(shape) === 'circle')) words.push(...(shape && lower(shape) === 'circle' ? ['circle'] : []), ...(word === 'farthest-corner' ? [] : [word])); } else if (size.length) words.push(...size.map((x) => len(x, true))); else if (shape && lower(shape) === 'circle') words.push('circle');
+    } else {
+      const from = before.findIndex((p) => lower(p) === 'from');
+      if (from >= 0) { const t = deg(before[from + 1] ?? ''); if (!/^[+-]?0(?:\.0*)?deg$/.test(t)) words.push(`from ${t}`); }
+    }
+    if (where !== null && where !== '50% 50%') words.push(`at ${where}`);
+    if (space.length) words.push(space.map(lower).join(' '));
+    if (words.length) out.push(words.join(' '));
+  }
+  // (A colour with two places is two stops.)
+  for (const s of stops) { const c = s.map((p) => colorOf_(p)), t = s.map((p, i) => c[i] ?? len(p)), at = c.findIndex((x) => x !== null); if (at >= 0 && t.length === 3) { const rest = t.filter((x, i) => i !== at); out.push(`${t[at]} ${rest[0]}`, `${t[at]} ${rest[1]}`); } else out.push(t.join(' ')); }
+  return `${f.slice(0, m[0].length).toLowerCase()}${out.join(', ')})`;
+}
+/** A position as computed: across, then down, the words as percentages; null = not one. */
+function placeSaid(parts) {
+  const xy = readPosition(parts);
+  if (xy === null) return null;
+  const a = xy.map((t) => axisPart(cssParts(t) ?? [])).map((t) => { const q = t === null ? null : lpSum(t); return q === null ? t : lpSumSaid(q); });
+  return a.includes(null) ? null : a.join(' ');
+}
+/** `shape()` as computed (from its written form): the positions after `to` as percentages, the angle of `rotate` in degrees. */
+function shapeFnComputed(inner) {
+  const g = layersOf(inner);
+  if (g === null) return null;
+  const head = g[0], fi = head.findIndex((x) => lower(x) === 'from'), start = fi < 0 ? null : placeSaid(head.slice(fi + 1));
+  if (start === null) return null;
+  const SAID = { left: '0%', top: '0%', 'x-start': '0%', 'y-start': '0%', center: '50%', right: '100%', bottom: '100%', 'x-end': '100%', 'y-end': '100%' };
+  const deg = (t) => { const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(deg|rad|grad|turn)$/i.exec(t); return m === null ? t : `${+(+m[1] * { deg: 1, rad: 180 / Math.PI, grad: 0.9, turn: 360 }[lower(m[2])]).toPrecision(6)}deg`; };
+  const out = [];
+  for (const q of g.slice(1)) {
+    const c = lower(q[0]), to = lower(q[1] ?? '') === 'to';
+    if (c === 'hline' || c === 'vline') { out.push(to && Object.hasOwn(SAID, lower(q[2] ?? '')) ? `${c} to ${SAID[lower(q[2])]}` : q.join(' ')); continue; }
+    if (c === 'close' || q.length < 3) { out.push(q.join(' ')); continue; }
+    const stop = q.findIndex((x, i) => i > 1 && /^(?:with|of)$/i.test(x)), endQ = q.slice(2, stop < 0 ? q.length : stop);
+    const e = to ? placeSaid(endQ) : endQ.join(' ');
+    if (e === null) return null;
+    let text = `${c} ${q[1]} ${e}`;
+    if (stop >= 0 && lower(q[stop]) === 'with') {
+      const cs = q.slice(stop + 1), cut = cs.indexOf('/'), parts = cut < 0 ? [cs] : [cs.slice(0, cut), cs.slice(cut + 1)];
+      const t = parts.map((x) => (to && !x.some((y) => lower(y) === 'from') ? placeSaid(x) : x.join(' ')));
+      if (t.includes(null)) return null;
+      text += ` with ${t.join(' / ')}`;
+    } else if (stop >= 0) text += ` ${q.slice(stop).map(deg).join(' ')}`;
+    out.push(text);
+  }
+  return `shape(${fi > 0 ? `${head.slice(0, fi).join(' ')} ` : ''}from ${start}, ${out.join(', ')})`;
+}
+/** A point of the box (`transform-origin`, `perspective-origin`) as computed: across, then down, words as percentages. null = not such. */
+function originComputed(v) {
+  const l = lower(asciiTrim(v)).split(/\s+(?![^()]*\))/);
+  if (l.length === 4) {
+    // (An edge and how far from it, twice: `top 20% left 40%`.)
+    const edge = (k, o) => { const m = /^([+-]?(?:\d+\.?\d*|\.\d+))(%|px)$/.exec(o); if (m === null && o !== '0') return null; if (k === 'left' || k === 'top') return o === '0' ? '0px' : o; if (o === '0') return '100%'; return m[2] === '%' ? `${+(100 - +m[1]).toFixed(4)}%` : `calc(100% - ${o})`; };
+    const [a, b] = l[0] === 'top' || l[0] === 'bottom' ? [[l[2], l[3]], [l[0], l[1]]] : [[l[0], l[1]], [l[2], l[3]]];
+    if (!['left', 'right'].includes(a[0]) || !['top', 'bottom'].includes(b[0])) return null;
+    const x = edge(...a), y = edge(...b);
+    return x === null || y === null ? null : `${x} ${y}`;
+  }
+  if (l.length === 0 || l.length > 3 || l[0] === '') return null;
+  const up = (t) => t === 'top' || t === 'bottom', side = (t) => t === 'left' || t === 'right';
+  const [x, y] = l.length === 1 ? (up(l[0]) ? ['center', l[0]] : [l[0], 'center']) : up(l[0]) || side(l[1]) ? [l[1], l[0]] : [l[0], l[1]];
+  const word = (t) => ({ left: '0%', top: '0%', center: '50%', right: '100%', bottom: '100%', 0: '0px' })[t] ?? t;
+  if ([x, y].some((t) => /^(?:initial|inherit|unset|revert|revert-layer|revert-rule)$/.test(t))) return null;
+  return [word(x), word(y), ...(l.length === 3 ? [word(l[2])] : [])].join(' ');
+}
+/** The same point in pixels of a box `w` × `h`; the third part only when it is not 0. null = it cannot be worked out. */
+function originPx(v, w, h) {
+  const c = originComputed(v);
+  if (c === null) return null;
+  const l = c.split(/\s+(?![^()]*\))/);
+  const one = (t, size) => {
+    const inner = /^calc\(.*\)$/i.test(t) ? t.slice(5, -1) : t;
+    let sum = 0, sign = 1, any = false;
+    for (const term of inner.split(/\s+/)) {
+      if (term === '+') sign = 1; else if (term === '-') sign = -1;
+      else { const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(%|px)?$/i.exec(term); if (m === null || (m[2] === undefined && +m[1] !== 0)) return null; sum += sign * (m[2] === '%' ? (+m[1] * size) / 100 : +m[1]); sign = 1; any = true; }
+    }
+    return any ? sum : null;
+  };
+  const px = (n) => `${+(Math.round(n * 10000) / 10000).toFixed(4) || 0}px`;
+  const x = one(l[0], w), y = one(l[1], h), z = l.length === 3 ? one(l[2], 0) : 0;
+  return x === null || y === null || z === null ? null : `${px(x)} ${px(y)}${z !== 0 ? ` ${px(z)}` : ''}`;
+}
+
+/** `background-position-x` / `-y` as computed: in each layer the words as percentages, `right 10px` as `calc(100% - 10px)`. */
+function axisComputed(v) {
+  const out = [];
+  for (const layer of v.split(',')) {
+    const l = lower(asciiTrim(layer)).split(/\s+/), far = { left: 0, top: 0, center: 50, right: 100, bottom: 100 };
+    if (l.length === 1) out.push(Object.hasOwn(far, l[0]) ? `${far[l[0]]}%` : l[0]);
+    else if (l.length === 2 && Object.hasOwn(far, l[0]) && l[0] !== 'center') {
+      const m = /^([+-]?(?:\d+\.?\d*|\.\d+))(%|px)$/.exec(l[1]);
+      if (m === null) return null;
+      if (far[l[0]] === 0) out.push(l[1]);
+      else out.push(m[2] === '%' ? `${+(100 - +m[1]).toFixed(4)}%` : `calc(100% - ${l[1]})`);
+    } else return null;
+  }
+  return out.join(', ');
+}

@@ -499,7 +499,7 @@ function reify(k, t, computed) {
 const SEVERAL = /^border-image-(?:outset|slice|width|repeat)$|-radius$|^(?:column|row)-rule-(?:width|style)$/;
 /** Words and numbers that have no object of their own in the first level of the standard. */
 const UNTYPED = /^(?:counter-\w+ (?!none$)|grid-(?:row|column)-(?:start|end) \d|offset-rotate reverse|scroll-snap-align |transition-property (?!none$|all$)|vertical-align |marker )/;
-const WORD_NUMBERS = { 'width thin': '1px', 'width medium': '3px', 'width thick': '5px', 'font-weight normal': '400', 'font-weight bold': '700', 'word-spacing normal': '0px' };
+const WORD_NUMBERS = { 'width thin': '1px', 'width medium': '3px', 'width thick': '5px', 'width hairline': '1px', 'font-weight normal': '400', 'font-weight bold': '700', 'word-spacing normal': '0px' };
 const computedTransform = (t) => t.replace(/[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:cm|mm|q|in|pt|pc|rad|grad|turn)\b/gi, (x) => numText(foldNode(readNumber(x))));
 const isLayered = (k) => (grammarOf(k)?.list === true && !/^(?:anchor-|timeline-scope|will-change|transition-property)/.test(k)) || LAYERED.has(k);
 const LAYERED = new Set('box-shadow font-family mask-image mask-mode mask-position mask-size mask-repeat mask-origin mask-clip mask-composite animation-timeline'.split(' '));

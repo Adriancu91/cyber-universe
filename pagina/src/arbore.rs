@@ -136,6 +136,9 @@ pub struct World {
     pub exchange: Option<fn(&Request) -> Option<Response>>,
     /// Decodes pictures (type, bytes) → width, height, pixels; what the images show is then kept.
     pub decode: Option<fn(&str, &[u8]) -> Option<(u32, u32, Vec<u8>)>>,
+    /// `Some` = the person has a disk (File System Access): path → the bytes of a file, or `None` for a folder. The system's
+    /// windows here choose by themselves: a folder = `Calculator`; open = the files right in it; save = `Calculator/<name>`.
+    pub disk: Option<alloc::collections::BTreeMap<String, Option<Vec<u8>>>>,
     pub shown: alloc::collections::BTreeMap<Node, Vec<u8>>,
     /// Letters for `<canvas>`: what `Pagina::text_shape` is asked.
     pub letters: Option<Letters>,
@@ -147,7 +150,12 @@ pub struct World {
     pub window: Option<(f64, f64)>,
     /// Another size of the window than the usual one.
     pub view: Option<(f64, f64)>,
+    /// Where each box is scrolled to, as scripts see it (`scrollLeft`, `scrollTop`: negative on an axis that starts at the
+    /// end, see `flips`).
     pub scroll: Vec<(Option<Node>, (f64, f64))>,
+    /// The boxes whose scrolling starts from the right (x) or from the bottom (y): `direction: rtl`, `vertical-rl` …
+    /// (CSSOM View, "scrolling area" origin). Known when they were scrolled.
+    pub flips: BTreeMap<Node, (bool, bool)>,
 }
 
 impl World {
@@ -190,7 +198,7 @@ pub struct Arbore {
     homes: BTreeMap<Node, Node>,
     /// Counts the changes; the layouts made, with the count they are good for.
     version: u64,
-    layouts: BTreeMap<Node, (u64, Rc<Layout>)>,
+    layouts: BTreeMap<Node, (u64, Rc<Layout>, bool)>,
     /// The page as it was when `css_motion` was asked about a document: now, and the time before.
     moments: BTreeMap<Node, (u64, Box<Arbore>, Option<Box<Arbore>>)>,
     /// What the frames show; the sizes of the pictures.
@@ -277,12 +285,50 @@ impl Arbore {
         self.styles = s;
         found
     }
+    /// The width and height asked for an `::before` / `::after` box that is a block in the flow (with content), as written;
+    /// `None` = there is none such. (The layout here counts them only in what a scroll container can scroll.)
+    pub(crate) fn pseudo_block(&mut self, el: Node, which: &str) -> Option<(String, String)> {
+        let mut s = core::mem::take(&mut self.styles);
+        let mut ask = |k: &str| s.pseudo(&*self, el, which, k).unwrap_or_default();
+        let content = ask("content");
+        let display = ask("display");
+        let position = ask("position");
+        let out = (!matches!(content.as_str(), "" | "none" | "normal")
+            && matches!(display.as_str(), "block" | "flex" | "grid" | "list-item" | "table" | "flow-root")
+            && !matches!(position.as_str(), "absolute" | "fixed"))
+        .then(|| (ask("width"), ask("height")));
+        self.styles = s;
+        out
+    }
     pub(crate) fn all_props(&mut self, el: Node) -> BTreeMap<String, String> {
         let mut s = core::mem::take(&mut self.styles);
         s.keep(self, el, self.version);
-        let p = s.props(self, el);
+        let mut p = s.props(self, el);
+        // (Container units, for the boxes: CSS Conditional 5, 7.6.)
+        if p.values().any(|v| crate::stil::has_cq(v)) {
+            s.want_containers();
+            for v in p.values_mut().filter(|v| crate::stil::has_cq(v)) {
+                if let Some(t) = s.in_px(self, el, v, true) {
+                    *v = t;
+                }
+            }
+        }
+        // (The letters of the root and the heights of lines, which the layout does not know.)
+        for (k, v) in p.iter_mut() {
+            if !matches!(k.as_str(), "font-size" | "line-height" | "font") && !k.starts_with("--") && crate::stil::has_line_units(v) {
+                if let Some(t) = s.in_px(self, el, v, true) {
+                    *v = t;
+                }
+            }
+        }
         s.fresh = false;
         self.styles = s;
+        // (Counted in the tree, for the box: CSS Values 5.)
+        for v in p.values_mut() {
+            if let Some(t) = crate::stil::tree_counted(&*self, el, v) {
+                *v = t;
+            }
+        }
         p
     }
     pub(crate) fn display_of(&self, el: Node, said: Option<&str>) -> String {
@@ -402,30 +448,61 @@ impl Arbore {
     fn shadow_of(&self, n: Node) -> Option<Node> {
         self.at(n)?.shadow
     }
+    /// `Styles::may_move`, in a picture of the page.
+    fn may_move(&mut self, el: Node) -> bool {
+        let mut s = core::mem::take(&mut self.styles);
+        let v = s.may_move(self, el);
+        self.styles = s;
+        v
+    }
     fn motion_value(&mut self, el: Node, pseudo: &str, property: &str, starting: bool) -> Option<String> {
         self.size_up(el);
         let mut s = core::mem::take(&mut self.styles);
+        // (The sheets are read once for each change, not for each question.)
+        if !s.still {
+            s.keep(self, el, self.version);
+        }
         s.starting = Some(el).filter(|_| starting);
         let animated = core::mem::take(&mut s.animated);
         let v = if pseudo.is_empty() { s.computed(self, el, property) } else { s.pseudo(self, el, pseudo, property) };
         s.starting = None;
         s.animated = animated;
+        s.fresh = false;
         self.styles = s;
         v
     }
     /// The layout of a document, made again when something has changed.
     fn layout(&mut self, doc: Node) -> Option<Rc<Layout>> {
         let view = self.view_of(doc)?;
-        if let Some((v, l)) = self.layouts.get(&doc) {
-            if *v == self.version && l.view == view {
+        let queried = self.styles.contains_queries();
+        // (One made before container queries were met has no sizes of containers.)
+        if let Some((v, l, q)) = self.layouts.get(&doc) {
+            if *v == self.version && l.view == view && (*q || !queried) {
                 return Some(l.clone());
             }
         }
         self.styles.views.insert(doc, view);
         let was = self.version;
-        let l = Rc::new(asezare::lay_out(self, doc, view));
+        let mut l = Rc::new(asezare::lay_out(self, doc, view));
+        // (Container queries ask for the sizes of boxes, and their answers can change them: laid out again, a few times at most.)
+        if self.styles.contains_queries() {
+            for _ in 0..3 {
+                let scrolled = self.styles.scrollers.clone();
+                let sizes = self.container_sizes(&l);
+                let old: BTreeMap<Node, (f64, f64)> = self.styles.boxes.iter().filter(|b| self.owner_document(*b.0) == doc || (doc == 0 && *b.0 == 0)).map(|(k, v)| (*k, *v)).collect();
+                if sizes == old && scrolled == self.styles.scrollers {
+                    break;
+                }
+                let mut boxes = core::mem::take(&mut self.styles.boxes);
+                boxes.retain(|k, _| !old.contains_key(k));
+                boxes.extend(sizes);
+                self.styles.boxes = boxes;
+                self.styles.anew();
+                l = Rc::new(asezare::lay_out(self, doc, view));
+            }
+        }
         self.version = was;
-        self.layouts.insert(doc, (was, l.clone()));
+        self.layouts.insert(doc, (was, l.clone(), self.styles.contains_queries()));
         // Nothing stays scrolled past its end.
         let mut kept = core::mem::take(&mut self.world.scroll);
         for (el, at) in kept.iter_mut().filter(|s| s.0.map_or(doc == 0, |e| self.owner_document(e) == doc)) {
@@ -433,11 +510,93 @@ impl Arbore {
                 None => (l.extent, l.view),
                 Some(e) => l.places.get(&e).filter(|p| p.scrolls).map_or(((0.0, 0.0), (0.0, 0.0)), |p| (p.extent, (p.inner().w, p.inner().h))),
             };
-            *at = (at.0.min(most.0 - seen.0).max(0.0), at.1.min(most.1 - seen.1).max(0.0));
+            let f = el.and_then(|e| self.world.flips.get(&e)).copied().unwrap_or_default();
+            *at = (within(at.0, most.0 - seen.0, f.0), within(at.1, most.1 - seen.1, f.1));
         }
         kept.retain(|s| s.1 != (0.0, 0.0));
         self.world.scroll = kept;
         Some(l)
+    }
+    /// Does the scrolling of a box start from its right side (x) or from its bottom (y)? So it does when its inline axis
+    /// or its block axis runs that way (CSSOM View 4.1, the origin of the scrolling area). Kept for `moved`.
+    fn flips(&mut self, e: Node) -> (bool, bool) {
+        let mut s = core::mem::take(&mut self.styles);
+        let mode = s.computed(self, e, "writing-mode").unwrap_or_default();
+        let rtl = s.computed(self, e, "direction").is_some_and(|d| d == "rtl");
+        self.styles = s;
+        let f = flip_of(&mode, rtl);
+        if f == (false, false) {
+            self.world.flips.remove(&e);
+        } else {
+            self.world.flips.insert(e, f);
+        }
+        f
+    }
+    /// The content boxes of the elements that are size containers (CSS Conditional 5, 7.2).
+    fn container_sizes(&mut self, l: &Layout) -> BTreeMap<Node, (f64, f64)> {
+        let (mut out, mut scrollers) = (BTreeMap::new(), BTreeMap::new());
+        let mut s = core::mem::take(&mut self.styles);
+        for (n, p) in &l.places {
+            // (Only a box that can be contained: no inline box, no SVG element inside an `<svg>`.)
+            if p.inline || (self.namespace(*n) != HTML_NS && self.local_name(*n) != "svg") {
+                continue;
+            }
+            s.keep(self, *n, self.version);
+            let kind = s.computed(self, *n, "container-type").unwrap_or_default();
+            // (Size containment has no effect on the boxes of tables and their parts, nor on ruby: CSS Containment 2, 3.1.)
+            let shown = s.computed(self, *n, "display").unwrap_or_default();
+            let eligible = !(shown.contains("table") || shown.starts_with("ruby"));
+            if kind.contains("size") && eligible {
+                let i = p.inner();
+                out.insert(*n, ((i.w - p.padding[1] - p.padding[3]).max(0.0), (i.h - p.padding[0] - p.padding[2]).max(0.0)));
+            }
+            // (How far a scroll-state container can still scroll, to each side: CSS Conditional 5, 7.5.)
+            if kind.contains("scroll-state") {
+                let doc = self.owner_document(*n);
+                if self.parent_element(doc) == Some(*n) {
+                    // (The root: what the window, or the frame, can still scroll; its `overflow` is the window's.)
+                    let (x, y) = self.scroll(if doc == 0 { None } else { Some(doc) });
+                    let (most, view) = (l.extent, l.view);
+                    let mut left = [y, (most.0 - view.0 - x).max(0.0), (most.1 - view.1 - y).max(0.0), x];
+                    let shut = |s: &mut crate::stil::Styles, k: &str| s.computed(self, *n, k).is_some_and(|v| v == "hidden" || v == "clip");
+                    if shut(&mut s, "overflow-x") {
+                        (left[1], left[3]) = (0.0, 0.0);
+                    }
+                    if shut(&mut s, "overflow-y") {
+                        (left[0], left[2]) = (0.0, 0.0);
+                    }
+                    scrollers.insert(*n, left);
+                } else if p.scrolls {
+                    let i = p.inner();
+                    let (x, y) = self.scroll(Some(*n));
+                    let mode = s.computed(self, *n, "writing-mode").unwrap_or_default();
+                    let f = flip_of(&mode, s.computed(self, *n, "direction").is_some_and(|d| d == "rtl"));
+                    if f == (false, false) {
+                        self.world.flips.remove(n);
+                    } else {
+                        self.world.flips.insert(*n, f);
+                    }
+                    let (x, y) = (if f.0 { x + (p.extent.0 - i.w).max(0.0) } else { x }, if f.1 { y + (p.extent.1 - i.h).max(0.0) } else { y });
+                    let mut left = [y, (p.extent.0 - i.w - x).max(0.0), (p.extent.1 - i.h - y).max(0.0), x];
+                    // (`hidden` scrolls only for scripts: the user cannot.)
+                    let shut = |s: &mut crate::stil::Styles, k: &str| s.computed(self, *n, k).is_some_and(|v| v == "hidden" || v == "clip");
+                    if shut(&mut s, "overflow-x") {
+                        (left[1], left[3]) = (0.0, 0.0);
+                    }
+                    if shut(&mut s, "overflow-y") {
+                        (left[0], left[2]) = (0.0, 0.0);
+                    }
+                    scrollers.insert(*n, left);
+                } else {
+                    scrollers.insert(*n, [0.0; 4]);
+                }
+            }
+        }
+        s.scrollers.retain(|k, _| !l.places.contains_key(k));
+        s.scrollers.extend(scrollers);
+        s.fresh = false;
+        self.styles = s;
+        out
     }
     /// The size of the window, or of the frame, in which a document is shown.
     fn view_of(&mut self, doc: Node) -> Option<(f64, f64)> {
@@ -455,6 +614,10 @@ impl Arbore {
     /// The media queries of a frame ask about the frame: its size has to be known before its styles.
     fn size_up(&mut self, el: Node) {
         let doc = self.owner_document(el);
+        // (Container queries need the sizes of the boxes around; `computed_style` asks again if the sheets had them only now.)
+        if self.world.laid && self.styles.contains_queries() {
+            let _ = self.layout(doc);
+        }
         if doc != 0 && self.world.laid {
             if let Some(v) = self.view_of(doc) {
                 self.styles.views.insert(doc, v);
@@ -466,24 +629,46 @@ impl Arbore {
         let mut by = if p.fixed { (0.0, 0.0) } else { self.scroll(if doc == 0 { None } else { Some(doc) }) };
         let mut up = p.up;
         while let Some(u) = up {
-            let s = self.scroll(Some(u));
+            let mut s = self.scroll(Some(u));
+            // (An axis that starts at the end: 0 is the far side of what is laid out.)
+            if let (Some(f), Some(q)) = (self.world.flips.get(&u), l.places.get(&u)) {
+                let i = q.inner();
+                if f.0 {
+                    s.0 += (q.extent.0 - i.w).max(0.0);
+                }
+                if f.1 {
+                    s.1 += (q.extent.1 - i.h).max(0.0);
+                }
+            }
             by = (by.0 + s.0, by.1 + s.1);
             up = l.places.get(&u).and_then(|q| q.up).filter(|z| *z != u);
         }
         by
     }
     /// Sizes as they came out ("used values").
+    /// The width and height of the border box, before it is transformed.
+    fn box_size(&mut self, el: Node) -> Option<(f64, f64)> {
+        let doc = self.owner_document(el);
+        let l = self.layout(doc)?;
+        let p = l.places.get(&el)?;
+        let r = p.around();
+        Some(p.unbent.unwrap_or((r.w, r.h)))
+    }
     fn used(&mut self, el: Node, property: &str) -> Option<String> {
-        if !matches!(property, "width" | "height" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left") && !property.starts_with("border-") && !property.starts_with("padding-") && !matches!(property, "overflow-x" | "overflow-y" | "overflow") {
+        if !matches!(property, "width" | "height" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left") && !matches!(property, "border-top-width" | "border-right-width" | "border-bottom-width" | "border-left-width" | "padding-top" | "padding-right" | "padding-bottom" | "padding-left" | "overflow-x" | "overflow-y" | "overflow") {
             return None;
         }
         // (`auto` margins: what they came to.)
-        if property.starts_with("margin-") && self.all_props(el).get(property).is_none_or(|v| v != "auto") {
+        if property.starts_with("margin-") && self.all_props(el).get(property).is_none_or(|v| v != "auto" && !v.contains('%')) {
             return None;
         }
         let doc = self.owner_document(el);
         if property.starts_with("overflow") {
             let p = self.all_props(el);
+            // (A keyword of the cascade is worked out by the cascade: `inherit` on the root is `visible`.)
+            if p.get(property).is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "inherit" | "initial" | "unset" | "revert" | "revert-layer" | "revert-rule")) {
+                return None;
+            }
             return Some(p.get(property).cloned().unwrap_or_else(|| crate::stil::initial(self, el, property).unwrap_or_else(|| "visible".into())));
         }
         let l = self.layout(doc)?;
@@ -627,6 +812,90 @@ impl Pagina for Arbore {
     }
     fn field_checked(&self, el: Node) -> Option<bool> {
         self.at(el).and_then(|i| i.checked)
+    }
+    fn has_disk(&self) -> bool {
+        self.world.disk.is_some()
+    }
+    fn pick_files(&mut self, kind: u8, multiple: bool, _accept: &str, suggested: &str, _start: &str) -> Option<Vec<String>> {
+        let d = self.world.disk.as_mut()?;
+        d.entry("Calculator".into()).or_insert(None);
+        match kind {
+            0 => {
+                let l: Vec<String> = d.iter().filter(|(k, v)| v.is_some() && k.strip_prefix("Calculator/").is_some_and(|r| !r.contains('/'))).map(|(k, _)| k.clone()).collect();
+                if l.is_empty() { None } else { Some(if multiple { l } else { l[..1].to_vec() }) }
+            }
+            1 => {
+                let p = format!("Calculator/{}", if suggested.is_empty() || suggested.contains('/') { "fisier" } else { suggested });
+                d.entry(p.clone()).or_insert(Some(Vec::new()));
+                Some(alloc::vec![p])
+            }
+            _ => Some(alloc::vec!["Calculator".into()]),
+        }
+    }
+    fn disk_kind(&mut self, path: &str) -> u8 {
+        match self.world.disk.as_ref().and_then(|d| d.get(path)) {
+            Some(Some(_)) => 1,
+            Some(None) => 2,
+            None => 0,
+        }
+    }
+    fn disk_list(&mut self, path: &str) -> Option<Vec<(String, bool)>> {
+        let d = self.world.disk.as_ref()?;
+        if !matches!(d.get(path), Some(None)) {
+            return None;
+        }
+        let pre = format!("{path}/");
+        Some(d.iter().filter_map(|(k, v)| k.strip_prefix(pre.as_str()).filter(|r| !r.contains('/')).map(|r| (r.to_string(), v.is_none()))).collect())
+    }
+    fn disk_read(&mut self, path: &str) -> Option<(Vec<u8>, f64)> {
+        let b = self.world.disk.as_ref()?.get(path)?.clone()?;
+        Some((b, 1_700_000_000_000.0))
+    }
+    fn disk_write(&mut self, path: &str, bytes: &[u8]) -> bool {
+        match self.world.disk.as_mut().and_then(|d| d.get_mut(path)) {
+            Some(Some(b)) => {
+                *b = bytes.to_vec();
+                true
+            }
+            _ => false,
+        }
+    }
+    fn disk_make(&mut self, path: &str, folder: bool) -> bool {
+        let Some(d) = self.world.disk.as_mut() else { return false };
+        let up = path.rsplit_once('/').map_or("", |x| x.0);
+        if !matches!(d.get(up), Some(None)) || d.contains_key(path) {
+            return false;
+        }
+        d.insert(path.into(), if folder { None } else { Some(Vec::new()) });
+        true
+    }
+    fn disk_remove(&mut self, path: &str, recursive: bool) -> bool {
+        let Some(d) = self.world.disk.as_mut() else { return false };
+        let pre = format!("{path}/");
+        let inside: Vec<String> = d.keys().filter(|k| k.starts_with(pre.as_str())).cloned().collect();
+        if !inside.is_empty() && !recursive {
+            return false;
+        }
+        for k in inside {
+            d.remove(&k);
+        }
+        d.remove(path).is_some()
+    }
+    fn disk_rename(&mut self, from: &str, to: &str) -> bool {
+        let Some(d) = self.world.disk.as_mut() else { return false };
+        let pre = format!("{from}/");
+        let moved: Vec<String> = d.keys().filter(|k| *k == from || k.starts_with(pre.as_str())).cloned().collect();
+        if moved.is_empty() || d.contains_key(to) {
+            return false;
+        }
+        for k in moved {
+            let v = d.remove(&k).unwrap_or(None);
+            d.insert(format!("{to}{}", &k[from.len()..]), v);
+        }
+        true
+    }
+    fn disk_allow(&mut self, _path: &str, _write: bool) -> bool {
+        self.world.disk.is_some()
     }
     fn database(&mut self, origin: &str, prefix: &str) -> Option<Vec<(String, Vec<u8>)>> {
         Some(self.world.databases.iter().filter(|(k, _)| k.0 == origin && k.1.starts_with(prefix)).map(|(k, v)| (k.1.clone(), v.clone())).collect())
@@ -846,10 +1115,77 @@ impl Pagina for Arbore {
                     None => return,
                 },
             };
-            let (x, y) = (x.min(most.0 - view.0).max(0.0), y.min(most.1 - view.1).max(0.0));
+            let f = match el.filter(|e| *e != doc) {
+                Some(e) => self.flips(e),
+                None => (false, false),
+            };
+            let (x, y) = (within(x, most.0 - view.0, f.0), within(y, most.1 - view.1, f.1));
             if (x, y) != (0.0, 0.0) {
                 self.world.scroll.push((el, (x, y)));
             }
+            // (A scroll-state container answers its queries by where it is now; the window's is the root.)
+            let e = match el {
+                Some(e) if e != doc => Some(e),
+                _ => self.parent_element(doc),
+            };
+            if let Some(e) = e {
+                let (x, y) = (if f.0 { x + (most.0 - view.0).max(0.0) } else { x }, if f.1 { y + (most.1 - view.1).max(0.0) } else { y });
+                let mut now = [y, (most.0 - view.0 - x).max(0.0), (most.1 - view.1 - y).max(0.0), x];
+                let mut st = core::mem::take(&mut self.styles);
+                for (k, (i, j)) in [("overflow-x", (1, 3)), ("overflow-y", (0, 2))] {
+                    if st.computed(self, e, k).is_some_and(|v| v == "hidden" || v == "clip") {
+                        (now[i], now[j]) = (0.0, 0.0);
+                    }
+                }
+                self.styles = st;
+                if self.styles.scrollers.get(&e).is_some_and(|w| *w != now) {
+                    self.styles.scrollers.insert(e, now);
+                    self.styles.anew();
+                }
+            }
+        }
+    }
+    fn in_px(&mut self, el: Node, value: &str, angles: bool) -> Option<String> {
+        if !self.world.styled {
+            return None;
+        }
+        self.styles.want_containers();
+        self.size_up(el);
+        let mut s = core::mem::take(&mut self.styles);
+        s.keep(self, el, self.version);
+        let v = s.in_px(self, el, value, angles);
+        s.fresh = false;
+        self.styles = s;
+        v
+    }
+    fn container_matches(&mut self, el: Node, query: &str) -> Option<bool> {
+        if !self.world.styled {
+            return None;
+        }
+        let w = crate::containere::When { conditions: crate::containere::read(query)?, above: None };
+        // (The sizes of the containers are needed from now on.)
+        self.styles.want_containers();
+        self.size_up(el);
+        let mut s = core::mem::take(&mut self.styles);
+        s.keep(self, el, self.version);
+        let v = s.holds_when(self, el, &w);
+        s.fresh = false;
+        self.styles = s;
+        Some(v)
+    }
+    fn scrolled_toward(&mut self, el: Option<Node>, x: i8, y: i8) {
+        // (The window, or the page of a frame, is the scrolling of its root element.)
+        let e = match el {
+            None => self.parent_element(0),
+            Some(d) if self.kind(d) == Some(NodeKind::Document) => self.parent_element(d),
+            Some(e) => Some(e).filter(|e| self.kind(*e) == Some(NodeKind::Element)),
+        };
+        let Some(e) = e else { return };
+        let was = self.styles.scrolled.get(&e).copied().unwrap_or([0, 0]);
+        let now = [if x != 0 { x } else { was[0] }, if y != 0 { y } else { was[1] }];
+        if now != was || !self.styles.scrolled.contains_key(&e) {
+            self.styles.scrolled.insert(e, now);
+            self.styles.anew();
         }
     }
     fn document(&self) -> Node {
@@ -1216,6 +1552,21 @@ impl Pagina for Arbore {
         });
         self.styles.transitions.insert(scope, (l.collect(), css.to_string()));
     }
+    fn register_property(&mut self, doc: Node, name: &str, syntax: &str, inherits: bool, initial: Option<&str>) {
+        self.version += 1;
+        self.styles.register(doc, crate::stil::Registered { name: name.into(), syntax: syntax.into(), inherits, initial: initial.map(String::from) });
+    }
+    fn registration(&mut self, el: Node, name: &str) -> Option<(String, bool, Option<String>)> {
+        if !self.styles.registers() || !self.world.styled {
+            return None;
+        }
+        let mut styles = core::mem::take(&mut self.styles);
+        styles.keep(self, el, self.version);
+        let r = styles.registration(self, el, name);
+        styles.fresh = false;
+        self.styles = styles;
+        r.map(|r| (r.syntax.clone(), r.inherits, r.initial.clone()))
+    }
     fn forbid_style(&mut self, el: Node, forbidden: bool) {
         self.version += 1;
         self.styles.forbidden.retain(|x| *x != el);
@@ -1237,9 +1588,25 @@ impl Pagina for Arbore {
             return None;
         }
         self.size_up(el);
+        let asked_before = self.styles.contains_queries();
         let mut styles = core::mem::take(&mut self.styles);
         styles.keep(self, el, self.version);
         let v = styles.pseudo(self, el, pseudo, property);
+        styles.fresh = false;
+        self.styles = styles;
+        // (Container queries met only now: asked again, with the sizes of the boxes.)
+        if !asked_before && self.styles.contains_queries() && self.world.laid {
+            return self.pseudo_style(el, pseudo, property);
+        }
+        v
+    }
+    fn important(&mut self, el: Node, pseudo: &str, property: &str) -> bool {
+        if !self.world.styled {
+            return false;
+        }
+        let mut styles = core::mem::take(&mut self.styles);
+        styles.keep(self, el, self.version);
+        let v = styles.important(self, el, pseudo, property);
         styles.fresh = false;
         self.styles = styles;
         v
@@ -1248,6 +1615,18 @@ impl Pagina for Arbore {
         if !self.world.styled {
             return None;
         }
+        // (A logical longhand is what its physical one is, for the writing mode of the element: CSS Logical 1.)
+        if ["inline", "block", "start", "end"].iter().any(|w| property.contains(w)) && !property.starts_with("--") {
+            let mut s = core::mem::take(&mut self.styles);
+            s.keep(self, el, self.version);
+            let (wm, rtl) = s.flow(self, el);
+            s.fresh = false;
+            self.styles = s;
+            if let Some(ph) = crate::stil::physical_name(property, &wm, rtl) {
+                return self.computed_style(el, &ph);
+            }
+        }
+        let asked_before = self.styles.contains_queries();
         self.size_up(el);
         // (What an animation says as it is; but a size that is no length is worked out.)
         let own = self.styles.animated.get(&el).is_some_and(|l| l.iter().any(|d| d.0 == property && (!matches!(property, "width" | "height") || (d.1.ends_with("px") && !d.1.contains('(')))));
@@ -1261,12 +1640,28 @@ impl Pagina for Arbore {
         let v = s.computed(self, el, property);
         s.fresh = false;
         self.styles = s;
+        // (Container queries or units met only now: asked again, with the sizes of the boxes.)
+        if !asked_before && self.styles.contains_queries() && self.world.laid {
+            return self.computed_style(el, property);
+        }
+        // (The origins are read in pixels of the box: CSSOM, "resolved value", for `transform-origin` and `perspective-origin`.)
+        if matches!(property, "transform-origin" | "perspective-origin") && self.world.laid {
+            if let (Some(t), Some((w, h))) = (v.as_deref(), self.box_size(el)) {
+                if let Some(r) = origin_px(t, w, h) {
+                    return Some(r);
+                }
+            }
+        }
         v
     }
 
     fn css_motion(&mut self, doc: Node) -> Option<Motion> {
         if !self.world.styled {
             return None;
+        }
+        // (What the boxes are now, for container queries, before the picture of this moment is taken.)
+        if self.world.laid && self.styles.contains_queries() {
+            let _ = self.layout(doc);
         }
         let was = self.moments.remove(&doc);
         if let Some(m) = was {
@@ -1286,13 +1681,14 @@ impl Pagina for Arbore {
         }
         let mut list = Vec::new();
         let shown = now.shown(doc);
-        let mut names = BTreeSet::new();
+        let (mut names, mut spoken) = (BTreeSet::new(), BTreeSet::new());
         for a in [Some(&mut now), before.as_mut()].into_iter().flatten() {
             let mut styles = core::mem::take(&mut a.styles);
             let mut roots = alloc::vec![doc];
             roots.extend(shown.iter().filter_map(|x| a.shadow_of(*x)));
             for root in roots {
                 styles.names(&**a, root, &mut names);
+                styles.pseudos(&**a, root, &mut spoken);
             }
             a.styles = styles;
         }
@@ -1301,8 +1697,13 @@ impl Pagina for Arbore {
             names.extend(["animation-name", "animation-duration", "animation-delay", "animation-fill-mode", "animation-timing-function", "animation-iteration-count", "animation-direction", "animation-play-state"].map(String::from));
         }
         if names.iter().any(|n| n.starts_with("transition") || n.starts_with("animation")) {
-            let seen: BTreeSet<Node> = before.as_mut().map(|b| b.shown(doc).into_iter().filter(|x| b.motion_value(*x, "", "display", false).as_deref() != Some("none")).collect()).unwrap_or_default();
+            // (Shown before: also what only a transition or an animation of `display` kept on the screen.)
+            let kept: BTreeSet<Node> = self.styles.animated.iter().filter(|(_, l)| l.iter().any(|d| d.0 == "display" && d.1 != "none")).map(|(n, _)| *n).collect();
+            let seen: BTreeSet<Node> = before.as_mut().map(|b| b.shown(doc).into_iter().filter(|x| kept.contains(x) || b.motion_value(*x, "", "display", false).as_deref() != Some("none")).collect()).unwrap_or_default();
             let moves = |a: &mut Arbore, el: Node, pseudo: &str| {
+                if pseudo.is_empty() && !a.may_move(el) {
+                    return false;
+                }
                 let some = |v: Option<String>| v.is_some_and(|v| v.split(',').any(|t| t.trim().trim_start_matches('-').chars().any(|c| ('1'..='9').contains(&c))));
                 some(a.motion_value(el, pseudo, "transition-duration", false)) || some(a.motion_value(el, pseudo, "transition-delay", false)) || a.motion_value(el, pseudo, "animation-name", false).is_some_and(|v| v != "none")
             };
@@ -1320,6 +1721,10 @@ impl Pagina for Arbore {
                 pseudos.extend(fresh_made.iter().cloned());
                 for pseudo in pseudos.iter().map(String::as_str) {
                     let vt = pseudo.starts_with("::view-transition");
+                    // (A pseudo-element that no rule speaks of has no style that could move.)
+                    if !vt && !pseudo.is_empty() && !spoken.contains(pseudo) {
+                        continue;
+                    }
                     if vt { if !fresh_made.iter().any(|x| x == pseudo) { continue; } } else if !there(&mut now, el, pseudo) {
                         continue;
                     }
@@ -1440,7 +1845,7 @@ impl Pagina for Arbore {
         self.sizes.remove(&el);
         let mut size = image_size(bytes);
         if let Some(decode) = self.world.decode {
-            if matches!(bytes, [0x89, b'P', ..] | [b'G', b'I', b'F', ..]) {
+            if matches!(bytes, [0x89, b'P', ..] | [b'G', b'I', b'F', ..] | [0xff, 0xd8, 0xff, ..]) {
                 let (w, h, _) = decode(content_type, bytes)?;
                 self.world.shown.insert(el, bytes.to_vec());
                 size = Some((w as f64, h as f64));
@@ -1585,5 +1990,86 @@ impl Pagina for Arbore {
 
     fn load(&mut self, url: &str) -> Option<Resource> {
         self.world.load.and_then(|f| f(url))
+    }
+}
+
+/// A point of the box (`transform-origin`, `perspective-origin`) in pixels: words, percentages and `calc()` of a length and a
+/// percentage; the third part, a length, stays (said only when it is not 0). None = it is not such a point.
+fn origin_px(v: &str, w: f64, h: f64) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    let (mut depth, mut cur) = (0i32, String::new());
+    for c in v.trim().chars() {
+        match c {
+            '(' => { depth += 1; cur.push(c); }
+            ')' => { depth -= 1; cur.push(c); }
+            c if c.is_whitespace() && depth == 0 => { if !cur.is_empty() { parts.push(core::mem::take(&mut cur)); } }
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        parts.push(cur);
+    }
+    if parts.is_empty() || parts.len() > 3 {
+        return None;
+    }
+    let low: Vec<String> = parts.iter().map(|p| p.to_ascii_lowercase()).collect();
+    let vertical = |t: &str| matches!(t, "top" | "bottom");
+    let horizontal = |t: &str| matches!(t, "left" | "right");
+    let (x, y) = match low.len() {
+        1 if vertical(&low[0]) => ("center", low[0].as_str()),
+        1 => (low[0].as_str(), "center"),
+        _ if vertical(&low[0]) || horizontal(&low[1]) => (low[1].as_str(), low[0].as_str()),
+        _ => (low[0].as_str(), low[1].as_str()),
+    };
+    let one = |t: &str, size: f64| -> Option<f64> {
+        match t {
+            "left" | "top" => return Some(0.0),
+            "center" => return Some(size / 2.0),
+            "right" | "bottom" => return Some(size),
+            _ => {}
+        }
+        let inner = t.strip_prefix("calc(").and_then(|r| r.strip_suffix(')')).unwrap_or(t);
+        let mut sum = 0.0;
+        let mut sign = 1.0;
+        let mut any = false;
+        for term in inner.split_whitespace() {
+            match term {
+                "+" => sign = 1.0,
+                "-" => sign = -1.0,
+                _ => {
+                    let n = if let Some(n) = term.strip_suffix('%') { n.parse::<f64>().ok()? * size / 100.0 } else if let Some(n) = term.strip_suffix("px") { n.parse::<f64>().ok()? } else if term == "0" { 0.0 } else { return None };
+                    sum += sign * n;
+                    sign = 1.0;
+                    any = true;
+                }
+            }
+        }
+        any.then_some(sum)
+    };
+    let px = |n: f64| { let r = (n * 10000.0 + if n < 0.0 { -0.5 } else { 0.5 }) as i64 as f64 / 10000.0; format!("{}px", if r == 0.0 { 0.0 } else { r }) };
+    let mut out = format!("{} {}", px(one(x, w)?), px(one(y, h)?));
+    if let Some(z) = low.get(2) {
+        let n = z.strip_suffix("px").and_then(|n| n.parse::<f64>().ok()).or_else(|| (z == "0").then_some(0.0))?;
+        if n != 0.0 {
+            out.push(' ');
+            out.push_str(&px(n));
+        }
+    }
+    Some(out)
+}
+
+/// A place to scroll to, kept between the ends: `0 ..= most`, or `-most ..= 0` on an axis that starts at the end.
+fn within(v: f64, most: f64, flipped: bool) -> f64 {
+    let most = most.max(0.0);
+    let v = if v.is_finite() { v } else { 0.0 };
+    if flipped { v.max(-most).min(0.0) } else { v.min(most).max(0.0) }
+}
+/// Which axes of a box with this writing mode and direction scroll from their far end: (x, y).
+fn flip_of(mode: &str, rtl: bool) -> (bool, bool) {
+    match mode {
+        "vertical-rl" | "sideways-rl" | "tb" | "tb-rl" => (true, rtl),
+        "vertical-lr" => (false, rtl),
+        "sideways-lr" => (false, !rtl),
+        _ => (rtl, false),
     }
 }

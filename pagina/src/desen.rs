@@ -1851,6 +1851,19 @@ impl Drawings {
     }
 }
 
+/// A JPEG file (`cyber_media::jpeg`): the picture put on black, as HTML asks of types without transparency
+/// (the multiplied colours are that already). Too big for JPEG = PNG; `None` then says so.
+pub fn jpeg(p: &Picture, quality: f64) -> Option<Vec<u8>> {
+    let rgb: Vec<u8> = p.px.iter().flat_map(|v| [v[0], v[1], v[2]]).collect();
+    cyber_media::jpeg::encode(p.w, p.h, &rgb, quality)
+}
+
+/// A picture of a file this engine decodes itself (JPEG); `None` = the host's.
+pub fn own_picture(b: &[u8]) -> Option<Picture> {
+    let j = cyber_media::jpeg::decode(b, MOST_PIXELS)?;
+    Picture::new(j.w, j.h, &j.rgba)
+}
+
 /// A PNG file (PNG 1.2, RFC 1950, RFC 1951: one block with the fixed codes).
 pub fn png(p: &Picture) -> Vec<u8> {
     let mut raw = Vec::with_capacity(p.px.len() * 4 + p.h as usize);

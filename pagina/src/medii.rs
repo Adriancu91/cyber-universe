@@ -66,7 +66,47 @@ pub fn matches(list: &str, view: &View) -> bool {
     if list.trim().is_empty() {
         return true;
     }
+    let list = in_view(&list, view);
     pieces(&list).iter().any(|q| query(q).is_some_and(|q| q.holds(view)))
+}
+
+/// The units of the window (`vw`, `svh`, `vmin` …) and of the container (`cqw` …, which here are those of the small
+/// viewport: CSS Conditional 5, 7.6) written in px, by the size of the view the query is asked for.
+fn in_view(t: &str, view: &View) -> String {
+    let b = t.as_bytes();
+    let (mut out, mut from, mut i) = (String::new(), 0, 0);
+    while i < b.len() {
+        let starts = (b[i].is_ascii_digit() || (b[i] == b'.' && b.get(i + 1).is_some_and(u8::is_ascii_digit))) && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'.' || b[i - 1] == b'_'));
+        if !starts {
+            i += 1;
+            continue;
+        }
+        let a = i;
+        while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.' || ((b[i] == b'e' || b[i] == b'E') && b.get(i + 1).is_some_and(|c| c.is_ascii_digit() || *c == b'-' || *c == b'+'))) {
+            i += if b[i] == b'e' || b[i] == b'E' { 2 } else { 1 };
+        }
+        let u = i;
+        while i < b.len() && b[i].is_ascii_alphabetic() {
+            i += 1;
+        }
+        let unit = t[u..i].to_ascii_lowercase();
+        let unit = unit.strip_prefix(['s', 'l', 'd']).filter(|r| r.starts_with('v')).unwrap_or(&unit);
+        let (w, h) = (view.width / 100.0, view.height / 100.0);
+        let k = match unit {
+            "vw" | "vi" | "cqw" | "cqi" => Some(w),
+            "vh" | "vb" | "cqh" | "cqb" => Some(h),
+            "vmin" | "cqmin" => Some(w.min(h)),
+            "vmax" | "cqmax" => Some(w.max(h)),
+            _ => None,
+        };
+        if let (Some(k), Ok(n)) = (k, t[a..u].parse::<f64>()) {
+            out.push_str(&t[from..a]);
+            out.push_str(&format!("{}px", short(n * k)));
+            from = i;
+        }
+    }
+    out.push_str(&t[from..]);
+    out
 }
 
 /// Every query of a list as it is written back; a wrong one is `not all`.
@@ -79,7 +119,7 @@ pub fn texts(list: &str) -> Vec<String> {
 }
 
 /// Without comments; what was left open is closed.
-fn plain(t: &str) -> String {
+pub(crate) fn plain(t: &str) -> String {
     let mut out = String::with_capacity(t.len());
     let mut rest = t;
     while let Some(i) = rest.find("/*") {
@@ -103,7 +143,7 @@ fn plain(t: &str) -> String {
 }
 
 /// Calls `f` for every character outside quotes and escapes.
-fn each(t: &str, mut f: impl FnMut(usize, char)) {
+pub(crate) fn each(t: &str, mut f: impl FnMut(usize, char)) {
     let (mut quote, mut skip) = (None, false);
     for (i, c) in t.char_indices() {
         if skip {
@@ -123,7 +163,7 @@ fn each(t: &str, mut f: impl FnMut(usize, char)) {
 }
 
 /// Cuts at the commas outside brackets.
-fn pieces(t: &str) -> Vec<&str> {
+pub(crate) fn pieces(t: &str) -> Vec<&str> {
     let (mut out, mut depth, mut from) = (Vec::new(), 0u32, 0);
     each(t, |i, c| match c {
         '(' | '[' | '{' => depth += 1,
@@ -139,7 +179,7 @@ fn pieces(t: &str) -> Vec<&str> {
 }
 
 /// The end of the bracket that opens at the start of `t`.
-fn closed(t: &str) -> Option<usize> {
+pub(crate) fn closed(t: &str) -> Option<usize> {
     let (mut open, mut end, mut bad) = (Vec::new(), None, false);
     each(t, |i, c| {
         if end.is_some() || bad {
@@ -161,14 +201,14 @@ fn closed(t: &str) -> Option<usize> {
     end
 }
 
-enum Part<'a> {
+pub(crate) enum Part<'a> {
     Word(&'a str),
     /// What is between its parentheses.
     Group(&'a str),
     /// A function: whole.
     Call(&'a str),
 }
-fn name_end(t: &str) -> usize {
+pub(crate) fn name_end(t: &str) -> usize {
     let mut skip = false;
     for (i, c) in t.char_indices() {
         if skip {
@@ -181,12 +221,12 @@ fn name_end(t: &str) -> usize {
     }
     t.len()
 }
-fn starts_name(t: &str) -> bool {
+pub(crate) fn starts_name(t: &str) -> bool {
     let b = t.trim_start_matches('-');
     b.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || c == '\\' || c as u32 >= 0x80) || (t.starts_with("--") && name_end(t) > 1)
 }
 /// Cuts a condition into its words and brackets; `None` = something else is there.
-fn parts(t: &str) -> Option<Vec<Part<'_>>> {
+pub(crate) fn parts(t: &str) -> Option<Vec<Part<'_>>> {
     let (mut out, mut rest) = (Vec::new(), t.trim());
     while !rest.is_empty() {
         let used = if rest.starts_with('(') {

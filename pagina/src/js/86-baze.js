@@ -167,6 +167,7 @@ function packValue(value) {
     if (branded(v)) {
       const s = S(v);
       if (s.blob) return ['Blob', s.bytes.toBase64(), s.type, s.name ?? null, s.modified ?? 0];
+      if (s.fsHandle) return ['FileSystemHandle', s.kind, s.name, s.place.id, s.path];
       if (s.exception) return ['DOMException', s.message, s.name];
       if (s.cryptoKey) return ['CryptoKey', s.type, s.extractable, s.usages, JSON.stringify([s.algorithm, s.data], (k, v) => (v instanceof Uint8Array ? { bytes: v.toBase64() } : v))];
       return ['DOMRect', s.x, s.y, s.w, s.h];
@@ -199,6 +200,7 @@ function unpackValue(text) {
   const make = (at) => {
     const n = nodes[at], keep = (o) => (made[at] = o);
     switch (n[0]) {
+      case 'FileSystemHandle': return keep(fsKit().fromParts(n[1], n[2], n[3], n[4]));
       case 'Blob': return keep(brand(oCreate((n[3] === null ? Blob : File).prototype), { blob: true, bytes: Uint8Array.fromBase64(n[1]), type: n[2], ...(n[3] === null ? {} : { name: n[3], modified: n[4] }) }));
       case 'DOMException': return keep(new DOMException(n[1], n[2]));
       case 'CryptoKey': { const [algorithm, data] = JSON.parse(n[4], (k, v) => (v?.bytes !== undefined ? Uint8Array.fromBase64(v.bytes) : v)); return keep(brand(oCreate(win.CryptoKey.prototype), { cryptoKey: true, type: n[1], extractable: n[2], usages: n[3], algorithm, data })); }

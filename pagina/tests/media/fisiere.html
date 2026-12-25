@@ -1,0 +1,57 @@
+<!doctype html><canvas id=c width=40 height=20></canvas><script>
+// JPEG from a canvas, read back by the engine itself; the site's own folder (WHATWG File System).
+(async () => {
+  let ok = 0;
+  const check = (v, what) => { if (v) ok++; else console.log('FAILED: ' + what); };
+  try {
+    const c = document.getElementById('c'), x = c.getContext('2d');
+    x.fillStyle = '#c03'; x.fillRect(0, 0, 40, 20);
+    check(c.toDataURL('image/JPEG').startsWith('data:image/jpeg;base64,/9j/'), 'toDataURL jpeg');
+    check(c.toDataURL('image/webp').startsWith('data:image/png'), 'other types are png');
+    const b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.5));
+    check(b.type === 'image/jpeg', 'toBlob type');
+    const bm = await createImageBitmap(b);
+    const o = new OffscreenCanvas(40, 20).getContext('2d'); o.drawImage(bm, 0, 0);
+    const px = o.getImageData(20, 10, 1, 1).data;
+    check(bm.width === 40 && Math.abs(px[0] - 204) < 8 && px[1] < 8 && Math.abs(px[2] - 51) < 8, 'jpeg read back ' + px.join());
+    check(typeof showOpenFilePicker === 'undefined', 'no pickers without a disk');
+    const st = c.captureStream(25), [tr] = st.getVideoTracks();
+    check(tr instanceof CanvasCaptureMediaStreamTrack && tr.canvas === c && tr.getSettings().width === 40 && tr.getSettings().frameRate === 25, 'film of a canvas');
+    let e0 = ''; try { c.captureStream(-1); } catch (e) { e0 = e.name; }
+    check(e0 === 'NotSupportedError', 'no negative frame rate');
+    const vf = new VideoFrame(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]), { format: 'I420', codedWidth: 4, codedHeight: 2, timestamp: 5 });
+    const into = new Uint8Array(vf.allocationSize());
+    const lay = await vf.copyTo(into);
+    check(vf.format === 'I420' && into.join() === '1,2,3,4,5,6,7,8,9,10,11,12' && lay[1].offset === 8 && vf.colorSpace.matrix === 'bt709', 'a frame of bytes');
+    const red = new VideoFrame(c, { timestamp: 1 }), rgb = new Uint8Array(red.allocationSize({ format: 'RGBX' }));
+    await red.copyTo(rgb, { format: 'RGBX' });
+    check(red.format === 'RGBA' && Math.abs(rgb[0] - 204) < 3 && rgb[3] === 255, 'a frame of a canvas ' + rgb.slice(0, 4).join());
+    red.close();
+    check(red.format === null && red.codedWidth === 0, 'closed');
+    const root = await navigator.storage.getDirectory();
+    const f = await root.getFileHandle('a.txt', { create: true });
+    const w = await f.createWritable(); await w.write('abc'); await w.write({ type: 'write', position: 5, data: 'Z' }); await w.truncate(7); await w.close();
+    const t = new Uint8Array(await (await f.getFile()).arrayBuffer());
+    check(t.join() === '97,98,99,0,0,90,0', 'written ' + t.join());
+    const d = await root.getDirectoryHandle('d', { create: true });
+    await f.move(d, 'b.txt');
+    check(f.name === 'b.txt' && JSON.stringify(await root.resolve(f)) === '["d","b.txt"]', 'moved');
+    let e1 = ''; try { await root.getFileHandle('a.txt'); } catch (e) { e1 = e.name; }
+    check(e1 === 'NotFoundError', 'gone after the move');
+    const w2 = await (await d.getFileHandle('b.txt')).createWritable({ mode: 'exclusive' });
+    let e2 = ''; try { await f.createWritable(); } catch (e) { e2 = e.name; }
+    check(e2 === 'NoModificationAllowedError', 'held alone');
+    await w2.abort();
+    check(await (await f.getFile()).size === 7, 'an abort changes nothing');
+    const names = []; for await (const k of root.keys()) names.push(k);
+    check(names.join() === 'd', 'listing');
+    const copy = structuredClone(d);
+    check(await copy.isSameEntry(d) && copy !== d, 'cloned');
+    let e3 = ''; try { await root.removeEntry('d'); } catch (e) { e3 = e.name; }
+    check(e3 === 'InvalidModificationError', 'not empty');
+    await root.removeEntry('d', { recursive: true });
+    check((await Array.fromAsync(root.values())).length === 0, 'removed');
+  } catch (e) { console.log('ERR ' + e + ' ' + e.stack); }
+  console.log('ok ' + ok);
+})();
+</script>

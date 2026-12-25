@@ -279,6 +279,7 @@ if (secureOnly) {
     constructor() { illegal(); }
     async persisted() { S(this); here(); return false; }
     async persist() { S(this); here(); return false; }
+    async getDirectory() { S(this); if (S(win).dead) fail('InvalidStateError', 'The page is gone'); if (originOf(S(document)).startsWith('null:')) fail('SecurityError', 'A page without an origin has no folder'); return siteFolder(); }
     async estimate() {
       S(this); here();
       return keptHere(storeKey());

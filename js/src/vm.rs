@@ -2757,6 +2757,17 @@ impl Vm {
         })
     }
 
+    /// The code of a function, compiled now if this is its first call.
+    fn template_code(&mut self, t: &Rc<FuncTemplate>) -> Res<Rc<Code>> {
+        if let Some(c) = &*t.code.borrow() {
+            return Ok(c.clone());
+        }
+        match crate::compiler::Compiler::compile_lazy(t) {
+            Ok(c) => Ok(c),
+            Err(e) => self.fatal(JsError::Unsupported(e.0)),
+        }
+    }
+
     /// Pushes the frame of a closure call (no host recursion: the caller runs or continues the loop).
     fn push_call_frame(&mut self, fo: ObjId, this: Value, args: Vec<Value>, new_target: Option<ObjId>) -> Res<()> {
         if self.frames.len() as u32 >= self.limits.max_call_depth {
@@ -2769,7 +2780,7 @@ impl Vm {
         let realm = self.fn_realm(fo);
         self.switch_realm(realm);
 
-        let Some(code) = t.code.borrow().clone() else { return self.type_error("function has no code") };
+        let code = self.template_code(&t)?;
         let info = code.scopes.first().cloned();
         let nslots = info.as_ref().map(|i| i.nslots).unwrap_or(0);
         let env = self.alloc_env(Some(env_parent), nslots, info);
@@ -7166,6 +7177,7 @@ impl Vm {
         if !t.simple_params || (c.is_class_ctor && !construct) || (construct && (c.ctor != CtorKind::Base || t.is_arrow)) {
             return Ok(false);
         }
+        // Not compiled yet: the ordinary call compiles it.
         let Some(code) = t.code.borrow().clone() else { return Ok(false) };
         if code.needs_args {
             return Ok(false);

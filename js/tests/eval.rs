@@ -406,3 +406,13 @@ fn nothing_to_mend() {
     assert_eq!(run("const a = Object.defineProperty([0], 0, { get() { throw 1; } }); a.sort(); print('bine')"), "bine");
     assert_eq!(run("const b = new Set([1, 2, 3]); let c = 0; print(b.difference({ size: 10, has() { c++; b.clear(); return false; }, keys() {} }).size, c)"), "3 3");
 }
+
+#[test]
+fn regexp_search_skips_and_shortcuts() {
+    // Where a match may start (anchors, alternatives, repetitions, case, sticky, multiline) and the unchanged-prototype paths.
+    assert_eq!(run("print(/^b/.test('ab'), /^b/m.test('a\\nb'), /x|^a/.exec('ba'), /c|^a/.exec('ab')[0], /a*b/.exec('xxb')[0])"), "false true null a b");
+    assert_eq!(run("print(/K/i.test('\\u212a'), /K/iu.test('\\u212a'), /[^a]/.exec('aaé')[0], /\\s*,/.exec('a ,')[0].length)"), "false true é 2");
+    assert_eq!(run("var r = /b/y; r.lastIndex = 1; print(r.test('ab'), r.lastIndex, 'a-b-c'.replace(/-/g, '+'), 'x'.replace(/^/, '>'))"), "true 2 a+b+c >x");
+    assert_eq!(run("var r = /a/g; print(r.flags, 'aXa'.replace(r, 'b')); Object.defineProperty(RegExp.prototype, 'global', { get() { return false; } }); print('aXa'.replace(/a/g, 'b'))"), "g bXb\nbXa");
+    assert_eq!(run("var r = /a/; r.exec = function () { return null; }; print(r.test('a'), /a/.test('a')); RegExp.prototype.exec = function () { return { 0: 'z' }; }; print(/q/.test('a'))"), "false true\ntrue");
+}

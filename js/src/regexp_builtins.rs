@@ -278,7 +278,8 @@ fn builtin_exec(vm: &mut Vm, r: ObjId, s: &JsStr) -> Res<Value> {
             }
             return Ok(Value::Null);
         }
-        match regex_exec::match_at(vm, &prog, s.units(), last as usize)? {
+        let found = if regex_exec::may_start(&prog, s.units(), last as usize) { regex_exec::match_at(vm, &prog, s.units(), last as usize)? } else { None };
+        match found {
             Some(c) => break c,
             None => {
                 if sticky {
@@ -368,6 +369,10 @@ fn builtin_exec(vm: &mut Vm, r: ObjId, s: &JsStr) -> Res<Value> {
 
 /// RegExpExec.
 pub fn regexp_exec(vm: &mut Vm, r: ObjId, s: &JsStr) -> Res<Value> {
+    // (The engine's own `exec`, unchanged: the same steps without looking it up and calling it.)
+    if untouched(vm, r, "exec", proto_exec, false) {
+        return builtin_exec(vm, r, s);
+    }
     let exec = vm.get(r, &vm.key("exec"))?;
     if vm.is_callable(&exec) {
         let res = vm.call(&exec, Value::Obj(r), &[Value::Str(s.clone())])?;
@@ -514,8 +519,54 @@ pub fn proto_compile(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -
 }
 
 fn get_flags_string(vm: &mut Vm, r: ObjId) -> Res<JsStr> {
+    if let Some(f) = plain_flags(vm, r) {
+        return Ok(f);
+    }
     let f = vm.get(r, &vm.key("flags"))?;
     vm.to_string(&f)
+}
+
+const FLAG_NAMES: [(&str, char); 8] = [("hasIndices", 'd'), ("global", 'g'), ("ignoreCase", 'i'), ("multiline", 'm'), ("dotAll", 's'), ("unicode", 'u'), ("unicodeSets", 'v'), ("sticky", 'y')];
+
+/// Is `r` a RegExp of this realm that nothing has changed, as far as `name` goes: no own property with that name (it has
+/// only `lastIndex`), its prototype the realm's own, and there `name` still the engine's own accessor or method `f`?
+fn untouched(vm: &Vm, r: ObjId, name: &'static str, f: NativeFn, accessor: bool) -> bool {
+    let o = vm.obj(r);
+    if !matches!(o.kind, Kind::RegExp(_)) || o.props.len() > 1 || o.props.get(&vm.keys.last_index).is_none() && !o.props.is_empty() {
+        return false;
+    }
+    let Some(p) = o.proto.filter(|p| Some(*p) == vm.intr.regexp_proto) else { return false };
+    let held = match vm.obj(p).props.get(&vm.key(name)).map(|x| &x.slot) {
+        Some(Slot::Accessor { get: Some(g), set: None }) if accessor => *g,
+        Some(Slot::Data(Value::Obj(g))) if !accessor => *g,
+        _ => return false,
+    };
+    matches!(vm.obj(held).kind, Kind::Native { f: g, .. } if g as usize == f as usize)
+}
+
+/// What the `flags` getter would give, without running the nine getters, when none of them can have been changed
+/// (22.2.6.4: each flag getter of an unchanged prototype reads the internal flags; the order is fixed).
+fn plain_flags(vm: &Vm, r: ObjId) -> Option<JsStr> {
+    if !untouched(vm, r, "flags", proto_flags, true) {
+        return None;
+    }
+    let p = vm.obj(r).proto?;
+    let proto = &vm.obj(p).props;
+    let have = &data(vm, r)?.flags;
+    let mut out = String::new();
+    for (name, c) in FLAG_NAMES {
+        let ok = match proto.get(&vm.key(name)).map(|x| &x.slot) {
+            Some(Slot::Accessor { get: Some(g), set: None }) => matches!(vm.obj(*g).kind, Kind::Native { f, data: Value::Num(n), .. } if f as usize == proto_flag as NativeFn as usize && n == c as u32 as f64),
+            _ => false,
+        };
+        if !ok {
+            return None;
+        }
+        if flags_has(have, c) {
+            out.push(c);
+        }
+    }
+    Some(JsStr::from_str(&out))
 }
 
 fn set_last_index(vm: &mut Vm, r: ObjId, v: f64) -> Res<()> {

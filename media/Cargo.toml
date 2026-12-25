@@ -1,0 +1,16 @@
+[package]
+name = "cyber_media"
+version = "0.1.0"
+edition = "2024"
+description = "Sounds and films decoded from bytes to samples and frames, for Cyber Universe's own browser, no_std + alloc. All rights reserved."
+publish = false
+
+[dependencies]
+
+[profile.release]
+opt-level = 2
+debug = false
+panic = "abort"
+
+[profile.test]
+opt-level = 2

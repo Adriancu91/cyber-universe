@@ -45,7 +45,7 @@ function numbersOf(t) {
 /** `var()` in an attribute: the attribute is kept as it is written, its number is 0. */
 const HOLDS_VAR = /\bvar\(/i;
 const LENGTH_UNITS = ['', '', '%', 'em', 'ex', 'px', 'cm', 'mm', 'in', 'pt', 'pc'], PIXELS = { '': 1, px: 1, cm: 96 / 2.54, mm: 9.6 / 2.54, q: 2.4 / 2.54, in: 96, pt: 4 / 3, pc: 16 };
-const OTHER_UNITS = new Set(['q', 'rem', 'ch', 'cap', 'ic', 'lh', 'rlh', 'vw', 'vh', 'vmin', 'vmax', 'vi', 'vb', 'svw', 'svh', 'lvw', 'lvh', 'dvw', 'dvh', 'rex', 'rch', 'rcap', 'ric']);
+const OTHER_UNITS = new Set(['q', 'rem', 'ch', 'cap', 'ic', 'lh', 'rlh', 'vw', 'vh', 'vmin', 'vmax', 'vi', 'vb', 'svw', 'svh', 'lvw', 'lvh', 'dvw', 'dvh', 'rex', 'rch', 'rcap', 'ric', 'cqw', 'cqh', 'cqi', 'cqb', 'cqmin', 'cqmax']);
 function readLength(t) {
   const m = oneLength.exec(t) ?? oneLength.exec(/^[ \t\n\r\f]*calc\(([^()]*)\)[ \t\n\r\f]*$/i.exec(t)?.[1] ?? '');
   if (m === null) return null;
@@ -211,6 +211,8 @@ function unitInPixels(u, e, mode) {
   if (u === 'var') return 1;
   if (Object.hasOwn(PIXELS, u)) return PIXELS[u];
   if (u === '%') { if (e === null) return 1; const [w, h] = viewportOf(e); return (mode === 'w' ? w : mode === 'h' ? h : Math.sqrt((w * w + h * h) / 2)) / 100; }
+  // (The containers around the element, else the window: CSS Conditional 5, 7.6.)
+  if (/^cq/.test(u)) { const t = e !== null && connected(e) ? hInPx(e.id, `100${u}`, false) : null, n = parseFloat(t ?? ''); if (n - n === 0 && /px$/.test(t)) return n / 100; const [w, h] = hViewport(); return (u === 'cqw' || u === 'cqi' ? w : u === 'cqh' || u === 'cqb' ? h : u === 'cqmin' ? Math.min(w, h) : Math.max(w, h)) / 100; }
   if (/^[sld]?v/.test(u)) { const [w, h] = hViewport(), k = u.replace(/^[sld](?=v)/, ''); return (k === 'vw' || k === 'vi' ? w : k === 'vh' || k === 'vb' ? h : k === 'vmin' ? Math.min(w, h) : Math.max(w, h)) / 100; }
   const root = u[0] === 'r' && u.length > 2, on = e !== null && connected(e) && !root ? e.self : (e === null ? document : docState(e).self).documentElement;
   if (on === null) return 16 * (/ex$|ch$/.test(u) ? 0.5 : 1);
@@ -463,7 +465,7 @@ function svgTypes() {
     constructor() { illegal(); }
     get unitType() { return lengthType(value(this, 'length').raw.u); }
     get value() { const s = value(this, 'length'); return asFloat(inPixels(s.raw, s.e, s.mode)); }
-    set value(v) { const s = value(this, 'length'), n = float(v), { u } = s.raw; canChange(s); const k = u === 'var' ? 0 : unitInPixels(u, s.e, s.mode); if (k === 0) { changeValue(s, { n, u: '' }); return; } changeValue(s, { n: asFloat(n / k), u }); }
+    set value(v) { const s = value(this, 'length'), n = float(v), { u } = s.raw; canChange(s); const k = u === 'var' || /^cq/.test(u) ? 0 : unitInPixels(u, s.e, s.mode); if (k === 0) { changeValue(s, { n, u: '' }); return; } changeValue(s, { n: asFloat(n / k), u }); }
     get valueInSpecifiedUnits() { return value(this, 'length').raw.n; }
     set valueInSpecifiedUnits(v) { const s = value(this, 'length'), n = float(v); changeValue(s, { n, u: s.raw.u }); }
     get valueAsString() { return lengthText(value(this, 'length').raw); }
@@ -894,7 +896,7 @@ function pathSteps(d) {
   const skip = (comma) => { wsp.lastIndex = i; wsp.exec(d); i = wsp.lastIndex; if (comma && d[i] === ',') { i++; wsp.lastIndex = i; wsp.exec(d); i = wsp.lastIndex; return true; } return false; };
   for (;;) {
     const comma = skip(command !== '' && command !== 'Z' && command !== 'z');
-    if (i >= d.length) return out;
+    if (i >= d.length) { out.whole = true; return out; }
     const c = d[i];
     if (/[a-zA-Z]/.test(c)) { if (comma || !Object.hasOwn(PATH_COUNTS, c.toUpperCase())) return out; command = c; i++; skip(false); } else if (command === '' || command === 'Z' || command === 'z') return out;
     if (out.length === 0 && command !== 'M' && command !== 'm') return out;

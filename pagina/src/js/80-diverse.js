@@ -212,7 +212,10 @@ const CSS = {
   supports(a, b) {
     if (arguments.length < 1) few(1, arguments.length);
     if (b !== undefined) return supportsValue(str(a), str(b)) && str(a).trim() === str(a);
-    const t = str(a).trim();
+    // (Brackets left open at the end are closed there, as CSS Syntax reads it.)
+    let t = str(a).trim(), d = 0, q = '';
+    for (let j = 0; j < t.length; j++) { const c = t[j]; if (c === '\\') { j++; continue; } if (q) { if (c === q) q = ''; } else if (c === '"' || c === "'") q = c; else if (c === '(') d++; else if (c === ')') d = Math.max(0, d - 1); }
+    if (d > 0 && d < 64 && !q) t += ')'.repeat(d);
     return supportsText(t) ?? supportsText(`(${t})`) ?? false;
   },
 };

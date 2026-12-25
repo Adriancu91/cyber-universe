@@ -897,5 +897,5 @@ function goOn(s) {
 
 const worklets = makeWorkletKit({ contextArg, prepare, adopt, channelOptions, newParam, word, count, single, real, listOf, floatsOf, later, fireAt, N_, AudioNode, TOP, now });
 const { newWorklet, runWorklet } = worklets;
-return {};
+return { newTrack, MediaStreamTrack };
 }

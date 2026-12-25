@@ -3,7 +3,15 @@
 use super::inflate::unpack;
 
 pub fn decode(_kind: &str, b: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    if b.starts_with(b"GIF8") { gif(b) } else if b.starts_with(b"BM") { bmp(b) } else { png(b) }
+    if b.starts_with(b"GIF8") {
+        gif(b)
+    } else if b.starts_with(b"BM") {
+        bmp(b)
+    } else if cyber_media::jpeg::is_jpeg(b) {
+        cyber_media::jpeg::decode(b, 1 << 26).map(|p| (p.w, p.h, p.rgba))
+    } else {
+        png(b)
+    }
 }
 
 /// Rows from the bottom up, blue first, each filled up to four bytes.

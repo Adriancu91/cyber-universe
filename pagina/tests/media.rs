@@ -27,13 +27,18 @@ fn run(html: &str) -> Vec<String> {
 }
 
 #[test]
+fn jpeg_and_the_site_folder() {
+    assert_eq!(run(include_str!("media/fisiere.html")), ["ok 19"]);
+}
+
+#[test]
 fn films_and_subtitles() {
     assert_eq!(run(include_str!("media/film.html")), ["ok 16"]);
 }
 
 #[test]
 fn sounds_made_by_scripts() {
-    assert_eq!(run(include_str!("media/sunet.html")), ["ok 6"]);
+    assert_eq!(run(include_str!("media/sunet.html")), ["ok 9"]);
 }
 
 fn head(id: &[u8], body: Vec<u8>) -> Vec<u8> {

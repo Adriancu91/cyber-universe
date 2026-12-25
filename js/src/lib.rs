@@ -316,7 +316,10 @@ impl<H: Host> Engine<H> {
 
     /// Reads and compiles a prelude.
     pub fn compile_prelude(&mut self, source: &str) -> Result<Prelude, JsError> {
-        let prog = self.parse(source, false)?;
+        // Our own code: the bodies of its functions are read at their first call (`parser::lazy_body`).
+        let src = lexer::Source::from(source);
+        src.native.set(true);
+        let prog = parser::parse_program(src, false, self.limits.max_nesting).map_err(|e| if e.unsupported { JsError::Unsupported(e.msg) } else { JsError::Syntax(alloc::format!("{} (at {})", e.msg, e.pos)) })?;
         let code = compiler::Compiler::new().compile_script(&prog, true).map_err(|e| JsError::Unsupported(e.0))?;
         code.src.native.set(true);
         Ok(Prelude(code))

@@ -177,28 +177,93 @@ function ofKind(kinds, v) {
 }
 CSS_.own ??= new Map();
 /** A custom property that a script has described, as an element has it: `said` = what the page engine answers. */
+/** A registered property as computed (CSS Properties and Values API 1, 2.4; CSS Values 4): colours in `rgb()`, lengths in
+ * `px` (also those of the screen and of the letters), angles in `deg`, times in `s`, resolutions in `dppx`, `calc()` worked out. */
+const UNIT_ = { turn: [360, 'deg'], rad: [180 / Math.PI, 'deg'], grad: [0.9, 'deg'], ms: [0.001, 's'], dpi: [1 / 96, 'dppx'], dpcm: [2.54 / 96, 'dppx'], x: [1, 'dppx'], in: [96, 'px'], cm: [96 / 2.54, 'px'], mm: [96 / 25.4, 'px'], q: [96 / 101.6, 'px'], pt: [4 / 3, 'px'], pc: [16, 'px'] };
+const NUMERIC_ = new Set(['length', 'length-percentage', 'number', 'integer', 'percentage', 'angle', 'time', 'resolution']);
+const NUM_ = '([+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?)';
+const OTHER_UNITS_ = new RegExp(`${NUM_}(turn|rad|grad|ms|dpi|dpcm|x|in|cm|mm|q|pt|pc)\\b`, 'gi'), LETTER_UNITS_ = new RegExp(`${NUM_}(r?em|r?ex|r?ch|r?lh|r?cap|r?ic|[sld]?v(?:w|h|i|b|min|max))\\b`, 'gi');
+const fig_ = (n) => `${+n.toFixed(6)}`;
+function ownNumber(kind, p, el, screen) {
+  let t = p.replace(OTHER_UNITS_, (_, n, u) => `${fig_(n * UNIT_[lower(u)][0])}${UNIT_[lower(u)][1]}`);
+  if (kind === 'length' || kind === 'length-percentage') {
+    const size = (id) => parseFloat(hStyle(id, 'font-size')) || 16, top = el.self.ownerDocument.documentElement, root = S(top).id, [w, h] = screen && S(el.self.ownerDocument) !== S(document) && el.self.ownerDocument.defaultView ? [el.self.ownerDocument.defaultView.innerWidth, el.self.ownerDocument.defaultView.innerHeight] : hViewport();
+    t = t.replace(LETTER_UNITS_, (all, n, u) => {
+      const k = lower(u).replace(/^[sld](?=v)/, '');
+      if (k[0] === 'v' && !screen) return all;
+      const r = k[0] === 'r' ? root : el.id, b = k.replace(/^r(?=em|ex|ch|lh|cap|ic)/, '');
+      const f = b === 'vw' || b === 'vi' ? w / 100 : b === 'vh' || b === 'vb' ? h / 100 : b === 'vmin' ? Math.min(w, h) / 100 : b === 'vmax' ? Math.max(w, h) / 100
+        : b === 'lh' ? (parseFloat(hStyle(r, 'line-height')) || size(r) * 1.2) : size(r) * (b === 'em' || b === 'cap' || b === 'ic' ? 1 : 0.5);
+      return `${fig_(n * f)}px`;
+    });
+  }
+  if (HAS_MATH.test(t)) { const m = mathText(t, true); if (m !== null) t = m; }
+  if (kind === 'integer' && /^[+-]?[\d.]+(?:e[+-]?\d+)?$/i.test(t)) t = String(Math.floor(+t + 0.5));
+  return t;
+}
+const OTHER_KINDS_ = new Set(['color', 'url', 'image', 'transform-function', 'transform-list']);
+/** `screen` = the lengths of the screen (`vw` …) too: an initial value is worked out whole (CSS Properties and Values API 1, 3.3). */
+function ownComputed(kinds, v, el, screen = false) {
+  if (/["']/.test(v) && !kinds.some((t) => t.kind === 'url' || t.kind === 'image') || !kinds.some((t) => OTHER_KINDS_.has(t.kind) || NUMERIC_.has(t.kind))) return v;
+  const one = (p) => {
+    const kind = kinds.find((t) => ofKind([{ ...t, many: '' }], p) !== null)?.kind;
+    if (kind === 'color' && /^(?:#|[a-z-]+$|(?:rgba?|hsla?|hwb)\()/i.test(p) && !/^(?:currentcolor|inherit)$/i.test(p)) { const c = hCColor(p, 0, 0, 0, 1); if (c) { const n = c.slice(0, 3).map((x) => Math.min(255, Math.round(Math.max(0, Math.min(1, x)) * 255 + 1e-3))).join(', '); return c[3] >= 1 ? `rgb(${n})` : `rgba(${n}, ${+Math.max(0, c[3]).toFixed(3)})`; } }
+    if (kind === 'transform-function' || kind === 'transform-list') return mathInside(p, true) ?? p;
+    // (An address against the document.)
+    if (kind === 'url' || kind === 'image') return p.replace(/^url\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^"'()\s]+))\s*\)$/i, (all, x, y, z) => { const u = x ?? y ?? z; if (u === '' || u[0] === '#') return all; const full = /^[a-z][a-z\d+.-]*:/i.test(u) ? u : docResolve(u, docState(el)); return full ? `url("${full}")` : all; });
+    return NUMERIC_.has(kind) ? ownNumber(kind, p, el, screen) : p;
+  };
+  const comma = v.includes(','), out = [];
+  let d = 0, from = 0;
+  for (let i = 0; i <= v.length; i++) { const c = v[i]; if (c === '(') d++; else if (c === ')') d--; else if ((i === v.length || c === (comma ? ',' : ' ')) && d === 0) { const x = asciiTrim(v.slice(from, i)); if (x !== '') out.push(one(x)); from = i + 1; } }
+  return out.join(comma ? ', ' : ' ');
+}
+const REGISTERED_ = new Map();
+/** By a script, else by the last `@property` of the sheets (which the page engine reads): "syntax\0inherits\0initial". */
+describedOf = (k, el = undefined) => {
+  const own = S(document).described?.get(k);
+  if (own !== undefined || !k.startsWith('--')) return own;
+  const t = hRegistration(el?.id ?? S(document).id, k);
+  if (typeof t !== 'string') return undefined;
+  let r = REGISTERED_.get(t);
+  if (r === undefined) {
+    const [syntax, inherits, start] = t.split('\0'), kinds = kindsIn(syntax) ?? null;
+    r = { kinds, start: start === undefined || kinds === null ? start : ofKind(kinds, start) ?? start, inherits: inherits === '1' };
+    REGISTERED_.set(t, r);
+  }
+  return r;
+};
 computedOwn = (el, k, said) => {
-  const r = S(document).described?.get(k);
+  const r = describedOf(k, el);
   if (r === undefined) return said;
+  // ("": the page engine says that it is the guaranteed-invalid value.)
+  if (said === '') return '';
   let v = said === null || said === undefined || asciiTrim(said) === '' ? null : asciiTrim(said);
   if (v !== null && r.kinds !== null) v = ofKind(r.kinds, v);
-  if (v === null) return r.start ?? '';
+  if (v === null) return r.kinds === null ? r.start ?? '' : r.start === undefined ? '' : ownComputed(r.kinds, r.start, el, true);
   if (r.kinds === null) return v;
-  return v.replace(/([+-]?(?:\d+\.?\d*|\.\d+))(r?em)\b/g, (_, n, u) => `${+(n * (parseFloat(hStyle(u === 'em' ? el.id : S(el.self.ownerDocument.documentElement).id, 'font-size')) || 16)).toFixed(4)}px`);
+  // (The initial value as the page engine gives it, or a value inherited from the parent: worked out where it is.)
+  if (v === r.start) return ownComputed(r.kinds, v, el, true);
+  const up = r.inherits && /\d(?:r?em|r?ex|r?ch|r?lh|r?cap|r?ic)\b/i.test(v) ? hParent(el.id) : null;
+  if (up !== null && hKind(up) === ELEMENT && asciiTrim(hStyle(up, k) ?? '') === asciiTrim(said ?? '')) return computedOwn(S(wrap(up)), k, said);
+  return ownComputed(r.kinds, v, el);
 };
 oDefine(CSS, 'registerProperty', { value: function registerProperty(definition) {
   if (arguments.length < 1) few(1, arguments.length);
   const d = dict(definition);
-  if (d.name === undefined || d.inherits === undefined) throw new TypeError('name and inherits are required');
+  if (d.name === undefined) throw new TypeError('A name is required');
   const name = str(d.name), syntax = d.syntax === undefined ? '*' : str(d.syntax), own = (S(document).described ??= new Map());
   if (!/^--./.test(name)) fail('SyntaxError', `'${name}' is not the name of a custom property`);
   if (own.has(name)) fail('InvalidModificationError', `'${name}' is described already`);
   const kinds = kindsIn(syntax);
   if (kinds === undefined) fail('SyntaxError', `'${syntax}' is not a syntax`);
   let start = d.initialValue === undefined ? undefined : asciiTrim(str(d.initialValue));
-  if (start === undefined && kinds !== null) fail('SyntaxError', 'An initial value is needed');
   if (start !== undefined && kinds !== null) { const v = /\bvar\(|\d(?:r?em|r?ex|r?ch|r?lh|cq\w+)\b/i.test(start) ? null : ofKind(kinds, start); if (v === null) fail('SyntaxError', `'${start}' is not of this kind`); start = v; }
-  own.set(name, { kinds, start, inherits: !!d.inherits });
+  const inherits = d.inherits === undefined ? true : !!d.inherits;
+  own.set(name, { kinds, start, inherits });
+  // (The page engine puts the initial value in other values as it is computed.)
+  const top = document.documentElement, worked = start !== undefined && kinds !== null && top !== null ? ownComputed(kinds, start, S(top), true) : start;
+  hRegisterProperty(S(document).id, name, syntax, inherits, worked ?? null);
 }, writable: true, enumerable: true, configurable: true });
 
 // ---- how many arguments a function says it needs (Web IDL 3.7.7): those that can be left out do not count

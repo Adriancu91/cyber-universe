@@ -83,6 +83,7 @@ const PRELUDE: &[&str] = &[
     include_str!("js/89-miscari.js"),
     include_str!("js/77-tipat.js"),
     include_str!("js/87-canvas.js"),
+    include_str!("js/87-cadre-film.js"),
     include_str!("js/87-webgl-nume.js"),
     include_str!("js/87-webgl.js"),
     include_str!("js/87-sunet.js"),
@@ -91,6 +92,7 @@ const PRELUDE: &[&str] = &[
     include_str!("js/87-sursa-media.js"),
     include_str!("js/87-fereastruica.js"),
     include_str!("js/93-marunte.js"),
+    include_str!("js/93-disc.js"),
     include_str!("js/93-omul.js"),
     include_str!("js/93-tipar.js"),
     include_str!("js/93-aude.js"),
@@ -129,8 +131,8 @@ macro_rules! ops {
 ops!(
     kind, parent, first, last, next, prev, owner, name, data, setData, ids, create, newDoc, insert, remove, adopt, attr, attrNs, attrs, setAttr,
     removeAttr, query, matches, byTag, byClass, byAttr, contains, order, text, content, shadow, parseFragment, parseDoc, children, kids, firstByAttr, named, childCount, log, now,
-    url, resolve, index, on, isHtml, quirks, html, xml, validName, pseudoAttrs, rects, style, viewport, scroll, setScroll, redraw, forget, loadText, rootOf, elements, hit, byTags, watch, target, urlParse, urlSet, utf8, decode, began, pageEncoding, decodePart, encodeText, encoding, percentDecode, percentBytes, hash, crypto, pack, request, cancel, requestNow, stored, store, cookies, setCookie, navigate, historyChanged, historyGo, historyOthers, random, sheet, sheetText, image, socketOpen, socketSend, socketClose, getAttr, inHtml, leaf, blobKeep, blobDrop, importRule, importHash, animated, loadsFonts, addFont, dropFont, localFont, cNew, cDrop, cReset, cEmpty, cShow, cSave, cRestore, cMatrix, cPaint, cSet, cDash, cShadow, cFilter, cPath, cFill, cStroke, cClip, cRect, cHit, cDraw, cRead, cWrite, cSnap, cPicture, cNode, cDecode, cColor, cPng, cText, gl, glNames, glNew, glWork, glExtensions, glPicture, sound, media, trace, animatedAttr, expectedHash, like, looseNodes, dropNodes, nowLoose, marks, field, focus, loadScript, database, setDatabase, dropDatabase,
-    mediaTexts, mediaMatches, motion, motionStyle, animatedPseudo, place, pour, setText, putAttr, up, active, clone, size, custom, light, htmlShadow, write, openDoc, closeDoc, closest, tokens, script, frame, worker, stopDoc, endDoc, told, marked, topLayer, full, hitIn, textRects, scrollSize, frameShows, clip, setClip, site, openTab, tabShows, closeTab, all, got, gotHead, gotBytes, gotEnd, hold, letGo, due, showImage, referrer, headers, policed, forbidStyle, underPolicy, scriptLine, withHandlers, sheetWaits, nodesIn, hostOf, cleanRules, cleanParse, cleanPage, cleanOpen, cleanMore, cleanDrop, services, paintable, clearSite, pseudoStyle, pseudoRects, viewTransition, imageDensity, formOf, work, customName, madeCustom, doubled, moduleUrl,
+    url, resolve, index, on, isHtml, quirks, html, xml, validName, pseudoAttrs, rects, style, viewport, scroll, setScroll, redraw, forget, loadText, rootOf, elements, hit, byTags, watch, target, urlParse, urlSet, utf8, decode, began, pageEncoding, decodePart, encodeText, encoding, percentDecode, percentBytes, hash, crypto, pack, request, cancel, requestNow, stored, store, cookies, setCookie, navigate, historyChanged, historyGo, historyOthers, random, sheet, sheetText, image, socketOpen, socketSend, socketClose, getAttr, inHtml, leaf, blobKeep, blobDrop, importRule, importHash, animated, loadsFonts, addFont, dropFont, localFont, cNew, cDrop, cReset, cEmpty, cShow, cSave, cRestore, cMatrix, cPaint, cSet, cDash, cShadow, cFilter, cPath, cFill, cStroke, cClip, cRect, cHit, cDraw, cRead, cWrite, cSnap, cPicture, cNode, cDecode, cColor, cPng, cText, gl, glNames, glNew, glWork, glExtensions, glPicture, sound, media, trace, animatedAttr, expectedHash, like, looseNodes, dropNodes, nowLoose, marks, field, focus, loadScript, database, setDatabase, dropDatabase, disk,
+    mediaTexts, containerText, mediaMatches, motion, motionStyle, animatedPseudo, place, pour, setText, putAttr, up, active, clone, size, custom, light, htmlShadow, write, openDoc, closeDoc, closest, tokens, script, frame, worker, stopDoc, endDoc, told, marked, topLayer, full, hitIn, textRects, scrollSize, frameShows, clip, setClip, site, openTab, tabShows, closeTab, all, got, gotHead, gotBytes, gotEnd, hold, letGo, due, showImage, referrer, headers, policed, forbidStyle, underPolicy, scriptLine, withHandlers, sheetWaits, nodesIn, hostOf, cleanRules, cleanParse, cleanPage, cleanOpen, cleanMore, cleanDrop, services, paintable, clearSite, pseudoStyle, pseudoRects, viewTransition, imageDensity, formOf, work, customName, madeCustom, doubled, moduleUrl, important, registerProperty, registration, containerMatches, inPx,
 );
 
 /// The parent of a document that is in a tab of its own.
@@ -266,6 +268,32 @@ fn bytes(args: &[V], i: usize) -> &[u8] {
 }
 
 /// In the order the prelude expects (`HREF`, `ORIGIN` …).
+/// The host's disk, for File System Access (93-disc.js): [0] says which question.
+fn disk<P: Pagina>(p: &mut P, a: &[V]) -> V {
+    match num(a, 0) as u8 {
+        0 => V::Bool(p.has_disk()),
+        1 => match p.pick_files(num(a, 1) as u8, flag(a, 2), text(a, 3), text(a, 4), text(a, 5)) {
+            Some(l) => V::List(l.into_iter().map(V::String).collect()),
+            None => V::Null,
+        },
+        2 => V::Number(p.disk_kind(text(a, 1)).min(2) as f64),
+        3 => match p.disk_list(text(a, 1)) {
+            Some(l) => V::List(l.into_iter().flat_map(|(n, d)| [V::String(n), V::Bool(d)]).collect()),
+            None => V::Null,
+        },
+        4 => match p.disk_read(text(a, 1)) {
+            Some((b, t)) => V::List(alloc::vec![V::Bytes(b), V::Number(t)]),
+            None => V::Null,
+        },
+        5 => V::Bool(p.disk_write(text(a, 1), bytes(a, 2))),
+        6 => V::Bool(p.disk_make(text(a, 1), flag(a, 2))),
+        7 => V::Bool(p.disk_remove(text(a, 1), flag(a, 2))),
+        8 => V::Bool(p.disk_rename(text(a, 1), text(a, 2))),
+        9 => V::Bool(p.disk_allow(text(a, 1), flag(a, 2))),
+        _ => V::Undefined,
+    }
+}
+
 fn url_parts(u: &Url) -> V {
     let search = u.query.as_deref().filter(|q| !q.is_empty()).map_or_else(String::new, |q| format!("?{q}"));
     let hash = u.fragment.as_deref().filter(|f| !f.is_empty()).map_or_else(String::new, |f| format!("#{f}"));
@@ -332,6 +360,14 @@ fn list(n: Vec<Node>) -> V {
 #[inline(never)]
 fn media_texts(t: &str) -> V {
     V::List(crate::medii::texts(t).into_iter().map(V::String).collect())
+}
+/// The prelude of `@container` written back: [conditionText, [[name, query] …]], or null when the rule is wrong.
+#[inline(never)]
+fn container_text(t: &str) -> V {
+    crate::containere::texts(t).map_or(V::Null, |(all, each)| {
+        let l = each.into_iter().map(|(n, q)| V::List(alloc::vec![V::String(n), V::String(q)])).collect();
+        V::List(alloc::vec![V::String(all), V::List(l)])
+    })
 }
 /// What the user is asked for: the lists of the page engine, questions, paper.
 #[inline(never)]
@@ -515,10 +551,10 @@ impl<P: Pagina + 'static> Bridge<P> {
             return 0;
         }
         let deep = p.first_child(c).is_some() || p.local_name(c) == "template";
-        let (shadows, policed) = (&self.shadows, self.policed);
+        let (shadows, policed, all) = (&self.shadows, self.policed, p.requests_all());
         let starts = |p: &P, x: Node| {
             let name = p.local_name(x);
-            matches!(name, "selectedcontent" | "script" | "iframe" | "frame" | "details" | "dialog" | "link" | "meta" | "object" | "embed" | "image" | "video" | "audio" | "source" | "track" | "animate" | "set" | "animateTransform" | "animateMotion") || (name == "input" && attr(p, x, "type").is_some_and(|t| t.eq_ignore_ascii_case("image"))) || (policed && under_policy(p, x)) || (custom && name.contains('-')) || shadows.contains_key(&x)
+            (!all && name == "style") || matches!(name, "selectedcontent" | "script" | "iframe" | "frame" | "details" | "dialog" | "link" | "meta" | "object" | "embed" | "image" | "video" | "audio" | "source" | "track" | "animate" | "set" | "animateTransform" | "animateMotion") || (name == "input" && attr(p, x, "type").is_some_and(|t| t.eq_ignore_ascii_case("image"))) || (policed && under_policy(p, x)) || (custom && name.contains('-')) || shadows.contains_key(&x)
         };
         let mut look = false;
         if kind == Some(NodeKind::Element) && (deep || starts(p, c)) {
@@ -828,6 +864,8 @@ impl<P: Pagina + 'static> Bridge<P> {
             new.retain(|&n| {
                 p.kind(n) == Some(NodeKind::Element)
                     && (matches!(p.local_name(n), "iframe" | "frame" | "animate" | "set" | "animateTransform" | "animateMotion")
+                        // (Without `requests_all` the prelude reads what a `<style>` imports.)
+                        || (!all && p.local_name(n) == "style")
                         || (mirrors && matches!(p.local_name(n), "option" | "selectedcontent"))
                         || (policed && (p.local_name(n) == "meta" || under_policy(p, n)))
                         || (all && matches!(p.local_name(n), "img" | "link" | "object" | "embed" | "video" | "audio" | "source" | "track" | "input" | "image"))
@@ -1747,6 +1785,7 @@ impl<P: Pagina + 'static> Bridge<P> {
                 p.set_database(text(a, 0), text(a, 1), value);
                 V::Undefined
             }
+            Op::disk => disk(p, a),
             Op::dropDatabase => {
                 p.drop_database(text(a, 0), text(a, 1));
                 V::Undefined
@@ -2005,6 +2044,15 @@ impl<P: Pagina + 'static> Bridge<P> {
             }
             Op::hit => list(p.hit_test(num(a, 0), num(a, 1))),
             Op::mediaTexts => media_texts(text(a, 0)),
+            Op::containerText => container_text(text(a, 0)),
+            Op::inPx => match node(a, 0).and_then(|el| p.in_px(el, text(a, 1), flag(a, 2))) {
+                Some(v) => V::String(v),
+                None => V::Null,
+            },
+            Op::containerMatches => match node(a, 0).and_then(|el| p.container_matches(el, text(a, 1))) {
+                Some(v) => V::Bool(v),
+                None => V::Null,
+            },
             Op::mediaMatches => media_matches(p, a),
             Op::style => self.timed(STYLE, |p| p.computed_style(n, text(a, 1))).map_or(V::Null, V::String),
             Op::motion => match p.css_motion(n) {
@@ -2026,6 +2074,17 @@ impl<P: Pagina + 'static> Bridge<P> {
                 V::Undefined
             }
             Op::pseudoStyle => self.timed(STYLE, |p| p.pseudo_style(n, text(a, 1), text(a, 2))).map_or(V::Null, V::String),
+            Op::important => V::Bool(self.timed(STYLE, |p| p.important(n, text(a, 1), text(a, 2)))),
+            Op::registerProperty => {
+                self.work.changed = true;
+                let initial = matches!(a.get(4), Some(V::String(_))).then(|| text(a, 4));
+                p.register_property(n, text(a, 1), text(a, 2), flag(a, 3), initial);
+                V::Undefined
+            }
+            Op::registration => match p.registration(n, text(a, 1)) {
+                Some((syntax, inherits, initial)) => V::String(format!("{syntax}\u{0}{}{}", if inherits { "1" } else { "0" }, initial.map(|i| format!("\u{0}{i}")).unwrap_or_default()).into()),
+                None => V::Null,
+            },
             Op::viewTransition => {
                 self.work.changed = true;
                 p.set_view_transition(n, text(a, 1), text(a, 2));
@@ -2042,7 +2101,18 @@ impl<P: Pagina + 'static> Bridge<P> {
             }
             Op::setScroll => {
                 self.work.changed = true;
-                p.set_scroll(node(a, 0), num(a, 1), num(a, 2));
+                let el = node(a, 0);
+                let was = p.scroll(el);
+                p.set_scroll(el, num(a, 1), num(a, 2));
+                // (A relative scroll: which way it really went, for `scroll-state(scrolled)`.)
+                if flag(a, 3) {
+                    let now = p.scroll(el);
+                    let way = |d: f64| if d > 0.25 { 1 } else if d < -0.25 { -1 } else { 0 };
+                    let (x, y) = (way(now.0 - was.0), way(now.1 - was.1));
+                    if (x, y) != (0, 0) {
+                        p.scrolled_toward(el, x, y);
+                    }
+                }
                 V::Undefined
             }
             Op::redraw => {
@@ -2164,8 +2234,14 @@ impl<P: Pagina + 'static> Bridge<P> {
             }
             "decode" => {
                 let b = bytes(a, 2);
-                let s = sunet::wav(b).or_else(|| self.page.decode_sound(b));
+                let s = sunet::own(b).or_else(|| self.page.decode_sound(b));
                 let Some(s) = s.filter(|s| s.rate > 0.0 && s.ch.first().is_some_and(|c| !c.is_empty() && s.ch.iter().all(|d| d.len() == c.len()))) else { return V::Null };
+                // At the rate of the context, the sound must still fit an AudioBuffer (its length is an unsigned long)
+                // and our memory: otherwise "EncodingError", as nothing in Web Audio says to cut it.
+                let frames = cyber_js::numbers::ceil(s.ch[0].len() as f64 / (s.rate / num(a, 3)) - 1e-9);
+                if !(frames <= u32::MAX as f64 && frames * s.ch.len() as f64 <= (1u64 << 27) as f64) {
+                    return V::Null;
+                }
                 let s = sunet::at_rate(&s, num(a, 3));
                 let z = &mut self.sounds;
                 let id = number(z);
@@ -2446,7 +2522,19 @@ fn draw(d: &mut Drawings, op: Op, n: u32, a: &[V]) -> V {
             let p = c.picture.part(int(1), int(2), side(3), side(4));
             return p.map_or(V::Null, |p| V::Number(d.keep(p) as f64));
         }
-        Op::cPng => return if c.picture.px.is_empty() { V::Null } else { V::Bytes(desen::png(&c.picture)) },
+        // [1] = 1: JPEG of quality [2] (then a list: the bytes and whether they are JPEG).
+        Op::cPng => {
+            if c.picture.px.is_empty() {
+                return V::Null;
+            }
+            if num(a, 1) == 1.0 {
+                if let Some(j) = desen::jpeg(&c.picture, num(a, 2)) {
+                    return V::List(alloc::vec![V::Bytes(j), V::Bool(true)]);
+                }
+                return V::List(alloc::vec![V::Bytes(desen::png(&c.picture)), V::Bool(false)]);
+            }
+            return V::Bytes(desen::png(&c.picture));
+        }
         _ => {}
     }
     V::Number(c.worked())
@@ -2556,7 +2644,7 @@ impl<P: Pagina> Bridge<P> {
         let p = &mut self.page;
         match op {
             Op::cNode => p.picture_of(n).and_then(|(w, h, b)| Picture::new(w, h, &b)).map_or(V::Null, |x| V::Number(self.drawings.keep(x) as f64)),
-            Op::cDecode => match p.decode_picture(text(a, 0), bytes(a, 1)).and_then(|(w, h, b)| Picture::new(w, h, &b)) {
+            Op::cDecode => match p.decode_picture(text(a, 0), bytes(a, 1)).and_then(|(w, h, b)| Picture::new(w, h, &b)).or_else(|| desen::own_picture(bytes(a, 1))) {
                 Some(x) => {
                     let (w, h) = (x.w as f64, x.h as f64);
                     V::List(alloc::vec![V::Number(self.drawings.keep(x) as f64), V::Number(w), V::Number(h)])
@@ -3520,8 +3608,9 @@ fn cldr(language: &str) -> V {
     include_str!("cldr.txt").lines().find_map(|l| l.strip_prefix(language)?.strip_prefix('\t')).map_or(V::Null, s)
 }
 
-/// The whole prelude as one script.
-fn prelude() -> String {
+/// The whole prelude as one script (public for the tests: `tests/pagina.rs`, the prelude read on skips).
+#[doc(hidden)]
+pub fn prelude() -> String {
     let mut t = String::from("(function (newRealm, gazda, X, frame) { 'use strict';\n");
     for part in PRELUDE {
         t.push_str(part);

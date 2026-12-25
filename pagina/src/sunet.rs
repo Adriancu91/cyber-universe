@@ -1827,49 +1827,11 @@ fn resound(e: &mut Echo, b: &Bus, out: &mut Bus, q: usize) {
 
 // ---- files
 
-/// The sound in a WAV file (PCM of 8, 16, 24, 32 bits, or floats).
-pub fn wav(b: &[u8]) -> Option<Sound> {
-    if b.get(..4)? != b"RIFF" || b.get(8..12)? != b"WAVE" {
-        return None;
-    }
-    let u16_at = |i: usize| b.get(i..i + 2).map(|x| u16::from_le_bytes([x[0], x[1]]));
-    let u32_at = |i: usize| b.get(i..i + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]));
-    let (mut at, mut form) = (12, None);
-    loop {
-        let (name, len) = (b.get(at..at + 4)?, u32_at(at + 4)? as usize);
-        let body = at + 8;
-        if name == b"fmt " {
-            let mut kind = u16_at(body)?;
-            if kind == 0xFFFE {
-                kind = u16_at(body + 24)?;
-            }
-            form = Some((kind, u16_at(body + 2)? as usize, u32_at(body + 4)?, u16_at(body + 14)? as usize));
-        } else if name == b"data" {
-            let (kind, n, rate, bits) = form?;
-            let part = bits / 8;
-            if n == 0 || n > 32 || part == 0 || rate == 0 {
-                return None;
-            }
-            let data = &b[body..b.len().min(body.saturating_add(len))];
-            let read: fn(&[u8]) -> f32 = match (kind, bits) {
-                (1, 8) => |x| (x[0] as f32 - 128.0) / 128.0,
-                (1, 16) => |x| i16::from_le_bytes([x[0], x[1]]) as f32 / 32768.0,
-                (1, 24) => |x| (i32::from_le_bytes([0, x[0], x[1], x[2]]) >> 8) as f32 / 8_388_608.0,
-                (1, 32) => |x| i32::from_le_bytes([x[0], x[1], x[2], x[3]]) as f32 / 2_147_483_648.0,
-                (3, 32) => |x| f32::from_le_bytes([x[0], x[1], x[2], x[3]]),
-                (3, 64) => |x| f64::from_le_bytes(core::array::from_fn(|i| x[i])) as f32,
-                _ => return None,
-            };
-            let mut ch = vec![Vec::with_capacity(data.len() / part / n); n];
-            for f in data.chunks_exact(part * n) {
-                for (c, x) in ch.iter_mut().zip(f.chunks_exact(part)) {
-                    c.push(read(x));
-                }
-            }
-            return Some(Sound { ch, rate: rate as f64 });
-        }
-        at = body.checked_add(len + len % 2)?;
-    }
+/// The sound in a file this engine decodes itself (`cyber_media`: WAV of every usual kind, FLAC, Ogg Vorbis); `None` = not one of
+/// those, or broken before the first sample.
+pub fn own(b: &[u8]) -> Option<Sound> {
+    let s = cyber_media::decode(b, cyber_media::Limit::default())?;
+    Some(Sound { rate: s.rate as f64, ch: s.to_f32() })
 }
 
 /// The same sound at another rate: windowed sines, narrow enough for the slower of the two.
