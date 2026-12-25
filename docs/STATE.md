@@ -10,7 +10,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   R25-1: în `prepare` / `run_steps` „primul pas” = `k == start` (nu `k == 0`), deci la o rulare reluată dintr-un punct `--greutati-o-data` nu mai refuză primul pas
   și `dead_zones::check` rulează; pentru o rulare nouă (`start = 0`) același cod. R22-3: minutul pe ceasul pașilor cu `--rata-pe-pas`. R24-2: refuzul R-3 la lista pasului 2
   spune că pasul 1 a rulat. `-513-rata-pas` cere acum `ceasul la sfarsit 1.1 s)`. QEMU 5 / 5: `boot`, `-513-rata-pas`, `-513-start`, `-513-punct`, `-513-zone-moarte-refuz`.
-  Nimic nou pentru placa video. Proba completă a lui R25-1 (reluare + `--zone-comune --greutati-o-data`) doar pe placă / TUF (peste 2 h fără KVM).
+  Nimic nou pentru placa video. Proba completă a lui R25-1 (reluare + toate trei) = CERERE `c579448` în hub (nota 11:54; punctele probei în `punct-proba.ck`).
   **Următoarea:** paza `--garda-scara` cu GR-1…GR-8 (nota Cyber-GPU 10:05, `integrare/cyber-gpu/C-210/nota-OS_C-210_nota1005_garda_GR.md`, biblioteca `a35449e`;
   regula Kronos S239 e scrisă) → candidatul + CERERE de reluare din 88.000; predarea Navigator 65 (`cyber_pagina`: `font-size` cu `calc()`, `math-depth`…); scenariile fără durată în `tests/durate-ci.txt`.
 - **2026-12-25 10:15 RO** — sesiune programată, fără Adrian (regula C-214: totul pentru centru în hub).
