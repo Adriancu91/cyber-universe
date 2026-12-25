@@ -2142,6 +2142,21 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu zone-moarte-sim: exista doar in build-ul de test (pe stick: test-placa ... --zone-comune --fara-zone-moarte)\n");
         }
+        Some("p-impaturit-sim") => {
+            // P6-622 (C-210 R-8, PREDAREA Cyber-GPU b6f38fa): test build only: every layer's P zone folded and the three
+            // folded attention programs in every final list (1 = on, 0 = off); the small model then has T = 128 (the fold
+            // needs T a multiple of 64, at least 128). On the stick: `test-placa … --zone-comune … --p-impaturit`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "1")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_P_FOLDED.store(v == "1", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu p-impaturit-sim: P impaturit (R-8) = {}\n", if v == "1" { "DA" } else { "NU" });
+                }
+                _ => out!("folosire: gpu p-impaturit-sim <0|1>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu p-impaturit-sim: exista doar in build-ul de test (pe stick: test-placa ... --zone-comune ... --p-impaturit)\n");
+        }
         Some("bucati513-sim") => {
             // P6-519 step 2: test build only: #513's long run on Kronos's patch phase (K = 4; 0 = off). No row of the
             // stick sets it: on the board the phase needs Adrian's separate "da" (4 new programs).

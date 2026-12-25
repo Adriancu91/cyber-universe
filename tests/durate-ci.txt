@@ -148,6 +148,7 @@ kronos-gpu-antrenare-513-q8-adunare-4 3900
 kronos-gpu-antrenare-513-scara 3900
 kronos-gpu-antrenare-513-greutati-o-data 3900
 kronos-gpu-antrenare-513-zone-moarte-refuz 900
+kronos-gpu-antrenare-513-impaturit-refuz 600
 kronos-gpu-antrenare-513-mareste 7800
 kronos-gpu-antrenare-513-adunare-8 9000
 kronos-gpu-antrenare-513-q8-adunare-loturi 3900

@@ -333,6 +333,17 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
     // `--zone-comune --greutati-o-data` (before `--nefinit-unde` / `--rata-pe-pas`, never with `--mareste-16`):
     // `dlogits` + `dwide` out of the arena (228 MiB at lot 6), the guard window without pages, the final list checked
     // before step 1 (`dead_zones::check`). Off by default; nothing new for the board (only addresses).
+    // P6-622 (C-210 R-8, PREDAREA Cyber-GPU b6f38fa): `--p-impaturit` right after `--zone-comune`, `--greutati-o-data` or
+    // `--fara-zone-moarte` (before `--garda-scara` / `--nefinit-unde` / `--rata-pe-pas`, never with `--mareste-16`): every
+    // layer's P zone folded (-378 MiB at lot 6) and the three folded attention programs in every final list. Off by
+    // default; new for the board: 3 programs.
+    let (flags, p_fold) = match flags {
+        [rest @ .., "--p-impaturit"] => (rest, true),
+        f => (f, false),
+    };
+    if p_fold && !matches!(flags.last(), Some(&"--zone-comune") | Some(&"--greutati-o-data") | Some(&"--fara-zone-moarte")) {
+        return Some(Err(FORM));
+    }
     let (flags, dead_out) = match flags {
         [rest @ .., "--fara-zone-moarte"] => (rest, true),
         f => (f, false),
@@ -1182,6 +1193,13 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         }
         out.push_str(TRAIN_513_DEAD_ZONES_OUT);
     }
+    // P6-622: the folded P only over the shared zones (after the last of the zone words).
+    if p_fold {
+        if !shared_zones {
+            return Some(Err(FORM));
+        }
+        out.push_str(TRAIN_513_P_FOLDED);
+    }
     // P6-601: the grown model only over the shared zones, from the package's start.
     if grow16 {
         if !shared_zones || !start_pkg {
@@ -1297,6 +1315,14 @@ pub fn board_refusal_hint(command: &str) -> Option<String> {
         return Some(String::from(GS));
     }
     let words: Vec<&str> = if gs { words[..words.len() - 1].to_vec() } else { words.clone() };
+    // P6-622: `--p-impaturit` once, right after `--zone-comune`, `--greutati-o-data` or `--fara-zone-moarte`.
+    const PI: &str = "`--p-impaturit` sta imediat dupa `--zone-comune`, `--greutati-o-data` sau `--fara-zone-moarte` (inaintea lui `--garda-scara` / `--nefinit-unde` / `--rata-pe-pas`), o singura data, fara `--mareste-16`";
+    let pi_n = words[start.min(words.len())..].iter().filter(|w| **w == "--p-impaturit").count();
+    let pi = pi_n == 1 && words.len() > start + 2 && words[words.len() - 1] == "--p-impaturit" && matches!(words[words.len() - 2], "--zone-comune" | "--greutati-o-data" | "--fara-zone-moarte");
+    if (pi_n > 0 && !pi) || (pi && matches!(board_command(&words[..words.len() - 1].join(" ")), Some(Ok(_)))) {
+        return Some(String::from(PI));
+    }
+    let words: Vec<&str> = if pi { words[..words.len() - 1].to_vec() } else { words.clone() };
     // P6-613: `--fara-zone-moarte` once, right after `--zone-comune` or `--zone-comune --greutati-o-data`.
     const FZ: &str = "`--fara-zone-moarte` sta imediat dupa `--zone-comune` sau `--zone-comune --greutati-o-data` (inaintea lui `--nefinit-unde` / `--rata-pe-pas`), o singura data, fara `--mareste-16`";
     let fz_n = words[start.min(words.len())..].iter().filter(|w| **w == "--fara-zone-moarte").count();
@@ -2490,6 +2516,9 @@ pub const TRAIN_513_WEIGHTS_ONCE: &str = " --greutati-o-data";
 /// P6-613 (C-210 R-3, PREDAREA Cyber-GPU d52979c): right after ` --zone-comune` / ` --greutati-o-data`: `dlogits` and
 /// `dwide` out of the arena (`Plan::with_dead_zones_out`), the final list checked before step 1 (`dead_zones::check`).
 pub const TRAIN_513_DEAD_ZONES_OUT: &str = " --fara-zone-moarte";
+/// P6-622 (C-210 R-8, PREDAREA Cyber-GPU b6f38fa): right after the shared zones' words (and ` --fara-zone-moarte`): P
+/// folded (`Plan::with_folded_p`) and the three folded attention programs in every final list (`finish_folded`).
+pub const TRAIN_513_P_FOLDED: &str = " --p-impaturit";
 /// P6-601 (C-210, the growth path on the board; PREDAREA Cyber-GPU 6fd4dce): the very last word, right after
 /// ` --zone-comune` or ` --greutati-o-data`: the package's 12 x 768 grown to 16 layers (`model_mare::grow`, Spread) before
 /// the arena, m and v from zero.
@@ -3234,6 +3263,11 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     };
     // P6-601: `--mareste-16` is the very last word of all (after the shared zones), so it is stripped first.
     let (i9, grow16) = match i9.strip_suffix(TRAIN_513_GROW16) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
+    // P6-622: `--p-impaturit` comes right after the zone words (and `--fara-zone-moarte`), so it is stripped before them.
+    let (i9, p_fold) = match i9.strip_suffix(TRAIN_513_P_FOLDED) {
         Some(x) => (x, true),
         None => (i9, false),
     };
@@ -4167,6 +4201,7 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_SHARED_ZONES.store(train_mini && train_vram && train_513 && steps_513.is_some() && train_513_q8_accum2 && shared_zones, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_WEIGHTS_ONCE.store(train_mini && train_vram && train_513 && steps_513.is_some() && train_513_q8_accum2 && shared_zones && weights_once, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_DEAD_ZONES_OUT.store(train_mini && train_vram && train_513 && steps_513.is_some() && train_513_q8_accum2 && shared_zones && dead_out, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_P_FOLDED.store(train_mini && train_vram && train_513 && steps_513.is_some() && train_513_q8_accum2 && shared_zones && p_fold, core::sync::atomic::Ordering::SeqCst);
     // P6-601: the grown model only when the list asked for it (over the shared zones, from the package's start).
     crate::drivers::gpu_tur::TRAIN_513_GROW16.store(train_mini && train_vram && train_513 && steps_513.is_some() && train_513_q8_accum2 && shared_zones && start_pkg && grow16, core::sync::atomic::Ordering::SeqCst);
     // C-210 (15:49 / 16:27): where the first non-finite value is, only when the list asked for it (a long run).
@@ -4988,6 +5023,7 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_SHARED_ZONES.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_WEIGHTS_ONCE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_DEAD_ZONES_OUT.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_P_FOLDED.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_GROW16.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_NONFINITE_WHERE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_SCALE.store(0, core::sync::atomic::Ordering::SeqCst);
@@ -6858,6 +6894,44 @@ pub fn self_test() {
             assert!(board_command(&bad).is_some_and(|r| r.is_err()), "ciclu: `{}` trebuia refuzat (P6-613)", bad);
             assert!(board_refusal_hint(&bad).is_some_and(|h| h.contains("--fara-zone-moarte") || h.contains("--mareste-16") || h.contains("--rata-pe-pas")), "ciclu: `{}`: motivul (P6-613)", bad);
         }
+    }
+    // P6-622 (C-210 R-8, PREDAREA Cyber-GPU b6f38fa): `--p-impaturit` right after the zone words (or `--fara-zone-moarte`),
+    // before `--garda-scara` / `--nefinit-unde` / `--rata-pe-pas`, never with `--mareste-16`; without it the I9 text is
+    // byte for byte today's.
+    {
+        let m = "test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4";
+        for zones in [" --zone-comune", " --zone-comune --greutati-o-data", " --zone-comune --greutati-o-data --fara-zone-moarte"] {
+            for tail in ["", " --rata-pe-pas", " --nefinit-unde", " --garda-scara", " --garda-scara --rata-pe-pas"] {
+                let without = format!("{}{}{}", m, zones, tail);
+                let with = format!("{}{} --p-impaturit{}", m, zones, tail);
+                let got = board_command(&with);
+                assert!(got.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|t| t.contains(&format!("{}{}", zones, TRAIN_513_P_FOLDED)))), "ciclu: `{}` trebuia primit (P6-622)", with);
+                assert!(matches!((&got, &board_command(&without)), (Some(Ok(a)), Some(Ok(b))) if a.replacen(TRAIN_513_P_FOLDED, "", 1) == *b), "ciclu: --p-impaturit adauga doar cuvantul ({})", with);
+                assert!(board_command(&without).is_some_and(|r| r.is_ok_and(|t| !t.contains("--p-impaturit"))));
+                assert!(board_refusal_hint(&with).is_none(), "ciclu: `{}` fara motiv de refuz (P6-622)", with);
+            }
+        }
+        for bad in [
+            format!("{} --p-impaturit", m),
+            format!("{} --p-impaturit --zone-comune", m),
+            format!("{} --zone-comune --p-impaturit --p-impaturit", m),
+            format!("{} --zone-comune --p-impaturit --greutati-o-data", m),
+            format!("{} --zone-comune --p-impaturit --fara-zone-moarte", m),
+            format!("{} --zone-comune --p-impaturit --mareste-16", m),
+            format!("{} --zone-comune --mareste-16 --p-impaturit", m),
+            format!("{} --zone-comune --garda-scara --p-impaturit", m),
+            format!("{} --zone-comune --rata-pe-pas --p-impaturit", m),
+        ] {
+            assert!(board_command(&bad).is_some_and(|r| r.is_err()), "ciclu: `{}` trebuia refuzat (P6-622)", bad);
+            assert!(
+                board_refusal_hint(&bad).is_some_and(|h| h.contains("--p-impaturit") || h.contains("--mareste-16") || h.contains("--rata-pe-pas") || h.contains("--garda-scara") || h.contains("--fara-zone-moarte")),
+                "ciclu: `{}`: motivul (P6-622)",
+                bad
+            );
+        }
+        // the night's row of the probe: board_test reads the word back (the switch is set only with the zones)
+        let row = format!("{} --zone-comune --greutati-o-data --p-impaturit --rata-pe-pas", m);
+        assert!(board_command(&row).is_some_and(|r| r.is_ok_and(|t| t.ends_with(" --zone-comune --greutati-o-data --p-impaturit --rata-pe-pas"))));
     }
     // P6-587 (C-210): `--pierderi-ferestre` = the very last word, right after `--ferestre-pachet` or `--faza-bucati`.
     for row in [format!("{} --pierderi-ferestre", PATCH_ROW), String::from("--baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --pierderi-ferestre")] {

@@ -832,6 +832,12 @@ pub static TRAIN_513_WEIGHTS_ONCE: core::sync::atomic::AtomicBool = core::sync::
 /// A board row ending in `--zone-comune [--greutati-o-data] --fara-zone-moarte [--rata-pe-pas]`, or `gpu zone-moarte-sim
 /// <0|1> [cap]` in the test build. Off by default.
 pub static TRAIN_513_DEAD_ZONES_OUT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// P6-622 (C-210 R-8, PREDAREA Cyber-GPU b6f38fa): every layer's P zone folded on 64 x 64 tiles (`Plan::with_folded_p`,
+/// 72 -> 40,5 MiB per layer at #513 lot 6, -378 MiB in all) and the three folded attention programs put in every final
+/// list (`attn_fold::finish_folded`; a refusal stops the start, nothing sent). Only on the token plan (the patch phase
+/// stays unfolded). A board row with `--zone-comune [--greutati-o-data] [--fara-zone-moarte] --p-impaturit`, or `gpu
+/// p-impaturit-sim <0|1>` in the test build. Off by default.
+pub static TRAIN_513_P_FOLDED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 /// P6-601 (C-210, the growth path on the board; PREDAREA Cyber-GPU 6fd4dce): the start model grown before the arena
 /// (`model_mare::grow`, Spread: 12 -> 16 layers on the board, the small model 2 -> 4 in SIMULARE), over the shared zones;
 /// a board row ending in `--zone-comune [--greutati-o-data] --mareste-16`, or `gpu mareste16-sim <0|1>` in the test build.

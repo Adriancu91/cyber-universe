@@ -14921,6 +14921,10 @@ const KT_513_SHARED_ZONES_KIB: &str = "kt antrenare-513 zonele comune KiB ramasi
 const KT_513_WEIGHTS_ONCE_QMDS: &str = "kt antrenare-513 greutati o data QMD scoase pe pas";
 /// P6-613 (C-210 R-3): the arena bytes taken out by `--fara-zone-moarte` (`dlogits` + `dwide`, 0 = not asked).
 const KT_513_DEAD_ZONES_KIB: &str = "kt antrenare-513 zone moarte scoase KiB";
+/// P6-622 (C-210 R-8): the arena bytes the folded P zones gave back (`--p-impaturit`, 0 = not asked).
+const KT_513_P_FOLDED_KIB: &str = "kt antrenare-513 P impaturit KiB dati inapoi";
+/// P6-622: 1 when the step's attention ran on the three folded programs.
+const KT_513_P_FOLDED_ON: &str = "kt antrenare-513 atentia pe programele impaturite (1/0)";
 /// P6-613 (C-210 R-3, PREDAREA Cyber-GPU d52979c): the start of the guard window `dlogits` / `dwide` point into: the first
 /// address past the range the GPU address allocator hands out (`mmu::VA_BASE` + `mmu::VA_SIZE`, 2 MiB aligned), so nothing
 /// the OS maps can ever land there and the window has no page behind it (checked again before step 1).
@@ -15396,6 +15400,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else if patch_k > 0 {
         // P6-519: Cyber-GPU's mini model in shape (T430 / T485f: E 128, 2 heads, 64 positions = windows of 256 + K symbols).
         (train::Arch { n_emb: 128, heads: 2, ..am::arch(am::VOCAB, 64) }, 2usize, 64usize, 2usize, 1u64 << 20, 32usize.min(rec_cap))
+    } else if super::gpu_tur::TRAIN_513_P_FOLDED.load(core::sync::atomic::Ordering::SeqCst) {
+        // P6-622 (`--p-impaturit`, C-210 R-8): `Plan::with_folded_p` needs d = 64 and T a multiple of 64 of at least 128
+        // (one tile would not fold), so the small SIMULARE model is Cyber-GPU's T525 mini model in shape (E 128, 2 heads,
+        // T = 128); the rest as below.
+        (train::Arch { n_emb: 128, heads: 2, ..am::arch(am::VOCAB, 128) }, 2usize, 128usize, 2usize, 1u64 << 20, 32usize.min(rec_cap))
     } else if super::gpu_tur::TRAIN_513_ATTN_FA_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst) {
         // P6-405 (`--pas-atentie-fa`): F7 needs T a multiple of 64 and d = 64 (`Plan::with_flash`), so the small SIMULARE
         // model is Cyber-GPU's T450 mini model in shape (E 128, 2 heads, T = 64); the rest as below.
@@ -15976,6 +15985,38 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
     }
     let dead_on = dead_req;
+    // P6-622 (C-210 R-8, PREDAREA Cyber-GPU b6f38fa, nota-OS_C-210_R8_P_impaturit): `--p-impaturit` = every layer's P zone
+    // at its folded size (`Plan::with_folded_p`, last on the token plan; -378 MiB at #513 lot 6) and the three folded
+    // attention programs in place of `attn_fwd_tc` / `attn_back_tile0_tc_v5` / `attn_back_tile_tc16_v4` in EVERY final
+    // list (`attn_fold::finish_folded`, after every other rewrite of the chain: each micro-batch, both batch slots, the
+    // first list after the change of phase). The patch phase keeps P whole (the library refuses it there; P at n = 128 is
+    // small); its token run folds. Refused here, by name, before anything is mapped, where `finish_folded` would refuse.
+    let fold_req = super::gpu_tur::TRAIN_513_P_FOLDED.load(core::sync::atomic::Ordering::SeqCst);
+    if fold_req {
+        let ld = |a: &core::sync::atomic::AtomicBool| a.load(core::sync::atomic::Ordering::SeqCst);
+        use super::gpu_tur as gt;
+        let why = if !shared_on {
+            Some("cere zonele comune (--zone-comune)")
+        } else if fa_on {
+            Some("nu merge cu --pas-atentie-fa (F7 nu are P)")
+        } else if ld(&gt::TRAIN_513_GROW16) {
+            Some("nu merge cu --mareste-16")
+        } else if ![&gt::TRAIN_513_ATTN_TC16_IN_CYCLE, &gt::TRAIN_513_ATTN_V4_IN_CYCLE, &gt::TRAIN_513_ATTN_DS_IN_CYCLE, &gt::TRAIN_513_ATTN_V5_IN_CYCLE, &gt::TRAIN_513_ATTN_FWD_TC_IN_CYCLE].iter().all(|a| ld(a)) {
+            Some("cere atentia de azi: attn_fwd_tc, attn_back_tile0_tc_v5 si attn_back_tile_tc16_v4 (--atentie-tc16 --atentie-v4 --atentie-ds, -v5 implicit, --pas-atentie-fwd-tc)")
+        } else if [&gt::TRAIN_513_ATTN_V6_IN_CYCLE, &gt::TRAIN_513_ATTN_H16_IN_CYCLE, &gt::TRAIN_513_ATTN_F1_IN_CYCLE, &gt::TRAIN_513_Q8_PMAX2_IN_CYCLE].iter().any(|a| ld(a)) {
+            Some("nu se amesteca cu --pas-atentie-v6 / -h16 / -f1 / --pas-q8-pmax2 (alte programe in locurile atentiei)")
+        } else {
+            None
+        };
+        if let Some(w) = why {
+            lines.push(format!("{}: kronos --gpu: {}: --p-impaturit (P6-622, R-8) {}; NU A RULAT, nimic mapat, nimic trimis", p, tag, w));
+            return Ok(false);
+        }
+    }
+    let fold_on = fold_req && patch_k == 0;
+    if fold_req && !fold_on {
+        lines.push(format!("{}: kronos --gpu: {}: --p-impaturit (P6-622, R-8): pe faza pe bucati P ramane intreg (biblioteca nu-l impatureste acolo); rularea pe simboluri de dupa trecere il impatureste", p, tag));
+    }
     // P6-317 (`--pas-q8-v3`, cyber-gpu `cc7cbd5`, note C-169_S2c_q8-cols-t-v3): `q8_cols_t_v3` in place of v2 (v3 wins).
     let q8_v3_on = q8_on && super::gpu_tur::TRAIN_513_Q8_V3_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     let q8_v2_on = q8_on && !q8_v3_on && super::gpu_tur::TRAIN_513_Q8_V2_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
@@ -16072,7 +16113,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // P6-272: the order of cyber-gpu T311 (P5c's plan, or P5b's, + `with_fused_res_fwd`).
         let pl = if res_fwd_on { pl.with_fused_res_fwd() } else { pl };
         // P6-613 (R-3): last, after `with_fused_gelu`; `resident()` and the batch slots keep it (the same guard).
-        if dead_on { pl.with_dead_zones_out(DEAD_GUARD_513) } else { Ok(pl) }
+        let pl = if dead_on { pl.with_dead_zones_out(DEAD_GUARD_513)? } else { pl };
+        // P6-622 (R-8): the folded P last (the two relocations commute, T525); `resident()` and the slots keep it.
+        if fold_on { pl.with_folded_p() } else { Ok(pl) }
     };
     journal.push(Event::Value { what: KT_513_TILES3, value: tiles3 as u32 });
     journal.push(Event::Value { what: KT_513_FUSED_BACK_FAST, value: fused_fast as u32 });
@@ -16258,6 +16301,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         _ => {}
     }
     journal.push(Event::Value { what: KT_513_DEAD_ZONES_KIB, value: plan0.dead_zones().map_or(0, |d| (d.saved() >> 10) as u32) });
+    // P6-622 (R-8): what the folded P zones gave back (CALCUL from the plan; MASURAT = the free VRAM after the arena).
+    match (fold_on, plan0.folded_p()) {
+        (true, true) => {
+            let (b, h, t) = (plan0.batch as u32, plan0.arch.heads as u32, plan0.len as u32);
+            let zb = nvidia_ga104::attn_fold::zone_bytes(b, h, t).unwrap_or(0);
+            lines.push(format!(
+                "{}: kronos --gpu: {}: R-8 (--p-impaturit, P6-622; Cyber-GPU b6f38fa, Plan::with_folded_p): {} zone P impaturite pe placi 64 x 64 ({} B in loc de {} B pe strat, B {} H {} T {}) = -{} MiB din arena; atentia pe cele 3 programe impaturite in fiecare lista finala (attn_fold::finish_folded)",
+                p, tag, plan0.layers.len(), zb, 4 * (b as u64) * (h as u64) * (t as u64) * (t as u64), b, h, t, mib_comma(plan0.folded_p_saved())
+            ));
+        }
+        (true, false) => return Err(bad("antrenare-513: R-8: planul nu are P impaturit")),
+        _ => {}
+    }
+    journal.push(Event::Value { what: KT_513_P_FOLDED_KIB, value: (plan0.folded_p_saved() >> 10) as u32 });
     // P6-366 pasul 3: `acc` must end inside the arena mapped above (never past it).
     let acc2 = if q8_acc2_on {
         let acc = nvidia_ga104::grad_accum::Accum::new(&plan0, acc_n)?;
@@ -17505,6 +17562,53 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // P6-622 (`--p-impaturit`, C-210 R-8, PREDAREA Cyber-GPU b6f38fa): the three folded attention programs (SHA-256 first,
+    // each at its own 256-aligned address with the tail page), with today's three addresses they replace in the final
+    // lists: `attn_fwd_tc`, `attn_back_tile0_tc_v5` (the packer's `Attn0Programs::v4` slot) and `attn_back_tile_tc16_v4`.
+    let fold_progs: Option<(nvidia_ga104::attn_fold::FoldPrograms, nvidia_ga104::attn_fold::FoldPrograms, [Mapping; 3])> = if fold_on {
+        use nvidia_ga104::attn_fold as afo;
+        let today = match (&fwd_map, &attn0_maps, &attn_v4_map) {
+            (Some(f), Some((_, m4)), Some(v4)) => afo::FoldPrograms { fwd: f.va, back0: m4.va, back16: v4.va },
+            _ => {
+                lines.push(format!("{}: kronos --gpu: {}: --p-impaturit (P6-622, R-8) REFUZAT: pasul nu are attn_fwd_tc, attn_back_tile0_tc_v5 si attn_back_tile_tc16_v4 incarcate; nimic trimis", p, tag));
+                return Err(bad("antrenare-513: R-8: atentia de azi nu e toata incarcata"));
+            }
+        };
+        let codes: [(&str, &[u8], &str, u32); 3] = [
+            ("attn_fwd_tc_fold", afo::ATTN_FWD_TC_FOLD, afo::ATTN_FWD_TC_FOLD_SHA256, afo::FWD_PLAIN_REGISTERS),
+            ("attn_back_tile0_tc_v5_fold", afo::ATTN_BACK_TILE0_TC_V5_FOLD, afo::ATTN_BACK_TILE0_TC_V5_FOLD_SHA256, afo::BACK0_REGISTERS),
+            ("attn_back_tile_tc16_v4_fold", afo::ATTN_BACK_TILE_TC16_V4_FOLD, afo::ATTN_BACK_TILE_TC16_V4_FOLD_SHA256, afo::BACK16_PLAIN_REGISTERS),
+        ];
+        // The SHA-256 of the note (PREDAREA b6f38fa: b12b875d…, 4f5eb6b8…, 924589fc…) and of the library: both must agree.
+        for ((name, code, sha, _), note) in codes.iter().zip(["b12b875d", "4f5eb6b8", "924589fc"]) {
+            let got = sha256_hex(code);
+            if got != *sha || !got.starts_with(note) {
+                lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui {} nu e cel din nota: nimic trimis", p, tag, name));
+                return Err(bad("antrenare-513: R-8: SHA-256 al unui program impaturit gresit"));
+            }
+        }
+        let mut m = [Mapping { va: 0, pa: 0, size: 0 }; 3];
+        for (x, r) in m.iter_mut().zip(codes.iter()) {
+            *x = map_vram(st, program_map_bytes(r.1.len() as u64))?;
+            if !x.va.is_multiple_of(256) {
+                return Err(bad("antrenare-513: R-8: un program impaturit nealiniat"));
+            }
+            put_bytes(st.mem.writer_mut(), x.pa, r.1)?;
+        }
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --p-impaturit (P6-622, C-210 R-8, nota Cyber-GPU C-210_R8_P_impaturit): {} ({} registre, {} B), {} ({}, {} B), {} ({}, {} B), SHA-256 verificate (b12b875d..., 4f5eb6b8..., 924589fc...); aceleasi argumente, bloc, grila si memorie partajata ca programele de azi, doar adresa lui P se socoteste altfel; noi pe placa, nerulate",
+            p, tag, codes[0].0, codes[0].3, codes[0].1.len(), codes[1].0, codes[1].3, codes[1].1.len(), codes[2].0, codes[2].3, codes[2].1.len()
+        ));
+        Some((today, afo::FoldPrograms { fwd: m[0].va, back0: m[1].va, back16: m[2].va }, m))
+    } else {
+        None
+    };
+    journal.push(Event::Value { what: KT_513_P_FOLDED_ON, value: u32::from(fold_progs.is_some()) });
+    // P6-622: what `finish_folded` rewrote on the first list (fwd, back0, back16, QMDs scanned) and the lists it ran on.
+    let fold_counts: core::cell::Cell<Option<[usize; 4]>> = core::cell::Cell::new(None);
+    let fold_lists: core::cell::Cell<usize> = core::cell::Cell::new(0);
+    // The library's refusal, said in the report after the steps (nothing of that step was sent).
+    let fold_refused: core::cell::RefCell<Option<(String, usize)>> = core::cell::RefCell::new(None);
     let mut fast_picks = String::new();
     let pages = |first: u64, n: u64| (first..first + n).map(|i| host + i * PAGE).collect::<Vec<u64>>();
     let stage = st.mem.alloc_sys_mapped(&pages(0, piece / PAGE))?;
@@ -18151,6 +18255,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     maps.extend(fwd_map);
     // P6-405: the four F7 programs too.
     if let Some((_, m)) = flash_progs {
+        maps.extend(m);
+    }
+    // P6-622: the three folded attention programs too.
+    if let Some((_, _, m)) = fold_progs {
         maps.extend(m);
     }
     // P6-269: `mm_tc_v8r` too.
@@ -19612,8 +19720,28 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                         }
                                         None => q2,
                                     };
+                                    // P6-622 (`--p-impaturit`, C-210 R-8, nota Cyber-GPU C-210_R8_P_impaturit p. 3): on EVERY final
+                                    // list (every micro-batch, both batch slots, the first list after the change of phase), after
+                                    // every other rewrite: `finish_folded` puts the three folded programs in place of today's in
+                                    // the attention QMDs (and 128 registers in the forward one), on the same `qmds` / `n_in` as
+                                    // F7 (the list's shape), `q2` = what is sent, every written-once table of this chain scanned.
+                                    // A refusal leaves the zone untouched and stops the start (nothing of the step is sent).
+                                    if let Some((today, fold, _)) = &fold_progs {
+                                        let tbs = [(wq_table, wq_zone), (dyx_table, dyx_zone), (cst_table, cst_zone), (csw_table, csw_zone), (pmax_table, pmax_zone)];
+                                        let held: Vec<(u64, core::cell::Ref<'_, Option<Vec<u8>>>)> = tbs.iter().filter_map(|(t, z)| z.as_ref().map(|z| (z.va, t.borrow()))).collect();
+                                        let tables: Vec<(u64, &[u8])> = held.iter().filter_map(|(va, r)| r.as_deref().map(|b| (*va, b))).collect();
+                                        let r = nvidia_ga104::attn_fold::finish_folded(&mut zb, ctl.va, &ml, &qmds, n_in, &q2, &tables, plan, *today, *fold).map_err(|e| {
+                                            *fold_refused.borrow_mut() = Some((format!("{:?}", e), k));
+                                            e
+                                        })?;
+                                        if fold_counts.get().is_none() {
+                                            fold_counts.set(Some([r.fwd, r.back0, r.back16, r.scanned]));
+                                        }
+                                        fold_lists.set(fold_lists.get() + 1);
+                                    }
                                     (zb, q2)
                                 }
+                                _ if fold_progs.is_some() => return Err(bad("antrenare-513: NU A RULAT: R-8: --p-impaturit cere lantul pe 8 biti (finish_folded dupa ultima rescriere); nimic trimis")),
                                 _ => (zb, qmds),
                             };
                             (zb, qmds, pk, cut_va)
@@ -20995,6 +21123,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             lines.push(format!("{}: kronos --gpu: {}: {}; OPRIT la lista pasului {} (al doilea loc de lot): pasul 1 a rulat cu lista lui verificata, din pasul {} nu s-a trimis nimic (paza R-3, --fara-zone-moarte)", p, tag, why, at + 1, at + 1));
         }
     }
+    // P6-622 (R-8): a refusal of `finish_folded` comes with the library's own words (the zone was left untouched).
+    if let Some((why, at)) = fold_refused.borrow_mut().take() {
+        if at == start {
+            lines.push(format!("{}: kronos --gpu: {}: R-8 REFUZAT: attn_fold::finish_folded: {}; NU A RULAT, nimic trimis (--p-impaturit)", p, tag, why));
+        } else {
+            lines.push(format!("{}: kronos --gpu: {}: R-8 REFUZAT la lista pasului {}: attn_fold::finish_folded: {}; din pasul {} nu s-a trimis nimic (--p-impaturit)", p, tag, at + 1, why, at + 1));
+        }
+    }
     // P6-458: a block cut short by a stop is written with the steps it had; the load ends, the screen goes back, nothing
     // stays pinned, reserved or paced.
     if screen_ab {
@@ -21488,6 +21624,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     p, tag
                 ));
             }
+        }
+        // P6-622 (C-210 R-8): the line the note asks for (p. 4), from the plan and from the first list's `finish_folded`.
+        if let (true, Some([fw, b0, b16, scanned])) = (plan0.folded_p(), fold_counts.get()) {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: p-impaturit: DA, -{} octeti, rescrise {}/{}/{} (attn_fwd_tc_fold / attn_back_tile0_tc_v5_fold / attn_back_tile_tc16_v4_fold; {} QMD-uri cercetate, {} liste finale, liber dupa arena {} MiB; Cyber-GPU attn_fold::finish_folded: DA)",
+                p, tag, plan0.folded_p_saved(), fw, b0, b16, scanned, fold_lists.get(), free_after_arena_mib
+            ));
         }
         // P6-613 (C-210 R-3): the line the note asks for, from the plan and from step 1's check.
         if let (Some(d), Some([n, quiet, cb, tb, lists])) = (plan0.dead_zones(), dead_seen.get()) {
