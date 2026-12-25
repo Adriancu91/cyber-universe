@@ -5,6 +5,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-25 16:30 RO** — sesiune programată, fără Adrian (regula 5b). **P6-616** paza scării `--garda-scara` (C-210 07:51 / 10:05; Cyber-GPU `a35449e`;
+  GR-1…GR-8 + GG-1…GG-5), oprită implicit, în `main` (și pe `wip/P6-616`). Cuvântul: înaintea lui `--nefinit-unde` / `--rata-pe-pas` (sau ultimul), doar cu `--pas-q8-adunare-2`,
+  nu cu `--scara-513`; refuz cu `--doua-locuri` / `--pas-v10-opt`. Cuvântul 1/(S·n) scris la S-ul pazei și citit înapoi prin placă, listele + `check_clip` la S-ul
+  pasului, perechea verificată la fiecare schimbare; ultimul micro-lot trimis până la `opt_step`, norma judecată (`after_step`); `Redo` = același k, aceeași rată,
+  nimic în pasul mediu; `scara` / `garda_buni` / `garda_refaceri` în punct, punct cu altă `scara` refuzat fără pază; `locate` + `qkv_columns` la prima refacere.
+  QEMU: `boot`, `ghpush`, `--lungi …-513-garda` (T-G3: NaN plantat → refăcut la 8192, cuvântul citit înapoi, S înapoi la 16384) 23 / 23, `-garda-martor` (T-G1: RP-1 la bit) 19 / 19.
+  **Următoarea:** proba reluării (nota 15:09) după alegerea centrului; predările Navigator 65 / 66; T-G4 ca scenariu; ajutoarele Cyber-GPU `3b4d165` (GG) opționale.
 - **2026-12-25 12:32 RO** — sesiune programată, fără Adrian (regula 5b: totul pentru centru, în hub).
   Predarea `e25-revizie-os` (trecerea 26, pe `738dd068`): **P6-615** — R22-3, R24-2, R25-1, `R25-1/reparatie-peste-R24-2.diff`, neschimbate (`git apply` curat).
   R25-1: în `prepare` / `run_steps` „primul pas” = `k == start` (nu `k == 0`), deci la o rulare reluată dintr-un punct `--greutati-o-data` nu mai refuză primul pas
@@ -31,14 +38,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   QEMU: `-513-zone-moarte-refuz` (nou; pe modelul mic capul f16 e refuzat → `xent` citește `dlogits` → check refuză QMD-ul 25 la cbuf + 0x38), `-513-rata-pas` 28 / 28 (cu suma RP-1),
   `boot`, `ghpush`. Drumul `check: DA` nu rulează în SIMULARE (capul f16 nu intră pe modelul mic): se vede doar pe placă. CERERE DE PROBĂ Z / Z-R3 în hub.
   **Următoarea:** predările `e25-integrator` / `e25-revizie-os` pe `767590ae` (R5-1, R8-1, R8-2, R16-1, apoi `aplica-toate.sh`), `note-ec1` + `desfacere`; rândurile DP varianta A / M-2 (nota 21:27 (4)); `wip/tuf-z7-4`.
-- **2026-12-25 05:37 RO** — sesiune programată, fără Adrian.
-  C-210 notele 22:05 (a) / 22:39 (1) / 03:40: **P6-612** (`8da513c` [candidat]) — `--rata-pe-pas`, ultimul cuvânt al rândului (oprit implicit; doar cu `--rata-kronos`,
-  fără `--punct-513`, fără `--nefinit-unde`): ceasul rețetei numără pași (pasul k la (k − 1) × 0,275 s; oprirea la buget după același număr de pași), deci M / Z / O au aceleași
-  rate la bit. QEMU `kronos-gpu-antrenare-513-rata-pas` (nou, ratele 1.447368e-6 / 4.342105e-6 fixate), `boot`, `ghpush` (probele de sine `ciclu`) 3 / 3. Rândurile (varianta A, fără
-  `--ferestre-pachet`): `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --rata-pe-pas`
-  (M), același cu ` --zone-comune` (Z) și ` --zone-comune --greutati-o-data` (O) înainte de `--rata-pe-pas`; CERERE în hub.
-  **Următoarea:** R-3 partea sigură (PREDAREA Cyber-GPU `d52979c`, `--fara-zone-moarte`: `with_dead_zones_out` + fereastra nemapată + `dead_zones::check` înaintea pasului 1),
-  apoi rândurile DP varianta A / M-2 / 26 × 768 (nota 21:27 (4)), `wip/tuf-z7-4` + `--note-ec1`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
