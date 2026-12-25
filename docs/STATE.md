@@ -5,7 +5,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-25 06:25 RO** — sesiune programată, fără Adrian.
+- **2026-12-25 05:37 RO** — sesiune programată, fără Adrian.
   C-210 notele 22:05 (a) / 22:39 (1) / 03:40: **P6-612** (`8da513c` [candidat]) — `--rata-pe-pas`, ultimul cuvânt al rândului (oprit implicit; doar cu `--rata-kronos`,
   fără `--punct-513`, fără `--nefinit-unde`): ceasul rețetei numără pași (pasul k la (k − 1) × 0,275 s; oprirea la buget după același număr de pași), deci M / Z / O au aceleași
   rate la bit. QEMU `kronos-gpu-antrenare-513-rata-pas` (nou, ratele 1.447368e-6 / 4.342105e-6 fixate), `boot`, `ghpush` (probele de sine `ciclu`) 3 / 3. Rândurile (varianta A, fără
