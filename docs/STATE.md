@@ -5,7 +5,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-25 10:35 RO** — sesiune programată, fără Adrian (regula C-214: totul pentru centru în hub).
+- **2026-12-25 10:15 RO** — sesiune programată, fără Adrian (regula C-214: totul pentru centru în hub).
   Predările `e25-integrator` / `e25-revizie-os`: **P6-614** — `a13e5d7` = reparațiile R5-1, R8-1, R8-2, R16-1 (neschimbate); `722c034` = cele 12 legări
   (`aplica-toate.sh`: TOATE TREC, avertismente 45 / 116 / 108 = baza; `memoria` NU, așteaptă hotărârea lui Adrian) + proba QEMU a lui R16-1 în `disc-propriu`.
   Comenzi noi în OS: `antrenare pachet-refa` / `verifica-pachet` / `aduna-pachet`, Telecomanda `cec3` + intrări + schimb (după `salut 1 cec3`),
