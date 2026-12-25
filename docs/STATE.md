@@ -5,6 +5,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-25 06:25 RO** — sesiune programată, fără Adrian.
+  C-210 notele 22:05 (a) / 22:39 (1) / 03:40: **P6-612** (`8da513c` [candidat]) — `--rata-pe-pas`, ultimul cuvânt al rândului (oprit implicit; doar cu `--rata-kronos`,
+  fără `--punct-513`, fără `--nefinit-unde`): ceasul rețetei numără pași (pasul k la (k − 1) × 0,275 s; oprirea la buget după același număr de pași), deci M / Z / O au aceleași
+  rate la bit. QEMU `kronos-gpu-antrenare-513-rata-pas` (nou, ratele 1.447368e-6 / 4.342105e-6 fixate), `boot`, `ghpush` (probele de sine `ciclu`) 3 / 3. Rândurile (varianta A, fără
+  `--ferestre-pachet`): `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --rata-pe-pas`
+  (M), același cu ` --zone-comune` (Z) și ` --zone-comune --greutati-o-data` (O) înainte de `--rata-pe-pas`; CERERE în hub.
+  **Următoarea:** R-3 partea sigură (PREDAREA Cyber-GPU `d52979c`, `--fara-zone-moarte`: `with_dead_zones_out` + fereastra nemapată + `dead_zones::check` înaintea pasului 1),
+  apoi rândurile DP varianta A / M-2 / 26 × 768 (nota 21:27 (4)), `wip/tuf-z7-4` + `--note-ec1`.
 - **2026-12-25 03:58 RO** — sesiune programată, fără Adrian; a preluat semnul sesiunii de la 22:36 (peste 3 ore fără commit; ea lucra totuși, vezi rândul de mai jos).
   (a) **CI roșu pe `main`** (`1661ffe`, jobul `stick`): `tools/verifica-rand.py` nu mai compila codul copiat din `ciclu.rs` (P6-608 cere `nvidia_ga104::nefinit::probe_scale`).
   **P6-610** (`432463b`): unealta copiază și `probe_scale` (cu `S_MIN`, `LOSS_SCALE_513`) din biblioteca Cyber-GPU de la commit-ul fixat; pasul din `ci.yml`
@@ -30,15 +38,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   QEMU `boot`, `kronos-gpu-antrenare-513-scara` (2 pași, 4 micro-loturi, S = 8192: 1/(S·n) = 3,05e-5, 0 puncte scrise, TRECE). Rândul probei (b):
   `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --nefinit-unde --scara-513 8192`
   **Următoarea:** paza NaN după Kronos; R4-2 / Z9-1 / Z9-2 / Z7-3, `wip/tuf-z7-4`, legările `e25-integrator`, `--note-ec1`; VITEZA nr. 5 (`e90974f`) când o cere centrul.
-- **2026-12-24 18:30 RO** — sesiune programată, fără Adrian. C-210 notele centrului 15:49 / 16:27 (NaN-ul lui A2 la pasul 90.290, determinist) + PREDAREA Cyber-GPU `bed4c46`:
-  **P6-607** [candidat]: `--nefinit-unde` = ultimul cuvânt al unei rulări lungi (oprit implicit): la norma NaN, înainte de oprire, `g` (și `acc`) citite VRAM -> RAM și
-  `nvidia_ga104::nefinit::locate` (biblioteca urcată la `bed4c46`) scrie primul tensor cu NaN / infinit în ordinea drumului înapoi, micro-lotul și ≤ 8 rânduri pe tensor;
-  cu opțiunea niciun pas nu e trimis înainte și **nu se scrie niciun punct de control și niciun model** (rând de control: `puncte de control scrise … 0`). Patch-ul Cyber-GPU pus
-  (cu o reparație: fără rând de repornire, oprirea ține ca înainte): rândul bugetului spune „rularea s-a OPRIT INAINTE, dupa pasul N din cei M”; coada din hub se repornește
-  prin rândul centrului `coada: REPORNITA dupa Q-<nr> · <cine, cand>` în `placa/coada-os.md` (doar cu „da”-ul lui Adrian). QEMU `boot`, `kronos-gpu-antrenare-513-nefinit`.
-  Rândul probei (lista reluării de la 16:03, fără `antrenare punct-nou`, `ceas 30`):
-  `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --nefinit-unde`
-  Paza (`--garda-scarii`): nelegată, așteaptă hotărârea lui Kronos (regula A / B). **Următoarea:** R4-2 / Z9-1 / Z9-2 / Z7-3, `wip/tuf-z7-4`, legările `e25-integrator`, `--note-ec1`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
