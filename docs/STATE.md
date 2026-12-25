@@ -5,6 +5,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-25 22:20 RO** — sesiune programată, fără Adrian (regula 5b). **P6-619** PREDAREA Cyber-GPU L-3 (`9f871de`): R-3 (`--fara-zone-moarte`) și pe faza
+  pe bucăți (scos refuzul; rândurile R-3 spun faza; refuzul lui `check` spune zona, programul și ce spun toate zonele). Prima listă de după trecere = prima
+  listă a rulării pe simboluri (`k == start`), același `check`. QEMU `-513-bucati-zone-moarte` (nou, ~52 min): `check: 203 QMD, 2 tacute … DA`, aceleași
+  numere ca oracolul, TRECE; `-513-zone-moarte-refuz`, `boot` TREC. Pe modelul mic al trecerii (T = 16) capul f16 nu intră → `check` refuză corect (`[xent_k]`).
+  `0b9b9b0` în `main`; candidatul = commit-ul STATE `[candidat]`. **Următoarea:** T-G4 (QEMU lung); restul „Primele 10” (Z4-2 p. 2, Z5-2).
 - **2026-12-25 19:45 RO** — sesiune programată, fără Adrian (regula 5b). **P6-617** a 67-a predare Navigator (hub `ef78cd953`, cuprinde 43–66): `js/`, `pagina/` și `media/` nou
   (`cyber_media`: JPEG, sunete, filme) la octet; teste 15 + 55 + 236, construirea pentru nucleu, test262 48 954 / 48 974; pasul `media/` în CI. **P6-618** `wip/tuf-z7-4` unită
   (Z7-4: `kronos` verify / `--vectori` rând cu rând), QEMU `kronos-kgr` 118 / 118, `kronos-kgr-1` 97 / 97. C-210 18:30: `cand-834g` = `0bdc50d` gata (bancul TUF); rândul PENTRU KRONOS (paza vs S = 8.192;
@@ -24,15 +29,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   Nimic nou pentru placa video. Proba completă a lui R25-1 (reluare + toate trei) = CERERE `c579448` în hub (nota 11:54; punctele probei în `punct-proba.ck`).
   **Următoarea:** paza `--garda-scara` cu GR-1…GR-8 (nota Cyber-GPU 10:05, `integrare/cyber-gpu/C-210/nota-OS_C-210_nota1005_garda_GR.md`, biblioteca `a35449e`;
   regula Kronos S239 e scrisă) → candidatul + CERERE de reluare din 88.000; predarea Navigator 65 (`cyber_pagina`: `font-size` cu `calc()`, `math-depth`…); scenariile fără durată în `tests/durate-ci.txt`.
-- **2026-12-25 10:15 RO** — sesiune programată, fără Adrian (regula C-214: totul pentru centru în hub).
-  Predările `e25-integrator` / `e25-revizie-os`: **P6-614** — `a13e5d7` = reparațiile R5-1, R8-1, R8-2, R16-1 (neschimbate); `722c034` = cele 12 legări
-  (`aplica-toate.sh`: TOATE TREC, avertismente 45 / 116 / 108 = baza; `memoria` NU, așteaptă hotărârea lui Adrian) + proba QEMU a lui R16-1 în `disc-propriu`.
-  Comenzi noi în OS: `antrenare pachet-refa` / `verifica-pachet` / `aduna-pachet`, Telecomanda `cec3` + intrări + schimb (după `salut 1 cec3`),
-  `run kronos … --note-ec1`, `run desface` (+ `--parquet`), `run note-r4`, `run note-examene`, `run construieste-r4`. Lista albă a modului automat: neatinsă.
-  QEMU 8 / 8: `boot`, `disc-propriu`, `lansator`, `desface`, `desface-parquet`, `kronos-kgr`, `kronos-note-ec1`, `-513-start` (ordinea așteptată schimbată: R8-1 mută
-  rândul formei din rețetă înaintea ratei). `-513-mareste` (~2 h fără KVM) nerulat aici: TUF / CI. CI pe `722c034` pornit (`3c7a01a` a stat la coadă ~4 h).
-  **Următoarea:** paza NaN după verdictul Cyber-GPU / regula Kronos S239 (nota 07:51: candidatul + CERERE de reluare din 88.000); scenariile noi în `tests/durate-ci.txt`;
-  rândurile DP varianta A / M-2 (nota 21:27 (4)); `wip/tuf-z7-4`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
