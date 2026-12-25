@@ -16122,7 +16122,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     journal.push(Event::Value { what: KT_513_VIA_RAM, value: via_ram_on as u32 });
     // P6-217 (note C-157_P2zg step 2): with `--doua-locuri` (only after `--lot-prin-ram`), a second batch slot at the end
     // of the arena (`Plan::with_batch_slots`), and per slot its own half of the staging piece, launch zone and records.
-    let slots_on = via_ram_on && super::gpu_tur::TRAIN_513_SLOTS_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-620 (C-210 note 25 Dec 20:41; e25-revizie-motor PROBA-GARDA-0bdc50d §0 / §3 (i)): `--baza` always brings
+    // `--doua-locuri`, and the guard of the loss scale refuses two slots (GR-8: slot 1's 1/(S·n) word is written once, and
+    // step k + 1 would be prepared while step k's norm is judged). So with `--garda-scara` the second slot is simply not
+    // used: one batch slot, as in the QEMU guard scenarios; the checkpoint's signature has no slots (same `punct.ck`).
+    let guard_asked = super::gpu_tur::TRAIN_513_SCALE_GUARD.load(core::sync::atomic::Ordering::SeqCst);
+    let slots_asked = via_ram_on && super::gpu_tur::TRAIN_513_SLOTS_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    let slots_on = slots_asked && !guard_asked;
+    let guard_one_slot = slots_asked && guard_asked;
     journal.push(Event::Value { what: KT_513_SLOTS, value: slots_on as u32 });
     let n_slots: u64 = if slots_on { 2 } else { 1 };
     let stage_cap = piece / n_slots;
@@ -16287,6 +16294,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         if let Some(why) = why {
             lines.push(format!("{}: kronos --gpu: {}: --garda-scara (P6-616): {}; NU A RULAT, niciun pas trimis", p, tag, why));
             return Err(bad("antrenare-513: --garda-scara refuzata inainte de primul pas"));
+        }
+        if guard_one_slot {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: --garda-scara (P6-620): al doilea loc de lot (--doua-locuri, din --baza) OPRIT in aceasta rulare: un loc de lot, pasul k + 1 pregatit si trimis abia dupa verdictul pazei pe pasul k (punctul de control nu tine locurile: acelasi punct.ck)",
+                p, tag
+            ));
         }
     }
     // P6-435 d: micro-batch 0's batch areas (one per slot; the same layout as a batch slot), inside the arena, after `acc`.
