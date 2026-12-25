@@ -1,0 +1,3 @@
+{"id": "cd1-17-0", "examen": "CD1", "prompt": "măr ana   înger ​ \n   3.5", "solutie": "😀 \u001f ȘTEFAN $", "mutanti": [{"poz": 1, "vechi": " \u001f ", "nou": "5"}], "test": "ţigan [] {}", "entry_point": "îăș"}
+{"id": "cd1-17-1", "examen": "CD1", "prompt": "x \u001f ȘTEFAN १२ 12", "solutie": "\u0001 - 12 țară țară 1,200 १२ [] \\ é", "mutanti": [{"poz": 0, "vechi": "\u0001 ", "nou": "țară"}, {"poz": 29, "vechi": "\\ ", "nou": "pâine"}], "test": "ȘTEFAN ȘTEFAN 😀 x ٣ \t", "entry_point": "cș"}
+{"id": "cd1-17-2", "examen": "CD1", "prompt": "$ Ţară ' 1,200 Ţară  ", "solutie": "1,200 \u001f 3.5 ​", "mutanti": [{"poz": 4, "vechi": "0", "nou": "\\"}, {"poz": 8, "vechi": "3.5", "nou": "ţigan"}, {"poz": 10, "vechi": "", "nou": "٣"}], "test": " \u0001", "entry_point": "ș"}

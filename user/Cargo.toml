@@ -9,10 +9,35 @@ description = "Cyber Universe OS user programs and their small runtime library"
 cyber_crypto = { path = "../crypto" }
 cyber_tls = { path = "../tls" }
 cyber_json = { path = "../json" }
+# Kronos's conversation notes EC-1 (N1-N5) and their report, for `kronos --note-ec1` (made by team 25; see its README).
+note_ec1 = { path = "note_ec1" }
 # P6-TUF-92: our own web engine (HTML5, CSS, layout, fonts, painting) for /bin/navigator.
 cyber_web = { path = "../web" }
 # P6-19 (C-16): Kronos operators and the CPU reference backend from Cyber-GPU (MIT, same author), pinned to one commit.
 gpu-compute = { git = "https://github.com/Adriancu91/cyber-gpu", rev = "a2f9736" }
+
+# Kronos's new exams unpacked without Python, for `desface` (made by team 25; see its CITESTE.md).
+[dependencies.desface_examene]
+path = "desface_examene"
+
+# The R4 exam's mark without Python, for `note-r4` (made by team 25: hub echipa-25/e25-note/note_r4; see its README.md).
+[dependencies.note_r4]
+path = "note_r4"
+
+# The mark of Kronos's four new exams without Python, for `note-examene` (made by team 25: hub
+# echipa-25/e25-note/note_examene; see its README.md). It reads the files with note_r4's Python-like JSON.
+[dependencies.note_examene]
+path = "note_examene"
+
+# The R4 exam's items cut out of the PDF papers without Python, for `construieste-r4` (made by team 25: hub
+# echipa-25/e25-note/construieste_r4 and pdf_text_r4, the reader `propriu`; see their README.md).
+[dependencies.construieste_r4]
+path = "construieste_r4"
+
+# The parquet pieces (Thrift, metadata, RLE, Snappy) of team 25's reader, for `desface context --parquet` (hub
+# echipa-25/e25-pachete/pachet_kronos; the same copy as the kernel's, ../pachet_kronos).
+[dependencies.pachet_kronos]
+path = "../pachet_kronos"
 
 [lib]
 path = "src/lib.rs"

@@ -3,6 +3,14 @@
 version = 4
 
 [[package]]
+name = "construieste_r4"
+version = "0.1.0"
+dependencies = [
+ "note_r4",
+ "pdf_text_r4",
+]
+
+[[package]]
 name = "cyber_crypto"
 version = "0.1.0"
 
@@ -21,15 +29,25 @@ dependencies = [
 name = "cyber_user"
 version = "0.1.0"
 dependencies = [
+ "construieste_r4",
  "cyber_crypto",
  "cyber_json",
  "cyber_tls",
  "cyber_web",
+ "desface_examene",
  "gpu-compute",
+ "note_ec1",
+ "note_examene",
+ "note_r4",
+ "pachet_kronos",
 ]
 
 [[package]]
 name = "cyber_web"
+version = "0.1.0"
+
+[[package]]
+name = "desface_examene"
 version = "0.1.0"
 
 [[package]]
@@ -62,3 +80,23 @@ source = "git+https://github.com/Adriancu91/cyber-gpu?rev=a2f9736#a2f9736681509c
 dependencies = [
  "gpu-core",
 ]
+
+[[package]]
+name = "note_ec1"
+version = "0.1.0"
+
+[[package]]
+name = "note_examene"
+version = "0.1.0"
+
+[[package]]
+name = "note_r4"
+version = "0.1.0"
+
+[[package]]
+name = "pachet_kronos"
+version = "0.1.0"
+
+[[package]]
+name = "pdf_text_r4"
+version = "0.1.0"

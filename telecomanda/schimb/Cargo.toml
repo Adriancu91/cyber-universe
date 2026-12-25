@@ -1,0 +1,10 @@
+[package]
+name = "cyber_telecomanda_schimb"
+version = "0.1.0"
+edition = "2024"
+description = "The remote control's copied text and files (PROTOCOL.md section 10), the OS's side. no_std + alloc, no dependencies."
+
+[dependencies]
+
+[profile.test]
+opt-level = 2

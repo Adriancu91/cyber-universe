@@ -1,0 +1,422 @@
+{
+ "cod-000": {
+  "cod": 0,
+  "ecran": "{\n \"CD-alegere\": {\n  \"acc_brut\": 0.625,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.15,\n   0.85\n  ],\n  \"n\": 4,\n  \"peste_sansa\": 0.2125,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2875\n },\n \"CD-solutie\": {\n  \"bpb_solutie\": 2.477939,\n  \"n\": 5,\n  \"octeti\": 1162,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD1-alegere\": {\n  \"acc_brut\": 0.6667,\n  \"acc_norm\": 0.6667,\n  \"interval_95_principala\": [\n   0.2077,\n   0.9385\n  ],\n  \"n\": 3,\n  \"peste_sansa\": 0.45,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2167\n },\n \"CD1-solutie\": {\n  \"bpb_solutie\": 2.777674,\n  \"n\": 4,\n  \"octeti\": 1034,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD2-alegere\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.5,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5\n },\n \"CD2-solutie\": {\n  \"bpb_solutie\": 0.056641,\n  \"n\": 1,\n  \"octeti\": 128,\n  \"principala\": \"bpb_solutie\"\n },\n \"_\": {\n  \"examen\": \"COD-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_cod_000.jsonl\",\n  \"sha256_itemi\": \"e41823f51f81a9ac2e8544b9731bdc6a940dc112961befb8c0c4eb9e1bfbc05a\"\n }\n}\n",
+  "fisier": "{\n \"CD-alegere\": {\n  \"acc_brut\": 0.625,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.15,\n   0.85\n  ],\n  \"n\": 4,\n  \"peste_sansa\": 0.2125,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2875\n },\n \"CD-solutie\": {\n  \"bpb_solutie\": 2.477939,\n  \"n\": 5,\n  \"octeti\": 1162,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD1-alegere\": {\n  \"acc_brut\": 0.6667,\n  \"acc_norm\": 0.6667,\n  \"interval_95_principala\": [\n   0.2077,\n   0.9385\n  ],\n  \"n\": 3,\n  \"peste_sansa\": 0.45,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2167\n },\n \"CD1-solutie\": {\n  \"bpb_solutie\": 2.777674,\n  \"n\": 4,\n  \"octeti\": 1034,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD2-alegere\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.5,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5\n },\n \"CD2-solutie\": {\n  \"bpb_solutie\": 0.056641,\n  \"n\": 1,\n  \"octeti\": 128,\n  \"principala\": \"bpb_solutie\"\n },\n \"_\": {\n  \"examen\": \"COD-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_cod_000.jsonl\",\n  \"sha256_itemi\": \"e41823f51f81a9ac2e8544b9731bdc6a940dc112961befb8c0c4eb9e1bfbc05a\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "cod-000-suma": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: itemi_cod.jsonl nu are suma din MANIFEST.json (rulați întâi construieste.py)"
+ },
+ "cod-001": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "KeyError"
+ },
+ "cod-003": {
+  "cod": 0,
+  "ecran": "{\n \"CD-alegere\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"CD-solutie\": {\n  \"bpb_solutie\": 2.54283,\n  \"n\": 1,\n  \"octeti\": 301,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD2-alegere\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"CD2-solutie\": {\n  \"bpb_solutie\": 2.54283,\n  \"n\": 1,\n  \"octeti\": 301,\n  \"principala\": \"bpb_solutie\"\n },\n \"_\": {\n  \"examen\": \"COD-1 (probă)\",\n  \"excluse\": 1,\n  \"raspunsuri\": \"biti_cod_003.jsonl\",\n  \"sha256_itemi\": \"34cdb9d5a700e19fdd9ca58b283e0d949ae6227b1c5a602d05f89c3e07ad65de\"\n }\n}\n",
+  "fisier": "{\n \"CD-alegere\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"CD-solutie\": {\n  \"bpb_solutie\": 2.54283,\n  \"n\": 1,\n  \"octeti\": 301,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD2-alegere\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"CD2-solutie\": {\n  \"bpb_solutie\": 2.54283,\n  \"n\": 1,\n  \"octeti\": 301,\n  \"principala\": \"bpb_solutie\"\n },\n \"_\": {\n  \"examen\": \"COD-1 (probă)\",\n  \"excluse\": 1,\n  \"raspunsuri\": \"biti_cod_003.jsonl\",\n  \"sha256_itemi\": \"34cdb9d5a700e19fdd9ca58b283e0d949ae6227b1c5a602d05f89c3e07ad65de\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "cod-004": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: mb-0000-v0 are 376 octeți, aștept 377"
+ },
+ "cod-005": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: mb-0001-v3 are 270 octeți, aștept 271"
+ },
+ "cod-006": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: id dublu în răspunsuri: he-0002-v1"
+ },
+ "cod-007": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: he-0000-v0 are biți nevalizi: -0.43868287471573214"
+ },
+ "cod-008": {
+  "cod": 0,
+  "ecran": "{\n \"CD-alegere\": {\n  \"acc_brut\": 0.3333,\n  \"acc_norm\": 0.1667,\n  \"interval_95_principala\": [\n   0.0177,\n   0.69\n  ],\n  \"n\": 3,\n  \"peste_sansa\": -0.1111,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2778\n },\n \"CD-solutie\": {\n  \"bpb_solutie\": 8.369334,\n  \"n\": 4,\n  \"octeti\": 900,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD1-alegere\": {\n  \"acc_brut\": 0.3333,\n  \"acc_norm\": 0.1667,\n  \"interval_95_principala\": [\n   0.0177,\n   0.69\n  ],\n  \"n\": 3,\n  \"peste_sansa\": -0.1111,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2778\n },\n \"CD1-solutie\": {\n  \"bpb_solutie\": 8.369334,\n  \"n\": 4,\n  \"octeti\": 900,\n  \"principala\": \"bpb_solutie\"\n },\n \"_\": {\n  \"examen\": \"COD-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_cod_008.jsonl\",\n  \"sha256_itemi\": \"fed7868e984c7675cf8025a187b833b0644936de58424ec18ebd04c78633ab39\"\n }\n}\n",
+  "fisier": "{\n \"CD-alegere\": {\n  \"acc_brut\": 0.3333,\n  \"acc_norm\": 0.1667,\n  \"interval_95_principala\": [\n   0.0177,\n   0.69\n  ],\n  \"n\": 3,\n  \"peste_sansa\": -0.1111,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2778\n },\n \"CD-solutie\": {\n  \"bpb_solutie\": 8.369334,\n  \"n\": 4,\n  \"octeti\": 900,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD1-alegere\": {\n  \"acc_brut\": 0.3333,\n  \"acc_norm\": 0.1667,\n  \"interval_95_principala\": [\n   0.0177,\n   0.69\n  ],\n  \"n\": 3,\n  \"peste_sansa\": -0.1111,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2778\n },\n \"CD1-solutie\": {\n  \"bpb_solutie\": 8.369334,\n  \"n\": 4,\n  \"octeti\": 900,\n  \"principala\": \"bpb_solutie\"\n },\n \"_\": {\n  \"examen\": \"COD-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_cod_008.jsonl\",\n  \"sha256_itemi\": \"fed7868e984c7675cf8025a187b833b0644936de58424ec18ebd04c78633ab39\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "cod-009": {
+  "cod": 0,
+  "ecran": "{\n \"CD-alegere\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.25,\n  \"interval_95_principala\": [\n   0.0456,\n   0.6994\n  ],\n  \"n\": 4,\n  \"peste_sansa\": -0.05,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.3\n },\n \"CD-solutie\": {\n  \"bpb_solutie\": 3.686909,\n  \"n\": 5,\n  \"octeti\": 1186,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD1-alegere\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0945,\n   0.9055\n  ],\n  \"n\": 2,\n  \"peste_sansa\": 0.2333,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2667\n },\n \"CD1-solutie\": {\n  \"bpb_solutie\": 5.235819,\n  \"n\": 3,\n  \"octeti\": 718,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD2-alegere\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.6576\n  ],\n  \"n\": 2,\n  \"peste_sansa\": -0.3333,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.3333\n },\n \"CD2-solutie\": {\n  \"bpb_solutie\": 1.310591,\n  \"n\": 2,\n  \"octeti\": 468,\n  \"principala\": \"bpb_solutie\"\n },\n \"_\": {\n  \"examen\": \"COD-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_cod_009.jsonl\",\n  \"sha256_itemi\": \"d566b25867c62fc617919e47883642fe7086d288825375514ec2b735c7b74804\"\n }\n}\n",
+  "fisier": "{\n \"CD-alegere\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.25,\n  \"interval_95_principala\": [\n   0.0456,\n   0.6994\n  ],\n  \"n\": 4,\n  \"peste_sansa\": -0.05,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.3\n },\n \"CD-solutie\": {\n  \"bpb_solutie\": 3.686909,\n  \"n\": 5,\n  \"octeti\": 1186,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD1-alegere\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0945,\n   0.9055\n  ],\n  \"n\": 2,\n  \"peste_sansa\": 0.2333,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2667\n },\n \"CD1-solutie\": {\n  \"bpb_solutie\": 5.235819,\n  \"n\": 3,\n  \"octeti\": 718,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD2-alegere\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.6576\n  ],\n  \"n\": 2,\n  \"peste_sansa\": -0.3333,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.3333\n },\n \"CD2-solutie\": {\n  \"bpb_solutie\": 1.310591,\n  \"n\": 2,\n  \"octeti\": 468,\n  \"principala\": \"bpb_solutie\"\n },\n \"_\": {\n  \"examen\": \"COD-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_cod_009.jsonl\",\n  \"sha256_itemi\": \"d566b25867c62fc617919e47883642fe7086d288825375514ec2b735c7b74804\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "cod-011": {
+  "cod": 0,
+  "ecran": "{\n \"CD-solutie\": {\n  \"bpb_solutie\": 0.0,\n  \"n\": 1,\n  \"octeti\": 7,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD1-solutie\": {\n  \"bpb_solutie\": 0.0,\n  \"n\": 1,\n  \"octeti\": 7,\n  \"principala\": \"bpb_solutie\"\n },\n \"_\": {\n  \"examen\": \"COD-1 (probă)\",\n  \"excluse\": 1,\n  \"raspunsuri\": \"biti_cod_011.jsonl\",\n  \"sha256_itemi\": \"bb015a55aef00090849479c9d0b12b6de3f2b3c2b789ad49170675637f35aa6a\"\n }\n}\n",
+  "fisier": "{\n \"CD-solutie\": {\n  \"bpb_solutie\": 0.0,\n  \"n\": 1,\n  \"octeti\": 7,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD1-solutie\": {\n  \"bpb_solutie\": 0.0,\n  \"n\": 1,\n  \"octeti\": 7,\n  \"principala\": \"bpb_solutie\"\n },\n \"_\": {\n  \"examen\": \"COD-1 (probă)\",\n  \"excluse\": 1,\n  \"raspunsuri\": \"biti_cod_011.jsonl\",\n  \"sha256_itemi\": \"bb015a55aef00090849479c9d0b12b6de3f2b3c2b789ad49170675637f35aa6a\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "cod-014": {
+  "cod": 0,
+  "ecran": "{\n \"CD-alegere\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0546,\n   0.9454\n  ],\n  \"n\": 1,\n  \"peste_sansa\": 0.1667,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.3333\n },\n \"CD-solutie\": {\n  \"bpb_solutie\": 0.0,\n  \"n\": 1,\n  \"octeti\": 25,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD2-alegere\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0546,\n   0.9454\n  ],\n  \"n\": 1,\n  \"peste_sansa\": 0.1667,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.3333\n },\n \"CD2-solutie\": {\n  \"bpb_solutie\": 0.0,\n  \"n\": 1,\n  \"octeti\": 25,\n  \"principala\": \"bpb_solutie\"\n },\n \"_\": {\n  \"examen\": \"COD-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_cod_014.jsonl\",\n  \"sha256_itemi\": \"7b7b494ca8d0cf4355fb639ecc6e69682cef8775eb0c1611bbac58bdee605fc0\"\n }\n}\n",
+  "fisier": "{\n \"CD-alegere\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0546,\n   0.9454\n  ],\n  \"n\": 1,\n  \"peste_sansa\": 0.1667,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.3333\n },\n \"CD-solutie\": {\n  \"bpb_solutie\": 0.0,\n  \"n\": 1,\n  \"octeti\": 25,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD2-alegere\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0546,\n   0.9454\n  ],\n  \"n\": 1,\n  \"peste_sansa\": 0.1667,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.3333\n },\n \"CD2-solutie\": {\n  \"bpb_solutie\": 0.0,\n  \"n\": 1,\n  \"octeti\": 25,\n  \"principala\": \"bpb_solutie\"\n },\n \"_\": {\n  \"examen\": \"COD-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_cod_014.jsonl\",\n  \"sha256_itemi\": \"7b7b494ca8d0cf4355fb639ecc6e69682cef8775eb0c1611bbac58bdee605fc0\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "cod-019": {
+  "cod": 0,
+  "ecran": "{\n \"CD-alegere\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"CD-solutie\": {\n  \"bpb_solutie\": 3.179112,\n  \"n\": 1,\n  \"octeti\": 130,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD2-alegere\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"CD2-solutie\": {\n  \"bpb_solutie\": 3.179112,\n  \"n\": 1,\n  \"octeti\": 130,\n  \"principala\": \"bpb_solutie\"\n },\n \"_\": {\n  \"examen\": \"COD-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_cod_019.jsonl\",\n  \"sha256_itemi\": \"f73806ab12a4fd0d0a4a3e5c7c931ce26a7b05640356b8c0bc08c02b835bed27\"\n }\n}\n",
+  "fisier": "{\n \"CD-alegere\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"CD-solutie\": {\n  \"bpb_solutie\": 3.179112,\n  \"n\": 1,\n  \"octeti\": 130,\n  \"principala\": \"bpb_solutie\"\n },\n \"CD2-alegere\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"CD2-solutie\": {\n  \"bpb_solutie\": 3.179112,\n  \"n\": 1,\n  \"octeti\": 130,\n  \"principala\": \"bpb_solutie\"\n },\n \"_\": {\n  \"examen\": \"COD-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_cod_019.jsonl\",\n  \"sha256_itemi\": \"f73806ab12a4fd0d0a4a3e5c7c931ce26a7b05640356b8c0bc08c02b835bed27\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "ctx-000": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "ZeroDivisionError"
+ },
+ "ctx-001": {
+  "cod": 0,
+  "ecran": "{\n \"C1\": {\n  \"aproape_10000\": {\n   \"corecte\": 0.25,\n   \"n\": 4,\n   \"eroare_standard\": 0.2165\n  },\n  \"scurt\": {\n   \"corecte\": 0.5,\n   \"n\": 4,\n   \"eroare_standard\": 0.25\n  }\n },\n \"C2\": {\n  \"k1000\": {\n   \"bpb\": 1.0402,\n   \"octeti\": 2095\n  },\n  \"k4000\": {\n   \"bpb\": 3.2337,\n   \"octeti\": 2904\n  },\n  \"castig_4000\": -2.1935\n },\n \"C3\": {\n  \"k1000\": {\n   \"bpb\": 4.2473,\n   \"octeti\": 55\n  },\n  \"k4000\": {\n   \"bpb\": 8.1692,\n   \"octeti\": 57\n  },\n  \"castig_4000\": -3.9219\n },\n \"grupuri_scoase\": 0\n}\n",
+  "fisier": "{\n \"C1\": {\n  \"aproape_10000\": {\n   \"corecte\": 0.25,\n   \"n\": 4,\n   \"eroare_standard\": 0.2165\n  },\n  \"scurt\": {\n   \"corecte\": 0.5,\n   \"n\": 4,\n   \"eroare_standard\": 0.25\n  }\n },\n \"C2\": {\n  \"k1000\": {\n   \"bpb\": 1.0402,\n   \"octeti\": 2095\n  },\n  \"k4000\": {\n   \"bpb\": 3.2337,\n   \"octeti\": 2904\n  },\n  \"castig_4000\": -2.1935\n },\n \"C3\": {\n  \"k1000\": {\n   \"bpb\": 4.2473,\n   \"octeti\": 55\n  },\n  \"k4000\": {\n   \"bpb\": 8.1692,\n   \"octeti\": 57\n  },\n  \"castig_4000\": -3.9219\n },\n \"grupuri_scoase\": 0\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "ctx-001-doar-c1": {
+  "cod": 0,
+  "ecran": "{\n \"C1\": {\n  \"aproape_10000\": {\n   \"corecte\": 0.25,\n   \"n\": 4,\n   \"eroare_standard\": 0.2165\n  },\n  \"scurt\": {\n   \"corecte\": 0.5,\n   \"n\": 4,\n   \"eroare_standard\": 0.25\n  }\n },\n \"C2\": {},\n \"C3\": {},\n \"grupuri_scoase\": 0,\n \"nenotate\": {\n  \"C2\": \"nenotat: cerut anume doar C1 (--doar-c1); lipsa notei NU înseamnă „fără câștig”\",\n  \"C3\": \"nenotat: cerut anume doar C1 (--doar-c1); lipsa notei NU înseamnă „fără câștig”\"\n }\n}\n",
+  "fisier": "{\n \"C1\": {\n  \"aproape_10000\": {\n   \"corecte\": 0.25,\n   \"n\": 4,\n   \"eroare_standard\": 0.2165\n  },\n  \"scurt\": {\n   \"corecte\": 0.5,\n   \"n\": 4,\n   \"eroare_standard\": 0.25\n  }\n },\n \"C2\": {},\n \"C3\": {},\n \"grupuri_scoase\": 0,\n \"nenotate\": {\n  \"C2\": \"nenotat: cerut anume doar C1 (--doar-c1); lipsa notei NU înseamnă „fără câștig”\",\n  \"C3\": \"nenotat: cerut anume doar C1 (--doar-c1); lipsa notei NU înseamnă „fără câștig”\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "ctx-002": {
+  "cod": 2,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: lipsește itemi/itemi_c2.jsonl: C2 și C3 nu se pot nota. Fă-l cu pasul 2 din README (FineWeb-2) sau cere anume doar C1 cu --doar-c1"
+ },
+ "ctx-003": {
+  "cod": 2,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: id dublu în răspunsuri: c3-000-0-0-k10000"
+ },
+ "ctx-004": {
+  "cod": 0,
+  "ecran": "{\n \"C1\": {\n  \"aproape_10000\": {\n   \"corecte\": 0.6667,\n   \"n\": 3,\n   \"eroare_standard\": 0.2722\n  },\n  \"aproape_4000\": {\n   \"corecte\": 0.0,\n   \"n\": 3,\n   \"eroare_standard\": 0.0\n  },\n  \"departe_10000\": {\n   \"corecte\": 0.3333,\n   \"n\": 3,\n   \"eroare_standard\": 0.2722\n  },\n  \"pierdere_10000\": 0.3334\n },\n \"C2\": {\n  \"k1000\": {\n   \"bpb\": 4.053,\n   \"octeti\": 1888\n  },\n  \"k10000\": {\n   \"bpb\": 5.9237,\n   \"octeti\": 1400\n  },\n  \"k4000\": {\n   \"bpb\": 4.6459,\n   \"octeti\": 1899\n  },\n  \"castig_4000\": -0.5929,\n  \"castig_10000\": -1.8707\n },\n \"C3\": {\n  \"k1000\": {\n   \"bpb\": 5.8375,\n   \"octeti\": 33\n  },\n  \"k10000\": {\n   \"bpb\": 10.5307,\n   \"octeti\": 22\n  },\n  \"k4000\": {\n   \"bpb\": 2.1429,\n   \"octeti\": 35\n  },\n  \"castig_4000\": 3.6946,\n  \"castig_10000\": -4.6932\n },\n \"grupuri_scoase\": 0\n}\n",
+  "fisier": "{\n \"C1\": {\n  \"aproape_10000\": {\n   \"corecte\": 0.6667,\n   \"n\": 3,\n   \"eroare_standard\": 0.2722\n  },\n  \"aproape_4000\": {\n   \"corecte\": 0.0,\n   \"n\": 3,\n   \"eroare_standard\": 0.0\n  },\n  \"departe_10000\": {\n   \"corecte\": 0.3333,\n   \"n\": 3,\n   \"eroare_standard\": 0.2722\n  },\n  \"pierdere_10000\": 0.3334\n },\n \"C2\": {\n  \"k1000\": {\n   \"bpb\": 4.053,\n   \"octeti\": 1888\n  },\n  \"k10000\": {\n   \"bpb\": 5.9237,\n   \"octeti\": 1400\n  },\n  \"k4000\": {\n   \"bpb\": 4.6459,\n   \"octeti\": 1899\n  },\n  \"castig_4000\": -0.5929,\n  \"castig_10000\": -1.8707\n },\n \"C3\": {\n  \"k1000\": {\n   \"bpb\": 5.8375,\n   \"octeti\": 33\n  },\n  \"k10000\": {\n   \"bpb\": 10.5307,\n   \"octeti\": 22\n  },\n  \"k4000\": {\n   \"bpb\": 2.1429,\n   \"octeti\": 35\n  },\n  \"castig_4000\": 3.6946,\n  \"castig_10000\": -4.6932\n },\n \"grupuri_scoase\": 0\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "ctx-004-doar-c1-fara-c2": {
+  "cod": 2,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: id-uri necunoscute: ['c2-000-0-k1000', 'c2-000-0-k10000', 'c2-000-0-k4000']"
+ },
+ "ctx-005": {
+  "cod": 0,
+  "ecran": "{\n \"C1\": {\n  \"aproape_10000\": {\n   \"corecte\": 0.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"aproape_4000\": {\n   \"corecte\": 0.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"departe_4000\": {\n   \"corecte\": 1.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"scurt\": {\n   \"corecte\": 0.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"pierdere_4000\": -1.0\n },\n \"C2\": {\n  \"k10000\": {\n   \"bpb\": 2.674,\n   \"octeti\": 4534\n  },\n  \"k4000\": {\n   \"bpb\": 3.4228,\n   \"octeti\": 2862\n  }\n },\n \"C3\": {\n  \"k10000\": {\n   \"bpb\": 28.0577,\n   \"octeti\": 49\n  },\n  \"k4000\": {\n   \"bpb\": 21.9401,\n   \"octeti\": 33\n  }\n },\n \"grupuri_scoase\": 0\n}\n",
+  "fisier": "{\n \"C1\": {\n  \"aproape_10000\": {\n   \"corecte\": 0.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"aproape_4000\": {\n   \"corecte\": 0.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"departe_4000\": {\n   \"corecte\": 1.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"scurt\": {\n   \"corecte\": 0.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"pierdere_4000\": -1.0\n },\n \"C2\": {\n  \"k10000\": {\n   \"bpb\": 2.674,\n   \"octeti\": 4534\n  },\n  \"k4000\": {\n   \"bpb\": 3.4228,\n   \"octeti\": 2862\n  }\n },\n \"C3\": {\n  \"k10000\": {\n   \"bpb\": 28.0577,\n   \"octeti\": 49\n  },\n  \"k4000\": {\n   \"bpb\": 21.9401,\n   \"octeti\": 33\n  }\n },\n \"grupuri_scoase\": 0\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "ctx-005-fara-c2": {
+  "cod": 2,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: lipsește itemi/itemi_c2.jsonl: C2 și C3 nu se pot nota. Fă-l cu pasul 2 din README (FineWeb-2) sau cere anume doar C1 cu --doar-c1"
+ },
+ "ctx-007": {
+  "cod": 0,
+  "ecran": "{\n \"C1\": {\n  \"aproape_10000\": {\n   \"corecte\": 0.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"aproape_4000\": {\n   \"corecte\": 0.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"departe_10000\": {\n   \"corecte\": 0.5,\n   \"n\": 2,\n   \"eroare_standard\": 0.3536\n  },\n  \"departe_4000\": {\n   \"corecte\": 0.5,\n   \"n\": 2,\n   \"eroare_standard\": 0.3536\n  },\n  \"scurt\": {\n   \"corecte\": 0.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"pierdere_4000\": -0.5,\n  \"pierdere_10000\": -0.5\n },\n \"C2\": {\n  \"k10000\": {\n   \"bpb\": 2.114,\n   \"octeti\": 1705\n  }\n },\n \"C3\": {\n  \"k10000\": {\n   \"bpb\": 12.6176,\n   \"octeti\": 34\n  }\n },\n \"grupuri_scoase\": 1\n}\n",
+  "fisier": "{\n \"C1\": {\n  \"aproape_10000\": {\n   \"corecte\": 0.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"aproape_4000\": {\n   \"corecte\": 0.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"departe_10000\": {\n   \"corecte\": 0.5,\n   \"n\": 2,\n   \"eroare_standard\": 0.3536\n  },\n  \"departe_4000\": {\n   \"corecte\": 0.5,\n   \"n\": 2,\n   \"eroare_standard\": 0.3536\n  },\n  \"scurt\": {\n   \"corecte\": 0.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"pierdere_4000\": -0.5,\n  \"pierdere_10000\": -0.5\n },\n \"C2\": {\n  \"k10000\": {\n   \"bpb\": 2.114,\n   \"octeti\": 1705\n  }\n },\n \"C3\": {\n  \"k10000\": {\n   \"bpb\": 12.6176,\n   \"octeti\": 34\n  }\n },\n \"grupuri_scoase\": 1\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "ctx-007-c1-gol": {
+  "cod": 2,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: itemi_c1.jsonl e gol"
+ },
+ "ctx-008": {
+  "cod": 2,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: c1-0000-aproape_4000-b: biti=nan"
+ },
+ "ctx-009": {
+  "cod": 0,
+  "ecran": "{\n \"C1\": {\n  \"aproape_10000\": {\n   \"corecte\": 0.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"aproape_4000\": {\n   \"corecte\": 0.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"departe_10000\": {\n   \"corecte\": 0.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"scurt\": {\n   \"corecte\": 0.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"pierdere_10000\": 0.0\n },\n \"C2\": {\n  \"k1000\": {\n   \"bpb\": 0.8894,\n   \"octeti\": 1890\n  },\n  \"k4000\": {\n   \"bpb\": 0.9808,\n   \"octeti\": 1445\n  },\n  \"castig_4000\": -0.0914\n },\n \"C3\": {\n  \"k1000\": {\n   \"bpb\": 4.942,\n   \"octeti\": 28\n  },\n  \"k4000\": {\n   \"bpb\": 6.9188,\n   \"octeti\": 20\n  },\n  \"castig_4000\": -1.9768\n },\n \"grupuri_scoase\": 0\n}\n",
+  "fisier": "{\n \"C1\": {\n  \"aproape_10000\": {\n   \"corecte\": 0.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"aproape_4000\": {\n   \"corecte\": 0.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"departe_10000\": {\n   \"corecte\": 0.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"scurt\": {\n   \"corecte\": 0.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"pierdere_10000\": 0.0\n },\n \"C2\": {\n  \"k1000\": {\n   \"bpb\": 0.8894,\n   \"octeti\": 1890\n  },\n  \"k4000\": {\n   \"bpb\": 0.9808,\n   \"octeti\": 1445\n  },\n  \"castig_4000\": -0.0914\n },\n \"C3\": {\n  \"k1000\": {\n   \"bpb\": 4.942,\n   \"octeti\": 28\n  },\n  \"k4000\": {\n   \"bpb\": 6.9188,\n   \"octeti\": 20\n  },\n  \"castig_4000\": -1.9768\n },\n \"grupuri_scoase\": 0\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "ctx-009-c2-fara-c2c3": {
+  "cod": 2,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: itemi/itemi_c2.jsonl nu are niciun item C2 / C3"
+ },
+ "ctx-010": {
+  "cod": 2,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: c2-000-0-k4000: biti=nan"
+ },
+ "ctx-011": {
+  "cod": 0,
+  "ecran": "{\n \"C1\": {\n  \"aproape_10000\": {\n   \"corecte\": 0.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"aproape_4000\": {\n   \"corecte\": 0.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"departe_10000\": {\n   \"corecte\": 0.5,\n   \"n\": 2,\n   \"eroare_standard\": 0.3536\n  },\n  \"departe_4000\": {\n   \"corecte\": 1.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"pierdere_4000\": -1.0,\n  \"pierdere_10000\": -0.5\n },\n \"C2\": {\n  \"k1000\": {\n   \"bpb\": 0.0622,\n   \"octeti\": 916\n  },\n  \"k10000\": {\n   \"bpb\": 3.3721,\n   \"octeti\": 459\n  },\n  \"k4000\": {\n   \"bpb\": 0.0745,\n   \"octeti\": 1084\n  },\n  \"castig_4000\": -0.0123,\n  \"castig_10000\": -3.3099\n },\n \"C3\": {},\n \"grupuri_scoase\": 1\n}\n",
+  "fisier": "{\n \"C1\": {\n  \"aproape_10000\": {\n   \"corecte\": 0.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"aproape_4000\": {\n   \"corecte\": 0.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"departe_10000\": {\n   \"corecte\": 0.5,\n   \"n\": 2,\n   \"eroare_standard\": 0.3536\n  },\n  \"departe_4000\": {\n   \"corecte\": 1.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"pierdere_4000\": -1.0,\n  \"pierdere_10000\": -0.5\n },\n \"C2\": {\n  \"k1000\": {\n   \"bpb\": 0.0622,\n   \"octeti\": 916\n  },\n  \"k10000\": {\n   \"bpb\": 3.3721,\n   \"octeti\": 459\n  },\n  \"k4000\": {\n   \"bpb\": 0.0745,\n   \"octeti\": 1084\n  },\n  \"castig_4000\": -0.0123,\n  \"castig_10000\": -3.3099\n },\n \"C3\": {},\n \"grupuri_scoase\": 1\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "ctx-011-suma-fisier": {
+  "cod": 2,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: README.md: altă sumă decât în MANIFEST"
+ },
+ "ctx-012": {
+  "cod": 2,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: lipsește itemi/itemi_c2.jsonl: C2 și C3 nu se pot nota. Fă-l cu pasul 2 din README (FineWeb-2) sau cere anume doar C1 cu --doar-c1"
+ },
+ "ctx-014": {
+  "cod": 0,
+  "ecran": "{\n \"C1\": {\n  \"aproape_10000\": {\n   \"corecte\": 0.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"aproape_4000\": {\n   \"corecte\": 0.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"departe_10000\": {\n   \"corecte\": 0.5,\n   \"n\": 2,\n   \"eroare_standard\": 0.3536\n  },\n  \"scurt\": {\n   \"corecte\": 0.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"pierdere_10000\": -0.5\n },\n \"C2\": {\n  \"k1000\": {\n   \"bpb\": 4.7075,\n   \"octeti\": 1504\n  },\n  \"k10000\": {\n   \"bpb\": 5.3649,\n   \"octeti\": 1977\n  },\n  \"castig_10000\": -0.6574\n },\n \"C3\": {\n  \"k1000\": {\n   \"bpb\": 34.0229,\n   \"octeti\": 38\n  },\n  \"k10000\": {\n   \"bpb\": 8.197,\n   \"octeti\": 31\n  },\n  \"castig_10000\": 25.8259\n },\n \"grupuri_scoase\": 0\n}\n",
+  "fisier": "{\n \"C1\": {\n  \"aproape_10000\": {\n   \"corecte\": 0.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"aproape_4000\": {\n   \"corecte\": 0.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"departe_10000\": {\n   \"corecte\": 0.5,\n   \"n\": 2,\n   \"eroare_standard\": 0.3536\n  },\n  \"scurt\": {\n   \"corecte\": 0.0,\n   \"n\": 2,\n   \"eroare_standard\": 0.0\n  },\n  \"pierdere_10000\": -0.5\n },\n \"C2\": {\n  \"k1000\": {\n   \"bpb\": 4.7075,\n   \"octeti\": 1504\n  },\n  \"k10000\": {\n   \"bpb\": 5.3649,\n   \"octeti\": 1977\n  },\n  \"castig_10000\": -0.6574\n },\n \"C3\": {\n  \"k1000\": {\n   \"bpb\": 34.0229,\n   \"octeti\": 38\n  },\n  \"k10000\": {\n   \"bpb\": 8.197,\n   \"octeti\": 31\n  },\n  \"castig_10000\": 25.8259\n },\n \"grupuri_scoase\": 0\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "ctx-014-suma-desfacut": {
+  "cod": 2,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: itemi_c1.jsonl: altă sumă decât în MANIFEST (desfacute)"
+ },
+ "ctx-015-fara-iesire": {
+  "cod": 0,
+  "ecran": "{\n \"C1\": {\n  \"aproape_10000\": {\n   \"corecte\": 1.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"aproape_4000\": {\n   \"corecte\": 1.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"departe_10000\": {\n   \"corecte\": 0.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"scurt\": {\n   \"corecte\": 0.0,\n   \"n\": 1,\n   \"eroare_standard\": 0.0\n  },\n  \"pierdere_10000\": 1.0\n },\n \"C2\": {\n  \"k1000\": {\n   \"bpb\": 2.527,\n   \"octeti\": 1556\n  },\n  \"k10000\": {\n   \"bpb\": 3.343,\n   \"octeti\": 1827\n  },\n  \"castig_10000\": -0.816\n },\n \"C3\": {\n  \"k1000\": {\n   \"bpb\": 1.8366,\n   \"octeti\": 28\n  },\n  \"k10000\": {\n   \"bpb\": 1.034,\n   \"octeti\": 26\n  },\n  \"castig_10000\": 0.8026\n },\n \"grupuri_scoase\": 4\n}\n",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "pla-000": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: pl1-0000-u2-v0 are 2 octeți, aștept 3"
+ },
+ "pla-001": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: id-urile nu se potrivesc (lipsă ['pl1-0000-u1-v0'], în plus [])"
+ },
+ "pla-002": {
+  "cod": 0,
+  "ecran": "{\n \"PL1-ordine\": {\n  \"acc_brut\": 0.25,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0267,\n   0.8021\n  ],\n  \"n\": 2,\n  \"peste_sansa\": 0.0,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"PL1-pasi\": {\n  \"bpb_pasi\": 3.300055,\n  \"n\": 5,\n  \"octeti\": 138,\n  \"principala\": \"bpb_pasi\"\n },\n \"PL1-urmator\": {\n  \"acc_brut\": 0.3333,\n  \"acc_norm\": 0.3333,\n  \"interval_95_principala\": [\n   0.0615,\n   0.7923\n  ],\n  \"n\": 3,\n  \"peste_sansa\": 0.0,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.3333\n },\n \"PL2-drum\": {\n  \"acc_brut\": 0.3125,\n  \"acc_norm\": 0.125,\n  \"interval_95_principala\": [\n   0.0224,\n   0.4709\n  ],\n  \"n\": 8,\n  \"peste_sansa\": -0.3021,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.4271\n },\n \"PL2-start\": {\n  \"acc_brut\": 0.3333,\n  \"acc_norm\": 0.3333,\n  \"interval_95_principala\": [\n   0.0615,\n   0.7923\n  ],\n  \"n\": 3,\n  \"peste_sansa\": -0.1389,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.4722\n },\n \"_\": {\n  \"examen\": \"PLAN-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_planificare_002.jsonl\",\n  \"sha256_itemi\": \"db31842c149ac6c3a3234dfa3ee587990b6ad4c59b0ea1237746b1f65e93addd\"\n }\n}\n",
+  "fisier": "{\n \"PL1-ordine\": {\n  \"acc_brut\": 0.25,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0267,\n   0.8021\n  ],\n  \"n\": 2,\n  \"peste_sansa\": 0.0,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"PL1-pasi\": {\n  \"bpb_pasi\": 3.300055,\n  \"n\": 5,\n  \"octeti\": 138,\n  \"principala\": \"bpb_pasi\"\n },\n \"PL1-urmator\": {\n  \"acc_brut\": 0.3333,\n  \"acc_norm\": 0.3333,\n  \"interval_95_principala\": [\n   0.0615,\n   0.7923\n  ],\n  \"n\": 3,\n  \"peste_sansa\": 0.0,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.3333\n },\n \"PL2-drum\": {\n  \"acc_brut\": 0.3125,\n  \"acc_norm\": 0.125,\n  \"interval_95_principala\": [\n   0.0224,\n   0.4709\n  ],\n  \"n\": 8,\n  \"peste_sansa\": -0.3021,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.4271\n },\n \"PL2-start\": {\n  \"acc_brut\": 0.3333,\n  \"acc_norm\": 0.3333,\n  \"interval_95_principala\": [\n   0.0615,\n   0.7923\n  ],\n  \"n\": 3,\n  \"peste_sansa\": -0.1389,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.4722\n },\n \"_\": {\n  \"examen\": \"PLAN-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_planificare_002.jsonl\",\n  \"sha256_itemi\": \"db31842c149ac6c3a3234dfa3ee587990b6ad4c59b0ea1237746b1f65e93addd\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "pla-002-suma": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: itemi_plan.jsonl nu are suma din MANIFEST.json (rulați întâi construieste.py)"
+ },
+ "pla-003": {
+  "cod": 0,
+  "ecran": "{\n \"PL1-ordine\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"PL1-pasi\": {\n  \"bpb_pasi\": 1.829241,\n  \"n\": 3,\n  \"octeti\": 40,\n  \"principala\": \"bpb_pasi\"\n },\n \"PL1-urmator\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0945,\n   0.9055\n  ],\n  \"n\": 2,\n  \"peste_sansa\": 0.0,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5\n },\n \"_\": {\n  \"examen\": \"PLAN-1 (probă)\",\n  \"excluse\": 1,\n  \"raspunsuri\": \"biti_planificare_003.jsonl\",\n  \"sha256_itemi\": \"d06d6d03f7e8531c65b5e6cdf5546444b00301eb20158b040629203b6f2ed6e6\"\n }\n}\n",
+  "fisier": "{\n \"PL1-ordine\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"PL1-pasi\": {\n  \"bpb_pasi\": 1.829241,\n  \"n\": 3,\n  \"octeti\": 40,\n  \"principala\": \"bpb_pasi\"\n },\n \"PL1-urmator\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0945,\n   0.9055\n  ],\n  \"n\": 2,\n  \"peste_sansa\": 0.0,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5\n },\n \"_\": {\n  \"examen\": \"PLAN-1 (probă)\",\n  \"excluse\": 1,\n  \"raspunsuri\": \"biti_planificare_003.jsonl\",\n  \"sha256_itemi\": \"d06d6d03f7e8531c65b5e6cdf5546444b00301eb20158b040629203b6f2ed6e6\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "pla-004": {
+  "cod": 0,
+  "ecran": "{\n \"PL1-ordine\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0945,\n   0.9055\n  ],\n  \"n\": 2,\n  \"peste_sansa\": 0.25,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"PL1-pasi\": {\n  \"bpb_pasi\": 6.550995,\n  \"n\": 4,\n  \"octeti\": 106,\n  \"principala\": \"bpb_pasi\"\n },\n \"PL1-urmator\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0945,\n   0.9055\n  ],\n  \"n\": 2,\n  \"peste_sansa\": 0.125,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.375\n },\n \"PL2-drum\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.6667,\n  \"interval_95_principala\": [\n   0.2077,\n   0.9385\n  ],\n  \"n\": 3,\n  \"peste_sansa\": 0.1778,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.4889\n },\n \"PL2-start\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"peste_sansa\": 0.2,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.8\n },\n \"_\": {\n  \"examen\": \"PLAN-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_planificare_004.jsonl\",\n  \"sha256_itemi\": \"126017b2841518f1cc7aeb78c4b40a22baaecde3281a9b7e7a3adecf3dfd6540\"\n }\n}\n",
+  "fisier": "{\n \"PL1-ordine\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0945,\n   0.9055\n  ],\n  \"n\": 2,\n  \"peste_sansa\": 0.25,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"PL1-pasi\": {\n  \"bpb_pasi\": 6.550995,\n  \"n\": 4,\n  \"octeti\": 106,\n  \"principala\": \"bpb_pasi\"\n },\n \"PL1-urmator\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0945,\n   0.9055\n  ],\n  \"n\": 2,\n  \"peste_sansa\": 0.125,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.375\n },\n \"PL2-drum\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.6667,\n  \"interval_95_principala\": [\n   0.2077,\n   0.9385\n  ],\n  \"n\": 3,\n  \"peste_sansa\": 0.1778,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.4889\n },\n \"PL2-start\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"peste_sansa\": 0.2,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.8\n },\n \"_\": {\n  \"examen\": \"PLAN-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_planificare_004.jsonl\",\n  \"sha256_itemi\": \"126017b2841518f1cc7aeb78c4b40a22baaecde3281a9b7e7a3adecf3dfd6540\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "pla-005": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: pl2-0001-d2-v3 are 50 octeți, aștept 43"
+ },
+ "pla-007": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: pl1-0000-p2 are biți nevalizi: -0.37995411037641036"
+ },
+ "pla-008": {
+  "cod": 0,
+  "ecran": "{\n \"PL1-ordine\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"PL1-pasi\": {\n  \"bpb_pasi\": 2.371272,\n  \"n\": 2,\n  \"octeti\": 55,\n  \"principala\": \"bpb_pasi\"\n },\n \"PL1-urmator\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"PL2-drum\": {\n  \"acc_brut\": 0.5833,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.1876,\n   0.8124\n  ],\n  \"n\": 6,\n  \"peste_sansa\": -0.0417,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5417\n },\n \"PL2-start\": {\n  \"acc_brut\": 0.25,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.6576\n  ],\n  \"n\": 2,\n  \"peste_sansa\": -0.5833,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5833\n },\n \"_\": {\n  \"examen\": \"PLAN-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_planificare_008.jsonl\",\n  \"sha256_itemi\": \"77cf8a2c38a8c36d9b24f45497b327204cca6f865b3dd3d6de3c6496207138a5\"\n }\n}\n",
+  "fisier": "{\n \"PL1-ordine\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"PL1-pasi\": {\n  \"bpb_pasi\": 2.371272,\n  \"n\": 2,\n  \"octeti\": 55,\n  \"principala\": \"bpb_pasi\"\n },\n \"PL1-urmator\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"PL2-drum\": {\n  \"acc_brut\": 0.5833,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.1876,\n   0.8124\n  ],\n  \"n\": 6,\n  \"peste_sansa\": -0.0417,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5417\n },\n \"PL2-start\": {\n  \"acc_brut\": 0.25,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.6576\n  ],\n  \"n\": 2,\n  \"peste_sansa\": -0.5833,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5833\n },\n \"_\": {\n  \"examen\": \"PLAN-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_planificare_008.jsonl\",\n  \"sha256_itemi\": \"77cf8a2c38a8c36d9b24f45497b327204cca6f865b3dd3d6de3c6496207138a5\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "pla-009": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: pl1-0001-u4-v1 are 24 octeți, aștept 25"
+ },
+ "pla-011": {
+  "cod": 0,
+  "ecran": "{\n \"PL1-ordine\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"PL1-pasi\": {\n  \"bpb_pasi\": 4.07527,\n  \"n\": 3,\n  \"octeti\": 90,\n  \"principala\": \"bpb_pasi\"\n },\n \"PL1-urmator\": {\n  \"acc_brut\": 0.25,\n  \"acc_norm\": 0.25,\n  \"interval_95_principala\": [\n   0.0267,\n   0.8021\n  ],\n  \"n\": 2,\n  \"peste_sansa\": -0.125,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.375\n },\n \"PL2-drum\": {\n  \"acc_brut\": 0.6667,\n  \"acc_norm\": 0.6667,\n  \"interval_95_principala\": [\n   0.2077,\n   0.9385\n  ],\n  \"n\": 3,\n  \"peste_sansa\": 0.0778,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5889\n },\n \"PL2-start\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0945,\n   0.9055\n  ],\n  \"n\": 2,\n  \"peste_sansa\": -0.1333,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.6333\n },\n \"_\": {\n  \"examen\": \"PLAN-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_planificare_011.jsonl\",\n  \"sha256_itemi\": \"9cfc32d373fcf2ecfca12f0d84c307935da8227a08a2600c2fffc662715a4de2\"\n }\n}\n",
+  "fisier": "{\n \"PL1-ordine\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"PL1-pasi\": {\n  \"bpb_pasi\": 4.07527,\n  \"n\": 3,\n  \"octeti\": 90,\n  \"principala\": \"bpb_pasi\"\n },\n \"PL1-urmator\": {\n  \"acc_brut\": 0.25,\n  \"acc_norm\": 0.25,\n  \"interval_95_principala\": [\n   0.0267,\n   0.8021\n  ],\n  \"n\": 2,\n  \"peste_sansa\": -0.125,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.375\n },\n \"PL2-drum\": {\n  \"acc_brut\": 0.6667,\n  \"acc_norm\": 0.6667,\n  \"interval_95_principala\": [\n   0.2077,\n   0.9385\n  ],\n  \"n\": 3,\n  \"peste_sansa\": 0.0778,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5889\n },\n \"PL2-start\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0945,\n   0.9055\n  ],\n  \"n\": 2,\n  \"peste_sansa\": -0.1333,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.6333\n },\n \"_\": {\n  \"examen\": \"PLAN-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_planificare_011.jsonl\",\n  \"sha256_itemi\": \"9cfc32d373fcf2ecfca12f0d84c307935da8227a08a2600c2fffc662715a4de2\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "pla-016": {
+  "cod": 0,
+  "ecran": "{\n \"PL1-ordine\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0,\n   0.6576\n  ],\n  \"n\": 2,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"PL1-pasi\": {\n  \"bpb_pasi\": 5.35022,\n  \"n\": 5,\n  \"octeti\": 130,\n  \"principala\": \"bpb_pasi\"\n },\n \"PL1-urmator\": {\n  \"acc_brut\": 0.1667,\n  \"acc_norm\": 0.1667,\n  \"interval_95_principala\": [\n   0.0177,\n   0.69\n  ],\n  \"n\": 3,\n  \"peste_sansa\": -0.2222,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.3889\n },\n \"PL2-drum\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"peste_sansa\": 0.1667,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.8333\n },\n \"PL2-start\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"peste_sansa\": 0.1667,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.8333\n },\n \"_\": {\n  \"examen\": \"PLAN-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_planificare_016.jsonl\",\n  \"sha256_itemi\": \"d24ae1fa76bde5f23c7684a6dece8b962daccd49cc5b594e8097e5ca56467174\"\n }\n}\n",
+  "fisier": "{\n \"PL1-ordine\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0,\n   0.6576\n  ],\n  \"n\": 2,\n  \"peste_sansa\": -0.25,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"PL1-pasi\": {\n  \"bpb_pasi\": 5.35022,\n  \"n\": 5,\n  \"octeti\": 130,\n  \"principala\": \"bpb_pasi\"\n },\n \"PL1-urmator\": {\n  \"acc_brut\": 0.1667,\n  \"acc_norm\": 0.1667,\n  \"interval_95_principala\": [\n   0.0177,\n   0.69\n  ],\n  \"n\": 3,\n  \"peste_sansa\": -0.2222,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.3889\n },\n \"PL2-drum\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"peste_sansa\": 0.1667,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.8333\n },\n \"PL2-start\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"peste_sansa\": 0.1667,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.8333\n },\n \"_\": {\n  \"examen\": \"PLAN-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_planificare_016.jsonl\",\n  \"sha256_itemi\": \"d24ae1fa76bde5f23c7684a6dece8b962daccd49cc5b594e8097e5ca56467174\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "pla-017": {
+  "cod": 0,
+  "ecran": "{\n \"PL1-ordine\": {\n  \"acc_brut\": 0.3333,\n  \"acc_norm\": 0.3333,\n  \"interval_95_principala\": [\n   0.0615,\n   0.7923\n  ],\n  \"n\": 3,\n  \"peste_sansa\": 0.0833,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"PL1-pasi\": {\n  \"bpb_pasi\": 3.934659,\n  \"n\": 12,\n  \"octeti\": 381,\n  \"principala\": \"bpb_pasi\"\n },\n \"PL1-urmator\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.2778,\n  \"interval_95_principala\": [\n   0.0904,\n   0.5981\n  ],\n  \"n\": 9,\n  \"peste_sansa\": -0.1204,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.3981\n },\n \"_\": {\n  \"examen\": \"PLAN-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_planificare_017.jsonl\",\n  \"sha256_itemi\": \"8a289458ca0e0057f008a9b5249d429100eac8cb10b377d6e344087b3e4e0910\"\n }\n}\n",
+  "fisier": "{\n \"PL1-ordine\": {\n  \"acc_brut\": 0.3333,\n  \"acc_norm\": 0.3333,\n  \"interval_95_principala\": [\n   0.0615,\n   0.7923\n  ],\n  \"n\": 3,\n  \"peste_sansa\": 0.0833,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"PL1-pasi\": {\n  \"bpb_pasi\": 3.934659,\n  \"n\": 12,\n  \"octeti\": 381,\n  \"principala\": \"bpb_pasi\"\n },\n \"PL1-urmator\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.2778,\n  \"interval_95_principala\": [\n   0.0904,\n   0.5981\n  ],\n  \"n\": 9,\n  \"peste_sansa\": -0.1204,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.3981\n },\n \"_\": {\n  \"examen\": \"PLAN-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_planificare_017.jsonl\",\n  \"sha256_itemi\": \"8a289458ca0e0057f008a9b5249d429100eac8cb10b377d6e344087b3e4e0910\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "rat-000": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "ZeroDivisionError"
+ },
+ "rat-001": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: id-urile nu se potrivesc (lipsă ['r2-0000-c0', 'r2-0001-v0', 'r3c-0000-v3', 'r3c-0001-v3'], în plus [\"zz-ne'stiut\"])"
+ },
+ "rat-002": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: r2-0002-rez are biți nevalizi: -1.786245511983809"
+ },
+ "rat-003": {
+  "cod": 0,
+  "ecran": "{\n \"R1\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5\n },\n \"R2\": {\n  \"bpb_calcule\": 12.353221,\n  \"bpb_rezolvare\": 0.141268,\n  \"calcule\": 5,\n  \"n\": 2,\n  \"octeti_calcule\": 33,\n  \"octeti_rezolvare\": 27,\n  \"principala\": \"bpb_calcule\"\n },\n \"R2-variante\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.6576\n  ],\n  \"n\": 2,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"R3-challenge\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R3-easy\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.6576\n  ],\n  \"n\": 2,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2\n },\n \"_\": {\n  \"examen\": \"RAT-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_rationament_003.jsonl\",\n  \"sha256_itemi\": \"bfe28c590f1fb0e0d4e04e3ad5e18262a609fa5190742530b7070c152944944e\"\n }\n}\n",
+  "fisier": "{\n \"R1\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5\n },\n \"R2\": {\n  \"bpb_calcule\": 12.353221,\n  \"bpb_rezolvare\": 0.141268,\n  \"calcule\": 5,\n  \"n\": 2,\n  \"octeti_calcule\": 33,\n  \"octeti_rezolvare\": 27,\n  \"principala\": \"bpb_calcule\"\n },\n \"R2-variante\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.6576\n  ],\n  \"n\": 2,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"R3-challenge\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R3-easy\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.6576\n  ],\n  \"n\": 2,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2\n },\n \"_\": {\n  \"examen\": \"RAT-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_rationament_003.jsonl\",\n  \"sha256_itemi\": \"bfe28c590f1fb0e0d4e04e3ad5e18262a609fa5190742530b7070c152944944e\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "rat-003-suma": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: itemi_rat.jsonl nu are suma din MANIFEST.json (rulați întâi construieste.py)"
+ },
+ "rat-004": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: r2-0001-v2 are biți nevalizi: nan"
+ },
+ "rat-005": {
+  "cod": 0,
+  "ecran": "{\n \"R1\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0546,\n   0.9454\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5\n },\n \"R2\": {\n  \"bpb_calcule\": 3.304913,\n  \"bpb_rezolvare\": 11.531547,\n  \"calcule\": 8,\n  \"n\": 4,\n  \"octeti_calcule\": 38,\n  \"octeti_rezolvare\": 106,\n  \"principala\": \"bpb_calcule\"\n },\n \"R2-variante\": {\n  \"acc_brut\": 0.25,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0456,\n   0.6994\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"R3-challenge\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"_\": {\n  \"examen\": \"RAT-1 (probă)\",\n  \"excluse\": 3,\n  \"raspunsuri\": \"biti_rationament_005.jsonl\",\n  \"sha256_itemi\": \"f2def734c295f56d8612a1ecca622bb0ee92dc391ff89339d4c7e73bf037cd6e\"\n }\n}\n",
+  "fisier": "{\n \"R1\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0546,\n   0.9454\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5\n },\n \"R2\": {\n  \"bpb_calcule\": 3.304913,\n  \"bpb_rezolvare\": 11.531547,\n  \"calcule\": 8,\n  \"n\": 4,\n  \"octeti_calcule\": 38,\n  \"octeti_rezolvare\": 106,\n  \"principala\": \"bpb_calcule\"\n },\n \"R2-variante\": {\n  \"acc_brut\": 0.25,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0456,\n   0.6994\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"R3-challenge\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"_\": {\n  \"examen\": \"RAT-1 (probă)\",\n  \"excluse\": 3,\n  \"raspunsuri\": \"biti_rationament_005.jsonl\",\n  \"sha256_itemi\": \"f2def734c295f56d8612a1ecca622bb0ee92dc391ff89339d4c7e73bf037cd6e\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "rat-007": {
+  "cod": 0,
+  "ecran": "{\n \"R1\": {\n  \"acc_brut\": 0.875,\n  \"acc_norm\": 0.75,\n  \"interval_95_principala\": [\n   0.3006,\n   0.9544\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5\n },\n \"R2\": {\n  \"bpb_calcule\": 5.809187,\n  \"bpb_rezolvare\": 8.20794,\n  \"calcule\": 3,\n  \"n\": 3,\n  \"octeti_calcule\": 14,\n  \"octeti_rezolvare\": 98,\n  \"principala\": \"bpb_calcule\"\n },\n \"R2-variante\": {\n  \"acc_brut\": 0.3333,\n  \"acc_norm\": 0.3333,\n  \"interval_95_principala\": [\n   0.0615,\n   0.7923\n  ],\n  \"n\": 3,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"R3-challenge\": {\n  \"acc_brut\": 0.1667,\n  \"acc_norm\": 0.3333,\n  \"interval_95_principala\": [\n   0.0615,\n   0.7923\n  ],\n  \"n\": 3,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2889\n },\n \"R3-easy\": {\n  \"acc_brut\": 0.6667,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.1253,\n   0.8747\n  ],\n  \"n\": 3,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2889\n },\n \"_\": {\n  \"examen\": \"RAT-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_rationament_007.jsonl\",\n  \"sha256_itemi\": \"9ca3cb8a314ada91066676cfa6acbdb9959ff852aef0cfadb72341a64139559b\"\n }\n}\n",
+  "fisier": "{\n \"R1\": {\n  \"acc_brut\": 0.875,\n  \"acc_norm\": 0.75,\n  \"interval_95_principala\": [\n   0.3006,\n   0.9544\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5\n },\n \"R2\": {\n  \"bpb_calcule\": 5.809187,\n  \"bpb_rezolvare\": 8.20794,\n  \"calcule\": 3,\n  \"n\": 3,\n  \"octeti_calcule\": 14,\n  \"octeti_rezolvare\": 98,\n  \"principala\": \"bpb_calcule\"\n },\n \"R2-variante\": {\n  \"acc_brut\": 0.3333,\n  \"acc_norm\": 0.3333,\n  \"interval_95_principala\": [\n   0.0615,\n   0.7923\n  ],\n  \"n\": 3,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"R3-challenge\": {\n  \"acc_brut\": 0.1667,\n  \"acc_norm\": 0.3333,\n  \"interval_95_principala\": [\n   0.0615,\n   0.7923\n  ],\n  \"n\": 3,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2889\n },\n \"R3-easy\": {\n  \"acc_brut\": 0.6667,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.1253,\n   0.8747\n  ],\n  \"n\": 3,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2889\n },\n \"_\": {\n  \"examen\": \"RAT-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_rationament_007.jsonl\",\n  \"sha256_itemi\": \"9ca3cb8a314ada91066676cfa6acbdb9959ff852aef0cfadb72341a64139559b\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "rat-009": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: grupul r2-0002 are 2 variante corecte"
+ },
+ "rat-013": {
+  "cod": 0,
+  "ecran": "{\n \"R1\": {\n  \"acc_brut\": 0.3333,\n  \"acc_norm\": 0.1667,\n  \"interval_95_principala\": [\n   0.0177,\n   0.69\n  ],\n  \"n\": 3,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5\n },\n \"R2\": {\n  \"bpb_calcule\": 12.079944,\n  \"bpb_rezolvare\": 5.137038,\n  \"calcule\": 2,\n  \"n\": 2,\n  \"octeti_calcule\": 9,\n  \"octeti_rezolvare\": 55,\n  \"principala\": \"bpb_calcule\"\n },\n \"R2-variante\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0945,\n   0.9055\n  ],\n  \"n\": 2,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"R3-challenge\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0945,\n   0.9055\n  ],\n  \"n\": 2,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2917\n },\n \"R3-easy\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.3333\n },\n \"_\": {\n  \"examen\": \"RAT-1 (probă)\",\n  \"excluse\": 3,\n  \"raspunsuri\": \"biti_rationament_013.jsonl\",\n  \"sha256_itemi\": \"208d721706b734580c72135f5769a7ca451c6debe0c29a3ff19d574e718fb71c\"\n }\n}\n",
+  "fisier": "{\n \"R1\": {\n  \"acc_brut\": 0.3333,\n  \"acc_norm\": 0.1667,\n  \"interval_95_principala\": [\n   0.0177,\n   0.69\n  ],\n  \"n\": 3,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5\n },\n \"R2\": {\n  \"bpb_calcule\": 12.079944,\n  \"bpb_rezolvare\": 5.137038,\n  \"calcule\": 2,\n  \"n\": 2,\n  \"octeti_calcule\": 9,\n  \"octeti_rezolvare\": 55,\n  \"principala\": \"bpb_calcule\"\n },\n \"R2-variante\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0945,\n   0.9055\n  ],\n  \"n\": 2,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"R3-challenge\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0945,\n   0.9055\n  ],\n  \"n\": 2,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2917\n },\n \"R3-easy\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.3333\n },\n \"_\": {\n  \"examen\": \"RAT-1 (probă)\",\n  \"excluse\": 3,\n  \"raspunsuri\": \"biti_rationament_013.jsonl\",\n  \"sha256_itemi\": \"208d721706b734580c72135f5769a7ca451c6debe0c29a3ff19d574e718fb71c\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "rat-014": {
+  "cod": 0,
+  "ecran": "{\n \"R1\": {\n  \"acc_brut\": 0.375,\n  \"acc_norm\": 0.375,\n  \"interval_95_principala\": [\n   0.0919,\n   0.7806\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5\n },\n \"R2\": {\n  \"bpb_calcule\": 7.367706,\n  \"bpb_rezolvare\": 11.010933,\n  \"calcule\": 6,\n  \"n\": 3,\n  \"octeti_calcule\": 25,\n  \"octeti_rezolvare\": 44,\n  \"principala\": \"bpb_calcule\"\n },\n \"R2-variante\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.5615\n  ],\n  \"n\": 3,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"R3-challenge\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0945,\n   0.9055\n  ],\n  \"n\": 2,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.225\n },\n \"_\": {\n  \"examen\": \"RAT-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_rationament_014.jsonl\",\n  \"sha256_itemi\": \"40b8895cad3eb9b15768697495a78c1aed471273370dca121dbae414271623d0\"\n }\n}\n",
+  "fisier": "{\n \"R1\": {\n  \"acc_brut\": 0.375,\n  \"acc_norm\": 0.375,\n  \"interval_95_principala\": [\n   0.0919,\n   0.7806\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5\n },\n \"R2\": {\n  \"bpb_calcule\": 7.367706,\n  \"bpb_rezolvare\": 11.010933,\n  \"calcule\": 6,\n  \"n\": 3,\n  \"octeti_calcule\": 25,\n  \"octeti_rezolvare\": 44,\n  \"principala\": \"bpb_calcule\"\n },\n \"R2-variante\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.5615\n  ],\n  \"n\": 3,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"R3-challenge\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.0945,\n   0.9055\n  ],\n  \"n\": 2,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.225\n },\n \"_\": {\n  \"examen\": \"RAT-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_rationament_014.jsonl\",\n  \"sha256_itemi\": \"40b8895cad3eb9b15768697495a78c1aed471273370dca121dbae414271623d0\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "rat-015": {
+  "cod": 0,
+  "ecran": "{\n \"R1\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.25,\n  \"interval_95_principala\": [\n   0.0456,\n   0.6994\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5\n },\n \"R2\": {\n  \"bpb_calcule\": 9.625208,\n  \"bpb_rezolvare\": 8.788856,\n  \"calcule\": 4,\n  \"n\": 3,\n  \"octeti_calcule\": 15,\n  \"octeti_rezolvare\": 38,\n  \"principala\": \"bpb_calcule\"\n },\n \"R2-variante\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.5615\n  ],\n  \"n\": 3,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"R3-challenge\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2\n },\n \"_\": {\n  \"examen\": \"RAT-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_rationament_015.jsonl\",\n  \"sha256_itemi\": \"02494c16ef3c6d1e0ae3eef3efffdb7fad9351919f30b43c4e4e79669426a0c8\"\n }\n}\n",
+  "fisier": "{\n \"R1\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.25,\n  \"interval_95_principala\": [\n   0.0456,\n   0.6994\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.5\n },\n \"R2\": {\n  \"bpb_calcule\": 9.625208,\n  \"bpb_rezolvare\": 8.788856,\n  \"calcule\": 4,\n  \"n\": 3,\n  \"octeti_calcule\": 15,\n  \"octeti_rezolvare\": 38,\n  \"principala\": \"bpb_calcule\"\n },\n \"R2-variante\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.5615\n  ],\n  \"n\": 3,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"R3-challenge\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.2\n },\n \"_\": {\n  \"examen\": \"RAT-1 (probă)\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti_rationament_015.jsonl\",\n  \"sha256_itemi\": \"02494c16ef3c6d1e0ae3eef3efffdb7fad9351919f30b43c4e4e79669426a0c8\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ },
+ "rat-016": {
+  "cod": 0,
+  "ecran": "{\n \"R2\": {\n  \"bpb_calcule\": 13.968497,\n  \"bpb_rezolvare\": 2.235899,\n  \"calcule\": 4,\n  \"n\": 1,\n  \"octeti_calcule\": 15,\n  \"octeti_rezolvare\": 29,\n  \"principala\": \"bpb_calcule\"\n },\n \"R2-variante\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"_\": {\n  \"examen\": \"RAT-1 (probă)\",\n  \"excluse\": 1,\n  \"raspunsuri\": \"biti_rationament_016.jsonl\",\n  \"sha256_itemi\": \"0ecfb519baefe2eeb06174116ba189819277c4e05a661ef6a7c9696d5e7356c0\"\n }\n}\n",
+  "fisier": "{\n \"R2\": {\n  \"bpb_calcule\": 13.968497,\n  \"bpb_rezolvare\": 2.235899,\n  \"calcule\": 4,\n  \"n\": 1,\n  \"octeti_calcule\": 15,\n  \"octeti_rezolvare\": 29,\n  \"principala\": \"bpb_calcule\"\n },\n \"R2-variante\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_brut\",\n  \"sansa\": 0.25\n },\n \"_\": {\n  \"examen\": \"RAT-1 (probă)\",\n  \"excluse\": 1,\n  \"raspunsuri\": \"biti_rationament_016.jsonl\",\n  \"sha256_itemi\": \"0ecfb519baefe2eeb06174116ba189819277c4e05a661ef6a7c9696d5e7356c0\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null
+ }
+}

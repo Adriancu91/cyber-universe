@@ -1,0 +1,9 @@
+[package]
+name = "pdf_text_r4"
+version = "0.1.0"
+edition = "2021"
+description = "Textul unui PDF la fel ca pdftext.py (modul propriu) al examenului R4, fara Python; no_std + alloc, fara dependente"
+license = "MIT"
+publish = false
+
+[dependencies]

@@ -42,10 +42,18 @@
 //! `reporneste` -> `TXT REPORNESC`, the client's `gata` (or at most 5 s, P6-509), the disks flushed, the restart: only
 //! with control on and the board free.
 //!
+//! C-211: a page that knows the new frames (`CEC3`, a few times smaller) says `salut 1 cec3` after the greeting; its frames
+//! and its rows about them are in `telecomanda_cadre.rs`. Its mouse, key and text rows (`m`, `k`, `t`, `sus`, only with
+//! control on, like `clic` and `tasta`) are in `telecomanda_intrari.rs`; its copied text and files, by the same rule, in
+//! `telecomanda_schimb.rs`. Without `salut` everything stays as described above.
+//!
 //! P6-491 (PLAN-OS 2.3 c): the same session also runs over the link the OS opens to the relay (`telecomanda_releu.rs`).
 //! The two ways share the key, the count of wrong keys with its pause, and the one session at a time.
 
 use super::remote_crypto::{self, Channel, HELLO_LEN, Hello};
+use super::telecomanda_cadre::{self as cadre, View};
+use super::telecomanda_intrari::Hand;
+use super::telecomanda_schimb::Swap;
 use super::{tcp, telecomanda_releu as releu};
 use crate::sched::{self, Mutex};
 use alloc::{format, string::String, vec::Vec};
@@ -76,9 +84,9 @@ const FRAME_MS_PACED: u64 = 100;
 /// P6-460 (PLAN-OS 2.7): files through the remote screen, both ways, only while control is on.
 /// Where files from the client land (the stick; never the workstation's own disks: those need Adrian's "da").
 #[cfg(not(feature = "qemu-test"))]
-const FILES_IN: &str = "/usb/primite";
+pub(super) const FILES_IN: &str = "/usb/primite";
 #[cfg(feature = "qemu-test")]
-const FILES_IN: &str = "/disk/primite";
+pub(super) const FILES_IN: &str = "/disk/primite";
 /// The only folders a file may be sent FROM (what came in, the automatic list's reports, the gpu journals).
 #[cfg(not(feature = "qemu-test"))]
 const FILES_OUT: &[&str] = &["/usb/primite/", "/usb/auto/", "/usb/raport/"];
@@ -601,7 +609,9 @@ fn session(pipe: &mut dyn Pipe, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, u
     let mut tracker: Option<Tracker> = None;
     let mut size = (0usize, 0usize);
     let started = now_ms();
-    let mut next = 0u64;
+    // The new frames, once the page asked for them; until then it has a moment to ask before the first old frame.
+    let mut view: Option<View> = None;
+    let mut next = started + cadre::GREET_MS;
     let mut line = Vec::new();
     let mut control = Control::default();
     let mut hidden = false;
@@ -631,21 +641,27 @@ fn session(pipe: &mut dyn Pipe, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, u
         }
         // What the client asked for.
         let mut check = false;
-        let mut answers: Vec<String> = Vec::new();
+        let mut answers: Vec<Vec<u8>> = Vec::new();
         loop {
             match ch.open(&mut inbox) {
                 Ok(Some(p)) => {
                     for b in p {
                         if b == b'\n' {
                             match core::str::from_utf8(&line).map(|l| l.trim_end_matches('\r')) {
+                                Ok(l) if View::row(&mut view, l, now_ms(), &mut answers) => {
+                                    // A page of the new frames also has the new mouse and text rows.
+                                    if view.is_some() {
+                                        control.hand.get_or_insert_with(Hand::new);
+                                    }
+                                }
                                 Ok("verifica") => check = true,
                                 Ok("gata") => return (frames, sent, "clientul a spus gata"),
                                 Ok(l) => {
                                     if let Some(a) = control.line(l) {
-                                        answers.push(a);
+                                        answers.push(a.into_bytes());
                                     }
                                 }
-                                Err(_) => answers.push(String::from("TXT REFUZAT: randul nu e UTF-8")),
+                                Err(_) => answers.push(Vec::from(&b"TXT REFUZAT: randul nu e UTF-8"[..])),
                             }
                             line.clear();
                         } else if line.len() < LINE_MAX {
@@ -661,7 +677,7 @@ fn session(pipe: &mut dyn Pipe, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, u
             }
         }
         for a in answers {
-            match send_msg(pipe, ch, a.as_bytes()) {
+            match send_msg(pipe, ch, &a) {
                 Some(n) => sent += n,
                 None => return (frames, sent, "clientul nu mai primeste"),
             }
@@ -720,8 +736,53 @@ fn session(pipe: &mut dyn Pipe, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, u
                 None => return (frames, sent, "clientul nu mai primeste"),
             }
         }
-        if !hidden && (check || now_ms() >= next) {
-            next = now_ms() + if crate::gfx::framebuffer::paced() { FRAME_MS_PACED } else { FRAME_MS };
+        // However the control stopped (here, on the OS's keyboard, a busy board): nothing stays held.
+        if !CONTROL.load(Ordering::Acquire) {
+            if let Some(h) = control.hand.as_mut() {
+                h.release();
+            }
+            if let Some(s) = control.swap.as_mut() {
+                s.release();
+            }
+            control.copied = crate::ui::clip::sets();
+        }
+        let floor = if crate::gfx::framebuffer::paced() { FRAME_MS_PACED } else { FRAME_MS };
+        if let Some(v) = view.as_mut() {
+            if v.silent(now_ms()) {
+                return (frames, sent, "30 s fara niciun rand de la client");
+            }
+            if let Some(m) = v.mode(hidden, CONTROL.load(Ordering::Acquire)) {
+                match send_msg(pipe, ch, m.as_bytes()) {
+                    Some(n) => sent += n,
+                    None => return (frames, sent, "clientul nu mai primeste"),
+                }
+                next = now_ms();
+            }
+            if !hidden && v.free() && now_ms() >= next {
+                next = now_ms() + v.period(floor);
+                // Taken before the picture: the page measures its delay by it.
+                let hand = control.hand.as_ref().map_or((0, (0, 0)), Hand::last);
+                let Some((w, h, px)) = crate::gfx::console::capture_rgb() else {
+                    return (frames, sent, "ecranul a disparut");
+                };
+                match v.frame(&px, w, h, hand, now_ms()) {
+                    Ok(Some(body)) => {
+                        let bytes = body.len();
+                        match send_msg(pipe, ch, body) {
+                            Some(n) => sent += n,
+                            None => return (frames, sent, "clientul nu mai primeste"),
+                        }
+                        frames += 1;
+                        if frames == 1 {
+                            crate::info!("telecomanda: primul cadru CEC3: ecranul {}x{}, {} octeti", w, h, bytes);
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(why) => return (frames, sent, why),
+                }
+            }
+        } else if !hidden && (check || now_ms() >= next) {
+            next = now_ms() + floor;
             let Some((w, h, px)) = crate::gfx::console::capture_rgb() else {
                 return (frames, sent, "ecranul a disparut");
             };
@@ -754,7 +815,23 @@ fn session(pipe: &mut dyn Pipe, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, u
             }
             drop(px);
         }
-        match pipe.recv(50) {
+        // A program of the OS copied something: said without telling what, only to who has the control.
+        let mut out = None;
+        if view.is_some() && control.copied != crate::ui::clip::sets() {
+            control.copied = crate::ui::clip::sets();
+            out = Some(Vec::from(&b"COP "[..]));
+        } else if let Some(s) = control.swap.as_mut().filter(|s| s.ready()) {
+            // One piece of a file between two looks at the screen, so the picture never waits behind it.
+            out = s.next();
+        }
+        let more = out.is_some();
+        if let Some(m) = out {
+            match send_msg(pipe, ch, &m) {
+                Some(n) => sent += n,
+                None => return (frames, sent, "clientul nu mai primeste"),
+            }
+        }
+        match pipe.recv(if more { 1 } else { 50 }) {
             Ok(d) if d.is_empty() => return (frames, sent, "clientul a inchis"),
             Ok(d) => inbox.extend_from_slice(&d),
             Err(true) => {}
@@ -777,6 +854,12 @@ struct Control {
     /// P6-496: `reporneste` was accepted: the session restarts the machine once the answer left.
     restart: bool,
     outgoing: Vec<String>,
+    /// The mouse and text rows of a page that said `salut 1 cec3`.
+    hand: Option<Hand>,
+    /// Its copied text and files, from the first such row; and how many times something was copied in the OS, as far as the
+    /// page knows (or did itself).
+    swap: Option<Swap>,
+    copied: u64,
 }
 
 /// P6-460: a file the client sends: its name, size and SHA-256, and what arrived so far.
@@ -832,6 +915,9 @@ impl Control {
         let Some((&cmd, args)) = words.split_first() else { return None };
         // Everything after the first space (`text` keeps its spaces; `parola 1234 5678` is one code).
         let rest = l.trim_start().split_once(' ').map(|(_, r)| r).unwrap_or("");
+        // The rows of the new pages; for an old one they stay unknown.
+        let new = self.hand.is_some() && matches!(cmd, "m" | "r" | "k" | "t" | "sus");
+        let files = self.hand.is_some() && Swap::knows(cmd);
         match cmd {
             "control" => Some(self.ask()),
             "parola" => Some(self.password(rest)),
@@ -877,7 +963,7 @@ impl Control {
                 }
                 Some(clip_line(cmd, args))
             }
-            "tasta" | "text" | "mouse" | "clic" | "atingere" => {
+            _ if new || files || matches!(cmd, "tasta" | "text" | "mouse" | "clic" | "atingere") => {
                 if !CONTROL.load(Ordering::Acquire) {
                     return Some(String::from("TXT CONTROL REFUZAT: intai `control` si `parola <cod>` (acum doar vedere)"));
                 }
@@ -886,8 +972,15 @@ impl Control {
                     crate::info!("telecomanda: control oprit: {} (raman doar vedere)", why);
                     return Some(format!("TXT CONTROL OPRIT: {} (raman doar vedere)", why));
                 }
-                match input(cmd, args, rest) {
-                    Ok(()) => None,
+                if files {
+                    return self.swap_line(cmd, l);
+                }
+                let done = match self.hand.as_mut() {
+                    Some(h) if new => h.row(l),
+                    _ => input(cmd, args, rest).map(|()| None),
+                };
+                match done {
+                    Ok(answer) => answer,
                     Err(e) => Some(format!("TXT REFUZAT: {}", e)),
                 }
             }
@@ -895,6 +988,19 @@ impl Control {
                 crate::warn!("telecomanda: cerere necunoscuta de la client (ignorata)");
                 Some(String::from("TXT REFUZAT: cerere necunoscuta"))
             }
+        }
+    }
+
+    /// A row about copied text or files from a new page (control already checked). At most one answer.
+    fn swap_line(&mut self, cmd: &str, l: &str) -> Option<String> {
+        let mut out = Vec::new();
+        let done = self.swap.get_or_insert_with(Swap::new).row(l, &mut out);
+        if cmd == "capat" {
+            self.copied = crate::ui::clip::sets(); // the page's own text is no news for it
+        }
+        match done {
+            Ok(()) => out.pop().and_then(|m| String::from_utf8(m).ok()),
+            Err(e) => Some(format!("TXT REFUZAT: {}", e)),
         }
     }
 
@@ -1004,7 +1110,7 @@ impl Control {
             self.window = code_window(&code);
             self.shown_s = CODE_MS / 1000;
         }
-        #[cfg(any(feature = "test-telecomanda", feature = "test-telecomanda-reporneste"))]
+        #[cfg(any(feature = "test-telecomanda", feature = "test-telecomanda-reporneste", feature = "test-telecomanda-cec3", feature = "test-telecomanda-intrari", feature = "test-telecomanda-schimb"))]
         crate::info!("test: telecomanda: parola de test {}", text);
         crate::info!("telecomanda: control cerut: parola unica afisata pe ecran (nu si in jurnal)");
         format!("TXT CONTROL: parola unica e pe ecranul OS-ului (valabila {} s): trimite `parola <cod>`", CODE_MS / 1000)
@@ -1100,7 +1206,7 @@ fn key_named(name: &str) -> Option<crate::drivers::keyboard::Key> {
 }
 
 /// Waits (at most 1 s) until the key queue has room for `n` more keys.
-fn room_for_keys(n: usize) -> bool {
+pub(super) fn room_for_keys(n: usize) -> bool {
     let start = now_ms();
     while crate::drivers::keyboard::pending() + n > 60 {
         if now_ms() - start > 1_000 {
@@ -1127,7 +1233,7 @@ fn safe_name(name: &str) -> Result<String, String> {
     Ok(String::from(name))
 }
 
-fn is_secret(name: &str) -> bool {
+pub(super) fn is_secret(name: &str) -> bool {
     let low = name.to_ascii_lowercase();
     SECRET_WORDS.iter().any(|w| low.contains(w))
 }

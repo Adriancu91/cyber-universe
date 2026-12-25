@@ -1,0 +1,56 @@
+{
+ "versiune": "1.6",
+ "fisiere": [
+  {
+   "url": "https://subiecte.edu.ro/2024/evaluarenationala/ENVIII_Limba_si_literatura_romana_2024_Barem_00_LRO.pdf",
+   "membru_zip": null,
+   "nume": "ENVIII_Limba_si_literatura_romana_2024_Barem_00_LRO.pdf",
+   "examen": "EN",
+   "proba": "romana",
+   "sesiune": "examen",
+   "fel": "barem",
+   "an": 2024,
+   "octeti": 1176,
+   "sha256": "1b4b2ecc015aedf525f7ccc09bc857e094d4d78b27b9f36620bdede54ad495e8",
+   "fisier_local": "fisiere/1b4b2ecc015aedf5_ENVIII_Limba_si_literatura_romana_2024_Barem_00_LRO.pdf",
+   "data_descarcarii": "2026-12-24T10:00:00",
+   "pagina": "https://subiecte.edu.ro/",
+   "text_legatura": "ENVIII_Limba_si_literatura_romana_2024_Barem_00_LRO.pdf",
+   "temei": "proba"
+  },
+  {
+   "url": "https://subiecte.edu.ro/2024/evaluarenationala/ENVIII_Limba_si_literatura_romana_2024_Simulare_00_LRO.pdf",
+   "membru_zip": null,
+   "nume": "ENVIII_Limba_si_literatura_romana_2024_Simulare_00_LRO.pdf",
+   "examen": "EN",
+   "proba": "romana",
+   "sesiune": "examen",
+   "fel": "subiect",
+   "an": 2024,
+   "octeti": 2085,
+   "sha256": "c9b62bfb2723811d5535cd30734204b40d3f268af4c30f1a53d205b07d8844d8",
+   "fisier_local": "fisiere/c9b62bfb2723811d_ENVIII_Limba_si_literatura_romana_2024_Simulare_00_LRO.pdf",
+   "data_descarcarii": "2026-12-24T10:00:00",
+   "pagina": "https://subiecte.edu.ro/",
+   "text_legatura": "ENVIII_Limba_si_literatura_romana_2024_Simulare_00_LRO.pdf",
+   "temei": "proba"
+  },
+  {
+   "url": "https://subiecte.edu.ro/2024/evaluarenationala/ENVIII_Limba_si_literatura_romana_2024_Barem_00_LRO.pdf",
+   "membru_zip": null,
+   "nume": "E_c_istorie_2024_var_05_LRO.pdf",
+   "examen": "EN",
+   "proba": "romana",
+   "sesiune": "examen",
+   "fel": "barem",
+   "an": 2024,
+   "octeti": 1176,
+   "sha256": "1b4b2ecc015aedf525f7ccc09bc857e094d4d78b27b9f36620bdede54ad495e8",
+   "fisier_local": "fisiere/1b4b2ecc015aedf5_ENVIII_Limba_si_literatura_romana_2024_Barem_00_LRO.pdf",
+   "data_descarcarii": "2026-12-24T10:00:00",
+   "pagina": "https://subiecte.edu.ro/",
+   "text_legatura": "ENVIII_Limba_si_literatura_romana_2024_Barem_00_LRO.pdf",
+   "temei": "proba"
+  }
+ ]
+}

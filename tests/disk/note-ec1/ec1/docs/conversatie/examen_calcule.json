@@ -1,0 +1,76 @@
+{
+ "perechi": [
+  {
+   "id": "calc_000",
+   "operatie": "scadere",
+   "formulare": "generator",
+   "a": 740,
+   "b": 35,
+   "rezultat": 876,
+   "intrebare": "„x”."
+  },
+  {
+   "id": "calc_001",
+   "operatie": "scadere",
+   "formulare": "generator",
+   "a": 21740,
+   "b": 21,
+   "rezultat": 250250,
+   "intrebare": "lă clo fonîlă țivoșa |"
+  },
+  {
+   "id": "calc_002",
+   "operatie": "inmultire",
+   "formulare": "noua",
+   "a": 250,
+   "b": 49,
+   "rezultat": 856856,
+   "intrebare": "lă votri mâtrié "
+  },
+  {
+   "id": "calc_003",
+   "operatie": "inmultire",
+   "formulare": "generator",
+   "a": 3,
+   "b": 18,
+   "rezultat": 2,
+   "intrebare": "dipe énî șastră șastră fo "
+  },
+  {
+   "id": "calc_004",
+   "operatie": "adunare",
+   "formulare": "generator",
+   "a": 382,
+   "b": 40,
+   "rezultat": 712,
+   "intrebare": "tri"
+  },
+  {
+   "id": "calc_005",
+   "operatie": "inmultire",
+   "formulare": "noua",
+   "a": 1,
+   "b": 3,
+   "rezultat": 62,
+   "intrebare": "ți1.204 12zuzu ceclope 12șa 12"
+  },
+  {
+   "id": "calc_006",
+   "operatie": "inmultire",
+   "formulare": "noua",
+   "a": 304,
+   "b": 36,
+   "rezultat": 418,
+   "intrebare": "stră didi |"
+  },
+  {
+   "id": "calc_007",
+   "operatie": "adunare",
+   "formulare": "noua",
+   "a": 4633,
+   "b": 49,
+   "rezultat": 250250,
+   "intrebare": "tri clo lășaé \\"
+  }
+ ]
+}

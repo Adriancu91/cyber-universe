@@ -1,0 +1,10 @@
+[package]
+name = "cyber_telecomanda_intrari"
+version = "0.1.0"
+edition = "2024"
+description = "The remote control's rows of mouse, wheel, keys and text (PROTOCOL.md section 4), read and followed on the OS's side. no_std + alloc, no dependencies."
+
+[dependencies]
+
+[profile.test]
+opt-level = 2

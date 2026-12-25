@@ -1,0 +1,17 @@
+{
+ "sha256_parquet": "d2489021ef8fdedd9cc1897047f742edc1152ef62d1001c3eb29c1eaac5a2a17",
+ "documente": [
+  {
+   "id": "doc-50-0",
+   "sha256": "4a7f71b8d2e98fb6d7caf86b2625071c3183b2fb5b394aeffa8c96ef031e25f7"
+  },
+  {
+   "id": "doc-50-1",
+   "sha256": "65cc723e55cb3afa409bbc148aa90323198d415a771898430ee1bb9a783c8efc"
+  },
+  {
+   "id": "doc-50-2",
+   "sha256": "3474c7fefbfc4d7db7157d2c4ddd65013c8c178a24e8372b8935b212041a8e1d"
+  }
+ ]
+}

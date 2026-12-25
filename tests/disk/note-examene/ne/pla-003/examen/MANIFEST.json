@@ -1,0 +1,9 @@
+{
+ "nume": "PLAN-1 (probă)",
+ "desfacute": {
+  "itemi_plan.jsonl": {
+   "sha256": "d06d6d03f7e8531c65b5e6cdf5546444b00301eb20158b040629203b6f2ed6e6",
+   "randuri": 11
+  }
+ }
+}

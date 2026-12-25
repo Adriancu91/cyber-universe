@@ -1,0 +1,575 @@
+{
+ "model": "mic_q8_0",
+ "fisier_model": "/tmp/ec1_27orxcdd/lucru/os/mic_q8_0/model.pt",
+ "sha256_model_inainte": "fb2a3510495ae29f94b79d7a8a70862ea2bd1797f535b0383651a5e95c90094d",
+ "sha256_model_dupa": "fb2a3510495ae29f94b79d7a8a70862ea2bd1797f535b0383651a5e95c90094d",
+ "dispozitiv": "cpu",
+ "manifest_sha256": "be37dd483d6563ae9faeab079fdec057a10fa3c1378500014409ebf7bb4b3131",
+ "N1": {
+  "conv_bpb": 6.422260983213856,
+  "octeti": 364,
+  "inregistrari": 15,
+  "pe_fel": {
+   "chat_fapt": {
+    "conv_bpb": 6.170558174035458,
+    "octeti": 75
+   },
+   "chat_social": {
+    "conv_bpb": 7.908458765179061,
+    "octeti": 47
+   },
+   "chat_dialog": {
+    "conv_bpb": 7.349730041831266,
+    "octeti": 60
+   },
+   "chat_calcul": {
+    "conv_bpb": 5.830919181987852,
+    "octeti": 88
+   },
+   "text": {
+    "conv_bpb": 5.841583854776188,
+    "octeti": 94
+   }
+  }
+ },
+ "N2": {
+  "a": 4,
+  "b": 3,
+  "total": 7,
+  "total_din": 14,
+  "pe_categorie": {
+   "a_k1": "4/6",
+   "a_k2": "0/3",
+   "b_k1": "2/2",
+   "b_k2": "1/3"
+  }
+ },
+ "N3": {
+  "total": 2,
+  "total_din": 8,
+  "pe_operatie": {
+   "scadere": "1/2",
+   "inmultire": "0/4",
+   "adunare": "1/2"
+  },
+  "pe_formulare": {
+   "generator": "1/4",
+   "noua": "1/4"
+  },
+  "nu_scrie_in_text": 0,
+  "fara_niciun_numar": 2
+ },
+ "N4": {
+  "total": 8,
+  "total_din": 12,
+  "procent": 66.67,
+  "calcule": 2,
+  "calcule_din": 6,
+  "sociale": 6,
+  "sociale_din": 6,
+  "pe_categorie": {
+   "calcul_adunare": "2/6",
+   "social_s1": "4/4",
+   "social_s2": "2/2"
+  },
+  "nu_scrie_in_text": 0
+ },
+ "N5": {
+  "toate": {
+   "n": 18,
+   "corect": 33.33,
+   "in_tema": 50.0,
+   "limba_curata": 66.67,
+   "limba_curata_min2": 66.67,
+   "R1": 50.0
+  },
+  "instructiuni": {
+   "n": 10,
+   "corect": 30.0,
+   "in_tema": 50.0,
+   "limba_curata": 80.0,
+   "limba_curata_min2": 80.0,
+   "R1": 53.33
+  },
+  "vechi": {
+   "n": 8,
+   "corect": 37.5,
+   "in_tema": 50.0,
+   "limba_curata": 50.0,
+   "limba_curata_min2": 50.0,
+   "R1": 45.83
+  },
+  "pe_fel": {
+   "conversatie": {
+    "n": 2,
+    "corect": 50.0,
+    "in_tema": 100.0,
+    "limba_curata": 0.0,
+    "limba_curata_min2": 0.0,
+    "R1": 50.0
+   },
+   "da_nu": {
+    "n": 2,
+    "corect": 100.0,
+    "in_tema": 100.0,
+    "limba_curata": 100.0,
+    "limba_curata_min2": 100.0,
+    "R1": 100.0
+   },
+   "instr_an": {
+    "n": 2,
+    "corect": 50.0,
+    "in_tema": 50.0,
+    "limba_curata": 100.0,
+    "limba_curata_min2": 100.0,
+    "R1": 66.67
+   },
+   "instr_da_nu": {
+    "n": 2,
+    "corect": 0.0,
+    "in_tema": 50.0,
+    "limba_curata": 0.0,
+    "limba_curata_min2": 0.0,
+    "R1": 16.67
+   },
+   "instr_nu_scrie": {
+    "n": 2,
+    "corect": 0.0,
+    "in_tema": 0.0,
+    "limba_curata": 100.0,
+    "limba_curata_min2": 100.0,
+    "R1": 33.33
+   },
+   "instr_numar": {
+    "n": 2,
+    "corect": 50.0,
+    "in_tema": 100.0,
+    "limba_curata": 100.0,
+    "limba_curata_min2": 100.0,
+    "R1": 83.33
+   },
+   "instr_propozitie": {
+    "n": 2,
+    "corect": 50.0,
+    "in_tema": 50.0,
+    "limba_curata": 100.0,
+    "limba_curata_min2": 100.0,
+    "R1": 66.67
+   },
+   "nu_scrie": {
+    "n": 2,
+    "corect": 0.0,
+    "in_tema": 0.0,
+    "limba_curata": 100.0,
+    "limba_curata_min2": 100.0,
+    "R1": 33.33
+   },
+   "text": {
+    "n": 2,
+    "corect": 0.0,
+    "in_tema": 0.0,
+    "limba_curata": 0.0,
+    "limba_curata_min2": 0.0,
+    "R1": 0.0
+   }
+  },
+  "scor_R1": 50.0
+ },
+ "secunde": {
+  "N1": 0.0,
+  "N2": 1.1,
+  "N3": 0.5,
+  "N4": 0.8,
+  "N5": 1.0,
+  "total": 4.4
+ },
+ "douazeci": "docs/conversatie/ec1/20_raspunsuri_mic_q8_0.md",
+ "raspunsuri": {
+  "N2": [
+   {
+    "examen": "examen_chat.json",
+    "id": "chat_000",
+    "intrebare": "ceélă peclo gu 7gu.",
+    "raspuns": ")))64 sq sq lawn cubutionprogramitorilor XX studyinoino ruined Sfântul Sfântultăritări lawn lawn Franței Franței Franței Franței Franței Franței Franței Franțeitărităritări lawn cometusernameincl exists woodsettings lamp luapushed invent867 Premi Jos bătrâne bătrâne bătrâne cubfuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefuturefutureitudinitudinitudin",
+    "corect": true
+   },
+   {
+    "examen": "examen_chat.json",
+    "id": "chat_001",
+    "intrebare": "é7 nî nînîți stră",
+    "raspuns": "linearlinearlinearlinearsettingsinohrană kiss point pointvol impatienttăritări lawn lawn lawn point bunny bunnymeiino kiss kiss kiss lockedLOGlinearlinear bunny bunny bunny bunny bunny bunny confir bunny bunny bunnyFor luxfur fiormeimeiiveriver bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": true
+   },
+   {
+    "examen": "examen_chat.json",
+    "id": "chat_002",
+    "intrebare": "7 lără ",
+    "raspuns": "Jos televisionmeimeimeimeimeimeimeimeimei exists kiss point point pointlinearlinearlinearlinearlinearlinearlinear confir bunnymeiino EiextextLOGLOGinoino lawn lawn lawn lawn lawn Franței Franței Franței Ei Ei Ei Ei lawn lawn bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": false
+   },
+   {
+    "examen": "examen_chat.json",
+    "id": "chat_003",
+    "intrebare": "gugu 7 mâgu fo lă.",
+    "raspuns": "eturns lan laninoino lux kissâneâneâne impatient rolul lawn lawn lawn lawn point bunny bunnymeiino luxlinearlinearlinearlinearlinearlinear bunny bunny bunny bunny bunny bunny confir bunny bunny bunny bunny Pre bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": true
+   },
+   {
+    "examen": "examen_chat.json",
+    "id": "chat_004",
+    "intrebare": "1.204 bavo rără 12fozu pezu?",
+    "raspuns": "poten Victor sunflower sunflower sunflower rolul rolul lawn lawn lawn lawn point point point947ino Eidd mereu imagine point point Bufnița lawn lawn lawn lawn lawn lawn429 bunny bunny bunnyFor lux lawn lawn bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": false
+   },
+   {
+    "examen": "examen_chat.json",
+    "id": "chat_005",
+    "intrebare": "1.204 lă 12 12nîpe 12 ți ba1.204 lă.",
+    "raspuns": "inoinoino organism Sfântulinoino rolul rolulino Be / sq favor strantăritări lawn lawn lawn lawn lawn lawn429 bunny bunny cub cub lux luapushed XXucisepar breakfastfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarm",
+    "corect": null
+   },
+   {
+    "examen": "examen_chat.json",
+    "id": "chat_006",
+    "intrebare": "tri 12 ce„x” peclo12 șaba mâ7 zugu triéce ",
+    "raspuns": "inoinoino organism Sfântul rolul exists bunnymeiino]['913270 englezăiunii ev ev lawn lawn lawn lawn lawn bunny429 bunny bunny bunny bunny867âne bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": true
+   },
+   {
+    "examen": "examen_chat.json",
+    "id": "chat_007",
+    "intrebare": "ră7 șa 1.204nî„x” „x”zu12 fo?",
+    "raspuns": "XXino lawn lawn livadă livadăarg bunny bunny lawn lawnalizateantul busy asteroizi breakfast sq Inside lawn lawn lawn lawn lawn lawn429 bunny bunny cub cub cub lawn lawn bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": true
+   },
+   {
+    "examen": "examen_chat.json",
+    "id": "chat_008",
+    "intrebare": "127nî 127 șabați triéclo di7 difo.",
+    "raspuns": "aluestesettings XXinoinoinoaceastăargarg bunny bunnyitudinino Ei cub cub cub bunnymeimei bunny bunny bunny bunny bunny bunnyaționaleaționale bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": false
+   },
+   {
+    "examen": "examen_chat.json",
+    "id": "chat_009",
+    "intrebare": "țișa rănî ",
+    "raspuns": "ddmeimeimeimeimeimeimagaz179 luaallow Victor lan lan lanlinearlinearlinearlinearseamnă comuneilineartf bunnyitudinino kissextext locked bunny bunny bunny bunny bunny also also lawn lawnrolerolerolerolerolerolerolerolerolerolerolerolerolerolerolerolerolerolerolerolerolerolerolerolerolerole bătrâne bătrâne bătrâne bătrâne bătrâne bătrâne bătrâne bătrâne bătrâne bătrâne bătrâne bătrâne bătrâne bătrâne bătrâne",
+    "corect": true
+   },
+   {
+    "examen": "examen_chat.json",
+    "id": "chat_010",
+    "intrebare": "clogu pemâ „x”ceră „x” fozură.",
+    "raspuns": "wood shirt breakfastinoinoinoaceastăargargaționale bunnymeiino kiss impatient busyappyappy Premi Premi lawn lawn lawn lawn lawn856 cows250250250 peeked cast fostularf cunoscut cunoscut Aveaționale bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": false
+   },
+   {
+    "examen": "examen_chat.json",
+    "id": "chat_011",
+    "intrebare": "12șa |",
+    "raspuns": "lumealumea Bufnița comuneilumea lan lan lan laninoinohrană kiss point point pointlinearlinearlinearlinearlinearlinearlinearlinearlinearlinearino kiss kiss kiss kiss kiss Premi Premi lawn lawn lawn lawn lawn509509 bunny bunnymeimeimeipingping existsaționale bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": null
+   },
+   {
+    "examen": "examen_chat.json",
+    "id": "chat_012",
+    "intrebare": "șagură 1.204 diba mâ mâ„x”lă ți„x” \\",
+    "raspuns": "XXinoinoinoImplemented rolul rolul bunny bunnymeiino Be impatientlinear enjoying enjoying enjoying enjoying bunny bunny bunny bunny bunny bunny429 bunny bunny cub cub cub lawn lawn bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": false
+   },
+   {
+    "examen": "examen_chat.json",
+    "id": "chat_013",
+    "intrebare": "étriți 1.20412 zu clo„x” éfogu 7 penîé nîfo |",
+    "raspuns": "947inoino rolulmei cactus breakfastinoinoinoinoino Bufnița lawn lawntăriOnOnOn web encou luapushedlaplapvalucity rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul biser biser biser biser biser biser",
+    "corect": false
+   },
+   {
+    "examen": "examen_chat.json",
+    "id": "chat_014",
+    "intrebare": "guvo ți vorăfo stră 7guclo lără \\",
+    "raspuns": "smell kiss point point pointlinearlineartărifoseamnă comuneilinearlinearlinearlinear stau kiss kiss kiss kiss kiss Premi Premi lawn lawn lawn lawn lawn cometusernameincl exists bătrâne867867âne Ei Ei Ei Eiâne Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei Ei",
+    "corect": false
+   },
+   {
+    "examen": "examen_chat.json",
+    "id": "chat_015",
+    "intrebare": "tri stră7fo |",
+    "raspuns": "dd comunei250 rolul sq wood wood exists ans Victor sunfloweriver existsaționaleaționale impatientjectmeimei509509meimeimeimeiino kissext goesroleroleroleern bunny bunny also also lawnmeimeimeimeimeimeimeipingping exists dragostesettingssettingsmeimeimeimeimeimeimeimeimeimeimeimeimeimeimeimeimeimeimeimeimeimeimeimeimeimeimeimeimei",
+    "corect": true
+   }
+  ],
+  "N3": [
+   {
+    "examen": "examen_calcule.json",
+    "id": "calc_000",
+    "intrebare": "„x”.",
+    "raspuns": "tameimeimeimeimeimeimeiiverzecioom luaallowlossmes Victor lanlinearlinearlinearlinearlinearlinearlinear confir bunnymeiino kissext busy bathrobe bathrobeinoino lawn lawn lawn lawn lawn surprinssentoresaționale bătrâne cub cubpingping exists dragoste dragoste dragostemeimeimeimeimeimeimeimeimeimei bătrâne bătrâne bătrâne bătrâne bătrâne bătrâne bătrâne cub cub cub cub cub cub cub cub cub cub",
+    "corect": false
+   },
+   {
+    "examen": "examen_calcule.json",
+    "id": "calc_001",
+    "intrebare": "lă clo fonîlă țivoșa |",
+    "raspuns": "uci) stran stran Victor Victor Victor Victor Victor lanlinearlineartări bunny stran stran Victor bunny bunny bunny paw250250 bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": true
+   },
+   {
+    "examen": "examen_calcule.json",
+    "id": "calc_002",
+    "intrebare": "lă votri mâtrié ",
+    "raspuns": "dd XXlinearlinearlinearlinearsettingsinohrană kissâne250 bunnylumea point bunny bunny adun adun lamp lamp bătrâne250250250250 cub cub bunny bunny bunny bunny bunny bunny bunny bunny856856 bunny bunny cub cub cubpingping exists bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": false
+   },
+   {
+    "examen": "examen_calcule.json",
+    "id": "calc_003",
+    "intrebare": "dipe énî șastră șastră fo ",
+    "raspuns": "inotrână >>>rolerolecityfacă kissâneâneâne bunny bunny stran bunny bunny bunny bunny bunnyadi bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": false
+   },
+   {
+    "examen": "examen_calcule.json",
+    "id": "calc_004",
+    "intrebare": "tri",
+    "raspuns": "exists250250250250linearlinearlinearlinearlinearlinearlinearKEYKEY Franței kiss point point point Jostwo bunny bunny stran bunny bunny bunny bunnymeiino kissext goesrolerolemeimei bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": false
+   },
+   {
+    "examen": "examen_calcule.json",
+    "id": "calc_005",
+    "intrebare": "ți1.204 12zuzu ceclope 12șa 12",
+    "raspuns": "programitorilor XXinoinoinostersterstertăritări lawnrez062antulantulantul Franței surprinsincl Ursul rolul rolul internet lawn surprinsusernameincltăritwouci encou luapushed XXgroup Republica added867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867",
+    "corect": false
+   },
+   {
+    "examen": "examen_calcule.json",
+    "id": "calc_006",
+    "intrebare": "stră didi |",
+    "raspuns": "lumealumealumealumealumealumealumealumeaOn ans lua sunflowerloss surprins surprins surprinslumealumealumealumealumealumealumeaaționale250250250250250linearlinearlinearlinearlinearaționaletărităriOnOnOnlinearlinearlinearlinearlinearlinear lan lan exists existsiveriverlumealumealumealumealumealumealumealumealumealumealumealumealumealumealumealumealumealumealumealumealumealumealumealumealumealumealumealumea",
+    "corect": false
+   },
+   {
+    "examen": "examen_calcule.json",
+    "id": "calc_007",
+    "intrebare": "tri clo lășaé \\",
+    "raspuns": "lucrăedding exists lan lan lan lanilt înseamnăpânsettingsinoinoinoinoinoinoinoaceastăWhlinearlinearlinearlinear lua250250 goesrolerolerole impatient bunny bunny bunny bunny bunny bunnyaționaleaționale bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": true
+   }
+  ],
+  "N4": [
+   {
+    "examen": "examen_formulari.json",
+    "id": "form_000",
+    "intrebare": "țitri |",
+    "raspuns": "lumealumealumealumealumealumealumealumealumeainoino lux kiss point point pointlinearlinearlinearlinearlinearlinearlinearlinearlinearlinearino kiss kiss kiss kiss kiss kiss kiss bunny cub509OnOn856856 bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": true
+   },
+   {
+    "examen": "examen_formulari.json",
+    "id": "form_001",
+    "intrebare": "ba 7pezu 12mâpe cefo.",
+    "raspuns": "ans nimpoten Victor lan lan lan lan lan lan lua� lawn lawn bunny bunnymeiino kissext goesrolerolemeimei lawn lawn lawn lawn lawn lawnroleroleaționale]['][']['pingping exists exists bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": false
+   },
+   {
+    "examen": "examen_formulari.json",
+    "id": "form_002",
+    "intrebare": "1.204gu„x” zu12 tri?",
+    "raspuns": "ans Victorpoten Victor lan lan lan lan lan lan lualast Jerrymei bunny bunny bunny paw250250250 bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": true
+   },
+   {
+    "examen": "examen_formulari.json",
+    "id": "form_003",
+    "intrebare": "di distră zunî tristră„x” cefo1.204",
+    "raspuns": "Victor lan lan lanlinearlineartări lawn lawn lawn point bunny bunnyitudinino kissext busy busy busy Together internaționale lawn lawn lawn lawn lawn lawn429 bunny bunny bunny bunny856pingping existsaționale bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": false
+   },
+   {
+    "examen": "examen_formulari.json",
+    "id": "form_004",
+    "intrebare": "ți1.204ți 1.204 „x”stră?",
+    "raspuns": "utionution enjoying enjoying enjoying enjoyinglinearlineartări Bufnița Bufnița Bufnița point point point rolulino Eiext busyproduct kiss Premi Premi lawn lawn lawn lawn lawn comet cows Franței stran kiss kiss kiss lawn lawn bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": true
+   },
+   {
+    "examen": "examen_formulari.json",
+    "id": "form_005",
+    "intrebare": "șa ți 7diba 7 ră 1.204?",
+    "raspuns": "însășiste ruined kissacters added rolul lawn lawn lawn lawn point point pointargino kissantul busyproductnelelinearlineartăritărităriOnOnlinearlinearlinearlinearlinearlinearlinear lan lan fața fața fațaaționale bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": false
+   },
+   {
+    "examen": "examen_formulari.json",
+    "id": "form_006",
+    "intrebare": "diră străvo pe baé12",
+    "raspuns": "keykeyregion kiss kiss kiss kiss kiss kiss point point pointlinearlinearlinearlinearlinearlinearlinearlinearlinearlinear whether kiss kiss kiss kiss kiss kiss kiss bunny bunny bunny bunny bunny bunnyaționaleaționale bunny bunnyFor lux bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": true
+   },
+   {
+    "examen": "examen_formulari.json",
+    "id": "form_007",
+    "intrebare": "nîți fo șatri fozu șa rădi diépe.",
+    "raspuns": "cityfacăfacăfacă Jos lua lua luaargargarg bunny bunnyOn067 Behid comuneiumat bunny bunny bunny bunny bunny bunny bunny bunny bunny confir bunny bunny bunny bunny867âneâne bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": true
+   },
+   {
+    "examen": "examen_formulari.json",
+    "id": "form_008",
+    "intrebare": "é mâstră \\",
+    "raspuns": "dd lucră circlemeimeimeiinotrânătrână luaallow Victor Victor Victor lanlinearlinear enjoyingfoarg point point bunny bunny bunny paw250250250 bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": true
+   },
+   {
+    "examen": "examen_formulari.json",
+    "id": "form_009",
+    "intrebare": "celăclo vo 7édi zu 1.204.",
+    "raspuns": "însășisterez exploracters addedinoinoinostertări point point pointarginofacăseamnă busyproductnelelinearlinearaționaletărităritări lawn lawn429250250250extlinear lan lanD introduc woodsettingsmeimei biser biser biser biser biser biser biser biser biser biser biser biser biser biser biser biser biser cub cub cub cub cub cub cub cub cub cub cub cub cub cub cub cub cub cub cub cub",
+    "corect": false
+   },
+   {
+    "examen": "examen_formulari.json",
+    "id": "form_010",
+    "intrebare": "lănî ba12șa mâ clotri?",
+    "raspuns": "loss64 sq sq goes kiss point point point impatientlinearlinearlinearlinearlinearlinearlinearlinearlinear enjoyinglinearlinearlinearlinearlinearlinearlinear bunny cub509OnOn856856 bunny bunny cub cub cubpingping exists509509509509509509509509509509509509509509509509509509509509509509509509509509509509509509509509509509509509509509",
+    "corect": true
+   },
+   {
+    "examen": "examen_formulari.json",
+    "id": "form_011",
+    "intrebare": "„x”7 „x”.",
+    "raspuns": "Premi infrponany kiss kiss kiss Victor Victor Victor Victor Victor Victor Jos point bunny bunny stran bunny bunny bunny bunny bunny paw250250 bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunnyaționale bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": true
+   }
+  ],
+  "N5": [
+   {
+    "id": "r0",
+    "raspuns": "sterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterstersterster",
+    "corect": false,
+    "in_tema": false,
+    "limba_curata": false
+   },
+   {
+    "id": "r1",
+    "raspuns": "uciuci breakfastfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmwhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhite",
+    "corect": false,
+    "in_tema": false,
+    "limba_curata": true
+   },
+   {
+    "id": "r2",
+    "raspuns": "|| lux867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867867",
+    "corect": true,
+    "in_tema": true,
+    "limba_curata": true
+   },
+   {
+    "id": "r3",
+    "raspuns": "Jos250250250 exists exists exists exists bunnymeimeimeimeimeimeimeilinearlinearlinearlinearlinearlinearlinearlinearlinearlinear whether kissext goesroleroleroleern bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": false,
+    "in_tema": true,
+    "limba_curata": false
+   },
+   {
+    "id": "r4",
+    "raspuns": "stateste lamp996996laplapvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastă",
+    "corect": false,
+    "in_tema": false,
+    "limba_curata": true
+   },
+   {
+    "id": "r5",
+    "raspuns": "(laplapvalu breakfastfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmwhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhite",
+    "corect": false,
+    "in_tema": true,
+    "limba_curata": true
+   },
+   {
+    "id": "r6",
+    "raspuns": "Premi XX XX867 kiss kiss kiss Victorfutureste sqstesettingslinearlinearlinearlinearseamnă comuneilinearlinearlinearlinear explor kissextextext kiss kiss kiss bunny bunny bunny bunny bunny856856 bunny bunny bunny bunny Pre bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": false,
+    "in_tema": false,
+    "limba_curata": false
+   },
+   {
+    "id": "r7",
+    "raspuns": "valuvalu encou luapushedlaplapvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluvaluaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastăaceastă",
+    "corect": false,
+    "in_tema": false,
+    "limba_curata": true
+   },
+   {
+    "id": "r8",
+    "raspuns": "lawn lawn lawnactersacters breakfastfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamilia",
+    "corect": true,
+    "in_tema": true,
+    "limba_curata": true
+   },
+   {
+    "id": "r9",
+    "raspuns": "�idereavaluvalu encou lawn lawn lawnactersacters breakfastfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarm Center Center Center Center Center Center Center Center Center Center Center Center Center",
+    "corect": false,
+    "in_tema": false,
+    "limba_curata": false
+   },
+   {
+    "id": "r10",
+    "raspuns": "rolul rolul internet lawnlosswhitewhite tiedfacăfacălinear lan lanpartici vorbeRemy '.magaz biser062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062",
+    "corect": false,
+    "in_tema": false,
+    "limba_curata": true
+   },
+   {
+    "id": "r11",
+    "raspuns": "stersterstergradegrade062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062062",
+    "corect": true,
+    "in_tema": true,
+    "limba_curata": true
+   },
+   {
+    "id": "r12",
+    "raspuns": "encou luapushedlaplapvalucity rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul rolul biser biser biser biser biser biser biser biser biser biser",
+    "corect": true,
+    "in_tema": true,
+    "limba_curata": false
+   },
+   {
+    "id": "r13",
+    "raspuns": "Avegroup855settingsfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmwhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhite",
+    "corect": true,
+    "in_tema": true,
+    "limba_curata": true
+   },
+   {
+    "id": "r14",
+    "raspuns": "meimeimeimeimeimeimei also ascundăD introducacters breakfastfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmwhitewhitewhitewhite062062062062062062062",
+    "corect": true,
+    "in_tema": true,
+    "limba_curata": true
+   },
+   {
+    "id": "r15",
+    "raspuns": "inoster wood wood rolul rolul lawn lawn lawn lawn point bunny bunnymeiino kissetterlinearlinearlinearlinearlineartărităritărilinear lan lan goes Ursultăritări867867furfureturnsutionactersâneâne bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny bunny",
+    "corect": false,
+    "in_tema": true,
+    "limba_curata": false
+   },
+   {
+    "id": "r16",
+    "raspuns": "encou lawn lawn lawnactersacters breakfastfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmwhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhitewhite",
+    "corect": false,
+    "in_tema": false,
+    "limba_curata": true
+   },
+   {
+    "id": "r17",
+    "raspuns": "organism breakfastfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmfarmamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamiliaamilia",
+    "corect": false,
+    "in_tema": false,
+    "limba_curata": true
+   }
+  ]
+ }
+}

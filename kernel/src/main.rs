@@ -412,6 +412,12 @@ fn run_tests() -> ! {
     test_remote();
     #[cfg(feature = "test-telecomanda")]
     test_telecomanda();
+    #[cfg(feature = "test-telecomanda-cec3")]
+    test_telecomanda_cec3();
+    #[cfg(feature = "test-telecomanda-intrari")]
+    test_telecomanda_intrari();
+    #[cfg(feature = "test-telecomanda-schimb")]
+    test_telecomanda_schimb();
     #[cfg(feature = "test-telecomanda-reporneste")]
     {
         assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
@@ -844,6 +850,12 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-threads")]
     tests::threads::run();
 
+    #[cfg(feature = "test-desface")]
+    tests::desface::run();
+
+    #[cfg(feature = "test-desface-parquet")]
+    tests::desface_parquet::run();
+
     #[cfg(feature = "test-kronos-calc")]
     tests::kronos::run();
 
@@ -853,11 +865,23 @@ fn run_tests() -> ! {
     #[cfg(feature = "test-kronos-note-mare")]
     tests::note_mare::run();
 
+    #[cfg(feature = "test-kronos-note-ec1")]
+    tests::note_ec1::run();
+
     #[cfg(feature = "test-kronos-reglaj")]
     tests::reglaj::run();
 
     #[cfg(feature = "test-rights")]
     tests::rights::run();
+
+    #[cfg(feature = "test-note-r4")]
+    tests::note_r4::run();
+
+    #[cfg(feature = "test-note-examene")]
+    tests::note_examene::run();
+
+    #[cfg(feature = "test-construieste-r4")]
+    tests::construieste_r4::run();
 
     #[cfg(feature = "test-stress")]
     tests::stress::run();
@@ -1700,6 +1724,29 @@ fn test_own_disk() {
         fs::remove("/disk/umplutura.bin").unwrap();
         fs::remove(f).unwrap();
         info!("test: Z9-1: a doua redenumire taiata (sigur.txt de 0 octeti si .nou = acelasi fisier): versiunea 2 pusa la loc, intreaga");
+
+        // R16-1 (e25-revizie-os; QEMU probe by e25-integrator): the write_file of the bound programs renames `<f>.part -> <f>`;
+        // a cut after the second flush leaves both names on the same clusters. Removing the leftover `.part` must drop only
+        // its name: a file written afterwards must not take the clusters `<f>` still uses.
+        let (a, part) = ("/disk/r16a.txt", "/disk/r16a.txt.part");
+        let data: alloc::vec::Vec<u8> = (0..20_000u32).map(|i| b"unu-doi-trei"[(i % 12) as usize]).collect();
+        fs::create(part, Kind::File).unwrap();
+        fs::write(part, 0, &data).unwrap();
+        fs::flush(part).unwrap();
+        fs::fat32::RENAME_CUT.store(2, Ordering::SeqCst);
+        fs::rename(part, a).unwrap();
+        assert!(fs::read_all(a).unwrap() == data && fs::read_all(part).unwrap() == data, "test: R16-1: starea redenumirii taiate");
+        fs::remove(part).unwrap();
+        assert!(fs::kind(part).is_err() && fs::read_all(a).unwrap() == data, "test: R16-1: dupa stergerea lui .part");
+        let filler3: alloc::vec::Vec<u8> = alloc::vec![0x3C; 256 * 1024];
+        fs::create("/disk/r16b.bin", Kind::File).unwrap();
+        fs::write("/disk/r16b.bin", 0, &filler3).unwrap();
+        fs::flush("/disk/r16b.bin").unwrap();
+        assert!(fs::read_all(a).unwrap() == data, "test: R16-1: fisierul ramas a pierdut datele dupa un fisier nou");
+        assert!(fs::read_all("/disk/r16b.bin").unwrap() == filler3, "test: R16-1: fisierul nou stricat");
+        fs::remove("/disk/r16b.bin").unwrap();
+        fs::remove(a).unwrap();
+        info!("test: R16-1: .part sters dupa o redenumire taiata: ramane doar numele celalalt, datele lui raman ocupate");
 
         let before = drivers::nvme::FLUSHES.load(Ordering::Relaxed);
         let line = fs::flush_all();
@@ -4824,6 +4871,153 @@ fn test_telecomanda() {
         sched::sleep_ms(50);
     }
     info!("test: telecomanda: gata; {}", t::status());
+}
+
+/// The remote screen's new frames (C-211, T1). tools/telecomanda-cec3-test.py is the page: three sessions, one after another.
+/// Here only the screen changes all the time (a line of text every 0.7 s; at the bottom the text also scrolls).
+#[cfg(feature = "test-telecomanda-cec3")]
+fn test_telecomanda_cec3() {
+    use net::telecomanda as t;
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    t::start(t::PORT_DEFAULT).expect("test: telecomanda nu a pornit");
+    let deadline = arch::x86_64::apic::ticks() + 300 * arch::x86_64::apic::HZ;
+    let mut line = 0;
+    while t::watching() || !t::status().contains("sesiuni: 3;") {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: clientul nu a terminat ({})", t::status());
+        gfx::console::_print(format_args!("CEC3: rand {} pe ecran, abcdefghijklmnopqrstuvwxyz\n", line));
+        line += 1;
+        sched::sleep_ms(700);
+    }
+    assert!(!t::controlling(), "test: controlul a ramas pornit dupa sesiune");
+    assert!(t::stop(), "test: serviciul trebuia sa mearga");
+    while t::running() {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: serviciul nu s-a oprit");
+        sched::sleep_ms(50);
+    }
+    info!("test: telecomanda-cec3: 3 sesiuni, {} randuri scrise pe ecran OK", line);
+}
+
+/// The remote screen's mouse, key and text rows (C-211, T2) on real windows. tools/telecomanda-intrari-test.py is the page; a
+/// digit it writes to the window in front ends each of its steps.
+#[cfg(feature = "test-telecomanda-intrari")]
+fn test_telecomanda_intrari() {
+    use drivers::keyboard::Key;
+    use net::telecomanda as t;
+    use ui::server::{Event, WindowId};
+    const A: u64 = 77;
+    const B: u64 = 78;
+    let hz = arch::x86_64::apic::HZ;
+    let wa = ui::create_window(A, "Fereastra A", 300, 200).expect("test: fereastra A");
+    let wb = ui::create_window(B, "Fereastra B", 300, 200).expect("test: fereastra B");
+    let next = |owner: u64, id: WindowId| match ui::wait_event(owner, id, 90_000) {
+        Ok(Some(e)) => e,
+        other => panic!("test: niciun eveniment in 90 s: {:?} ({})", other, t::status()),
+    };
+    let at_b = || ui::window_of(B).expect("test: unde e B");
+    // The local mouse moves and no window comes along: nothing stayed held after the page's control.
+    let let_go = |what: &str| {
+        let deadline = arch::x86_64::apic::ticks() + 60 * hz;
+        while t::controlling() || (what == "legatura rupta" && t::watching()) {
+            assert!(arch::x86_64::apic::ticks() < deadline, "test: {}: controlul a ramas", what);
+            sched::sleep_ms(20);
+        }
+        sched::sleep_ms(300);
+        assert!(!ui::holding(), "test: {}: un buton a ramas apasat", what);
+        let before = (at_b(), ui::cursor().unwrap());
+        input::push_mouse(input::MouseEvent { dx: 30, dy: 30, buttons: 0 });
+        sched::sleep_ms(300);
+        assert_eq!(at_b(), before.0, "test: {}: fereastra merge dupa mouse", what);
+        assert_eq!(ui::cursor().unwrap(), (before.1.0 + 30, before.1.1 + 30), "test: {}: mouse-ul de aici", what);
+        info!("test: telecomanda-intrari: {}: nimic nu a ramas apasat", what);
+    };
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    t::start(t::PORT_DEFAULT).expect("test: telecomanda nu a pornit");
+    let (a, b) = (ui::window_of(A).unwrap(), at_b());
+    info!("test: telecomanda-intrari: ferestrele {} {} {} {}", a.0, a.1, b.0, b.1);
+    // Many moves and a click at once: the click is on the very pixel asked, on A (raised by it).
+    assert_eq!(next(A, wa), Event::Click { x: 5, y: 5, buttons: 1 }, "test: clicul pe A");
+    assert_eq!(ui::cursor(), Some((a.0 + 5, a.1 + 5)), "test: locul mouse-ului");
+    assert_eq!(ui::top_window().map(|w| w.0), Some(A), "test: A trebuia ridicata");
+    info!("test: telecomanda-intrari: clicul a cazut pe pixelul cerut");
+    for k in [Key::Char('A'), Key::Char('@'), Key::Char('a'), Key::Left, Key::Enter, Key::Ctrl('c'), Key::Char('z'), Key::Char('z')] {
+        assert_eq!(next(A, wa), Event::Key(k), "test: tastele");
+    }
+    info!("test: telecomanda-intrari: tastele au ajuns ca de la tastatura OS-ului");
+    // A text and a click elsewhere right after it: the text belongs to the window it was written in.
+    for c in "Bună, ăîșț  1".chars() {
+        assert_eq!(next(A, wa), Event::Key(Key::Char(c)), "test: textul in A");
+    }
+    assert_eq!(next(B, wb), Event::Click { x: 295, y: 195, buttons: 1 }, "test: clicul pe B");
+    info!("test: telecomanda-intrari: textul inaintea clicului, fiecare la fereastra lui");
+    // Dragged by the title: the window stays where it was left, the moves after that do not take it along.
+    assert_eq!(next(B, wb), Event::Key(Key::Char('3')), "test: capatul pasului 3");
+    assert_eq!(at_b(), (b.0 + 123, b.1 + 77), "test: fereastra trasa");
+    info!("test: telecomanda-intrari: fereastra trasa e unde a fost lasata");
+    assert_eq!(next(B, wb), Event::Key(Key::Char('4')), "test: capatul pasului 4");
+    assert_eq!(at_b(), (b.0 + 133, b.1 + 77), "test: `sus` ridica butonul");
+    info!("test: telecomanda-intrari: `sus` a ridicat butonul");
+    // Held while the control stops, then while the link breaks.
+    let_go("vedere");
+    assert_eq!(at_b(), (b.0 + 143, b.1 + 77), "test: trasa pana la `vedere`");
+    let deadline = arch::x86_64::apic::ticks() + 90 * hz;
+    while !t::controlling() {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: controlul nu a venit a doua oara ({})", t::status());
+        sched::sleep_ms(20);
+    }
+    let_go("legatura rupta");
+    assert_eq!(at_b(), (b.0 + 153, b.1 + 77), "test: trasa pana la ruperea legaturii");
+    assert!(t::stop(), "test: serviciul trebuia sa mearga");
+    for (o, id) in [(B, wb), (A, wa)] {
+        ui::close_window(o, id).expect("test: inchid fereastra");
+    }
+    info!("test: telecomanda-intrari: gata");
+}
+
+/// The remote screen's copied text and files (C-211, T4). tools/telecomanda-schimb-test.py is the page. Here: a file begun
+/// before a "power cut", a file whose name looks like a secret, a program that copies something; and, each time the control
+/// ends, what is in the folder. The screen changes all the time.
+#[cfg(feature = "test-telecomanda-schimb")]
+fn test_telecomanda_schimb() {
+    use net::telecomanda as t;
+    const DIR: &str = "/disk/primite";
+    fs::create_dirs(DIR).expect("test: dosarul");
+    for name in ["telecomanda.part", "parola-veche.txt"] {
+        let p = alloc::format!("{}/{}", DIR, name);
+        fs::create(&p, fs::Kind::File).and_then(|()| fs::write(&p, 0, b"ceva")).expect("test: fisierele dinainte");
+    }
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    t::start(t::PORT_DEFAULT).expect("test: telecomanda nu a pornit");
+    let deadline = arch::x86_64::apic::ticks() + 300 * arch::x86_64::apic::HZ;
+    let (mut line, mut had_control, mut copied) = (0, false, false);
+    while t::watching() || !t::status().contains("sesiuni: 1;") {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: clientul nu a terminat ({})", t::status());
+        gfx::console::_print(format_args!("SCHIMB: rand {} pe ecran\n", line));
+        line += 1;
+        if !copied && ui::clip::get() == "Din pagină: ăîșțâ\n\tal doilea rând".as_bytes() {
+            info!("test: telecomanda-schimb: textul paginii e in memoria de copiere");
+            sched::sleep_ms(2000);
+            ui::clip::set("Din OS: ăîșțâ\nrândul 2".as_bytes()).expect("test: copierea din OS");
+            copied = true;
+        }
+        let has = t::controlling();
+        if had_control && !has {
+            telecomanda_schimb_list(DIR);
+        }
+        had_control = has;
+        sched::sleep_ms(200);
+    }
+    assert!(copied, "test: textul paginii nu a ajuns");
+    telecomanda_schimb_list(DIR);
+    assert!(t::stop(), "test: serviciul trebuia sa mearga");
+    info!("test: telecomanda-schimb: gata, {} randuri scrise pe ecran", line);
+}
+
+#[cfg(feature = "test-telecomanda-schimb")]
+fn telecomanda_schimb_list(dir: &str) {
+    sched::sleep_ms(1000); // the session lets go of a file begun at its next step
+    let mut names: alloc::vec::Vec<_> = fs::list(dir).expect("test: dosarul").into_iter().map(|(n, _)| n).collect();
+    names.sort();
+    info!("test: telecomanda-schimb: in dosar: {}", names.join(" | "));
 }
 
 /// The remote screen through the relay (P6-491, PLAN-OS 2.3 c). tools/telecomanda-releu-test.py plays the relay (TLS 1.3

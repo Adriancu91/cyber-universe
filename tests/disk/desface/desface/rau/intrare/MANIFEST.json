@@ -1,0 +1,28 @@
+{
+ "nume": "proba fara sens",
+ "fisiere": {
+  "r1_piqa_ron.jsonl": {
+   "sha256": "77857d68d6ed168cfc772c641e4282a4ed4d5066a6c9167720416bfdc33d6079",
+   "octeti": 249
+  },
+  "r2_gsm8k.jsonl": {
+   "sha256": "01123a4785fe9cb4b5c988dbbecc4b96fdaa78371a8d10d479f550719a26443d",
+   "octeti": 566
+  },
+  "r3_arc_easy.jsonl": {
+   "sha256": "5b754ef6707f176eb3bc96d66344baa9c97c5a54e47746c9cbb7b0993fe3f208",
+   "octeti": 163
+  },
+  "r3_arc_challenge.jsonl": {
+   "sha256": "b10ebf473cbe077f563d60cf2050246e83453368e3729aae791e0d5b5267cdbc",
+   "octeti": 224
+  }
+ },
+ "desfacute": {
+  "itemi_rat.jsonl": {
+   "sha256": "16a9c1f55f73030dede98530d0065feb2473869cc9587b9c08b21222e3576935",
+   "octeti": 6576,
+   "randuri": 31
+  }
+ }
+}

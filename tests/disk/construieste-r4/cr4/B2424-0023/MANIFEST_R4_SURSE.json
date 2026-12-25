@@ -1,0 +1,39 @@
+{
+ "versiune": "1.6",
+ "fisiere": [
+  {
+   "url": "https://subiecte.edu.ro/2025/evaluarenationala/ENVIII_Limba_si_literatura_romana_2025_bar_00_LRO.pdf",
+   "membru_zip": null,
+   "nume": "ENVIII_Limba_si_literatura_romana_2025_bar_00_LRO.pdf",
+   "examen": "EN",
+   "proba": "romana",
+   "sesiune": "model",
+   "fel": "barem",
+   "an": 2025,
+   "octeti": 1169,
+   "sha256": "0bcd02ead98f22ac759127557d68f83ae469bcde41f0756a0743be42e261ac47",
+   "fisier_local": "fisiere/0bcd02ead98f22ac_ENVIII_Limba_si_literatura_romana_2025_bar_00_LRO.pdf",
+   "data_descarcarii": "2026-12-24T10:00:00",
+   "pagina": "https://subiecte.edu.ro/",
+   "text_legatura": "ENVIII_Limba_si_literatura_romana_2025_bar_00_LRO.pdf",
+   "temei": "proba"
+  },
+  {
+   "url": "https://subiecte.edu.ro/2025/evaluarenationala/ENVIII_Limba_si_literatura_romana_2025_Test_00_LRO.pdf",
+   "membru_zip": null,
+   "nume": "ENVIII_Limba_si_literatura_romana_2025_Test_00_LRO.pdf",
+   "examen": "EN",
+   "proba": "romana",
+   "sesiune": "model",
+   "fel": "subiect",
+   "an": 2025,
+   "octeti": 1494,
+   "sha256": "84f2479bd6471fe0fccda4afd3ee5d2c159c9589d985333ada89a292a23049ca",
+   "fisier_local": "fisiere/84f2479bd6471fe0_ENVIII_Limba_si_literatura_romana_2025_Test_00_LRO.pdf",
+   "data_descarcarii": "2026-12-24T10:00:00",
+   "pagina": "https://subiecte.edu.ro/",
+   "text_legatura": "ENVIII_Limba_si_literatura_romana_2025_Test_00_LRO.pdf",
+   "temei": "proba"
+  }
+ ]
+}

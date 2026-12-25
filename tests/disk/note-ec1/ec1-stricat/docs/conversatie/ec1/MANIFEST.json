@@ -1,0 +1,29 @@
+{
+ "nume": "EC-1 proba OS (texte fara sens)",
+ "fisiere": {
+  "docs/conversatie/ec1/conv_tinut_deoparte.jsonl": {
+   "sha256": "ae523c49b2d9d93f19fdb3e2c8aaad220c03b8d5e6befa6663760b6f862b8c6f",
+   "octeti": 3114
+  },
+  "docs/conversatie/examen_chat.json": {
+   "sha256": "2d8fbb06fc68fcd9de6b0c506ca6fcca7845f106a1e6e9e7ed2e53c6cb38606b",
+   "octeti": 2249
+  },
+  "docs/conversatie/examen_calcule.json": {
+   "sha256": "8fafdb950db86377fece12c2b9e952619a8c9b4b8c4c7c7114c4e273f499dce5",
+   "octeti": 1357
+  },
+  "docs/conversatie/examen_formulari.json": {
+   "sha256": "c66f9c97698282b6b1265972ace2fbde14cc78df2cd01964c777469b6e0663d4",
+   "octeti": 1942
+  },
+  "lucru/romana_raspunsuri/ascuns.jsonl": {
+   "sha256": "ef903a93fa7fabfaf4d97ffb56449bd5a7b5f8bb4d485a2b1b3051d5ee5c5641",
+   "octeti": 5836
+  },
+  "date/ws/bpe_16384.json": {
+   "sha256": "7353f96f0c03fca46c9971b54d4f1f625beb6e532a8b5d98b38343c522feea2b",
+   "octeti": 63
+  }
+ }
+}

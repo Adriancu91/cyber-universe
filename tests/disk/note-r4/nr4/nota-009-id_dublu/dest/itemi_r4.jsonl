@@ -1,0 +1,5 @@
+{"an": 2023, "conditie": "alegere", "corect": false, "examen": "R4-EN-RO", "grup": "R4-EN-RO-2023-mod-00", "id": "R4-EN-RO-2023-mod-00-v0", "pasaj": "", "prompt": "Întrebare: 3,5\nRăspuns:", "raspuns": " Σ.", "sesiune": "model"}
+ 
+{"an": 2023, "conditie": "alegere", "corect": false, "examen": "R4-EN-RO", "grup": "R4-EN-RO-2023-mod-00", "id": "R4-EN-RO-2023-mod-00-v1", "pasaj": "", "prompt": "Întrebare: 3,5\nRăspuns:", "raspuns": " ǅ", "sesiune": "model"}
+{"an": 2023, "conditie": "alegere", "corect": true, "examen": "R4-EN-RO", "grup": "R4-EN-RO-2023-mod-00", "id": "R4-EN-RO-2023-mod-00-v2", "pasaj": "", "prompt": "Întrebare: 3,5\nRăspuns:", "raspuns": "    12", "sesiune": "model"}
+{"id": "R4-EN-RO-2023-mod-00-v3", "examen": "R4-EN-RO", "grup": "R4-EN-RO-2023-mod-00", "conditie": "alegere", "prompt": "Întrebare: 3,5\nRăspuns:", "raspuns": " x ȘTEFAN", "corect": false, "pasaj": "", "an": 2023, "sesiune": "model"}

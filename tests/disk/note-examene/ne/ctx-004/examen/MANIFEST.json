@@ -1,0 +1,16 @@
+{
+ "nume": "CTX-1 (probă)",
+ "fisiere": {
+  "README.md": {
+   "sha256": "7e53e50c70926c48119352aa476c70636fe3bb6e5920a62667d4f5892011daec"
+  }
+ },
+ "desfacute": {
+  "itemi_c1.jsonl": {
+   "sha256": "80e72eafeea5e7aec8008a5f3ff2149ab040739dcfb08bde453cd5ff1f6a3145"
+  },
+  "itemi_c2.jsonl": {
+   "sha256": "f4b724023d21d0c2c0117ec0fea9141d8cad2e81788ac06feb2bd94c5b576446"
+  }
+ }
+}

@@ -1,0 +1,13 @@
+[package]
+name = "cyber_telecomanda"
+version = "0.1.0"
+edition = "2024"
+description = "The remote control's screen codec (CEC3): changed parts of the screen only, moved areas, small tiles. no_std + alloc, no dependencies."
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+
+[profile.test]
+opt-level = 2

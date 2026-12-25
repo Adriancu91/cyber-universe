@@ -1,0 +1,9 @@
+[package]
+name = "note_ec1"
+version = "0.1.0"
+edition = "2021"
+description = "EC-1 (Kronos): logica notelor de conversatie N1-N5 si fisierele de rezultat, fara model (modelul sta in spatele unei interfete)"
+license = "MIT"
+publish = false
+
+[dependencies]

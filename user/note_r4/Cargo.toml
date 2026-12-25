@@ -1,0 +1,12 @@
+[package]
+name = "note_r4"
+version = "0.1.0"
+edition = "2021"
+description = "Nota examenului R4 (noteaza.py si scurgeri.py, cu parquet) fara Python, identica la octet cu programele din examene/r4/program/"
+license = "MIT"
+publish = false
+
+[dependencies]
+
+[profile.test]
+opt-level = 2

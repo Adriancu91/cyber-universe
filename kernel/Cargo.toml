@@ -13,10 +13,19 @@ cyber_crypto = { path = "../crypto" }
 cyber_json = { path = "../json" }
 # P6-399 (C-189): the remote screen's tiles (only the changed 64x64 tiles travel).
 cyber_ecran = { path = "../ecran" }
+# The remote screen's new frames (CEC3), chosen by the page after the greeting; cyber_ecran (CEC2) stays for the old pages.
+cyber_telecomanda = { path = "../telecomanda/codec" }
+# Its mouse, key and text rows (T2), read and followed on the OS's side.
+cyber_telecomanda_intrari = { path = "../telecomanda/intrari" }
+# Its copied text and files (T4), the OS's side.
+cyber_telecomanda_schimb = { path = "../telecomanda/schimb" }
 # P6-560 (C-202): the Claude bridge: its tools, their guards, the protocol and the form of the link.
 cyber_punte = { path = "../punte" }
 # P6-455 (PLAN-OS 2.3 a): our own TLS 1.3 client in the kernel, the pipe of the remote screen's link to the relay.
 cyber_tls = { path = "../tls" }
+# Echipa 25 (step 3): Kronos's training package without Python (hub echipa-25/e25-pachete/pachet_kronos, copied by
+# legari/pachet/aduce.sh): the window draws, KFE1, SHA256SUMS, the recipe's JSON.
+pachet_kronos = { path = "../pachet_kronos" }
 # P6-01: Realtek RTL8168/8111 driver logic (tested on the host against a model of the chip).
 cyber_rtl8168 = { path = "../rtl8168" }
 # P6-16: Intel e1000/82574/I219 driver logic (tested on the host against a model).
@@ -41,6 +50,12 @@ qemu-test = []
 test-panic = ["qemu-test"]
 # P6-98: the gpu journal's held rows reach the test disk before a panic (scenario `jurnal-panica`).
 test-jurnal-panica = ["qemu-test"]
+# Echipa 25: /bin/note-r4 (the R4 exam's mark without Python) on the invented cases of e25-note (scenario disk=note-r4.img).
+test-note-r4 = ["qemu-test"]
+# Echipa 25: /bin/note-examene (the mark of the four new exams without Python) on invented cases (scenario disk=note-examene.img).
+test-note-examene = ["qemu-test"]
+# Echipa 25: /bin/construieste-r4 (the R4 items cut out of PDF papers without Python) on invented papers (scenario disk=construieste-r4.img).
+test-construieste-r4 = ["qemu-test"]
 test-disc-propriu = ["qemu-test"]
 test-divzero = ["qemu-test"]
 test-pagefault = ["qemu-test"]
@@ -94,6 +109,12 @@ test-telecomanda = ["qemu-test"]
 test-telecomanda-fereastra = ["qemu-test"]
 # P6-496 (PLAN-OS 2.6): `stare` and `reporneste` against tools/telecomanda-reporneste-test.py; the machine must restart.
 test-telecomanda-reporneste = ["qemu-test"]
+# C-211 (T1): the new frames (CEC3) and an old page next to them, against tools/telecomanda-cec3-test.py.
+test-telecomanda-cec3 = ["qemu-test"]
+# C-211 (T2): the new mouse, key and text rows on real windows, against tools/telecomanda-intrari-test.py.
+test-telecomanda-intrari = ["qemu-test"]
+# C-211 (T4): copied text and files both ways, against tools/telecomanda-schimb-test.py.
+test-telecomanda-schimb = ["qemu-test"]
 # P6-491 (PLAN-OS 2.3 c): the remote screen through a relay: tools/telecomanda-releu-test.py plays the relay and the phone.
 test-telecomanda-releu = ["qemu-test"]
 # P6-560 (C-202 step b): the Claude bridge: tools/punte-test.py plays the relay and claude.ai.
@@ -255,6 +276,10 @@ test-confidentialitate = ["qemu-test"]
 test-putere = ["qemu-test"]
 test-cauta = ["qemu-test"]
 test-cautare-globala = ["qemu-test"]
+# Echipa 25: /bin/desface (Kronos's new exams unpacked without Python) on small invented exams (scenario disk=desface.img).
+test-desface = ["qemu-test"]
+# Echipa 25: /bin/desface context --parquet (the C2 / C3 texts straight from small invented parquet files, disk=desface-parquet.img).
+test-desface-parquet = ["qemu-test"]
 test-setari-mutare = ["qemu-test"]
 test-musafir = ["qemu-test"]
 test-descarca = ["qemu-test"]
@@ -298,6 +323,8 @@ test-kronos-reglaj = ["qemu-test"]
 test-kronos-kgr = ["qemu-test"]
 # P6-481: `kronos --note-kronos` on a model with the sizes of #513 (374 MiB; disk build/note-mare.img, run with -m 2G).
 test-kronos-note-mare = ["qemu-test"]
+# `kronos --note-ec1` (notes N1-N5) on the tiny model and nonsense texts (scenario disk=note-ec1.img).
+test-kronos-note-ec1 = ["qemu-test"]
 # P1-13: a write to .rodata must fault (the kernel image keeps its per-segment rights).
 test-rodata = ["qemu-test"]
 # Stability test (P1-11): 5 minutes; the quick variant runs the same loop for 15 seconds.

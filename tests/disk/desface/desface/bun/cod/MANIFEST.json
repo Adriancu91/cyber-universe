@@ -1,0 +1,25 @@
+{
+ "nume": "proba fara sens",
+ "fisiere": {
+  "cd1_humaneval.jsonl": {
+   "sha256": "c73992d585f29b341d5a42790d61944dda6319bf7d4a0c26ad411b33d67d7845",
+   "octeti": 820
+  },
+  "cd2_mbpp.jsonl": {
+   "sha256": "f641565a4efd6f9063ee703602ccfca2ef08e9d18ac0c6e58241532931c9713f",
+   "octeti": 993
+  }
+ },
+ "desfacute": {
+  "generare_cod.jsonl": {
+   "sha256": "08fc02579ef1ddd7a35e75024660cf3d544a3455883cb4526b48607da886bdbd",
+   "octeti": 1101,
+   "randuri": 6
+  },
+  "itemi_cod.jsonl": {
+   "sha256": "97d139b95ecdb7e29f3bd8dca9a6dc295a0b0b27c208ffb10e7c6815f906a196",
+   "octeti": 4873,
+   "randuri": 18
+  }
+ }
+}

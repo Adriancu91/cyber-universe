@@ -1,0 +1,120 @@
+{
+ "versiune": 1,
+ "tip": "int16",
+ "ordine_octeti": "little",
+ "marime_bucata": 400,
+ "simboluri_total": 3721,
+ "simboluri_sursa": 3721,
+ "partial": false,
+ "sha256_tot": "7d5efdaaea6b8bf63218c00eef63f3950796ee6d7f9efa660ab1a56cedf30c7e",
+ "sursa": {
+  "fel": "șir unic (S219)",
+  "surse": [
+   {
+    "sursa": "lucru/bucati/w2_amestec_be12",
+    "inceput": 0,
+    "simboluri": 2714,
+    "sha256_tot": "de066a7058817a30570e268017d55b44ced3ced29506c79913a2b9b41f2ab651"
+   },
+   {
+    "sursa": "lucru/bucati/conv_be12",
+    "inceput": 2714,
+    "simboluri": 1007,
+    "sha256_tot": "0992ae44f89e004814ea5eed796da2148d5f2f4e9d8cd9ecab829267adbf73ec"
+   }
+  ],
+  "legare": "hard link"
+ },
+ "tokenizer": {
+  "fisier": "date/ws/bpe_16384.json",
+  "sha256": "99ed5a5f3253f4c3bc0c0cca005ff9afff46be347b7d02de57e63bac257a16df"
+ },
+ "bucati": [
+  {
+   "fisier": "bucata_00000.bin",
+   "inceput": 0,
+   "simboluri": 400,
+   "sha256": "26fc084527cfc8bb81a5d7052bcfddb61e82fcc48943295e4c32595b20b8c2df",
+   "din": "lucru/bucati/w2_amestec_be12/bucata_00000.bin"
+  },
+  {
+   "fisier": "bucata_00001.bin",
+   "inceput": 400,
+   "simboluri": 400,
+   "sha256": "225fb32e8ce42f225011e3d554f0edb1f1c1dae35e6f31e4b54470e28cbbf9d1",
+   "din": "lucru/bucati/w2_amestec_be12/bucata_00001.bin"
+  },
+  {
+   "fisier": "bucata_00002.bin",
+   "inceput": 800,
+   "simboluri": 400,
+   "sha256": "32c6904489645c965358484cf8607971d16a491b97181dd569f3374e88277f66",
+   "din": "lucru/bucati/w2_amestec_be12/bucata_00002.bin"
+  },
+  {
+   "fisier": "bucata_00003.bin",
+   "inceput": 1200,
+   "simboluri": 400,
+   "sha256": "d0ce3aecb24a214cdecf406f1a1f3646a78c1ee9870e7b9bb0268d914b79c7cf",
+   "din": "lucru/bucati/w2_amestec_be12/bucata_00003.bin"
+  },
+  {
+   "fisier": "bucata_00004.bin",
+   "inceput": 1600,
+   "simboluri": 400,
+   "sha256": "66ebf39bde9ddf0fe445c6534bcdcc1bf3cab2b26ef6c7f38e67ce5d0daa599f",
+   "din": "lucru/bucati/w2_amestec_be12/bucata_00004.bin"
+  },
+  {
+   "fisier": "bucata_00005.bin",
+   "inceput": 2000,
+   "simboluri": 400,
+   "sha256": "4ff17345b0d45b7163059d7804e3d8c353bf352193e928f8804837e5d38f5206",
+   "din": "lucru/bucati/w2_amestec_be12/bucata_00005.bin"
+  },
+  {
+   "fisier": "bucata_00006.bin",
+   "inceput": 2400,
+   "simboluri": 314,
+   "sha256": "c133d2ae83e0cba92ccf0147482214d1dd0b12e8576f6b07b16f6e324ba91d7a",
+   "din": "lucru/bucati/w2_amestec_be12/bucata_00006.bin"
+  },
+  {
+   "fisier": "bucata_00007.bin",
+   "inceput": 2714,
+   "simboluri": 250,
+   "sha256": "d744a5cd7fcbf6eb52878524dacabfa96dd78dd3c1ebc37228e2d6c262c3efce",
+   "din": "lucru/bucati/conv_be12/bucata_00000.bin"
+  },
+  {
+   "fisier": "bucata_00008.bin",
+   "inceput": 2964,
+   "simboluri": 250,
+   "sha256": "173bfc5e6286dc5937b8a9d7130fa6c3add5640913e4475a4bd7fb488255686f",
+   "din": "lucru/bucati/conv_be12/bucata_00001.bin"
+  },
+  {
+   "fisier": "bucata_00009.bin",
+   "inceput": 3214,
+   "simboluri": 250,
+   "sha256": "28bfd430bcda84fd1e533995364fcfedd6991670325ac65568a260ba1cf5089d",
+   "din": "lucru/bucati/conv_be12/bucata_00002.bin"
+  },
+  {
+   "fisier": "bucata_00010.bin",
+   "inceput": 3464,
+   "simboluri": 250,
+   "sha256": "317d60989dc3776440a6e61e51b62de03d81dcace9475c4d323e4226843cbb67",
+   "din": "lucru/bucati/conv_be12/bucata_00003.bin"
+  },
+  {
+   "fisier": "bucata_00011.bin",
+   "inceput": 3714,
+   "simboluri": 7,
+   "sha256": "13ca5bdd068bdf3a9a61779f211088cbbbd563249f4813283299355cadbeb679",
+   "din": "lucru/bucati/conv_be12/bucata_00004.bin"
+  }
+ ],
+ "scris_la": "2026-12-23T18:09:25",
+ "secunde": 0.0
+}

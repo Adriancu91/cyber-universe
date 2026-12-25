@@ -34,6 +34,9 @@ dependencies = [
  "cyber_json",
  "cyber_punte",
  "cyber_rtl8168",
+ "cyber_telecomanda",
+ "cyber_telecomanda_intrari",
+ "cyber_telecomanda_schimb",
  "cyber_tls",
  "gpu-compute",
  "gpu-core",
@@ -41,6 +44,7 @@ dependencies = [
  "gpu-sim",
  "limine",
  "nvidia-ga104",
+ "pachet_kronos",
 ]
 
 [[package]]
@@ -53,6 +57,18 @@ dependencies = [
 
 [[package]]
 name = "cyber_rtl8168"
+version = "0.1.0"
+
+[[package]]
+name = "cyber_telecomanda"
+version = "0.1.0"
+
+[[package]]
+name = "cyber_telecomanda_intrari"
+version = "0.1.0"
+
+[[package]]
+name = "cyber_telecomanda_schimb"
 version = "0.1.0"
 
 [[package]]
@@ -137,3 +153,7 @@ dependencies = [
 name = "nvidia-rm570"
 version = "0.1.0"
 source = "git+https://github.com/Adriancu91/cyber-gpu?rev=d52979c#d52979c2c429305f9b233458375b006a2b215283"
+
+[[package]]
+name = "pachet_kronos"
+version = "0.1.0"

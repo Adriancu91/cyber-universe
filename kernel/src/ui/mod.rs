@@ -190,6 +190,12 @@ pub fn window_of(owner: u64) -> Option<(usize, usize)> {
     SERVER.lock().as_ref().and_then(|s| s.windows().find(|w| w.owner == owner).map(|w| w.client_origin()))
 }
 
+/// Whether a mouse button or a window is held (for the self-tests).
+#[cfg(feature = "test-telecomanda-intrari")]
+pub fn holding() -> bool {
+    SERVER.lock().as_ref().is_some_and(|s| s.holding())
+}
+
 /// Owner and content origin of the window in front, the one with the focus (for the self-tests). P6-451: an overlay
 /// above it does not count.
 #[cfg(feature = "qemu-test")]
@@ -219,6 +225,18 @@ pub fn top_owner() -> Option<u64> {
 /// Where the mouse cursor is (the self-tests, and `muta` / `clic` of the live channel, P6-127).
 pub fn cursor() -> Option<(usize, usize)> {
     SERVER.lock().as_ref().map(|s| s.cursor())
+}
+
+/// Puts the mouse at an exact place (`None` = leaves it where it is) with these buttons held (bit 0 left, 1 right, 2 middle):
+/// the remote control. `false` = no window server, so no mouse.
+pub fn pointer(to: Option<(usize, usize)>, buttons: u8) -> bool {
+    let mut guard = SERVER.lock();
+    let Some(s) = guard.as_mut() else { return false };
+    s.point(to, buttons);
+    drop(guard);
+    LAST_INPUT.store(crate::arch::x86_64::apic::ticks(), Ordering::Relaxed);
+    EVENTS.wake_all();
+    true
 }
 
 /// Whether the window server has the screen now (the self-tests, and the live channel, P6-127).

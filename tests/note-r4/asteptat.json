@@ -1,0 +1,322 @@
+{
+ "nota-000-scurgeri_nezero": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: scurgerile nu sunt la zero după scoatere",
+  "program": "noteaza"
+ },
+ "nota-001-doar_bac": {
+  "cod": 0,
+  "ecran": "{\n \"R4-BAC-RO\": {\n  \"bpb\": 1.2,\n  \"n\": 3,\n  \"octeti\": 20,\n  \"principala\": \"bpb\"\n },\n \"_\": {\n  \"ani_scosi\": [],\n  \"data_surse\": null,\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"f973e346f227c9b990a52dca40884c0ecae16d04361ec12f59ceae867a2e4e75\"\n }\n}\n",
+  "fisier": "{\n \"R4-BAC-RO\": {\n  \"bpb\": 1.2,\n  \"n\": 3,\n  \"octeti\": 20,\n  \"principala\": \"bpb\"\n },\n \"_\": {\n  \"ani_scosi\": [],\n  \"data_surse\": null,\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"f973e346f227c9b990a52dca40884c0ecae16d04361ec12f59ceae867a2e4e75\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null,
+  "program": "noteaza"
+ },
+ "nota-002-bun": {
+  "cod": 0,
+  "ecran": "{\n \"R4-BAC-MAT\": {\n  \"bpb\": 22.44521,\n  \"n\": 3,\n  \"octeti\": 14,\n  \"principala\": \"bpb\"\n },\n \"R4-EN\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-RO\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"_\": {\n  \"ani_scosi\": [\n   \"BAC 2023\",\n   \"EN 2025\"\n  ],\n  \"data_surse\": null,\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"80215d512108107d8a71c5144a64f9f2c451b4beeeb0ccca8406308ebdf6c146\"\n }\n}\n",
+  "fisier": "{\n \"R4-BAC-MAT\": {\n  \"bpb\": 22.44521,\n  \"n\": 3,\n  \"octeti\": 14,\n  \"principala\": \"bpb\"\n },\n \"R4-EN\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-RO\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"_\": {\n  \"ani_scosi\": [\n   \"BAC 2023\",\n   \"EN 2025\"\n  ],\n  \"data_surse\": null,\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"80215d512108107d8a71c5144a64f9f2c451b4beeeb0ccca8406308ebdf6c146\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null,
+  "program": "noteaza"
+ },
+ "nota-003-excluse_grup": {
+  "cod": 0,
+  "ecran": "{\n \"R4-BAC-MAT\": {\n  \"bpb\": 148.729865,\n  \"n\": 1,\n  \"octeti\": 3,\n  \"principala\": \"bpb\"\n },\n \"_\": {\n  \"ani_scosi\": [\n   \"BAC 2023\",\n   \"EN 2025\"\n  ],\n  \"data_surse\": 2024,\n  \"examen\": \"R4\",\n  \"excluse\": 5,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"9e0ca35e8a8b2fbeb1619508ee41a27af9e3a9173b4b5f3ffc8bb8e5b4c96ddb\"\n }\n}\n",
+  "fisier": "{\n \"R4-BAC-MAT\": {\n  \"bpb\": 148.729865,\n  \"n\": 1,\n  \"octeti\": 3,\n  \"principala\": \"bpb\"\n },\n \"_\": {\n  \"ani_scosi\": [\n   \"BAC 2023\",\n   \"EN 2025\"\n  ],\n  \"data_surse\": 2024,\n  \"examen\": \"R4\",\n  \"excluse\": 5,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"9e0ca35e8a8b2fbeb1619508ee41a27af9e3a9173b4b5f3ffc8bb8e5b4c96ddb\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null,
+  "program": "noteaza"
+ },
+ "nota-004-id_in_plus": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: id-urile nu se potrivesc (lipsă [], în plus ['ZZ-8-v1'])",
+  "program": "noteaza"
+ },
+ "nota-005-multe_lipsa": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: id-urile nu se potrivesc (lipsă [], în plus ['ZZ-0-v1', 'ZZ-1-v1', 'ZZ-2-v1', 'ZZ-3-v1', 'ZZ-4-v1'])",
+  "program": "noteaza"
+ },
+ "nota-006-bun": {
+  "cod": 0,
+  "ecran": "{\n \"R4-BAC-MAT\": {\n  \"bpb\": 37.509561,\n  \"n\": 2,\n  \"octeti\": 13,\n  \"principala\": \"bpb\"\n },\n \"_\": {\n  \"ani_scosi\": [\n   \"BAC 2023\",\n   \"EN 2025\"\n  ],\n  \"data_surse\": 2024,\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"769b85c38dc361277b9951da3ce5173d3ab4803608e026eb5613db0958cafe6a\"\n }\n}\n",
+  "fisier": "{\n \"R4-BAC-MAT\": {\n  \"bpb\": 37.509561,\n  \"n\": 2,\n  \"octeti\": 13,\n  \"principala\": \"bpb\"\n },\n \"_\": {\n  \"ani_scosi\": [\n   \"BAC 2023\",\n   \"EN 2025\"\n  ],\n  \"data_surse\": 2024,\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"769b85c38dc361277b9951da3ce5173d3ab4803608e026eb5613db0958cafe6a\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null,
+  "program": "noteaza"
+ },
+ "nota-007-biti_inf_text": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: R4-EN-RO-2026-exa-02-v3 are biți nevalizi: 'NaN'",
+  "program": "noteaza"
+ },
+ "nota-008-bun": {
+  "cod": 0,
+  "ecran": "{\n \"R4-BAC-MAT\": {\n  \"bpb\": 30.747379,\n  \"n\": 2,\n  \"octeti\": 20,\n  \"principala\": \"bpb\"\n },\n \"R4-BAC-RO\": {\n  \"bpb\": 200.884721,\n  \"n\": 1,\n  \"octeti\": 1,\n  \"principala\": \"bpb\"\n },\n \"R4-EN\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.15,\n   0.85\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-MAT\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-RO\": {\n  \"acc_brut\": 0.3333,\n  \"acc_norm\": 0.3333,\n  \"interval_95_principala\": [\n   0.0615,\n   0.7923\n  ],\n  \"n\": 3,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"_\": {\n  \"ani_scosi\": [\n   \"EN 2024\"\n  ],\n  \"data_surse\": null,\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"d85852ff5719402a1ad636676d9212ef10d2866feb13a84b42689d3877685463\"\n }\n}\n",
+  "fisier": "{\n \"R4-BAC-MAT\": {\n  \"bpb\": 30.747379,\n  \"n\": 2,\n  \"octeti\": 20,\n  \"principala\": \"bpb\"\n },\n \"R4-BAC-RO\": {\n  \"bpb\": 200.884721,\n  \"n\": 1,\n  \"octeti\": 1,\n  \"principala\": \"bpb\"\n },\n \"R4-EN\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.5,\n  \"interval_95_principala\": [\n   0.15,\n   0.85\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-MAT\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-RO\": {\n  \"acc_brut\": 0.3333,\n  \"acc_norm\": 0.3333,\n  \"interval_95_principala\": [\n   0.0615,\n   0.7923\n  ],\n  \"n\": 3,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"_\": {\n  \"ani_scosi\": [\n   \"EN 2024\"\n  ],\n  \"data_surse\": null,\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"d85852ff5719402a1ad636676d9212ef10d2866feb13a84b42689d3877685463\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null,
+  "program": "noteaza"
+ },
+ "nota-009-id_dublu": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "nota.json",
+  "mesaj": "REFUZ: id dublu în răspunsuri: R4-EN-RO-2023-mod-00-v1",
+  "program": "noteaza"
+ },
+ "nota-012-id_unicode": {
+  "cod": 0,
+  "ecran": "{\n \"R4-BAC-MAT\": {\n  \"bpb\": 0.363636,\n  \"n\": 1,\n  \"octeti\": 22,\n  \"principala\": \"bpb\"\n },\n \"_\": {\n  \"ani_scosi\": [],\n  \"data_surse\": 1.5,\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"410821d595d52a60dad434715ca25dab5d33adfa30c095956ccc2ef65fc2e3a8\"\n }\n}\n",
+  "fisier": "{\n \"R4-BAC-MAT\": {\n  \"bpb\": 0.363636,\n  \"n\": 1,\n  \"octeti\": 22,\n  \"principala\": \"bpb\"\n },\n \"_\": {\n  \"ani_scosi\": [],\n  \"data_surse\": 1.5,\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"410821d595d52a60dad434715ca25dab5d33adfa30c095956ccc2ef65fc2e3a8\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null,
+  "program": "noteaza"
+ },
+ "nota-015-bun": {
+  "cod": 0,
+  "ecran": "{\n \"R4-EN\": {\n  \"acc_brut\": 0.25,\n  \"acc_norm\": 0.25,\n  \"interval_95_principala\": [\n   0.0456,\n   0.6994\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-MAT\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.5615\n  ],\n  \"n\": 3,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-RO\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"_\": {\n  \"ani_scosi\": [],\n  \"data_surse\": \"2024-04-30\",\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"10d2aca837ac46fbfb54bf0f68991871c9bfcd9b2240ab3f4312e5ea921fb5a0\"\n }\n}\n",
+  "fisier": "{\n \"R4-EN\": {\n  \"acc_brut\": 0.25,\n  \"acc_norm\": 0.25,\n  \"interval_95_principala\": [\n   0.0456,\n   0.6994\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-MAT\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.5615\n  ],\n  \"n\": 3,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-RO\": {\n  \"acc_brut\": 1.0,\n  \"acc_norm\": 1.0,\n  \"interval_95_principala\": [\n   0.2065,\n   1.0\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"_\": {\n  \"ani_scosi\": [],\n  \"data_surse\": \"2024-04-30\",\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"10d2aca837ac46fbfb54bf0f68991871c9bfcd9b2240ab3f4312e5ea921fb5a0\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null,
+  "program": "noteaza"
+ },
+ "nota-016-biti_str_bun": {
+  "cod": 0,
+  "ecran": "{\n \"R4-BAC-RO\": {\n  \"bpb\": 3.5,\n  \"n\": 1,\n  \"octeti\": 1,\n  \"principala\": \"bpb\"\n },\n \"R4-EN\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-MAT\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"_\": {\n  \"ani_scosi\": [\n   \"BAC 2023\",\n   \"EN 2025\"\n  ],\n  \"data_surse\": null,\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"76854322287bca34349a2a3fe754c5272a806a8a5e4695520bbdc4ea9d88dd9c\"\n }\n}\n",
+  "fisier": "{\n \"R4-BAC-RO\": {\n  \"bpb\": 3.5,\n  \"n\": 1,\n  \"octeti\": 1,\n  \"principala\": \"bpb\"\n },\n \"R4-EN\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-MAT\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.7935\n  ],\n  \"n\": 1,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"_\": {\n  \"ani_scosi\": [\n   \"BAC 2023\",\n   \"EN 2025\"\n  ],\n  \"data_surse\": null,\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"76854322287bca34349a2a3fe754c5272a806a8a5e4695520bbdc4ea9d88dd9c\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null,
+  "program": "noteaza"
+ },
+ "nota-018-bun": {
+  "cod": 0,
+  "ecran": "{\n \"R4-BAC-RO\": {\n  \"bpb\": 3.0,\n  \"n\": 1,\n  \"octeti\": 1,\n  \"principala\": \"bpb\"\n },\n \"R4-EN\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.4899\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-RO\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.4899\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"_\": {\n  \"ani_scosi\": [\n   \"EN 2024\"\n  ],\n  \"data_surse\": 2024,\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"1fa910d6acd6b2e34ae569bbd8f1c463b0baa348b005c3707d495b1722a81a9e\"\n }\n}\n",
+  "fisier": "{\n \"R4-BAC-RO\": {\n  \"bpb\": 3.0,\n  \"n\": 1,\n  \"octeti\": 1,\n  \"principala\": \"bpb\"\n },\n \"R4-EN\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.4899\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-RO\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.4899\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"_\": {\n  \"ani_scosi\": [\n   \"EN 2024\"\n  ],\n  \"data_surse\": 2024,\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"1fa910d6acd6b2e34ae569bbd8f1c463b0baa348b005c3707d495b1722a81a9e\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null,
+  "program": "noteaza"
+ },
+ "nota-019-bun": {
+  "cod": 0,
+  "ecran": "{\n \"R4-BAC-RO\": {\n  \"bpb\": 22.372766,\n  \"n\": 2,\n  \"octeti\": 5,\n  \"principala\": \"bpb\"\n },\n \"R4-EN\": {\n  \"acc_brut\": 0.25,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.4899\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-MAT\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.6576\n  ],\n  \"n\": 2,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-RO\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.6576\n  ],\n  \"n\": 2,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"_\": {\n  \"ani_scosi\": [\n   \"EN 2024\"\n  ],\n  \"data_surse\": \"2024-04-30\",\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"b2be2659511621672a715e89c8d93e2d2436053a321d7605102073583fd5ae65\"\n }\n}\n",
+  "fisier": "{\n \"R4-BAC-RO\": {\n  \"bpb\": 22.372766,\n  \"n\": 2,\n  \"octeti\": 5,\n  \"principala\": \"bpb\"\n },\n \"R4-EN\": {\n  \"acc_brut\": 0.25,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.4899\n  ],\n  \"n\": 4,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-MAT\": {\n  \"acc_brut\": 0.0,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.6576\n  ],\n  \"n\": 2,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"R4-EN-RO\": {\n  \"acc_brut\": 0.5,\n  \"acc_norm\": 0.0,\n  \"interval_95_principala\": [\n   0.0,\n   0.6576\n  ],\n  \"n\": 2,\n  \"principala\": \"acc_norm\",\n  \"sansa\": 0.25\n },\n \"_\": {\n  \"ani_scosi\": [\n   \"EN 2024\"\n  ],\n  \"data_surse\": \"2024-04-30\",\n  \"examen\": \"R4\",\n  \"excluse\": 0,\n  \"raspunsuri\": \"biti.jsonl\",\n  \"sha256_itemi\": \"b2be2659511621672a715e89c8d93e2d2436053a321d7605102073583fd5ae65\"\n }\n}\n",
+  "iesire": "nota.json",
+  "mesaj": null,
+  "program": "noteaza"
+ },
+ "parquet-000-bun": {
+  "cod": 0,
+  "ecran": "  w0.parquet: 0.00 miliarde de caractere, # s\nR4-BAC-MAT: 2 itemi, scoși 1, rămân 1\nR4-BAC-RO: 1 itemi, scoși 0, rămân 1\nR4-EN-MAT: 3 itemi, scoși 0, rămân 3\nR4-EN-RO: 3 itemi, scoși 0, rămân 3\nani scoși: niciunul; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2024-04-30\",\n \"pe_grup\": {},\n \"excluse\": [\n  \"R4-BAC-MAT-2023-sim-b0\"\n ],\n \"ani_scosi\": [],\n \"motive\": {\n  \"publicat înainte de cea mai nouă sursă de antrenare\": 1\n },\n \"pe_parte\": {\n  \"R4-BAC-MAT\": {\n   \"itemi\": 2,\n   \"scosi\": 1,\n   \"raman\": 1\n  },\n  \"R4-BAC-RO\": {\n   \"itemi\": 1,\n   \"scosi\": 0,\n   \"raman\": 1\n  },\n  \"R4-EN-MAT\": {\n   \"itemi\": 3,\n   \"scosi\": 0,\n   \"raman\": 3\n  },\n  \"R4-EN-RO\": {\n   \"itemi\": 3,\n   \"scosi\": 0,\n   \"raman\": 3\n  }\n },\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2024-04-30; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"w0.parquet\"\n ],\n \"amprente_gasite\": []\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "parquet-001-null": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "s.json",
+  "mesaj": "TypeError",
+  "program": "scurgeri"
+ },
+ "parquet-002-gol": {
+  "cod": 0,
+  "ecran": "  w0.parquet: 0.00 miliarde de caractere, # s\nR4-EN-RO: 1 itemi, scoși 1, rămân 0\nani scoși: niciunul; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2024-04-30\",\n \"pe_grup\": {},\n \"excluse\": [\n  \"R4-EN-RO-2023-exa-00\"\n ],\n \"ani_scosi\": [],\n \"motive\": {\n  \"publicat înainte de cea mai nouă sursă de antrenare\": 1\n },\n \"pe_parte\": {\n  \"R4-EN-RO\": {\n   \"itemi\": 1,\n   \"scosi\": 1,\n   \"raman\": 0\n  }\n },\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2024-04-30; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"w0.parquet\"\n ],\n \"amprente_gasite\": []\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "parquet-003-taiat": {
+  "cod": 0,
+  "ecran": "  w.parquet: 0.00 miliarde de caractere, # s\nR4-BAC-RO: 2 itemi, scoși 0, rămân 2\nR4-EN-MAT: 1 itemi, scoși 0, rămân 1\nR4-EN-RO: 1 itemi, scoși 1, rămân 0\nani scoși: niciunul; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2000-01-01\",\n \"pe_grup\": {\n  \"R4-EN-RO-2026-exa-00\": {\n   \"intrebare_gasite\": 7,\n   \"din\": 27\n  }\n },\n \"excluse\": [\n  \"R4-EN-RO-2026-exa-00\"\n ],\n \"ani_scosi\": [],\n \"motive\": {\n  \"enunț / variante / text notat găsit în antrenare\": 1\n },\n \"pe_parte\": {\n  \"R4-BAC-RO\": {\n   \"itemi\": 2,\n   \"scosi\": 0,\n   \"raman\": 2\n  },\n  \"R4-EN-MAT\": {\n   \"itemi\": 1,\n   \"scosi\": 0,\n   \"raman\": 1\n  },\n  \"R4-EN-RO\": {\n   \"itemi\": 1,\n   \"scosi\": 1,\n   \"raman\": 0\n  }\n },\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2000-01-01; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"w.parquet\"\n ],\n \"amprente_gasite\": [\n  678050119715918139,\n  1317735670295111921,\n  2029647984664340975,\n  6401950241600951549,\n  9884680916281496335,\n  16318148263856426214,\n  16651255741673096161\n ]\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "parquet-004-taiat": {
+  "cod": 0,
+  "ecran": "  w.parquet: 0.00 miliarde de caractere, # s\nR4-BAC-MAT: 1 itemi, scoși 0, rămân 1\nR4-EN-MAT: 4 itemi, scoși 1, rămân 3\nR4-EN-RO: 1 itemi, scoși 0, rămân 1\nani scoși: niciunul; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2000-01-01\",\n \"pe_grup\": {\n  \"R4-EN-MAT-2026-exa-04\": {\n   \"intrebare_gasite\": 13,\n   \"din\": 13\n  }\n },\n \"excluse\": [\n  \"R4-EN-MAT-2026-exa-04\"\n ],\n \"ani_scosi\": [],\n \"motive\": {\n  \"enunț / variante / text notat găsit în antrenare\": 1\n },\n \"pe_parte\": {\n  \"R4-BAC-MAT\": {\n   \"itemi\": 1,\n   \"scosi\": 0,\n   \"raman\": 1\n  },\n  \"R4-EN-MAT\": {\n   \"itemi\": 4,\n   \"scosi\": 1,\n   \"raman\": 3\n  },\n  \"R4-EN-RO\": {\n   \"itemi\": 1,\n   \"scosi\": 0,\n   \"raman\": 1\n  }\n },\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2000-01-01; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"w.parquet\"\n ],\n \"amprente_gasite\": [\n  969827367750221398,\n  4179231150866627221,\n  4394405937307688748,\n  4678578342617712604,\n  5535847365268043434,\n  6643371197481830206,\n  9242975161318672247,\n  9475508457597759481,\n  11170099094061978419,\n  11260723447958967834,\n  11400790759201266016,\n  12119983393251641212,\n  16440466674142320110\n ]\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "parquet-005-fara_text": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "s.json",
+  "mesaj": "IndexError",
+  "program": "scurgeri"
+ },
+ "parquet-006-amestec": {
+  "cod": 0,
+  "ecran": "  a0.txt: 0.00 miliarde de caractere, # s\n  w0.parquet: 0.00 miliarde de caractere, # s\n  W1.PARQUET: 0.00 miliarde de caractere, # s\n  a1.txt: 0.00 miliarde de caractere, # s\n  a2.txt: 0.00 miliarde de caractere, # s\n  w2.parquet: 0.00 miliarde de caractere, # s\nR4-EN-MAT: 2 itemi, scoși 1, rămân 1\nR4-EN-RO: 3 itemi, scoși 3, rămân 0\nani scoși: ['EN 2023']; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2024-04-30\",\n \"pe_grup\": {\n  \"R4-EN-RO-2023-mod-00\": {\n   \"intrebare_gasite\": 17,\n   \"din\": 17\n  },\n  \"R4-EN-MAT-2023-sim-01\": {\n   \"intrebare_gasite\": 31,\n   \"din\": 31\n  },\n  \"R4-EN-RO-2025-exa-02\": {\n   \"intrebare_gasite\": 1,\n   \"din\": 1\n  },\n  \"R4-EN-RO-2023-sim-03\": {\n   \"intrebare_gasite\": 3,\n   \"din\": 3\n  }\n },\n \"excluse\": [\n  \"R4-EN-MAT-2023-sim-01\",\n  \"R4-EN-RO-2023-mod-00\",\n  \"R4-EN-RO-2023-sim-03\",\n  \"R4-EN-RO-2025-exa-02\"\n ],\n \"ani_scosi\": [\n  \"EN 2023\"\n ],\n \"motive\": {\n  \"publicat înainte de cea mai nouă sursă de antrenare\": 3,\n  \"enunț / variante / text notat găsit în antrenare\": 1\n },\n \"pe_parte\": {\n  \"R4-EN-MAT\": {\n   \"itemi\": 2,\n   \"scosi\": 1,\n   \"raman\": 1\n  },\n  \"R4-EN-RO\": {\n   \"itemi\": 3,\n   \"scosi\": 3,\n   \"raman\": 0\n  }\n },\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2024-04-30; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"a0.txt\",\n  \"w0.parquet\",\n  \"W1.PARQUET\",\n  \"a1.txt\",\n  \"a2.txt\",\n  \"w2.parquet\"\n ],\n \"amprente_gasite\": [\n  665591117394085810,\n  794562388463270327,\n  913894713666413268,\n  1606425585345612166,\n  1735018928902139022,\n  1972949995349353127,\n  2768074671502466246,\n  3189943604249744395,\n  3268384705145855674,\n  3938223018716076990,\n  4196597620012633483,\n  4452100280657257625,\n  4789479039994794840,\n  4797645892883588448,\n  4850789055122644491,\n  4998772795483833249,\n  5469944796228388082,\n  5496406684676352738,\n  5843207237917556291,\n  6422671116968373999,\n  6481315445724239166,\n  6583049555121023747,\n  6758848979468225935,\n  7943166980668806469,\n  8264525799096589678,\n  8969061963496402993,\n  9282190515250240416,\n  9346029346141895251,\n  10158267858423661471,\n  11188898246809870944,\n  11230343396172280256,\n  11620136718542290914,\n  11623719325483891153,\n  11849544140861454393,\n  12216062058201403242,\n  12379363732332354585,\n  12401785468376167429,\n  12775959843841079220,\n  12941643624458239334,\n  13459979128476928973,\n  13472987064136698259,\n  14336149827147596779,\n  14554066089164551188,\n  14621628102141106379,\n  15365682850578491027,\n  15861829217332195544,\n  16615314093234660328,\n  17233471706237033684,\n  17311953586740350700,\n  17411761214449610643,\n  17736135277735395161,\n  17872207660086107090\n ]\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "parquet-007-required": {
+  "cod": 0,
+  "ecran": "  w0.parquet: 0.00 miliarde de caractere, # s\nR4-EN-MAT: 5 itemi, scoși 4, rămân 1\nani scoși: ['EN 2026']; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2024-04-30\",\n \"pe_grup\": {\n  \"R4-EN-MAT-2026-exa-00\": {\n   \"intrebare_gasite\": 19,\n   \"din\": 19\n  },\n  \"R4-EN-MAT-2025-exa-01\": {\n   \"intrebare_gasite\": 7,\n   \"din\": 25\n  },\n  \"R4-EN-MAT-2026-exa-04\": {\n   \"intrebare_gasite\": 5,\n   \"din\": 13\n  }\n },\n \"excluse\": [\n  \"R4-EN-MAT-2025-exa-01\",\n  \"R4-EN-MAT-2026-exa-00\",\n  \"R4-EN-MAT-2026-exa-02\",\n  \"R4-EN-MAT-2026-exa-04\"\n ],\n \"ani_scosi\": [\n  \"EN 2026\"\n ],\n \"motive\": {\n  \"enunț / variante / text notat găsit în antrenare\": 1,\n  \"anul apare în datele de antrenare (≥ 2 itemi găsiți)\": 3\n },\n \"pe_parte\": {\n  \"R4-EN-MAT\": {\n   \"itemi\": 5,\n   \"scosi\": 4,\n   \"raman\": 1\n  }\n },\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2024-04-30; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"w0.parquet\"\n ],\n \"amprente_gasite\": [\n  889615872036641716,\n  1690391768263058823,\n  1997637365482727718,\n  2506784285327678102,\n  2870472449718794806,\n  4730701851499804139,\n  5999127394526772703,\n  6285797525004402622,\n  7492504524302444770,\n  7768201131704492659,\n  8277607655545816461,\n  8586767649096502461,\n  8666072756678767746,\n  8729594575526308755,\n  9444975622101939024,\n  9480710217001026142,\n  9654895988653020732,\n  10529301025871502193,\n  10541803660950576757,\n  11001661685007495341,\n  11528976425094063614,\n  13462670488647960679,\n  14852901586852923506,\n  15291863723115300694,\n  15382835139020323200,\n  15691134130620091744,\n  16065989829486135144,\n  16104252946833082745,\n  16962687166836898130,\n  17441057488530819680,\n  18429765130635611703\n ]\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "parquet-008-taiat": {
+  "cod": 0,
+  "ecran": "  w.parquet: 0.00 miliarde de caractere, # s\nR4-BAC-MAT: 2 itemi, scoși 0, rămân 2\nR4-BAC-RO: 1 itemi, scoși 0, rămân 1\nR4-EN-MAT: 1 itemi, scoși 1, rămân 0\nR4-EN-RO: 1 itemi, scoși 0, rămân 1\nani scoși: niciunul; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2000-01-01\",\n \"pe_grup\": {\n  \"R4-EN-MAT-2026-exa-01\": {\n   \"intrebare_gasite\": 16,\n   \"din\": 16\n  }\n },\n \"excluse\": [\n  \"R4-EN-MAT-2026-exa-01\"\n ],\n \"ani_scosi\": [],\n \"motive\": {\n  \"enunț / variante / text notat găsit în antrenare\": 1\n },\n \"pe_parte\": {\n  \"R4-BAC-MAT\": {\n   \"itemi\": 2,\n   \"scosi\": 0,\n   \"raman\": 2\n  },\n  \"R4-BAC-RO\": {\n   \"itemi\": 1,\n   \"scosi\": 0,\n   \"raman\": 1\n  },\n  \"R4-EN-MAT\": {\n   \"itemi\": 1,\n   \"scosi\": 1,\n   \"raman\": 0\n  },\n  \"R4-EN-RO\": {\n   \"itemi\": 1,\n   \"scosi\": 0,\n   \"raman\": 1\n  }\n },\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2000-01-01; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"w.parquet\"\n ],\n \"amprente_gasite\": [\n  87272251047709754,\n  581080143556726250,\n  1393920905135581210,\n  3008196587954645494,\n  4316135263095742167,\n  5367902649041542207,\n  5589425838859220856,\n  5971102045051895636,\n  7533797439090595988,\n  8873181766551984779,\n  13110598610674278287,\n  15635704363209816490,\n  15763699873288118274,\n  15951491346741878323,\n  17614846061581415827,\n  18005824902577742548\n ]\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "parquet-009-rau_utf8": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "s.json",
+  "mesaj": "UnicodeDecodeError",
+  "program": "scurgeri"
+ },
+ "scurgeri-000-examen_fara_liniuta": {
+  "cod": 1,
+  "ecran": "  date0: 0.00 miliarde de caractere, # s\n",
+  "fisier": null,
+  "iesire": "s.json",
+  "mesaj": "IndexError",
+  "program": "scurgeri"
+ },
+ "scurgeri-001-doi_ani": {
+  "cod": 0,
+  "ecran": "  toate.txt: 0.00 miliarde de caractere, # s\n  antrenare0.txt: 0.00 miliarde de caractere, # s\n  conv1.jsonl: 0.00 miliarde de caractere, # s\n  antrenare2.txt: 0.00 miliarde de caractere, # s\nR4-BAC-MAT: 1 itemi, scoși 1, rămân 0\nR4-EN-MAT: 1 itemi, scoși 0, rămân 1\nR4-EN-RO: 4 itemi, scoși 4, rămân 0\nani scoși: ['EN 2026']; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2024-04-30\",\n \"pe_grup\": {\n  \"R4-EN-RO-2026-exa-00\": {\n   \"intrebare_gasite\": 4,\n   \"din\": 4\n  },\n  \"R4-EN-RO-2025-exa-01\": {\n   \"intrebare_gasite\": 17,\n   \"din\": 17\n  },\n  \"R4-EN-RO-2026-exa-02\": {\n   \"intrebare_gasite\": 1,\n   \"din\": 19\n  },\n  \"R4-EN-RO-2026-exa-04\": {\n   \"intrebare_gasite\": 19,\n   \"din\": 19\n  }\n },\n \"excluse\": [\n  \"R4-BAC-MAT-2023-sim-b0\",\n  \"R4-EN-RO-2025-exa-01\",\n  \"R4-EN-RO-2026-exa-00\",\n  \"R4-EN-RO-2026-exa-02\",\n  \"R4-EN-RO-2026-exa-04\"\n ],\n \"ani_scosi\": [\n  \"EN 2026\"\n ],\n \"motive\": {\n  \"publicat înainte de cea mai nouă sursă de antrenare\": 1,\n  \"enunț / variante / text notat găsit în antrenare\": 1,\n  \"anul apare în datele de antrenare (≥ 2 itemi găsiți)\": 3\n },\n \"pe_parte\": {\n  \"R4-BAC-MAT\": {\n   \"itemi\": 1,\n   \"scosi\": 1,\n   \"raman\": 0\n  },\n  \"R4-EN-MAT\": {\n   \"itemi\": 1,\n   \"scosi\": 0,\n   \"raman\": 1\n  },\n  \"R4-EN-RO\": {\n   \"itemi\": 4,\n   \"scosi\": 4,\n   \"raman\": 0\n  }\n },\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2024-04-30; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"toate.txt\",\n  \"antrenare0.txt\",\n  \"conv1.jsonl\",\n  \"antrenare2.txt\"\n ],\n \"amprente_gasite\": [\n  202437504840879017,\n  644054089925956229,\n  763638665313671771,\n  781912019446611568,\n  976002496904630883,\n  1330199805519022994,\n  1740356024850502261,\n  2276539527369856403,\n  2363437082124137081,\n  2389671010093174506,\n  2640684525694410051,\n  2895548017752730580,\n  3078216386911605642,\n  4643013381210383010,\n  4994074291125017458,\n  5074336348273607927,\n  5722895354213177034,\n  6760586916747175687,\n  7319138663289548513,\n  7868087943607249675,\n  8195918204997450623,\n  9993296355458948624,\n  10022450488763890078,\n  10994347557665961492,\n  11067036046323630581,\n  11601220663446100361,\n  12405310649516802346,\n  13085085503548109544,\n  13226157515626816456,\n  13302763428168061112,\n  13575237163596894590,\n  14771207911199665245,\n  15357833027356347373,\n  16040177511488221281,\n  16179844502346609698,\n  17641236515820110919,\n  17649158114378610325,\n  17654066031837868751,\n  17743929266657794723,\n  17758815257871953544,\n  18081939674083944162\n ]\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "scurgeri-002-doi_ani": {
+  "cod": 0,
+  "ecran": "  toate.txt: 0.00 miliarde de caractere, # s\n  date0: 0.00 miliarde de caractere, # s\nR4-BAC-RO: 1 itemi, scoși 1, rămân 0\nR4-EN-MAT: 3 itemi, scoși 1, rămân 2\nR4-EN-RO: 2 itemi, scoși 1, rămân 1\nani scoși: niciunul; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2024-04-30\",\n \"pe_grup\": {\n  \"R4-EN-RO-2026-exa-00\": {\n   \"intrebare_gasite\": 24,\n   \"din\": 24\n  },\n  \"R4-EN-MAT-2025-exa-03\": {\n   \"intrebare_gasite\": 7,\n   \"din\": 7\n  },\n  \"R4-BAC-RO-2026-mod-b0\": {\n   \"intrebare_gasite\": 4,\n   \"din\": 4\n  }\n },\n \"excluse\": [\n  \"R4-BAC-RO-2026-mod-b0\",\n  \"R4-EN-MAT-2025-exa-03\",\n  \"R4-EN-RO-2026-exa-00\"\n ],\n \"ani_scosi\": [],\n \"motive\": {\n  \"enunț / variante / text notat găsit în antrenare\": 3\n },\n \"pe_parte\": {\n  \"R4-BAC-RO\": {\n   \"itemi\": 1,\n   \"scosi\": 1,\n   \"raman\": 0\n  },\n  \"R4-EN-MAT\": {\n   \"itemi\": 3,\n   \"scosi\": 1,\n   \"raman\": 2\n  },\n  \"R4-EN-RO\": {\n   \"itemi\": 2,\n   \"scosi\": 1,\n   \"raman\": 1\n  }\n },\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2024-04-30; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"toate.txt\",\n  \"date0\"\n ],\n \"amprente_gasite\": [\n  1375398374532663583,\n  1926548857282000488,\n  2249733903268513864,\n  2678958438606979131,\n  4654975558697351665,\n  5563404243648643913,\n  6480142268935713904,\n  6907891737281347477,\n  6959794796968795423,\n  7104241367174112972,\n  7848975648951904940,\n  8105352302945825046,\n  8282766520791954138,\n  8516252376754487108,\n  8821458363028738459,\n  9001974239006011749,\n  10137942151734474026,\n  11472168019164766992,\n  11890280226654102621,\n  12600674498520201004,\n  13180355033519389489,\n  13275336756767842384,\n  13570588692931987468,\n  13585997532143500967,\n  13699096249084706143,\n  14478479293838716906,\n  14754757858057778439,\n  15456696947975285442,\n  15478224691361405804,\n  16576908902830334949,\n  16892016268008305527,\n  17432177884594300131,\n  17483289272001463875,\n  17859157836308046599,\n  18281997546570268583\n ]\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "scurgeri-003-granita_model": {
+  "cod": 0,
+  "ecran": "  date0: 0.00 miliarde de caractere, # s\nR4-BAC-MAT: 1 itemi, scoși 1, rămân 0\nR4-BAC-RO: 1 itemi, scoși 1, rămân 0\nR4-EN-MAT: 1 itemi, scoși 0, rămân 1\nR4-EN-RO: 4 itemi, scoși 3, rămân 1\nani scoși: niciunul; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2025-03-01\",\n \"pe_grup\": {},\n \"excluse\": [\n  \"R4-BAC-MAT-2023-sim-b0\",\n  \"R4-BAC-RO-2024-exa-b1\",\n  \"R4-EN-RO-2025-exa-03\",\n  \"R4-EN-RO-2026-exa-00\",\n  \"R4-EN-RO-2026-exa-04\"\n ],\n \"ani_scosi\": [],\n \"motive\": {\n  \"publicat înainte de cea mai nouă sursă de antrenare\": 5\n },\n \"pe_parte\": {\n  \"R4-BAC-MAT\": {\n   \"itemi\": 1,\n   \"scosi\": 1,\n   \"raman\": 0\n  },\n  \"R4-BAC-RO\": {\n   \"itemi\": 1,\n   \"scosi\": 1,\n   \"raman\": 0\n  },\n  \"R4-EN-MAT\": {\n   \"itemi\": 1,\n   \"scosi\": 0,\n   \"raman\": 1\n  },\n  \"R4-EN-RO\": {\n   \"itemi\": 4,\n   \"scosi\": 3,\n   \"raman\": 1\n  }\n },\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2025-03-01; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"date0\"\n ],\n \"amprente_gasite\": []\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "scurgeri-004-doi_ani": {
+  "cod": 0,
+  "ecran": "  toate.txt: 0.00 miliarde de caractere, # s\n  conv0.jsonl: 0.00 miliarde de caractere, # s\n  conv1.jsonl: 0.00 miliarde de caractere, # s\nR4-BAC-MAT: 1 itemi, scoși 0, rămân 1\nR4-BAC-RO: 1 itemi, scoși 1, rămân 0\nR4-EN-RO: 4 itemi, scoși 2, rămân 2\nani scoși: niciunul; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2024-04-30\",\n \"pe_grup\": {\n  \"R4-EN-RO-2026-exa-00\": {\n   \"intrebare_gasite\": 22,\n   \"din\": 22\n  },\n  \"R4-EN-RO-2025-exa-03\": {\n   \"intrebare_gasite\": 31,\n   \"din\": 31\n  }\n },\n \"excluse\": [\n  \"R4-BAC-RO-2024-sim-b1\",\n  \"R4-EN-RO-2025-exa-03\",\n  \"R4-EN-RO-2026-exa-00\"\n ],\n \"ani_scosi\": [],\n \"motive\": {\n  \"publicat înainte de cea mai nouă sursă de antrenare\": 1,\n  \"enunț / variante / text notat găsit în antrenare\": 2\n },\n \"pe_parte\": {\n  \"R4-BAC-MAT\": {\n   \"itemi\": 1,\n   \"scosi\": 0,\n   \"raman\": 1\n  },\n  \"R4-BAC-RO\": {\n   \"itemi\": 1,\n   \"scosi\": 1,\n   \"raman\": 0\n  },\n  \"R4-EN-RO\": {\n   \"itemi\": 4,\n   \"scosi\": 2,\n   \"raman\": 2\n  }\n },\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2024-04-30; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"toate.txt\",\n  \"conv0.jsonl\",\n  \"conv1.jsonl\"\n ],\n \"amprente_gasite\": [\n  312955679766180309,\n  586384661541517372,\n  796216497643856143,\n  798726695376007442,\n  1165144018974747162,\n  1236274138277715930,\n  1768740163008741031,\n  1805240380318423378,\n  1981580590152102885,\n  2430259744556130506,\n  2576928318547250315,\n  2819557628062153749,\n  2897459793089191869,\n  2972061967466208433,\n  3467295354627082204,\n  3866763376144877576,\n  4002471087252718953,\n  4466517974597179026,\n  4900868839259425291,\n  4943668918255724906,\n  5036204096285222328,\n  6670586445614459390,\n  7008822898174967965,\n  7181920395760697967,\n  7512489545943317511,\n  7568746278762769742,\n  8062019866074215765,\n  8676061297320294104,\n  8741561289525105485,\n  9002474917454392294,\n  9290793606300153024,\n  9943947178488252766,\n  10695646976569748925,\n  11106504416797875046,\n  11815222053014664489,\n  12208459359962505801,\n  12743809854916664027,\n  12805738206369197619,\n  13169090979418518803,\n  13369444978118353428,\n  14352482786465983410,\n  14540796199996996304,\n  15434415214417599846,\n  15902611231476440991,\n  15947707686330794888,\n  16470476724912803246,\n  16970462340662670392,\n  17151699389665428757,\n  17383657512839912482,\n  17552368746055232306,\n  17825764156492630477,\n  18096368527060062917,\n  18286498533927139783\n ]\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "scurgeri-005-an_real": {
+  "cod": 0,
+  "ecran": "  antrenare0.txt: 0.00 miliarde de caractere, # s\n  conv1.jsonl: 0.00 miliarde de caractere, # s\nR4-BAC-MAT: 1 itemi, scoși 0, rămân 1\nR4-BAC-RO: 2 itemi, scoși 1, rămân 1\nR4-EN-MAT: 4 itemi, scoși 0, rămân 4\nani scoși: niciunul; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2024-04-30\",\n \"pe_grup\": {},\n \"excluse\": [\n  \"R4-BAC-RO-2023-mod-b2\"\n ],\n \"ani_scosi\": [],\n \"motive\": {\n  \"publicat înainte de cea mai nouă sursă de antrenare\": 1\n },\n \"pe_parte\": {\n  \"R4-BAC-MAT\": {\n   \"itemi\": 1,\n   \"scosi\": 0,\n   \"raman\": 1\n  },\n  \"R4-BAC-RO\": {\n   \"itemi\": 2,\n   \"scosi\": 1,\n   \"raman\": 1\n  },\n  \"R4-EN-MAT\": {\n   \"itemi\": 4,\n   \"scosi\": 0,\n   \"raman\": 4\n  }\n },\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2024-04-30; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"antrenare0.txt\",\n  \"conv1.jsonl\"\n ],\n \"amprente_gasite\": []\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "scurgeri-006-saptamana_53": {
+  "cod": 0,
+  "ecran": "  antrenare0.txt: 0.00 miliarde de caractere, # s\nR4-BAC-RO: 1 itemi, scoși 0, rămân 1\nR4-EN-MAT: 3 itemi, scoși 0, rămân 3\nR4-EN-RO: 3 itemi, scoși 0, rămân 3\nani scoși: niciunul; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2020-12-28\",\n \"pe_grup\": {},\n \"excluse\": [],\n \"ani_scosi\": [],\n \"motive\": {},\n \"pe_parte\": {\n  \"R4-BAC-RO\": {\n   \"itemi\": 1,\n   \"scosi\": 0,\n   \"raman\": 1\n  },\n  \"R4-EN-MAT\": {\n   \"itemi\": 3,\n   \"scosi\": 0,\n   \"raman\": 3\n  },\n  \"R4-EN-RO\": {\n   \"itemi\": 3,\n   \"scosi\": 0,\n   \"raman\": 3\n  }\n },\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2020-12-28; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"antrenare0.txt\"\n ],\n \"amprente_gasite\": []\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "scurgeri-007-an_text": {
+  "cod": 0,
+  "ecran": "  antrenare0.txt: 0.00 miliarde de caractere, # s\nR4-BAC-MAT: 1 itemi, scoși 0, rămân 1\nR4-EN-MAT: 3 itemi, scoși 1, rămân 2\nR4-EN-RO: 3 itemi, scoși 0, rămân 3\nani scoși: niciunul; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2024-04-30\",\n \"pe_grup\": {\n  \"R4-EN-MAT-2026-exa-00\": {\n   \"intrebare_gasite\": 1,\n   \"din\": 1\n  }\n },\n \"excluse\": [\n  \"R4-EN-MAT-2026-exa-00\"\n ],\n \"ani_scosi\": [],\n \"motive\": {\n  \"enunț / variante / text notat găsit în antrenare\": 1\n },\n \"pe_parte\": {\n  \"R4-BAC-MAT\": {\n   \"itemi\": 1,\n   \"scosi\": 0,\n   \"raman\": 1\n  },\n  \"R4-EN-MAT\": {\n   \"itemi\": 3,\n   \"scosi\": 1,\n   \"raman\": 2\n  },\n  \"R4-EN-RO\": {\n   \"itemi\": 3,\n   \"scosi\": 0,\n   \"raman\": 3\n  }\n },\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2024-04-30; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"antrenare0.txt\"\n ],\n \"amprente_gasite\": [\n  7272337864062512445\n ]\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "scurgeri-008-gol": {
+  "cod": 0,
+  "ecran": "  conv0.jsonl: 0.00 miliarde de caractere, # s\nani scoși: niciunul; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2024-04-30\",\n \"pe_grup\": {},\n \"excluse\": [],\n \"ani_scosi\": [],\n \"motive\": {},\n \"pe_parte\": {},\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2024-04-30; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"date/conv0.jsonl\"\n ],\n \"amprente_gasite\": []\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "scurgeri-009-jsonl_taiat": {
+  "cod": 0,
+  "ecran": "  conv0.jsonl: 0.00 miliarde de caractere, # s\n  conv1.jsonl: 0.00 miliarde de caractere, # s\n  antrenare2.txt: 0.00 miliarde de caractere, # s\nR4-EN-MAT: 2 itemi, scoși 0, rămân 2\nR4-EN-RO: 3 itemi, scoși 1, rămân 2\nani scoși: niciunul; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2000-01-01\",\n \"pe_grup\": {\n  \"R4-EN-RO-2026-mod-04\": {\n   \"intrebare_gasite\": 6,\n   \"din\": 6\n  }\n },\n \"excluse\": [\n  \"R4-EN-RO-2026-mod-04\"\n ],\n \"ani_scosi\": [],\n \"motive\": {\n  \"enunț / variante / text notat găsit în antrenare\": 1\n },\n \"pe_parte\": {\n  \"R4-EN-MAT\": {\n   \"itemi\": 2,\n   \"scosi\": 0,\n   \"raman\": 2\n  },\n  \"R4-EN-RO\": {\n   \"itemi\": 3,\n   \"scosi\": 1,\n   \"raman\": 2\n  }\n },\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2000-01-01; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"conv0.jsonl\",\n  \"conv1.jsonl\",\n  \"antrenare2.txt\"\n ],\n \"amprente_gasite\": [\n  2604186033334457730,\n  6722546942258083805,\n  8048740791323448675,\n  13726838220594203361,\n  14395633149773857920,\n  15288712392166334264\n ]\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "scurgeri-010-bun": {
+  "cod": 0,
+  "ecran": "  antrenare0.txt: 0.00 miliarde de caractere, # s\nR4-EN-MAT: 2 itemi, scoși 2, rămân 0\nR4-EN-RO: 1 itemi, scoși 1, rămân 0\nani scoși: niciunul; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2024-04-30\",\n \"pe_grup\": {\n  \"R4-EN-RO-2025-mod-02\": {\n   \"intrebare_gasite\": 5,\n   \"din\": 5,\n   \"pasaj_acoperire\": 1.0\n  }\n },\n \"excluse\": [\n  \"R4-EN-MAT-2023-exa-00\",\n  \"R4-EN-MAT-2023-exa-01\",\n  \"R4-EN-RO-2025-mod-02\"\n ],\n \"ani_scosi\": [],\n \"motive\": {\n  \"publicat înainte de cea mai nouă sursă de antrenare\": 2,\n  \"enunț / variante / text notat găsit în antrenare\": 1\n },\n \"pe_parte\": {\n  \"R4-EN-MAT\": {\n   \"itemi\": 2,\n   \"scosi\": 2,\n   \"raman\": 0\n  },\n  \"R4-EN-RO\": {\n   \"itemi\": 1,\n   \"scosi\": 1,\n   \"raman\": 0\n  }\n },\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2024-04-30; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"date/antrenare0.txt\"\n ],\n \"amprente_gasite\": [\n  323481450736413124,\n  594011235483622952,\n  2971321090041652849,\n  13152003983956239525,\n  13841620451400649157,\n  14239218871750803754,\n  15558932889154163832\n ]\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "scurgeri-011-bun": {
+  "cod": 0,
+  "ecran": "  date0: 0.00 miliarde de caractere, # s\nR4-BAC-RO: 1 itemi, scoși 0, rămân 1\nR4-EN-MAT: 2 itemi, scoși 0, rămân 2\nR4-EN-RO: 2 itemi, scoși 1, rămân 1\nani scoși: niciunul; potriviri rămase: 0\n",
+  "fisier": "{\n \"data_surse\": \"2024-04-30\",\n \"pe_grup\": {},\n \"excluse\": [\n  \"R4-EN-RO-2024-sim-01\"\n ],\n \"ani_scosi\": [],\n \"motive\": {\n  \"publicat înainte de cea mai nouă sursă de antrenare\": 1\n },\n \"pe_parte\": {\n  \"R4-BAC-RO\": {\n   \"itemi\": 1,\n   \"scosi\": 0,\n   \"raman\": 1\n  },\n  \"R4-EN-MAT\": {\n   \"itemi\": 2,\n   \"scosi\": 0,\n   \"raman\": 2\n  },\n  \"R4-EN-RO\": {\n   \"itemi\": 2,\n   \"scosi\": 1,\n   \"raman\": 1\n  }\n },\n \"potriviri_ramase_in_ce_se_noteaza\": 0,\n \"regula\": \"data publicării > 2024-04-30; un item se scoate la o bucată de 50 de caractere găsită în enunț + variante (sau în textul notat la Bac), ori la pasaj găsit ≥ 50%; un an întreg se scoate la ≥ 2 itemi găsiți\",\n \"antrenare\": [\n  \"date/date0\"\n ],\n \"amprente_gasite\": []\n}\n",
+  "iesire": "s.json",
+  "mesaj": null,
+  "program": "scurgeri"
+ },
+ "scurgeri-013-parquet": {
+  "cod": 1,
+  "ecran": "  conv0.jsonl: 0.00 miliarde de caractere, # s\n  antrenare1.txt: 0.00 miliarde de caractere, # s\n  antrenare2.txt: 0.00 miliarde de caractere, # s\n",
+  "fisier": null,
+  "iesire": "s.json",
+  "mesaj": "ArrowInvalid",
+  "program": "scurgeri"
+ },
+ "scurgeri-014-fara_sesiune": {
+  "cod": 1,
+  "ecran": "",
+  "fisier": null,
+  "iesire": "s.json",
+  "mesaj": "KeyError",
+  "program": "scurgeri"
+ },
+ "scurgeri-024-examen_fara_liniuta": {
+  "cod": 1,
+  "ecran": "  antrenare0.txt: 0.00 miliarde de caractere, # s\n  antrenare1.txt: 0.00 miliarde de caractere, # s\n",
+  "fisier": null,
+  "iesire": "s.json",
+  "mesaj": "IndexError",
+  "program": "scurgeri"
+ }
+}

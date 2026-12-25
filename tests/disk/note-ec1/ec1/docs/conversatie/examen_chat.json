@@ -1,0 +1,122 @@
+{
+ "cuvinte_cheie": {
+  "k1": [
+   "gutri",
+   "„x”bape",
+   "clo",
+   "bunny"
+  ],
+  "k2": [
+   "nî",
+   "clostră",
+   "batrane"
+  ]
+ },
+ "perechi": [
+  {
+   "id": "chat_000",
+   "parte": "a",
+   "categorie": "k1",
+   "intrebare": "ceélă peclo gu 7gu.",
+   "cheie": "sq"
+  },
+  {
+   "id": "chat_001",
+   "parte": "a",
+   "categorie": "k1",
+   "intrebare": "é7 nî nînîți stră",
+   "cheie": "bunny"
+  },
+  {
+   "id": "chat_002",
+   "parte": "a",
+   "categorie": "k1",
+   "intrebare": "7 lără ",
+   "cheie": "ba1.204"
+  },
+  {
+   "id": "chat_003",
+   "parte": "b",
+   "categorie": "k1",
+   "intrebare": "gugu 7 mâgu fo lă."
+  },
+  {
+   "id": "chat_004",
+   "parte": "b",
+   "categorie": "k2",
+   "intrebare": "1.204 bavo rără 12fozu pezu?"
+  },
+  {
+   "id": "chat_005",
+   "parte": "c",
+   "categorie": "k2",
+   "intrebare": "1.204 lă 12 12nîpe 12 ți ba1.204 lă."
+  },
+  {
+   "id": "chat_006",
+   "parte": "a",
+   "categorie": "k1",
+   "intrebare": "tri 12 ce„x” peclo12 șaba mâ7 zugu triéce ",
+   "cheie": "lawn"
+  },
+  {
+   "id": "chat_007",
+   "parte": "a",
+   "categorie": "k1",
+   "intrebare": "ră7 șa 1.204nî„x” „x”zu12 fo?",
+   "cheie": "bunny"
+  },
+  {
+   "id": "chat_008",
+   "parte": "a",
+   "categorie": "k1",
+   "intrebare": "127nî 127 șabați triéclo di7 difo.",
+   "cheie": "ce1.204"
+  },
+  {
+   "id": "chat_009",
+   "parte": "b",
+   "categorie": "k2",
+   "intrebare": "țișa rănî "
+  },
+  {
+   "id": "chat_010",
+   "parte": "b",
+   "categorie": "k2",
+   "intrebare": "clogu pemâ „x”ceră „x” fozură."
+  },
+  {
+   "id": "chat_011",
+   "parte": "c",
+   "categorie": "k1",
+   "intrebare": "12șa |"
+  },
+  {
+   "id": "chat_012",
+   "parte": "a",
+   "categorie": "k2",
+   "intrebare": "șagură 1.204 diba mâ mâ„x”lă ți„x” \\",
+   "cheie": "zu"
+  },
+  {
+   "id": "chat_013",
+   "parte": "a",
+   "categorie": "k2",
+   "intrebare": "étriți 1.20412 zu clo„x” éfogu 7 penîé nîfo |",
+   "cheie": "volă"
+  },
+  {
+   "id": "chat_014",
+   "parte": "a",
+   "categorie": "k2",
+   "intrebare": "guvo ți vorăfo stră 7guclo lără \\",
+   "cheie": "éșa"
+  },
+  {
+   "id": "chat_015",
+   "parte": "b",
+   "categorie": "k1",
+   "intrebare": "tri stră7fo |"
+  }
+ ]
+}

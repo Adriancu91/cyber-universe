@@ -109,7 +109,8 @@ pub const PROGRAMS: [Program; 63] = [
 
 /// Programs that are not for the launcher or the menu.
 // `web` stays a terminal command; the launcher opens the windowed navigator (P6-TUF-51).
-pub const HIDDEN: [&str; 5] = ["desktop", "lansator", "gh-ia", "gh-trimite", "web"];
+// `desface`, `note-r4`, `note-examene` and `construieste-r4` (Echipa 25) need their folders: from the terminal or a list of tests only.
+pub const HIDDEN: [&str; 9] = ["desktop", "lansator", "gh-ia", "gh-trimite", "web", "desface", "note-r4", "note-examene", "construieste-r4"];
 
 /// The program called `name` in /bin, if it is known.
 pub fn find(name: &str) -> Option<&'static Program> {

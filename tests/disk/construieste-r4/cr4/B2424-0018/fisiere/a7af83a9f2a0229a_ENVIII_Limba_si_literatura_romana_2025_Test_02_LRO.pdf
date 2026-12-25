@@ -1,0 +1,76 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /ToUnicode 4 0 R >>
+endobj
+4 0 obj
+<< /Length 342 >>
+stream
+/CIDInit /ProcSet findresource begin 12 dict begin begincmap
+1 begincodespacerange <00> <FF> endcodespacerange
+12 beginbfchar
+<01> <0103>
+<02> <00E2>
+<03> <00EE>
+<04> <0219>
+<05> <021B>
+<06> <0102>
+<07> <00C2>
+<08> <00CE>
+<0B> <0218>
+<0C> <021A>
+<0E> <F0B0>
+<0F> <F0E6>
+endbfchar
+endcmap CMapName currentdict /CMap defineresource pop end end
+endstream
+endobj
+5 0 obj
+<< /Length 989 >>
+stream
+BT /F1 11 Tf 14 TL 50 800 Td
+(• Toate subiectele sunt obligatorii.) Tj
+T* (SUBIECTUL  I) Tj
+T* (drum ?tiu TEFAN zero ?tiu ar fr mr una Rezolvare ?tiu la ?) Tj
+T* (\(5p\) 1.fr ct I : fr ?) Tj
+T* (a. cine mere 3,5 b. Rezolvare 2 c. frunz / sau ? d. x) Tj
+T* (\(5p\) 2. sus I una – coal fr drum „citat” 3,5) Tj
+T* (/ fals) Tj
+T* (a. y b. cine ar pine I c. = II II sus d. ? ? :) Tj
+T* (3. sau ?ar – mere 3,5 2 cine ? nor / 13) Tj
+T* (a. nor 3,5 b. ! c. este drum d. mere ? fr) Tj
+T* (  \(2 puncte\) 4. ?ar : coal coal / la ana Rezolvare nger Rezolvare : frunz  ) Tj
+T* (a. coal ! – b. I pine zero b. ar c. ! ana TEFAN pine d. este) Tj
+T* (SUBIECTUL al III-lea) Tj
+T* (5 puncte 1.  ? coal ? la ? ? ? ?) Tj
+T* (II este : are jos ?) Tj
+T* (a. mere = = b. sau sus ar ? c. Rezolvare d. Rezolvare !) Tj
+T* (Examenul de bacalaureat naional) Tj
+T* (\(2 puncte\) 2. una mere ? nger frunz mic mic sau pine ? lun coal) Tj
+T* (a.  b.  c. y d. =) Tj
+ET
+
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Resources << /Font << /F1 3 0 R >> >> >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000229 00000 n 
+0000000621 00000 n 
+0000001661 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+1787
+%%EOF

@@ -14,6 +14,8 @@
 //!                                          characters, uncut) and its witnesses (cod, numere, fabule: cut as the group),
 //!                                          each its own note; with the group too, one line `NOTE KRONOS: …` with all
 //!   kronos [optiuni] --note-kronos <dosar>  all five notes from the fixed places under <dosar> (`NOTE_FILES`)
+//!   kronos [optiuni] --note-ec1 <dosar> [--iesire <raport.json>]   Kronos's conversation exam EC-1 (notes N1-N5, the report
+//!                                          and the 20 answers), from the files under <dosar> (`src/ec1.rs`)
 //! Options: `--model <cale>` (default, P6-60: kronos_513_q8_0.kgr in /usb/kronos, else kronos_477_q8_0.kgr, else
 //! kronos_459_q8_0.kgr (the fallbacks), else the first *.kgr there), `--dosar <cale>` (look there instead of /usb/kronos), `--n <simboluri>` (default 32), `--fire <n>`
 //! (default: every processor), `--fara-vector` (scalar arithmetic even when AVX2 + FMA exist), `--suma <hex>` (the
@@ -84,6 +86,12 @@ mod pdf;
 #[path = "../kgr.rs"]
 #[allow(dead_code)] // the search part (Tuning::to_text, Mat::from_q8) is used by kronos-calcul
 mod kgr;
+#[path = "../ec1_reluare.rs"]
+mod ec1_reluare;
+#[path = "../ec1_date.rs"]
+mod ec1_date;
+#[path = "../ec1.rs"]
+mod ec1;
 
 use bpe::Tokenizer;
 use jscan::Scan;
@@ -419,6 +427,10 @@ struct Opts {
     /// P6-450: `--note-kronos <dosar>` = all of Kronos's notes at once, from the fixed places under `<dosar>`
     /// (`NOTE_FILES`): the Romanian group, `examen_bpb`, cod, numere, fabule.
     notes_dir: Option<String>,
+    /// `--note-ec1 <dosar>` = the conversation exam EC-1 (`src/ec1.rs`); `--iesire <cale>` = where its report goes
+    /// (default: next to the exam's manifest). With `--examen-verifica` every token starts from an empty cache.
+    ec1_dir: Option<String>,
+    ec1_report: Option<String>,
     /// P6-TUF-65: `--rezuma <cale>` (in the terminal) or `--rezuma=<cale>` (one argument: the window, as the editor and
     /// the PDF reader start it): the summary of a document.
     summarize: Option<String>,
@@ -483,6 +495,8 @@ fn parse_args() -> Result<Opts, String> {
         exam_bpb: None,
         witness: Vec::new(),
         notes_dir: None,
+        ec1_dir: None,
+        ec1_report: None,
         summarize: None,
     };
     let mut args = cyber_user::args().skip(1);
@@ -540,6 +554,8 @@ fn parse_args() -> Result<Opts, String> {
                 }
             }
             "--note-kronos" => o.notes_dir = Some(val()?.into()),
+            "--note-ec1" => o.ec1_dir = Some(val()?.into()),
+            "--iesire" => o.ec1_report = Some(val()?.into()),
             "--rezuma" => o.summarize = Some(val()?.into()),
             _ if a.starts_with("--rezuma=") => {
                 o.summarize = Some(a["--rezuma=".len()..].into());
@@ -575,6 +591,12 @@ fn parse_args() -> Result<Opts, String> {
                 name => o.witness.push((name.into(), path)),
             }
         }
+    }
+    if o.ec1_report.is_some() && o.ec1_dir.is_none() {
+        return Err("--iesire merge doar cu --note-ec1".into());
+    }
+    if o.ec1_dir.is_some() && (o.has_exam() || o.chat || o.window || o.gpu.is_some() || o.ask || o.summarize.is_some() || !o.words.is_empty()) {
+        return Err("--note-ec1 merge singura: fara alte examene, --conversatie, --gpu, --intreaba, --rezuma sau text".into());
     }
     if o.spoil.is_some() && (o.gpu != Some(true) || o.kernel_check) {
         return Err("--strica-verificarea merge doar cu --gpu-sim (verificarea dupa placa, fara --verificare-nucleu)".into());
@@ -2478,7 +2500,7 @@ fn run(held: &mut Held) -> i64 {
         },
         if m.tune.proj_threads > 0 { "din reglaj sau --fire-proiectie" } else { "cate capete are modelul" }
     );
-    let tok = if vectors.is_some() || !o.words.is_empty() || o.control || o.chat || o.window || o.has_exam() || o.summarize.is_some() {
+    let tok = if vectors.is_some() || !o.words.is_empty() || o.control || o.chat || o.window || o.has_exam() || o.ec1_dir.is_some() || o.summarize.is_some() {
         match Tokenizer::from_json(m.tokenizer, c.vocab) {
             Ok(t) => {
                 println!(
@@ -2536,6 +2558,11 @@ fn run(held: &mut Held) -> i64 {
     }
     if let (true, Some(tok)) = (o.has_exam(), &tok) {
         let code = run_notes(&mut m, tok, &o);
+        kgr::stop_pool();
+        return code;
+    }
+    if let (Some(dir), Some(tok)) = (&o.ec1_dir, &tok) {
+        let code = ec1::run(&mut m, tok, &path, &sum, dir, o.ec1_report.as_deref(), o.exam_check);
         kgr::stop_pool();
         return code;
     }

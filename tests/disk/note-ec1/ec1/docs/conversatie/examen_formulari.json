@@ -1,0 +1,108 @@
+{
+ "cuvinte_cheie": {
+  "s1": [
+   "gușa",
+   "bunny",
+   "votri",
+   "bunny",
+   "bunny"
+  ],
+  "s2": [
+   "zupe",
+   "bunny",
+   "impatientlinearlinearlinearlinearlinearlinearlinearlinearlinear"
+  ]
+ },
+ "perechi": [
+  {
+   "id": "form_000",
+   "parte": "social",
+   "categorie": "s2",
+   "intrebare": "țitri |"
+  },
+  {
+   "id": "form_001",
+   "parte": "calcul",
+   "categorie": "adunare",
+   "a": 501,
+   "b": 23,
+   "rezultat": 633,
+   "intrebare": "ba 7pezu 12mâpe cefo."
+  },
+  {
+   "id": "form_002",
+   "parte": "social",
+   "categorie": "s1",
+   "intrebare": "1.204gu„x” zu12 tri?"
+  },
+  {
+   "id": "form_003",
+   "parte": "calcul",
+   "categorie": "adunare",
+   "a": 429,
+   "b": 20,
+   "rezultat": 873,
+   "intrebare": "di distră zunî tristră„x” cefo1.204"
+  },
+  {
+   "id": "form_004",
+   "parte": "social",
+   "categorie": "s1",
+   "intrebare": "ți1.204ți 1.204 „x”stră?"
+  },
+  {
+   "id": "form_005",
+   "parte": "calcul",
+   "categorie": "adunare",
+   "a": 138,
+   "b": 46,
+   "rezultat": 232,
+   "intrebare": "șa ți 7diba 7 ră 1.204?"
+  },
+  {
+   "id": "form_006",
+   "parte": "social",
+   "categorie": "s1",
+   "intrebare": "diră străvo pe baé12"
+  },
+  {
+   "id": "form_007",
+   "parte": "calcul",
+   "categorie": "adunare",
+   "a": 67,
+   "b": 21,
+   "rezultat": 867,
+   "intrebare": "nîți fo șatri fozu șa rădi diépe."
+  },
+  {
+   "id": "form_008",
+   "parte": "social",
+   "categorie": "s1",
+   "intrebare": "é mâstră \\"
+  },
+  {
+   "id": "form_009",
+   "parte": "calcul",
+   "categorie": "adunare",
+   "a": 16,
+   "b": 30,
+   "rezultat": 513,
+   "intrebare": "celăclo vo 7édi zu 1.204."
+  },
+  {
+   "id": "form_010",
+   "parte": "social",
+   "categorie": "s2",
+   "intrebare": "lănî ba12șa mâ clotri?"
+  },
+  {
+   "id": "form_011",
+   "parte": "calcul",
+   "categorie": "adunare",
+   "a": 141456,
+   "b": 10,
+   "rezultat": 250250,
+   "intrebare": "„x”7 „x”."
+  }
+ ]
+}

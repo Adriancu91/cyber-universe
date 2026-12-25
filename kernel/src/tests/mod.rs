@@ -2,12 +2,22 @@
 
 #[cfg(feature = "test-stress")]
 pub mod stress;
+#[cfg(feature = "test-note-r4")]
+pub mod note_r4;
+#[cfg(feature = "test-note-examene")]
+pub mod note_examene;
+#[cfg(feature = "test-construieste-r4")]
+pub mod construieste_r4;
 #[cfg(feature = "test-fpu")]
 pub mod fpu;
 #[cfg(feature = "test-smp")]
 pub mod smp;
 #[cfg(feature = "test-mem")]
 pub mod memory;
+#[cfg(feature = "test-desface")]
+pub mod desface;
+#[cfg(feature = "test-desface-parquet")]
+pub mod desface_parquet;
 #[cfg(feature = "test-threads")]
 pub mod threads;
 #[cfg(feature = "test-kronos-calc")]
@@ -16,6 +26,8 @@ pub mod kronos;
 pub mod kgr;
 #[cfg(feature = "test-kronos-note-mare")]
 pub mod note_mare;
+#[cfg(feature = "test-kronos-note-ec1")]
+pub mod note_ec1;
 #[cfg(feature = "test-kronos-reglaj")]
 pub mod reglaj;
 #[cfg(feature = "test-rights")]

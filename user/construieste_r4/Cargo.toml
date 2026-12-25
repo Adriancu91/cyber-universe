@@ -1,0 +1,11 @@
+[package]
+name = "construieste_r4"
+version = "0.1.0"
+edition = "2021"
+description = "construieste.py al examenului R4 (taierea itemilor din PDF) fara Python, identic la octet; no_std + alloc"
+license = "MIT"
+publish = false
+
+[dependencies]
+note_r4 = { path = "../note_r4" }
+pdf_text_r4 = { path = "../pdf_text_r4" }

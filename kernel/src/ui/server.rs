@@ -540,6 +540,29 @@ impl Server {
 
     /// Handles every waiting mouse and keyboard event, then updates the screen. Returns whether there was any.
     pub fn pump(&mut self) -> bool {
+        let any = self.take_input();
+        self.present();
+        any
+    }
+
+    /// The mouse at an exact place (`None` = where the cursor is) with these buttons held: the remote control's rows
+    /// (hub `telecomanda/PROTOCOL.md` §4). What waits in the queues happened before and is handled first, so a text and the
+    /// click after it stay in order, and the distance is counted from where the cursor really is.
+    pub fn point(&mut self, to: Option<(usize, usize)>, buttons: u8) {
+        self.take_input();
+        let (x, y) = to.unwrap_or(self.cursor);
+        let step = |to: usize, from: usize| (to as i64 - from as i64).clamp(i16::MIN.into(), i16::MAX.into()) as i16;
+        self.handle_mouse(MouseEvent { dx: step(x, self.cursor.0), dy: step(y, self.cursor.1), buttons });
+        self.present();
+    }
+
+    /// Whether a mouse button or a window is held (for the self-tests).
+    #[cfg(feature = "test-telecomanda-intrari")]
+    pub fn holding(&self) -> bool {
+        self.buttons != 0 || self.drag.is_some()
+    }
+
+    fn take_input(&mut self) -> bool {
         let mut any = false;
         while let Some(e) = input::read_mouse() {
             self.handle_mouse(e);
@@ -549,7 +572,6 @@ impl Server {
             self.handle_key(k);
             any = true;
         }
-        self.present();
         any
     }
 

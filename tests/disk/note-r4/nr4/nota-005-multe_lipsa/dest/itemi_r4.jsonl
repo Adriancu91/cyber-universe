@@ -1,0 +1,5 @@
+{"an": 2025, "conditie": "alegere", "corect": false, "examen": "R4-EN-RO", "grup": "R4-EN-RO-2025-mod-00", "id": "R4-EN-RO-2025-mod-00-v0", "pasaj": "", "prompt": "Întrebare: )\nRăspuns:", "raspuns": " 𐐀   ", "sesiune": "model"}
+{"an": 2025, "conditie": "alegere", "corect": false, "examen": "R4-EN-RO", "grup": "R4-EN-RO-2025-mod-00", "id": "R4-EN-RO-2025-mod-00-v1", "pasaj": "", "prompt": "Întrebare: )\nRăspuns:", "raspuns": " ٣ ΐ", "sesiune": "model"}
+{"an": 2025, "conditie": "alegere", "corect": true, "examen": "R4-EN-RO", "grup": "R4-EN-RO-2025-mod-00", "id": "R4-EN-RO-2025-mod-00-v2", "pasaj": "", "prompt": "Întrebare: )\nRăspuns:", "raspuns": " câine", "sesiune": "model"}
+{"an": 2025, "conditie": "alegere", "corect": false, "examen": "R4-EN-RO", "grup": "R4-EN-RO-2025-mod-00", "id": "R4-EN-RO-2025-mod-00-v3", "pasaj": "", "prompt": "Întrebare: )\nRăspuns:", "raspuns": " ꭰ", "sesiune": "model"}
+{"an": 2023, "conditie": "biti", "corect": true, "examen": "R4-BAC-MAT", "grup": "R4-BAC-MAT-2023-mod-b0", "id": "R4-BAC-MAT-2023-mod-b0-v0", "pasaj": "", "prompt": "Rezolvare:\n", "raspuns": "İSTANBUL İ", "sesiune": "model"}

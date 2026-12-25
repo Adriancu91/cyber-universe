@@ -1,0 +1,9 @@
+{
+ "nume": "COD-1 (probă)",
+ "desfacute": {
+  "itemi_cod.jsonl": {
+   "sha256": "f981cb0fb37d3b33258666ae2759d2517869e2669a12fd7fe708c3c52e494095",
+   "randuri": 6
+  }
+ }
+}

@@ -1,0 +1,225 @@
+{
+ "ce_este": "S219 (C-205, K-C1): rețeta pachetului 1.9 de noapte, pe ȘIRUL UNIC W2 + conversație, cu 10 % din ferestre în conversație și startul antrenat",
+ "din_rulare": "lucru/laborator/P2_amestec",
+ "samanta": 4242,
+ "argumente": {
+  "reteta": 1,
+  "minute": 60.0,
+  "k": 4,
+  "minute_bucati": 15.2,
+  "samanta": 4242,
+  "dispozitiv": "cuda",
+  "iesire": "lucru/laborator/P2_amestec",
+  "straturi": 3,
+  "capete": 2,
+  "n_emb": 16,
+  "context": 16,
+  "lot": 3,
+  "adunare": 4,
+  "rata": 0.0006,
+  "incalzire_minute": 1.9,
+  "racire_minute": 9.5,
+  "secunde_intre_randuri": 60.0,
+  "fara_r1": true,
+  "fara_examene": false,
+  "memorie_max_gb": 5.9,
+  "harta": "lucru/laborator/harta_surse_w2.json",
+  "amestec": "en=0.4,wiki=0.1,web=0.1,carti=0.1,cod=0.2,numere=0.1",
+  "amestec_2": null,
+  "minut_schimb": null,
+  "martori": true,
+  "ferestre_trepte": null,
+  "qk_norm": false
+ },
+ "comanda_windows": "python -X utf8 unelte/laborator_date.py --reteta 1 --minute-bucati 15.2 --samanta 4242 --iesire lucru/laborator/P2_amestec --straturi 3 --capete 2 --n-emb 16 --context 16 --lot 3 --adunare 4 --incalzire-minute 1.9 --racire-minute 9.5 --fara-r1 --amestec en=0.4,wiki=0.1,web=0.1,carti=0.1,cod=0.2,numere=0.1 --martori",
+ "setari_model": {
+  "n_straturi": 3,
+  "n_capete": 2,
+  "n_emb": 16,
+  "context": 16,
+  "lot": 3,
+  "rata_invatare": 0.0006,
+  "dropout": 0.0,
+  "tokenizer": "bpe",
+  "cale_tokenizer": "date/ws/bpe_16384.json",
+  "dispozitiv": "cuda",
+  "samanta": 4242,
+  "adunare_loturi": 4,
+  "abatere_incorporari": 0.02,
+  "incalzire_secunde": 114.0,
+  "racire_secunde": 570.0,
+  "k_bucata": 4,
+  "minute_bucati": 15.2
+ },
+ "optimizator": {
+  "fel": "AdamW",
+  "beta1": 0.9,
+  "beta2": 0.999,
+  "eps": 1e-08,
+  "scaderea_greutatilor": 0.1,
+  "taierea_gradientului": 1.0,
+  "rata_varf": 0.0006,
+  "rata_dupa_ceas": "încălzire liniară în incalzire_secunde, constantă, răcire liniară la 0 în ultimele racire_secunde ale bugetului (ModelTrepte.rata_dupa_ceas)",
+  "pierderea_pe_pas": "media celor `adunare` loturi (pierderea ÷ adunare, gradientele adunate)"
+ },
+ "precizie": "bf16 cu autocast pe placă (dacă torch.cuda.is_bf16_supported()), greutățile și AdamW în float32",
+ "faze": {
+  "buget_secunde": 3600.0,
+  "bucati_secunde": 912.0,
+  "k_bucata": 4,
+  "lungime_fereastra_bucati": 20,
+  "lungime_fereastra_simboluri": 17,
+  "nota": "faza după ceas; începuturile ferestrelor sunt aceleași în ambele faze"
+ },
+ "amestec": {
+  "text": "en=0.4, wiki=0.1,web=0.1,carti=0.1,cod=0.2,numere=0.1",
+  "ponderi": {
+   "en": 0.4,
+   "wiki": 0.1,
+   "web": 0.1,
+   "carti": 0.1,
+   "ro_alt": 0.0,
+   "cod": 0.2,
+   "numere": 0.1
+  }
+ },
+ "la_sfarsit": {
+  "examene": true,
+  "r1": false,
+  "martori": true,
+  "ce": "laborator_trepte.examene (română curat, examen_bpb) + martori_date.masoara_model"
+ },
+ "ferestre": {
+  "fisier": "ferestre.bin",
+  "pasi": 30,
+  "ferestre": 360,
+  "pe_grupe": {
+   "en": 128,
+   "wiki": 35,
+   "web": 25,
+   "carti": 38,
+   "ro_alt": 0,
+   "cod": 67,
+   "numere": 31,
+   "conversatie": 36
+  },
+  "rezerva_fata_de_cea_mai_lunga": 0.75
+ },
+ "referinta": {
+  "rulari": [
+   {
+    "dosar": "lucru/laborator/P2_amestec",
+    "samanta": 1163,
+    "pasi": 40,
+    "pasi_bucati": 12,
+    "pasi_simboluri": 28,
+    "secunde_bucla": 2280.0,
+    "versiuni": {
+     "torch": "2.14.1+cpu",
+     "python": "3.12.3"
+    }
+   }
+  ],
+  "pasi_max": 40,
+  "rezerva": 1.3,
+  "pasi_ceruti": 52
+ },
+ "start": null,
+ "din_pachet": "lucru/pachet_os/amestec",
+ "amestec_conversatie": {
+  "text": "10 % conv_be12 (0992ae44…), 90 % w2",
+  "procent": 10.0,
+  "samanta": 2219,
+  "generator": "random.Random(samanta): sample(indici), apoi randint",
+  "ferestre_mutate": 36,
+  "grupa": "conversatie",
+  "interval_inceputuri": [
+   2714,
+   3701
+  ],
+  "pierderea": "pe tot textul ferestrei (nu doar pe răspunsuri), ca la W2"
+ },
+ "sir": {
+  "director": "lucru/bucati/w2conv",
+  "index": "index.json",
+  "simboluri_total": 3721,
+  "sha256_tot": "7d5efdaaea6b8bf63218c00eef63f3950796ee6d7f9efa660ab1a56cedf30c7e",
+  "surse": [
+   {
+    "sursa": "lucru/bucati/w2_amestec_be12",
+    "inceput": 0,
+    "simboluri": 2714,
+    "sha256_tot": "de066a7058817a30570e268017d55b44ced3ced29506c79913a2b9b41f2ab651"
+   },
+   {
+    "sursa": "lucru/bucati/conv_be12",
+    "inceput": 2714,
+    "simboluri": 1007,
+    "sha256_tot": "0992ae44f89e004814ea5eed796da2148d5f2f4e9d8cd9ecab829267adbf73ec"
+   }
+  ]
+ },
+ "date": {
+  "director_bucati": "lucru/bucati/w2conv",
+  "bucati": {
+   "bucata_00000.bin": {
+    "sha256": "26fc084527cfc8bb81a5d7052bcfddb61e82fcc48943295e4c32595b20b8c2df",
+    "octeti": 800
+   },
+   "bucata_00001.bin": {
+    "sha256": "225fb32e8ce42f225011e3d554f0edb1f1c1dae35e6f31e4b54470e28cbbf9d1",
+    "octeti": 800
+   },
+   "bucata_00002.bin": {
+    "sha256": "32c6904489645c965358484cf8607971d16a491b97181dd569f3374e88277f66",
+    "octeti": 800
+   },
+   "bucata_00003.bin": {
+    "sha256": "d0ce3aecb24a214cdecf406f1a1f3646a78c1ee9870e7b9bb0268d914b79c7cf",
+    "octeti": 800
+   },
+   "bucata_00004.bin": {
+    "sha256": "66ebf39bde9ddf0fe445c6534bcdcc1bf3cab2b26ef6c7f38e67ce5d0daa599f",
+    "octeti": 800
+   },
+   "bucata_00005.bin": {
+    "sha256": "4ff17345b0d45b7163059d7804e3d8c353bf352193e928f8804837e5d38f5206",
+    "octeti": 800
+   },
+   "bucata_00006.bin": {
+    "sha256": "c133d2ae83e0cba92ccf0147482214d1dd0b12e8576f6b07b16f6e324ba91d7a",
+    "octeti": 628
+   },
+   "bucata_00007.bin": {
+    "sha256": "d744a5cd7fcbf6eb52878524dacabfa96dd78dd3c1ebc37228e2d6c262c3efce",
+    "octeti": 500
+   },
+   "bucata_00008.bin": {
+    "sha256": "173bfc5e6286dc5937b8a9d7130fa6c3add5640913e4475a4bd7fb488255686f",
+    "octeti": 500
+   },
+   "bucata_00009.bin": {
+    "sha256": "28bfd430bcda84fd1e533995364fcfedd6991670325ac65568a260ba1cf5089d",
+    "octeti": 500
+   },
+   "bucata_00010.bin": {
+    "sha256": "317d60989dc3776440a6e61e51b62de03d81dcace9475c4d323e4226843cbb67",
+    "octeti": 500
+   },
+   "bucata_00011.bin": {
+    "sha256": "13ca5bdd068bdf3a9a61779f211088cbbbd563249f4813283299355cadbeb679",
+    "octeti": 14
+   },
+   "index.json": {
+    "sha256": "f2983fa8951d94737ca302bf79edf9489800198034bbd1873a6adc6713847ae1",
+    "octeti": 3520
+   }
+  }
+ },
+ "ordine": "A2: întâi 180…359, apoi restul (0…179) amestecat cu random.Random(2230).shuffle; ferestrele din lucru/pachet_os/s219_10, neschimbate",
+ "sha256": {
+  "FORMAT.md": "1064dd03b48046b626fc6d224033bb718896635f93e0c2e0e1d2fb9b443f2792",
+  "ferestre.bin": "fa25cb72aa37c502b76e63d66be0489dee2cdf1f462baeae47382dfa0b935673",
+  "index.json": "f2983fa8951d94737ca302bf79edf9489800198034bbd1873a6adc6713847ae1"
+ }
+}

@@ -1,0 +1,9 @@
+[package]
+name = "note_examene"
+version = "0.1.0"
+edition = "2021"
+description = "Notarea examenelor noi ale lui Kronos (rationament, planificare, context, cod) din bitii dati de model, identica la octet cu programele Python din examene/"
+license = "MIT"
+publish = false
+
+[dependencies]

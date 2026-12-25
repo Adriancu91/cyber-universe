@@ -1,0 +1,9 @@
+[package]
+name = "desface_examene"
+version = "0.1.0"
+edition = "2021"
+description = "construieste.py al celor patru examene noi ale lui Kronos (rationament, planificare, context, cod), in Rust: fisierele desfacute identice la octet cu unealta Python"
+license = "MIT"
+publish = false
+
+[dependencies]

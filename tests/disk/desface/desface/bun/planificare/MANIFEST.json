@@ -1,0 +1,20 @@
+{
+ "nume": "proba fara sens",
+ "fisiere": {
+  "pl1_retete.jsonl": {
+   "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "octeti": 1
+  },
+  "pl2_blocuri.jsonl": {
+   "sha256": "00cb2e9696a12cf5bdd971e314b61d1178b02ed4281495f0c1b5c5966a7b1b6a",
+   "octeti": 2862
+  }
+ },
+ "desfacute": {
+  "itemi_plan.jsonl": {
+   "sha256": "5c80165d42122129ae0e48eb5cde0664e58bd716e68219a75614e4f880d2d295",
+   "octeti": 19082,
+   "randuri": 28
+  }
+ }
+}

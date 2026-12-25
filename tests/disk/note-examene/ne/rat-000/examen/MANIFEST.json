@@ -1,0 +1,9 @@
+{
+ "nume": "RAT-1 (probă)",
+ "desfacute": {
+  "itemi_rat.jsonl": {
+   "sha256": "ae67b147f49616b9b3d926375c3597bba90d7e791ad032aacb4f6c192c648b30",
+   "randuri": 19
+  }
+ }
+}

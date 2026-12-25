@@ -86,6 +86,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "construieste_r4"
+version = "0.1.0"
+dependencies = [
+ "note_r4",
+ "pdf_text_r4",
+]
+
+[[package]]
 name = "cpufeatures"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -169,15 +177,25 @@ dependencies = [
 name = "cyber_user"
 version = "0.1.0"
 dependencies = [
+ "construieste_r4",
  "cyber_crypto",
  "cyber_json",
  "cyber_tls",
  "cyber_web",
+ "desface_examene",
  "gpu-compute",
+ "note_ec1",
+ "note_examene",
+ "note_r4",
+ "pachet_kronos",
 ]
 
 [[package]]
 name = "cyber_web"
+version = "0.1.0"
+
+[[package]]
+name = "desface_examene"
 version = "0.1.0"
 
 [[package]]
@@ -520,10 +538,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "note_ec1"
+version = "0.1.0"
+
+[[package]]
+name = "note_examene"
+version = "0.1.0"
+
+[[package]]
+name = "note_r4"
+version = "0.1.0"
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "pachet_kronos"
+version = "0.1.0"
+
+[[package]]
+name = "pdf_text_r4"
+version = "0.1.0"
 
 [[package]]
 name = "pin-project-lite"

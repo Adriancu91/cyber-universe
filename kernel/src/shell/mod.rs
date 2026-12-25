@@ -17,6 +17,9 @@ pub mod antrenare_ferestre; // P6-519: the windows of the patch phase
 pub mod antrenare_kronos;
 pub mod antrenare_kronos_date;
 pub mod antrenare_pachet;
+pub mod antrenare_pachet_refa; // Echipa 25, pasul 3: the windows drawn again without Python (pachet_kronos)
+pub mod antrenare_verifica_pachet; // Echipa 25: is the package good for a night? (pachet_kronos::noapte)
+pub mod antrenare_aduna_pachet; // Echipa 25: a night's package from two folders (pachet_kronos::aduna)
 pub mod antrenare_pe_stick;
 pub mod antrenare_date_w2;
 pub mod antrenare_copiaza_date;
@@ -347,11 +350,16 @@ fn dispatch(line: &str) -> bool {
             ["kronos-sim", rest @ ..] => antrenare_kronos::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-381 (C-183 O1 pasul 2a): checks a Kronos start package (sums, recipe, windows, start keys; CPU, read only).
             ["pachet", rest @ ..] => antrenare_pachet::command(rest).iter().for_each(|r| out!("{}\n", r)),
+            // Echipa 25 (pasul 3): the same package, its windows drawn again here from the recipe and the map, byte for byte.
+            ["pachet-refa", rest @ ..] => antrenare_pachet_refa::command(rest).iter().for_each(|r| out!("{}\n", r)),
+            // Echipa 25: the package folder judged for a night (sums, index <-> windows, recipe, start), before it is used.
+            ["verifica-pachet", rest @ ..] => antrenare_verifica_pachet::command(rest).iter().for_each(|r| out!("{}\n", r)),
+            ["aduna-pachet", rest @ ..] => antrenare_aduna_pachet::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-383 (C-183 O1 pasul 2b): the W2 data checked against the recipe's `date` sums.
             ["date-w2", rest @ ..] => antrenare_date_w2::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-384 (C-183 O1 pasul 3): package + W2 data + the small Kronos run on the real windows, SIMULARE only.
             ["kronos-date", rest @ ..] => antrenare_kronos_date::command(rest).iter().for_each(|r| out!("{}\n", r)),
-            _ => out!("folosire: antrenare proba [dosar] [--salveaza <cale>] (pasul de aur al lui Kronos, pe procesor; implicit {} sau {}) | antrenare control <cale> | antrenare date [dosar] [--tokenizer <cale>] [--felie <inceput> <numar>] (datele lui Kronos pe bucati) | antrenare copiaza-date [sursa] (datele lui Kronos de pe stick pe discul propriu, /disk/antrenare/date) | antrenare copiaza-pachet [nume | sursa] (pachetul de pornire Kronos de pe stick, /usb/antrenare/pachet sau /usb/antrenare/pachete/<nume>, pe /disk/antrenare/pachet) | antrenare model-513 [<punct.ck>] [--referinta] (modelul ultimului punct #513 ca KGR1 F32, pentru run kronos --examen) | antrenare model-pe-stick [<pas>...] (modelele #513 de pe disc pe stick, in /usb/kgr-din-os) | antrenare mini [dosar] [--pasi N] [--lot B T] [--samanta s] [--lr x] [--salveaza <cale>] [--din <cale>] (o antrenare mica pe datele lui Kronos, pe procesor) | antrenare reteta <reteta.json> [--ferestre <cale>] | antrenare reteta --proba (reteta pachetului Kronos) | antrenare pachet <dosar> (verifica pachetul de pornire Kronos) | antrenare ferestre-bucati <dosar> [--trecere <pas>] | antrenare ferestre-bucati --proba (ferestrele fazei pe bucati) | antrenare date-w2 <reteta.json> <radacina> (verifica datele W2 cu sumele retetei) | antrenare kronos-date <pachet> <radacina> (pachetul + datele + rularea in mic, SIMULARE)\n", antrenare::DIRS[0], antrenare::DIRS[1]),
+            _ => out!("folosire: antrenare proba [dosar] [--salveaza <cale>] (pasul de aur al lui Kronos, pe procesor; implicit {} sau {}) | antrenare control <cale> | antrenare date [dosar] [--tokenizer <cale>] [--felie <inceput> <numar>] (datele lui Kronos pe bucati) | antrenare copiaza-date [sursa] (datele lui Kronos de pe stick pe discul propriu, /disk/antrenare/date) | antrenare copiaza-pachet [nume | sursa] (pachetul de pornire Kronos de pe stick, /usb/antrenare/pachet sau /usb/antrenare/pachete/<nume>, pe /disk/antrenare/pachet) | antrenare model-513 [<punct.ck>] [--referinta] (modelul ultimului punct #513 ca KGR1 F32, pentru run kronos --examen) | antrenare model-pe-stick [<pas>...] (modelele #513 de pe disc pe stick, in /usb/kgr-din-os) | antrenare mini [dosar] [--pasi N] [--lot B T] [--samanta s] [--lr x] [--salveaza <cale>] [--din <cale>] (o antrenare mica pe datele lui Kronos, pe procesor) | antrenare reteta <reteta.json> [--ferestre <cale>] | antrenare reteta --proba (reteta pachetului Kronos) | antrenare pachet <dosar> (verifica pachetul de pornire Kronos) | antrenare pachet-refa <dosar> <harta.json> (ferestrele pachetului trase din nou, fara Python) | antrenare verifica-pachet [nume | dosar] [--minute M] [--forma LxE] [--start SHA] [--ferestre SHA] [--pasi N] [--vocabular V] (e bun pachetul pentru o noapte?) | antrenare aduna-pachet <vechi> <nou> <iesire> [aceleasi optiuni] (pachetul noptii din dosarul vechi + fisierele noi ale lui Kronos) | antrenare ferestre-bucati <dosar> [--trecere <pas>] | antrenare ferestre-bucati --proba (ferestrele fazei pe bucati) | antrenare date-w2 <reteta.json> <radacina> (verifica datele W2 cu sumele retetei) | antrenare kronos-date <pachet> <radacina> (pachetul + datele + rularea in mic, SIMULARE)\n", antrenare::DIRS[0], antrenare::DIRS[1]),
         },
         "discuri" => {
             // P6-100 (C-148 point 5): the computer's own disks as seen at start-up (reads only).
