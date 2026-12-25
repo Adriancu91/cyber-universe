@@ -5,6 +5,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-25 12:32 RO** — sesiune programată, fără Adrian (regula 5b: totul pentru centru, în hub).
+  Predarea `e25-revizie-os` (trecerea 26, pe `738dd068`): **P6-615** — R22-3, R24-2, R25-1, `R25-1/reparatie-peste-R24-2.diff`, neschimbate (`git apply` curat).
+  R25-1: în `prepare` / `run_steps` „primul pas” = `k == start` (nu `k == 0`), deci la o rulare reluată dintr-un punct `--greutati-o-data` nu mai refuză primul pas
+  și `dead_zones::check` rulează; pentru o rulare nouă (`start = 0`) același cod. R22-3: minutul pe ceasul pașilor cu `--rata-pe-pas`. R24-2: refuzul R-3 la lista pasului 2
+  spune că pasul 1 a rulat. `-513-rata-pas` cere acum `ceasul la sfarsit 1.1 s)`. QEMU 5 / 5: `boot`, `-513-rata-pas`, `-513-start`, `-513-punct`, `-513-zone-moarte-refuz`.
+  Nimic nou pentru placa video. Proba completă a lui R25-1 (reluare + `--zone-comune --greutati-o-data`) doar pe placă / TUF (peste 2 h fără KVM).
+  **Următoarea:** paza `--garda-scara` cu GR-1…GR-8 (nota Cyber-GPU 10:05, `integrare/cyber-gpu/C-210/nota-OS_C-210_nota1005_garda_GR.md`, biblioteca `a35449e`;
+  regula Kronos S239 e scrisă) → candidatul + CERERE de reluare din 88.000; predarea Navigator 65 (`cyber_pagina`: `font-size` cu `calc()`, `math-depth`…); scenariile fără durată în `tests/durate-ci.txt`.
 - **2026-12-25 10:15 RO** — sesiune programată, fără Adrian (regula C-214: totul pentru centru în hub).
   Predările `e25-integrator` / `e25-revizie-os`: **P6-614** — `a13e5d7` = reparațiile R5-1, R8-1, R8-2, R16-1 (neschimbate); `722c034` = cele 12 legări
   (`aplica-toate.sh`: TOATE TREC, avertismente 45 / 116 / 108 = baza; `memoria` NU, așteaptă hotărârea lui Adrian) + proba QEMU a lui R16-1 în `disc-propriu`.
@@ -31,10 +39,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   (M), același cu ` --zone-comune` (Z) și ` --zone-comune --greutati-o-data` (O) înainte de `--rata-pe-pas`; CERERE în hub.
   **Următoarea:** R-3 partea sigură (PREDAREA Cyber-GPU `d52979c`, `--fara-zone-moarte`: `with_dead_zones_out` + fereastra nemapată + `dead_zones::check` înaintea pasului 1),
   apoi rândurile DP varianta A / M-2 / 26 × 768 (nota 21:27 (4)), `wip/tuf-z7-4` + `--note-ec1`.
-- **2026-12-25 03:58 RO** — sesiune programată, fără Adrian; a preluat semnul sesiunii de la 22:36 (peste 3 ore fără commit; ea lucra totuși, vezi rândul de mai jos).
-  (a) **CI roșu pe `main`** (`1661ffe`, jobul `stick`): `tools/verifica-rand.py` nu mai compila codul copiat din `ciclu.rs` (P6-608 cere `nvidia_ga104::nefinit::probe_scale`).
-  **P6-610** (`432463b`): unealta copiază și `probe_scale` (cu `S_MIN`, `LOSS_SCALE_513`) din biblioteca Cyber-GPU de la commit-ul fixat; pasul din `ci.yml`
-  rulat local trece. CI pe `3955688` (conține reparația): la coadă la 03:58, de verificat (`gh run list`). R14-1 l-a făcut cealaltă sesiune; copia de aici, aruncată.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
