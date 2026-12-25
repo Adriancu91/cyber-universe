@@ -20357,8 +20357,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     ),
                     (true, None) => return Err(bad("antrenare-513: --garda-scara: pasul nu are taietura inaintea lui opt_step")),
                 };
-                // SIMULARE, the first step: w read before the step and at the cut (it must not have moved: `opt_step` not run).
-                let w_probe = if cut_at.is_some() && !board && guard_cut_seen.is_none() { Some(read_vram_f32s(st, vbar, journal, plan0.w, 4)?) } else { None };
+                // SIMULARE, until one step was applied: w read before the step and at the cut (it must not have moved: `opt_step` not run).
+                let w_probe = if cut_at.is_some() && !board && !matches!(guard_cut_seen, Some((_, true))) { Some(read_vram_f32s(st, vbar, journal, plan0.w, 4)?) } else { None };
                 let pieces: [&[u64]; 2] = match cut_at {
                     Some(c) => [&qmds[..c], &qmds[c..]],
                     None => [&qmds[..], &[]],
@@ -20496,8 +20496,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     }
                 }
                 }
-                // P6-616 (SIMULARE, the first step): after `opt_step` w has moved (the cut was right before it).
-                if let (Some(w0), Some((true, false))) = (w_probe.as_ref(), guard_cut_seen) {
+                // P6-616 (SIMULARE, the first applied step): after `opt_step` w has moved (the cut was right before it).
+                if let (Some(w0), Some((true, _))) = (w_probe.as_ref(), guard_cut_seen) {
                     let w2 = read_vram_f32s(st, vbar, journal, plan0.w, 4)?;
                     guard_cut_seen = Some((true, w0.iter().zip(w2.iter()).any(|(a, b)| a.to_bits() != b.to_bits())));
                 }
@@ -20942,7 +20942,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             "{}: kronos --gpu: {}: paza scarii la capat (--garda-scara, P6-616): {}; cuvantul 1/(S*n) scris si citit inapoi prin placa de {} ori; {} refaceri ({} ms, in afara pasului mediu){}",
             p, tag, g.line(), word.writes, guard_redo_ms.len(), guard_redo_ms.iter().sum::<u64>(),
             match guard_cut_seen {
-                Some((a, b)) => format!("; SIMULARE, primul pas: w neatins pana la taietura (inaintea lui opt_step): {}, schimbat dupa opt_step: {}", yn(a), yn(b)),
+                Some((a, b)) => format!("; SIMULARE, primul pas aplicat: w neatins pana la taietura (inaintea lui opt_step): {}, schimbat dupa opt_step: {}", yn(a), yn(b)),
                 None => String::new(),
             }
         ));
