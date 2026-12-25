@@ -5,6 +5,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-25 23:45 RO** — sesiune programată, fără Adrian (regula 5b). **P6-620** (C-210 nota 20:41, PREDAREA `e25-revizie-motor` PROBA-GARDA-0bdc50d):
+  pe `0bdc50d` proba pazei era refuzată la pornire pe orice rând de placă (`--baza` aduce `--doua-locuri`, paza le refuză, GR-8). Aleasă varianta (i): cu
+  `--garda-scara` al doilea loc de lot e oprit (rândul `--garda-scara (P6-620): … OPRIT …` în raport); fără pază nimic schimbat. QEMU nou `--lungi -513-garda-doua`
+  (forma de pe placă, `ram doua`, 1 pas, ~45 min) 19 / 19, `boot` TRECE. Candidatul = commit-ul STATE `[candidat]`; CERERE DE PROBĂ în hub (biții 0x37800000 / 0x38000000, PG-a).
+  **P6-621** a 68-a predare Navigator (hub `c15bcaced`): `media/` VP8 + WebM, `pagina/` înregistrarea unui canvas; teste 18 + 237, construirea pentru nucleu.
+  **Următoarea:** (ii) paza pe două locuri doar dacă Kronos alege paza pentru noapte (S239; costul (i) ~+19 % pe pas, PG-c); T-G4 (QEMU lung); restul „Primele 10” (Z4-2 p. 2, Z5-2).
 - **2026-12-25 22:20 RO** — sesiune programată, fără Adrian (regula 5b). **P6-619** PREDAREA Cyber-GPU L-3 (`9f871de`): R-3 (`--fara-zone-moarte`) și pe faza
   pe bucăți (scos refuzul; rândurile R-3 spun faza; refuzul lui `check` spune zona, programul și ce spun toate zonele). Prima listă de după trecere = prima
   listă a rulării pe simboluri (`k == start`), același `check`. QEMU `-513-bucati-zone-moarte` (nou, ~52 min): `check: 203 QMD, 2 tacute … DA`, aceleași
@@ -21,14 +27,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   nimic în pasul mediu; `scara` / `garda_buni` / `garda_refaceri` în punct, punct cu altă `scara` refuzat fără pază; `locate` + `qkv_columns` la prima refacere.
   QEMU: `boot`, `ghpush`, `--lungi …-513-garda` (T-G3: NaN plantat → refăcut la 8192, cuvântul citit înapoi, S înapoi la 16384) 23 / 23, `-garda-martor` (T-G1: RP-1 la bit) 19 / 19.
   **Următoarea:** proba reluării (nota 15:09) după alegerea centrului; predările Navigator 65 / 66; T-G4 ca scenariu; ajutoarele Cyber-GPU `3b4d165` (GG) opționale.
-- **2026-12-25 12:32 RO** — sesiune programată, fără Adrian (regula 5b: totul pentru centru, în hub).
-  Predarea `e25-revizie-os` (trecerea 26, pe `738dd068`): **P6-615** — R22-3, R24-2, R25-1, `R25-1/reparatie-peste-R24-2.diff`, neschimbate (`git apply` curat).
-  R25-1: în `prepare` / `run_steps` „primul pas” = `k == start` (nu `k == 0`), deci la o rulare reluată dintr-un punct `--greutati-o-data` nu mai refuză primul pas
-  și `dead_zones::check` rulează; pentru o rulare nouă (`start = 0`) același cod. R22-3: minutul pe ceasul pașilor cu `--rata-pe-pas`. R24-2: refuzul R-3 la lista pasului 2
-  spune că pasul 1 a rulat. `-513-rata-pas` cere acum `ceasul la sfarsit 1.1 s)`. QEMU 5 / 5: `boot`, `-513-rata-pas`, `-513-start`, `-513-punct`, `-513-zone-moarte-refuz`.
-  Nimic nou pentru placa video. Proba completă a lui R25-1 (reluare + toate trei) = CERERE `c579448` în hub (nota 11:54; punctele probei în `punct-proba.ck`).
-  **Următoarea:** paza `--garda-scara` cu GR-1…GR-8 (nota Cyber-GPU 10:05, `integrare/cyber-gpu/C-210/nota-OS_C-210_nota1005_garda_GR.md`, biblioteca `a35449e`;
-  regula Kronos S239 e scrisă) → candidatul + CERERE de reluare din 88.000; predarea Navigator 65 (`cyber_pagina`: `font-size` cu `calc()`, `math-depth`…); scenariile fără durată în `tests/durate-ci.txt`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
