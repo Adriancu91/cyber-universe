@@ -6,7 +6,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 
 ## Ultima sesiune
 - **2026-12-25 08:10 RO** — sesiune programată, fără Adrian (regula nouă C-214: nimic către Adrian, totul în hub pentru centru).
-  PREDAREA Cyber-GPU `d52979c` (R-3 partea sigură, nota 22:39 (2)): **P6-613** [candidat] — `--fara-zone-moarte`, imediat după `--zone-comune [--greutati-o-data]`
+  PREDAREA Cyber-GPU `d52979c` (R-3 partea sigură, nota 22:39 (2)): **P6-613** (`3c7a01a` [candidat]) — `--fara-zone-moarte`, imediat după `--zone-comune [--greutati-o-data]`
   (înaintea lui `--nefinit-unde` / `--rata-pe-pas`, nu cu `--mareste-16`; oprit implicit): `with_dead_zones_out(0x101000000000)` ultimul în `build` (−228,0 MiB la lot 6),
   fereastra în afara adreselor alocatorului (verificată pagină cu pagină), `dead_zones::check` pe lista finală a pasului 1 și a locului 2 (zonele A0 … G + tabelele
   `-wq` / `-wqa` / `-cst` / `-csw` / `-pmax`; tăcute = `xent_o16` / `_r` / `_r3` / `_ko16`); refuz = `R-3 REFUZAT: …` + NU A RULAT, nimic trimis. Biblioteca `1951888` → `d52979c`.
