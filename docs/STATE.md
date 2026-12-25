@@ -5,6 +5,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-25 03:58 RO** — sesiune programată, fără Adrian; a preluat semnul sesiunii de la 22:36 (peste 3 ore fără commit; ea lucra totuși, vezi rândul de mai jos).
+  (a) **CI roșu pe `main`** (`1661ffe`, jobul `stick`): `tools/verifica-rand.py` nu mai compila codul copiat din `ciclu.rs` (P6-608 cere `nvidia_ga104::nefinit::probe_scale`).
+  **P6-610** (`432463b`): unealta copiază și `probe_scale` (cu `S_MIN`, `LOSS_SCALE_513`) din biblioteca Cyber-GPU de la commit-ul fixat în `kernel/Cargo.toml`; pasul din `ci.yml`
+  rulat local trece. CI pe `3955688` (care conține reparația): la coadă la 03:58 — de verificat de sesiunea următoare (`gh run list`). A doua lucrare (R14-1) făcută în paralel
+  de cealaltă sesiune → copia de aici aruncată, nimic dublat.
 - **2026-12-25 01:15 RO** — sesiune programată, fără Adrian. C-210 nota 21:08 (diagnosticul NaN refuzat: punctul 88.000 scris de `36dee32`, fără amprenta K5) + nota 22:07 (2):
   **P6-611** (`3955688` [candidat]) = reparațiile `e25-revizie-os` R14-1 + R10-1 + R10-3, puse neschimbate. Punctul fără amprentă e primit **doar** de o rulare `--nefinit-unde`
   (nu scrie nimic), dacă semnătura lui = cea de azi fără amprentă, e la mijlocul rulării și startul e același; rândul din raport „PRIMIT DOAR pentru --nefinit-unde (R14-1 …);
