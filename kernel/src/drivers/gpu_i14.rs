@@ -16266,6 +16266,24 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         ));
         return Err(bad("antrenare-513: --scara-513 doar cu --nefinit-unde, pe pasul mixt cu adunarea"));
     }
+    // P6-616 (C-210 notes 25 Dec 07:51 / 10:05, PREDAREA Cyber-GPU a35449e; GR-7 / GR-8, GG-5): the guard of the loss scale
+    // only on a long mixed run with the accumulation (`InvScaleWord` / `check_scale_pair` read `acc`), not with two batch
+    // slots (step k + 1 would be in flight when step k's norm is read) nor the rewritten optimizer (`opt_step` would not be
+    // the last launch), nor with `--scara-513` (the guard starts at today's S). Refused here, before anything is sent.
+    let guard_on = super::gpu_tur::TRAIN_513_SCALE_GUARD.load(core::sync::atomic::Ordering::SeqCst);
+    if guard_on {
+        let why = if !(long && mixed && acc2.is_some()) {
+            Some(String::from("merge doar intr-o rulare lunga pe pasul mixt cu adunarea (--pas-q8-adunare-2)"))
+        } else if scale_probe {
+            Some(String::from("nu merge cu --scara-513 (paza porneste de la S de azi, 16384; GG-5)"))
+        } else {
+            nvidia_ga104::nefinit::guard_flags_ok(slots_on, v10_opt_on).err().map(|e| format!("{:?}", e))
+        };
+        if let Some(why) = why {
+            lines.push(format!("{}: kronos --gpu: {}: --garda-scara (P6-616): {}; NU A RULAT, niciun pas trimis", p, tag, why));
+            return Err(bad("antrenare-513: --garda-scara refuzata inainte de primul pas"));
+        }
+    }
     // P6-435 d: micro-batch 0's batch areas (one per slot; the same layout as a batch slot), inside the arena, after `acc`.
     let areas_a: Option<Vec<ts::BatchVas>> = match (&acc2, micro2) {
         (Some(acc), true) => {
@@ -18336,6 +18354,47 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
         }
     }
+    // P6-616 (GR-3, GG-4): the guard of the loss scale starts at today's S, or at the S and counters its checkpoint wrote;
+    // a checkpoint written by a guarded run at another S is refused by a run without the guard (it would go on at 16 384,
+    // another path than the uninterrupted run, without a word).
+    let mut guard: Option<nvidia_ga104::nefinit::ScaleGuard> = None;
+    {
+        use nvidia_ga104::nefinit::ScaleGuard;
+        let meta = resume.as_ref().map(|r| r.guard_meta.clone()).unwrap_or_default();
+        if guard_on {
+            let plant = if board { 0 } else { super::gpu_tur::TRAIN_513_SCALE_GUARD_PLANT_SIM.load(core::sync::atomic::Ordering::SeqCst) };
+            // SIMULARE with a plant: S grows back after 2 good steps, so the doubling is seen in a few steps.
+            let base = if plant > 0 {
+                ScaleGuard::new(ts::LOSS_SCALE_513, nvidia_ga104::nefinit::S_MIN, 2, nvidia_ga104::nefinit::MAX_SKIPS_IN_A_ROW)?
+            } else {
+                ScaleGuard::proposed(ts::LOSS_SCALE_513)?
+            };
+            let g = match ScaleGuard::resumed(base, meta[0].as_deref(), meta[1].as_deref(), meta[2].as_deref()) {
+                Ok(g) => g,
+                Err(e) => {
+                    lines.push(format!("{}: kronos --gpu: {}: --garda-scara (P6-616, GR-3): cheile pazei din punctul de pe disc REFUZATE ({:?}); NU A RULAT, nimic trimis", p, tag, e));
+                    return Ok(false);
+                }
+            };
+            lines.push(format!(
+                "{}: kronos --gpu: {}: paza scarii (--garda-scara, P6-616; C-210 notele 07:51 / 10:05, Cyber-GPU a35449e ScaleGuard + InvScaleWord, GR-1 ... GR-8, GG-1 ... GG-5): {}; la fiecare pas cuvantul 1/(S*n) de la res + 16 scris pentru S-ul pasului si citit inapoi prin placa, listele la S-ul pasului, ultimul micro-lot trimis pana la opt_step, apoi norma si pierderea citite: norma care nu e numar = acelasi pas refacut la S / 2 (w, m, v neatinse){}{}",
+                p, tag, g.line(),
+                match (&resume, meta[0].as_deref()) {
+                    (Some(_), Some(x)) => format!("; din punct: scara {}, {} pasi buni, {} refaceri", x, meta[1].as_deref().unwrap_or("0"), meta[2].as_deref().unwrap_or("0")),
+                    (Some(_), None) => String::from("; punctul de pe disc e fara cheile pazei: 16384 / 0 / 0, ca azi"),
+                    _ => String::new(),
+                },
+                if plant > 0 { format!("; SIMULARE: norma NaN plantata la prima incercare a pasului {}, creste inapoi dupa 2 pasi buni", plant) } else { String::new() }
+            ));
+            guard = Some(g);
+        } else if let Some(x) = meta[0].as_deref().filter(|x| x.trim() != format!("{}", scale as u32)) {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: punctul de pe disc a fost scris de o rulare cu --garda-scara la S = {} (GG-4): o rulare fara paza ar merge mai departe la {}, alt drum decat rularea neintrerupta; REFUZAT inainte de primul pas, nimic trimis (randul trebuie sa aiba --garda-scara)",
+                p, tag, x, scale as u32
+            ));
+            return Ok(false);
+        }
+    }
     // Z4-2 (e25-revizie-os): room on the disk for the checkpoints before the first step. A checkpoint in one file is
     // written next to the one in place (both at once until the old one goes); the model at the end comes on top of them.
     if ckpt_on {
@@ -18781,7 +18840,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         budget_last.set(Some(start));
     }
     let last_step = || budget_last.get().unwrap_or(data.len());
+    // P6-616 (GG-1): the loss scale of the step being prepared: `scale` (the run's) without the guard; the guard's S with it,
+    // for the lists, `check_clip` and the word alike. The guard's list for the pair check and its cut (`opt_step`'s QMD).
+    let cur_s: core::cell::Cell<f32> = core::cell::Cell::new(scale);
+    let guard_pair_s: core::cell::Cell<Option<f32>> = core::cell::Cell::new(None);
+    let guard_ml: core::cell::RefCell<Option<(f32, Vec<ts::MixedLaunch>)>> = core::cell::RefCell::new(None);
+    let guard_cut: core::cell::Cell<Option<(u64, usize)>> = core::cell::Cell::new(None);
+    // P6-616 (GR-4): the rate of a step being redone = the one its first attempt took (not a new one from the clock).
+    let redo_lr: core::cell::Cell<Option<f64>> = core::cell::Cell::new(None);
     let prepare = |st: &mut GpuState, k: usize| -> GpuResult<Prep> {
+        let s_now = cur_s.get();
         // R25-1 (e25-revizie-os): "step 1" below = the first step of THIS run (k == start): a run resumed from a checkpoint
         // builds its profile, its masks and its once-only lines at its own first step, as a new run does at k = 0.
         // P6-427: the batch read now (from the disk, while the board still works the step before).
@@ -18794,7 +18862,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     clock_t0.set(crate::time::since_boot_us());
                 }
                 // P6-612: step k + 1 at k x LR_STEP_S_513 on the clock of steps (`--rata-pe-pas`).
-                let x = if lr_per_step { c.at(k as f64 * LR_STEP_S_513) } else { c.at(run_secs()) };
+                let x = match redo_lr.get() {
+                    Some(x) => x,
+                    None if lr_per_step => c.at(k as f64 * LR_STEP_S_513),
+                    None => c.at(run_secs()),
+                };
                 if let Some(v) = step_lr.borrow_mut().get_mut(k) {
                     *v = x;
                 }
@@ -18901,9 +18973,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     // plan and its copy with `g = acc`) take `step_mixed_flash_accum(…, S, 2)` (the optimizer on S·2); each
                     // chain gets `finish_flash` last + `splice_dsum` below, and the cut is looked up the same way.
                     if fa_on {
-                        return if accum_now { p.step_mixed_flash_accum(Recipe::AdamW513, &adam, step, scale, acc_n) } else { p.step_mixed_flash(Recipe::AdamW513, &adam, step, scale) };
+                        return if accum_now { p.step_mixed_flash_accum(Recipe::AdamW513, &adam, step, s_now, acc_n) } else { p.step_mixed_flash(Recipe::AdamW513, &adam, step, s_now) };
                     }
-                    let ml = if accum_now { p.step_mixed_accum(Recipe::AdamW513, &adam, step, scale, acc_n)? } else { p.step_mixed(Recipe::AdamW513, &adam, step, scale)? };
+                    let ml = if accum_now { p.step_mixed_accum(Recipe::AdamW513, &adam, step, s_now, acc_n)? } else { p.step_mixed(Recipe::AdamW513, &adam, step, s_now)? };
                     // P6-231: the 12 `attn_back_tile_3` launches onto `MixedLaunch::AttnTc` (nothing else changes).
                     let ml = if attn16_map.is_some() { ts::attn_tc_list(ml)? } else { ml };
                     // P6-241: and the 12 `attn_back_tile0_3` (dS) launches onto `MixedLaunch::Attn0Tc`.
@@ -18916,9 +18988,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 // `opt:norma` launch compares with S·n·1.0, n = the micro-batches really summed; otherwise "NU A RULAT") and
                 // kept for the report from the list itself (`clip_threshold`), not as a fixed "taiere 1,0".
                 if let Some(acc) = acc2.as_ref() {
-                    let k = acc.check_clip(&ml, scale)?;
+                    let k = acc.check_clip(&ml, s_now)?;
                     if clip_seen.get().is_none() {
-                        clip_seen.set(Some((nvidia_ga104::grad_accum::clip_threshold(&ml, scale, acc_n).unwrap_or(f32::NAN), k)));
+                        clip_seen.set(Some((nvidia_ga104::grad_accum::clip_threshold(&ml, s_now, acc_n).unwrap_or(f32::NAN), k)));
+                    }
+                    // P6-616 (GG-1): with the guard, the step's list (made at the step's S) is kept when S changed, for
+                    // `check_scale_pair_read_back` on the word read back from the board before the step is sent.
+                    if guard_on && guard_pair_s.get() != Some(s_now) {
+                        *guard_ml.borrow_mut() = Some((s_now, ml.clone()));
                     }
                     // C-210 (18:01, PAZA-NAN §1b): with `--scara-513`, the clipping threshold in every norm launch AND 1/(S·n)
                     // at `res + 16` made from the same S, checked before the first submission (otherwise refused, nothing sent).
@@ -19652,6 +19729,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         let ctl_a0 = ctls_a.get(slot).ok_or(bad("antrenare-513: adunarea: lipseste zona de comenzi a lantului A"))?;
                         let (zb, q_g, pk, cut_g) = chain(&plan, &ml, ctl, &z1, &tabs1, &via)?;
                         let tg = cut_g.and_then(|c| q_g.iter().position(|&q| q == c)).ok_or(bad("antrenare-513: NU A RULAT: adunarea: QMD-ul primei lansari opt: lipseste din lantul G; nimic trimis"))?;
+                        // P6-616 (the guard's cut, `nefinit::opt_split`): `opt_step` is the list's one last launch, so its QMD is
+                        // chain G's last before the copies back (through RAM); the step is sent up to it, the norm read, and
+                        // the rest (`opt_step` + the copies back) only when the guard says `Apply`.
+                        if guard_on {
+                            nvidia_ga104::nefinit::opt_split(&ml)?;
+                            let n_out = via.as_ref().map_or(0, |v| v.copies_out.len());
+                            let at = q_g.len().checked_sub(1 + n_out).filter(|&i| i > tg).ok_or(bad("antrenare-513: NU A RULAT: --garda-scara: opt_step nu e la capatul lantului G; nimic trimis"))?;
+                            guard_cut.set(Some((q_g[at], n_out)));
+                        }
                         // The vadd of `g = acc + g` goes after everything chain A0's zone already holds (its part, its loss copy).
                         let off = (za0.len() as u64).div_ceil(256) * 256;
                         let fin = Plan::vadd_launch((acc.acc, plan.g, plan.g), plan.n_params, "adunare:final")?;
@@ -20016,11 +20102,25 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             p, tag, ab_blocks, ab_per, ab_pinned, crate::gfx::framebuffer::BURST_MAX >> 10, crate::gfx::framebuffer::BURST_PAUSE_US
         ));
     }
+    // P6-616 (GR-1): the 1/(S·n) word at `res + 16`, written and read back at every change of S; the guard's rows (the
+    // redos, the pairs checked, the changes of S) and the SIMULARE check of the cut (w not moved before `opt_step`).
+    let mut word = nvidia_ga104::nefinit::InvScaleWord::new();
+    let mut guard_rows: Vec<String> = Vec::new();
+    let mut guard_redo_ms: Vec<u64> = Vec::new();
+    let mut guard_cut_seen: Option<(bool, bool)> = None;
+    let mut guard_located = false;
+    let guard_plant = if board || guard.is_none() { 0 } else { super::gpu_tur::TRAIN_513_SCALE_GUARD_PLANT_SIM.load(core::sync::atomic::Ordering::SeqCst) };
+    let mut guard_planted = false;
     let mut run_steps = || -> GpuResult<()> {
         let mut next_prep: Option<Prep> = None;
         let mut prev_done: Option<u64> = None;
         // P6-426: a resumed run starts at the step after its checkpoint (global step numbers, the same batches).
-        for k in start..data.len() {
+        // P6-616 (GR-5): with the guard a step can be redone (the same k again, `continue 'steps` before anything of the
+        // attempt is counted), so the steps are a `while` on the next k.
+        let mut k_next = start;
+        'steps: while k_next < data.len() {
+            let k = k_next;
+            k_next += 1;
             // P6-435 f: the clock said stop before this step.
             if budget_last.get().is_some_and(|b| k >= b) {
                 break;
@@ -20032,10 +20132,50 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             let c_t0 = crate::time::since_boot_us().unwrap_or(0);
             let c_w0 = crate::mem::heap::work().0;
             let mut cs = [0u64; 9];
+            // P6-616 (GR-1, GG-1 ... GG-3): with the guard, the step's S for `prepare` (lists, `check_clip`), and the word
+            // 1/(S·n) at `plan0.res + 16` written for it when S changed (or at the first step), then READ BACK through the
+            // board (a copy into RAM, before this step's batch is staged there) and confirmed; a step is never sent at an
+            // S whose word was not confirmed (`require`, refused loudly).
+            let mut guard_read: Option<[u8; 4]> = None;
+            let mut guard_s_step: Option<f32> = None;
+            if let (Some(g), Some(acc)) = (guard.as_ref(), acc2.as_ref()) {
+                let s = g.s;
+                cur_s.set(s);
+                if let Some(set) = word.to_write(acc, &plan0, s)? {
+                    {
+                        let w = st.mem.writer_mut();
+                        for (va, bytes) in set {
+                            put_bytes(w, varena.pa + (va - varena.va), &bytes)?;
+                        }
+                    }
+                    if copy(st, vbar, clock, journal, l, doorbell, subs, plan0.res + ts::RES_INV_SCALE, stage.va, 16)?.is_none() {
+                        stopped = Some(format!("paza scarii: citirea inapoi a cuvantului 1/(S*n) inaintea pasului {} nu s-a terminat", step));
+                        return Ok(());
+                    }
+                    let b = ram_vram_bytes(host, 16);
+                    let bytes = [b[0], b[1], b[2], b[3]];
+                    word.confirm(acc, bytes, s)?;
+                    guard_read = Some(bytes);
+                }
+                word.require(s)?;
+            }
             let prep = match next_prep.take() {
                 Some(pr) => pr,
                 None => prepare(st, k)?,
             };
+            redo_lr.set(None);
+            // P6-616 (GG-1): the pair (the clipping threshold in every norm launch of the step's list, the word read back)
+            // checked at every change of S, on the list made at that S.
+            if let (Some(bytes), Some(acc)) = (guard_read, acc2.as_ref()) {
+                let s = cur_s.get();
+                let ml = match guard_ml.borrow_mut().take() {
+                    Some((ms, ml)) if ms == s => ml,
+                    _ => return Err(bad("antrenare-513: --garda-scara: lipseste lista pasului la S-ul lui pentru perechea scarii")),
+                };
+                let pair = nvidia_ga104::nefinit::check_scale_pair_read_back(acc, &plan0, &ml, bytes, s)?;
+                guard_pair_s.set(Some(s));
+                guard_rows.push(format!("inaintea pasului {} (scrierea {}): {}; cuvantul CITIT INAPOI prin placa", step, word.writes, pair.line()));
+            }
             cs[0] = (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_t0);
             let Prep { slot, plan, via, qmds, list, tc, picks, t0, t_batch, t_list, mprof, startup, loss_a } = prep;
             if let Some(t) = tc {
@@ -20204,8 +20344,136 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     }
                 }
             } else {
-                // The step in parts of at most `split` launches, each its own submission, in order.
-                for (j, part) in qmds.chunks(split).enumerate() {
+                // P6-616 (the guard P3, `nefinit::opt_split`): with the guard the step goes in two pieces, everything before
+                // the last micro-batch's `opt_step`, then (only on `Apply`) `opt_step` and the copies back; between them the
+                // norm (`res[0]`) and the step's loss are read and judged (`ScaleGuard::after_step`, GR-2 / GR-6).
+                let cut_at = match (guard.is_some(), guard_cut.get()) {
+                    (false, _) => None,
+                    (true, Some((va, n_out))) => Some(
+                        qmds.iter()
+                            .position(|&q| q == va)
+                            .filter(|&c| c + 1 + n_out == qmds.len())
+                            .ok_or(bad("antrenare-513: NU A RULAT: --garda-scara: QMD-ul lui opt_step nu e la locul lui in lista finala (ultimul inaintea copiilor inapoi)"))?,
+                    ),
+                    (true, None) => return Err(bad("antrenare-513: --garda-scara: pasul nu are taietura inaintea lui opt_step")),
+                };
+                // SIMULARE, the first step: w read before the step and at the cut (it must not have moved: `opt_step` not run).
+                let w_probe = if cut_at.is_some() && !board && guard_cut_seen.is_none() { Some(read_vram_f32s(st, vbar, journal, plan0.w, 4)?) } else { None };
+                let pieces: [&[u64]; 2] = match cut_at {
+                    Some(c) => [&qmds[..c], &qmds[c..]],
+                    None => [&qmds[..], &[]],
+                };
+                for (pi, piece_q) in pieces.iter().enumerate() {
+                if pi == 1 {
+                    if piece_q.is_empty() {
+                        break;
+                    }
+                    let g = guard.as_mut().ok_or(bad("antrenare-513: --garda-scara: paza lipseste"))?;
+                    let [(lr_va, lr_n), (res_va, _)] = plan.step_reads();
+                    let scaled = read_vram_f32s(st, vbar, journal, res_va, 1)?[0];
+                    let mut rows_g: Vec<f32> = Vec::new();
+                    for &(at, n, through_ram) in loss_a.iter() {
+                        if through_ram {
+                            rows_g.extend(ram_vram_bytes(host + at, n).chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
+                        } else {
+                            rows_g.extend(read_vram_f32s(st, vbar, journal, at, (n / 4) as usize)?);
+                        }
+                    }
+                    rows_g.extend(read_vram_f32s(st, vbar, journal, lr_va, (lr_n / 4) as usize)?);
+                    let loss_g = Outcome::mean_loss(&rows_g);
+                    if let Some(w0) = w_probe.as_ref() {
+                        let w1 = read_vram_f32s(st, vbar, journal, plan0.w, 4)?;
+                        let same = w0.iter().zip(w1.iter()).all(|(a, b)| a.to_bits() == b.to_bits());
+                        guard_cut_seen = Some((same, false));
+                        if !same {
+                            return Err(bad("antrenare-513: --garda-scara (SIMULARE): w s-a miscat inaintea taieturii (opt_step a rulat inaintea normei)"));
+                        }
+                    }
+                    // SIMULARE: the planted NaN, at the first attempt of the step only (the redo then runs clean).
+                    let scaled = if guard_plant == step as usize && !guard_planted {
+                        guard_planted = true;
+                        f32::NAN
+                    } else {
+                        scaled
+                    };
+                    let j = g.after_step(scaled, loss_g, acc_n);
+                    match j.verdict {
+                        nvidia_ga104::nefinit::RedoVerdict::Apply { next_s } => {
+                            guard_s_step = Some(j.s_step);
+                            if next_s != j.s_step {
+                                guard_rows.push(format!("dupa pasul {} (S = {}): S trece la {} ({} pasi buni la rand); {}", step, j.s_step, next_s, g.grow_after, g.line()));
+                            }
+                        }
+                        nvidia_ga104::nefinit::RedoVerdict::Redo { s: next_s } => {
+                            let ms = crate::time::since_boot_us().unwrap_or(0).saturating_sub(c_t0) / 1000;
+                            guard_redo_ms.push(ms);
+                            guard_rows.push(format!(
+                                "pasul {} REFACUT la S = {} (incercarea la S = {}: norma {:?}, pierderea {:?}; opt_step netrimis, w / m / v / pasul AdamW neatinse; refacere la pasul {}: {} ms, in afara pasului mediu); {}",
+                                step, next_s, j.s_step, j.norm, loss_g, step, ms, g.line()
+                            ));
+                            // C-210 nota 10:05 point 6: with `--nefinit-unde`, at the first redo, where (g / acc still the attempt's).
+                            if nf_where && !guard_located {
+                                guard_located = true;
+                                let n_bytes = 4 * plan0.n_params as u64;
+                                let mut areas: Vec<Vec<f32>> = Vec::new();
+                                let mut read_ok = true;
+                                for va in core::iter::once(plan0.g).chain(acc2.as_ref().map(|x| x.acc)) {
+                                    let mut out: Vec<f32> = Vec::with_capacity(plan0.n_params);
+                                    let mut off = 0u64;
+                                    while off < n_bytes {
+                                        let len = piece.min(n_bytes - off);
+                                        if copy(st, vbar, clock, journal, l, doorbell, subs, va + off, stage.va, len)?.is_none() {
+                                            read_ok = false;
+                                            break;
+                                        }
+                                        out.extend(ts::f32s(ram_vram_bytes(host, len)));
+                                        off += len;
+                                    }
+                                    if !read_ok {
+                                        break;
+                                    }
+                                    areas.push(out);
+                                }
+                                if read_ok && !areas.is_empty() {
+                                    let g_r = areas.remove(0);
+                                    let acc_r = areas.pop();
+                                    match nvidia_ga104::nefinit::locate(&a, &g_r, acc_r.as_deref()) {
+                                        Ok(found) => {
+                                            guard_rows.push(format!("unde (--nefinit-unde, la prima refacere, pasul {}): {}", step, found.verdict(&a)));
+                                            for r in found.lines(8) {
+                                                guard_rows.push(format!("nefinit (pasul {}): {}", step, r));
+                                            }
+                                            let layer = found.first.and_then(|i| found.tensors.get(i)).and_then(|t| {
+                                                t.name.strip_prefix("straturi.").and_then(|x| x.strip_suffix(".atentie.in_proj_bias")).and_then(|x| x.parse::<usize>().ok())
+                                            });
+                                            if let Some(l0) = layer {
+                                                match nvidia_ga104::nefinit::qkv_columns(&a, &g_r, l0) {
+                                                    Ok(c) => guard_rows.push(format!("coloanele q / k / v (pasul {}, stratul {}): {}", step, l0, c.line())),
+                                                    Err(e) => guard_rows.push(format!("coloanele q / k / v: refuzat: {:?}", e)),
+                                                }
+                                            }
+                                        }
+                                        Err(e) => guard_rows.push(format!("unde (--nefinit-unde): nefinit::locate a refuzat: {:?}", e)),
+                                    }
+                                } else {
+                                    guard_rows.push(format!("unde (--nefinit-unde): copia lui g / acc VRAM -> RAM la pasul {} NU s-a terminat; nu se stie", step));
+                                }
+                            }
+                            // GR-4: the same rate as the first attempt; GR-5: nothing of the attempt counted, back to `prepare(k)`.
+                            redo_lr.set(step_lr.borrow().get(k).copied());
+                            k_next = k;
+                            continue 'steps;
+                        }
+                        nvidia_ga104::nefinit::RedoVerdict::Stop => {
+                            stopped = Some(format!(
+                                "pasul {}: paza scarii (--garda-scara) s-a oprit: norma {:?}, pierderea {:?} la S = {} ({} refaceri la rand, podeaua {}); nimic din opt_step trimis",
+                                step, j.norm, loss_g, j.s_step, g.skips_in_a_row, g.s_min
+                            ));
+                            return Ok(());
+                        }
+                    }
+                }
+                for (j, part) in piece_q.chunks(split).enumerate() {
                     let n = part.len();
                     put_bytes(st.mem.writer_mut(), ctx.rec.pa, &alloc::vec![0u8; 16 * (n + 1)])?;
                     let first = TOKEN_FIRST + STRIDE * *subs;
@@ -20226,6 +20494,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                             return Ok(());
                         }
                     }
+                }
+                }
+                // P6-616 (SIMULARE, the first step): after `opt_step` w has moved (the cut was right before it).
+                if let (Some(w0), Some((true, false))) = (w_probe.as_ref(), guard_cut_seen) {
+                    let w2 = read_vram_f32s(st, vbar, journal, plan0.w, 4)?;
+                    guard_cut_seen = Some((true, w0.iter().zip(w2.iter()).any(|(a, b)| a.to_bits() != b.to_bits())));
                 }
             }
             board_ns.push(busy);
@@ -20303,7 +20577,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 outside[3].push(a4.saturating_sub(a3));
             }
             // P6-198: the mixed list's `res[0]` is S times the norm (S a power of two: the division is exact).
-            let norm = if mixed { norm / scale } else { norm };
+            // P6-616 (GR-2): with the guard, divided by the S of THIS step (the one `after_step` judged), not the run's first S.
+            let norm = if mixed { norm / guard_s_step.unwrap_or(scale) } else { norm };
             // P6-366 pasul 4 (c): with the accumulation `res[0]` is the norm of `acc + g` = 2 × the witness's (the same batch
             // twice); the norm read is res[0] / (S · 2), exact (a power of two), so it compares with the witness / oracle.
             // P6-447: with n micro-batches res[0] / (S · n) (n a power of two: exact).
@@ -20489,7 +20764,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     }
                     ckpt_rows.push(row);
                 }
-                let ck = ckpt_513_checkpoint(&ckpt_sig, start_keys.as_ref().map(|s| s.sha.as_str()), step as usize, bsz, tl, w, m, v, &losses, &norms, run_secs(), at_budget.then_some(if patch_k > 0 { CKPT_513_AT_PHASE_END } else { CKPT_513_AT_BUDGET }));
+                let mut ck = ckpt_513_checkpoint(&ckpt_sig, start_keys.as_ref().map(|s| s.sha.as_str()), step as usize, bsz, tl, w, m, v, &losses, &norms, run_secs(), at_budget.then_some(if patch_k > 0 { CKPT_513_AT_PHASE_END } else { CKPT_513_AT_BUDGET }));
+                // P6-616 (GR-3): the guard's S and counters (a checkpoint is written only after an applied step).
+                if let Some(g) = guard.as_ref() {
+                    for (key, val) in g.meta()? {
+                        ck.meta.push((String::from(key), val));
+                    }
+                }
                 // P6-599 (K2): a damaged checkpoint goes to `….nefinit`; the good one stays where it is.
                 let target = nvidia_ga104::ckpt_guard::write_target(ckpt_path, &nf);
                 let saved = crate::shell::punct_control::save_with(&target, &ck, crate::fs::bucati::CHUNK_MAX);
@@ -20651,6 +20932,21 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         Ok(())
     };
     let steps_r = run_steps();
+    // P6-616: the guard's rows (the redos, the pairs checked, the changes of S) and its state at the end.
+    if let Some(g) = guard.as_ref() {
+        for r in guard_rows.iter() {
+            lines.push(format!("{}: kronos --gpu: {}: paza scarii: {}", p, tag, r));
+        }
+        let yn = |b: bool| if b { "DA" } else { "NU" };
+        lines.push(format!(
+            "{}: kronos --gpu: {}: paza scarii la capat (--garda-scara, P6-616): {}; cuvantul 1/(S*n) scris si citit inapoi prin placa de {} ori; {} refaceri ({} ms, in afara pasului mediu){}",
+            p, tag, g.line(), word.writes, guard_redo_ms.len(), guard_redo_ms.iter().sum::<u64>(),
+            match guard_cut_seen {
+                Some((a, b)) => format!("; SIMULARE, primul pas: w neatins pana la taietura (inaintea lui opt_step): {}, schimbat dupa opt_step: {}", yn(a), yn(b)),
+                None => String::new(),
+            }
+        ));
+    }
     // P6-613 (R-3): a refusal of `dead_zones::check` comes with its own line (the QMD, the place, the word).
     if let Some((why, at)) = dead_refused.borrow_mut().take() {
         if at == start {
@@ -22571,6 +22867,8 @@ struct Resume513 {
     from_patches: bool,
     /// R14-1 (e25-revizie-os): a checkpoint written before K5 (no data fingerprint), taken by a run that writes nothing.
     before_k5: bool,
+    /// P6-616 (GR-3): the guard's keys (`scara`, `garda_buni`, `garda_refaceri`) as written; `None` = not in the checkpoint.
+    guard_meta: [Option<String>; 3],
 }
 
 /// P6-519 step 4: the signature of the token run that continues a patch phase whose checkpoints are signed `patch`: the
@@ -22783,7 +23081,9 @@ fn ckpt_513_find(path: &str, sig: &str, start: Option<&str>, steps: usize, n_par
     // P6-599 (K2): all five regions, m and v too (before: losses, norms and w only; a NaN in m was resumed).
     nvidia_ga104::ckpt_guard::resume_check(&w, &m, &v, &losses, &norms)?;
     let secs = h.get("secunde").and_then(|x| u64::from_str_radix(x, 16).ok()).map(f64::from_bits).filter(|x| x.is_finite() && *x >= 0.0).unwrap_or(0.0);
-    Ok(Resume513 { done, w, m, v, losses, norms, secs, from_patches, before_k5 })
+    use nvidia_ga104::nefinit::{META_GOOD, META_REDOS, META_SCALE};
+    let guard_meta = [META_SCALE, META_GOOD, META_REDOS].map(|k| h.get(k).map(String::from));
+    Ok(Resume513 { done, w, m, v, losses, norms, secs, from_patches, before_k5, guard_meta })
 }
 
 /// P6-554, boot test: a checkpoint says the package start it began from; another start is another run, no start written

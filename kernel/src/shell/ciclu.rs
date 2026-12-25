@@ -321,6 +321,14 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         [rest @ .., "--nefinit-unde"] => (rest, true),
         f => (f, false),
     };
+    // P6-616 (C-210 notes 07:51 / 10:05, PREDAREA Cyber-GPU a35449e; GR-1 ... GR-8 + e25-revizie-motor GG-1 ... GG-5):
+    // `--garda-scara` right before `--nefinit-unde` / `--rata-pe-pas` (or last), only on a long run with the accumulation
+    // (`--pas-q8-adunare-2`), never with `--scara-513` (GG-5): the guard P3, a step whose norm is not a number is redone
+    // at S / 2 (the word 1/(S*n) rewritten and read back, the lists at the step's S). Off by default.
+    let (flags, scale_guard) = match flags {
+        [rest @ .., "--garda-scara"] => (rest, true),
+        f => (f, false),
+    };
     // P6-613 (C-210 R-3, the sure part; PREDAREA Cyber-GPU d52979c): `--fara-zone-moarte` right after `--zone-comune` or
     // `--zone-comune --greutati-o-data` (before `--nefinit-unde` / `--rata-pe-pas`, never with `--mareste-16`):
     // `dlogits` + `dwide` out of the arena (228 MiB at lot 6), the guard window without pages, the final list checked
@@ -1181,6 +1189,13 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         }
         out.push_str(TRAIN_513_GROW16);
     }
+    // P6-616: the guard of the loss scale, only on a long run with the accumulation, not with another S (GG-5).
+    if scale_guard {
+        if steps_513.is_none() || !out.contains(&format!("{} ", TRAIN_513_Q8_ACCUM2)) || scale_s.is_some() {
+            return Some(Err(FORM));
+        }
+        out.push_str(TRAIN_513_SCALE_GUARD);
+    }
     // C-210 (15:49 / 16:27): where the first non-finite value is, only on a long run; the very last word of all.
     if nf_where {
         if steps_513.is_none() {
@@ -1258,6 +1273,10 @@ pub fn board_refusal_hint(command: &str) -> Option<String> {
     let sc_n = words[start.min(words.len())..].iter().filter(|w| **w == "--scara-513").count();
     let sc = sc_n == 1 && words.len() > start + 3 && words[words.len() - 2] == "--scara-513" && words[words.len() - 3] == "--nefinit-unde";
     let sc_ok = sc && words[words.len() - 1].parse::<u32>().is_ok_and(|x| nvidia_ga104::nefinit::probe_scale(x as f32).is_ok());
+    // P6-616 (GG-5): the guard starts at today's S, so it never goes with another S.
+    if sc_ok && words[start.min(words.len())..].contains(&"--garda-scara") {
+        return Some(String::from("`--garda-scara` nu merge cu `--scara-513` (paza porneste de la S de azi, 16384; GG-5)"));
+    }
     if (sc_n > 0 && !sc_ok) || (sc_ok && matches!(board_command(&words[..words.len() - 2].join(" ")), Some(Ok(_)))) {
         return Some(String::from(SC));
     }
@@ -1270,6 +1289,14 @@ pub fn board_refusal_hint(command: &str) -> Option<String> {
         return Some(String::from(NU));
     }
     let words: Vec<&str> = if nu { words[..words.len() - 1].to_vec() } else { words.clone() };
+    // P6-616: `--garda-scara` once, right before `--nefinit-unde` / `--rata-pe-pas` (or last), with the accumulation.
+    const GS: &str = "`--garda-scara` sta imediat inaintea lui `--nefinit-unde` / `--rata-pe-pas` (sau ultimul), o singura data, intr-o rulare lunga cu `--pas-q8-adunare-2`, fara `--scara-513`";
+    let gs_n = words[start.min(words.len())..].iter().filter(|w| **w == "--garda-scara").count();
+    let gs = gs_n == 1 && words.len() > start + 1 && words[words.len() - 1] == "--garda-scara";
+    if (gs_n > 0 && !gs) || (gs && matches!(board_command(&words[..words.len() - 1].join(" ")), Some(Ok(_)))) {
+        return Some(String::from(GS));
+    }
+    let words: Vec<&str> = if gs { words[..words.len() - 1].to_vec() } else { words.clone() };
     // P6-613: `--fara-zone-moarte` once, right after `--zone-comune` or `--zone-comune --greutati-o-data`.
     const FZ: &str = "`--fara-zone-moarte` sta imediat dupa `--zone-comune` sau `--zone-comune --greutati-o-data` (inaintea lui `--nefinit-unde` / `--rata-pe-pas`), o singura data, fara `--mareste-16`";
     let fz_n = words[start.min(words.len())..].iter().filter(|w| **w == "--fara-zone-moarte").count();
@@ -2473,6 +2500,9 @@ pub const TRAIN_513_NONFINITE_WHERE: &str = " --nefinit-unde";
 /// C-210 (centre note 24 Dec 18:01, PREDAREA Cyber-GPU 1951888): followed by S, the very last two words, right after
 /// ` --nefinit-unde`: the probe at another loss scale (a power of two, 1 024 … 16 384; today 16 384).
 pub const TRAIN_513_SCALE: &str = " --scara-513 ";
+/// P6-616 (C-210 notes 07:51 / 10:05): the guard of the loss scale (a step whose norm is not a number redone at S / 2),
+/// right before ` --nefinit-unde` / ` --rata-pe-pas` (or last).
+pub const TRAIN_513_SCALE_GUARD: &str = " --garda-scara";
 /// P6-612 (C-210, centre notes 24 Dec 22:05 (a) / 22:39 (1)): the very last word of all, with ` --rata-kronos` and without
 /// ` --punct-513` / ` --nefinit-unde`: the recipe's rate on a clock of steps (`LR_STEP_S_513` per step), not the wall clock.
 pub const TRAIN_513_LR_PER_STEP: &str = " --rata-pe-pas";
@@ -3194,6 +3224,11 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     };
     // C-210 (15:49 / 16:27): `--nefinit-unde` is the very last word of all, so it is stripped before everything.
     let (i9, nf_where) = match i9.strip_suffix(TRAIN_513_NONFINITE_WHERE) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
+    // P6-616: `--garda-scara` comes right before `--nefinit-unde` / `--rata-pe-pas`, so it is stripped right after them.
+    let (i9, scale_guard) = match i9.strip_suffix(TRAIN_513_SCALE_GUARD) {
         Some(x) => (x, true),
         None => (i9, false),
     };
@@ -4136,6 +4171,8 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_GROW16.store(train_mini && train_vram && train_513 && steps_513.is_some() && train_513_q8_accum2 && shared_zones && start_pkg && grow16, core::sync::atomic::Ordering::SeqCst);
     // C-210 (15:49 / 16:27): where the first non-finite value is, only when the list asked for it (a long run).
     crate::drivers::gpu_tur::TRAIN_513_NONFINITE_WHERE.store(train_mini && train_vram && train_513 && steps_513.is_some() && nf_where, core::sync::atomic::Ordering::SeqCst);
+    // P6-616: the guard of the loss scale, only when the list asked for it (a long run with the accumulation).
+    crate::drivers::gpu_tur::TRAIN_513_SCALE_GUARD.store(train_mini && train_vram && train_513 && steps_513.is_some() && train_513_q8_accum2 && scale_guard, core::sync::atomic::Ordering::SeqCst);
     // C-210 (18:01): the probe's loss scale, only with `--nefinit-unde` on a long run (0 = today's S).
     crate::drivers::gpu_tur::TRAIN_513_SCALE.store(if train_mini && train_vram && train_513 && steps_513.is_some() && nf_where { scale_s } else { 0 }, core::sync::atomic::Ordering::SeqCst);
     // P6-612: the rate on a clock of steps, only when the list asked for it (with `--rata-kronos`, no checkpoints).
@@ -4954,6 +4991,7 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_GROW16.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_NONFINITE_WHERE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_SCALE.store(0, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_SCALE_GUARD.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_REAL_DATA_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::STEP_BOOST_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::Q8_S2_BOOST_IN_CYCLE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -6739,6 +6777,33 @@ pub fn self_test() {
         // board_test: the word reaches the atomic only with `--nefinit-unde` (stripped, then reset at the end).
         let t = board_command(&row).and_then(|r| r.ok()).unwrap_or_default();
         assert!(t.rsplit_once(TRAIN_513_SCALE).is_some_and(|(h, v)| v == "8192" && h.ends_with(TRAIN_513_NONFINITE_WHERE)));
+    }
+    // P6-616 (C-210 notes 07:51 / 10:05): `--garda-scara` right before `--nefinit-unde` / `--rata-pe-pas` (or last), with the
+    // accumulation, never with `--scara-513`; without the word the I9 text is byte for byte today's.
+    {
+        let a = "test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati";
+        let r = "test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --fara-zone-moarte";
+        for (row, ends) in [
+            (format!("{} --garda-scara", a), " --faza-bucati --garda-scara"),
+            (format!("{} --garda-scara --nefinit-unde", a), " --garda-scara --nefinit-unde"),
+            (format!("{} --garda-scara --rata-pe-pas", r), " --fara-zone-moarte --garda-scara --rata-pe-pas"),
+        ] {
+            let got = board_command(&row);
+            assert!(got.as_ref().is_some_and(|x| x.as_ref().is_ok_and(|t| t.ends_with(ends))), "ciclu: `{}` trebuia primit (P6-616 --garda-scara)", row);
+            let without = board_command(&row.replacen(" --garda-scara", "", 1));
+            assert!(matches!((&got, &without), (Some(Ok(x)), Some(Ok(y))) if x.replacen(TRAIN_513_SCALE_GUARD, "", 1) == *y), "ciclu: --garda-scara schimba doar cuvantul lui");
+        }
+        for bad in [
+            "--baza --lot-513 6 --pasi-513 100 --garda-scara",
+            "--baza --pas-q8-adunare-2 --lot-513 6 --garda-scara",
+            "--baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 100 --nefinit-unde --garda-scara",
+            "--baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 100 --garda-scara --garda-scara",
+            "--baza --pas-q8-adunare-2 --lot-513 6 --pasi-513 100 --garda-scara --nefinit-unde --scara-513 8192",
+        ] {
+            let bad = format!("test-placa {}", bad);
+            assert!(board_command(&bad).is_some_and(|x| x.is_err()), "ciclu: `{}` trebuia refuzat (P6-616 --garda-scara)", bad);
+            assert!(board_refusal_hint(&bad).is_some_and(|h| h.contains("--garda-scara") || h.contains("--nefinit-unde")), "ciclu: `{}`: motivul (P6-616 --garda-scara)", bad);
+        }
     }
     // P6-612 (C-210 22:05 (a) / 22:39 (1)): `--rata-pe-pas` = the very last word of all, with `--rata-kronos`, no checkpoints.
     {

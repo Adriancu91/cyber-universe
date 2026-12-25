@@ -2051,6 +2051,27 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu nefinit513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N ... --nefinit-unde)\n");
         }
+        Some("garda513-sim") => {
+            // P6-616 (C-210 notes 25 Dec 07:51 / 10:05): test build only: the guard of the loss scale on (1), on with a NaN
+            // norm planted at the first attempt of step K (`2 K`), or off (0). On the stick:
+            // `test-placa … --pas-q8-adunare-2 … --garda-scara`.
+            #[cfg(feature = "test-gpu-sim")]
+            match (args.get(1).and_then(|v| v.parse::<usize>().ok()), args.get(2).and_then(|v| v.parse::<usize>().ok())) {
+                (Some(on), plant) if on <= 2 && args.len() == if on == 2 { 3 } else { 2 } && (on != 2 || plant.is_some_and(|k| k >= 1)) => {
+                    let k = if on == 2 { plant.unwrap_or(0) } else { 0 };
+                    crate::drivers::gpu_tur::TRAIN_513_SCALE_GUARD.store(on > 0, core::sync::atomic::Ordering::SeqCst);
+                    crate::drivers::gpu_tur::TRAIN_513_SCALE_GUARD_PLANT_SIM.store(k, core::sync::atomic::Ordering::SeqCst);
+                    match (on, k) {
+                        (0, _) => out!("gpu garda513-sim: --garda-scara = NU\n"),
+                        (_, 0) => out!("gpu garda513-sim: --garda-scara = DA (SIMULARE)\n"),
+                        (_, k) => out!("gpu garda513-sim: --garda-scara = DA, norma NaN plantata la prima incercare a pasului {} (SIMULARE)\n", k),
+                    }
+                }
+                _ => out!("folosire: gpu garda513-sim <0|1|2 K>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu garda513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pas-q8-adunare-2 ... --garda-scara)\n");
+        }
         Some("scara513-sim") => {
             // C-210 (centre note 24 Dec 18:01, PREDAREA Cyber-GPU 1951888): test build only: the #513 run's loss scale S
             // (`--scara-513 S`; a power of two 1 024 … 16 384, checked by `nefinit::probe_scale` at the run), or 0 = today's.

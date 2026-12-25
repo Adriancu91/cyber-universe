@@ -852,6 +852,17 @@ pub static TRAIN_513_NONFINITE_PLANT_SIM: core::sync::atomic::AtomicUsize = core
 /// the first submission, by `nefinit::check_scale_pair` (the clipping threshold and 1/(S·n) at `res + 16` from the same
 /// S). Set by a board row or, in the test build, by `gpu scara513-sim <0|S>`. Off by default.
 pub static TRAIN_513_SCALE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// P6-616 (C-210 notes 25 Dec 07:51 / 10:05, PREDAREA Cyber-GPU a35449e, `nefinit::{ScaleGuard, InvScaleWord}`; GR-1 …
+/// GR-8, e25-revizie-motor GG-1 … GG-5): the guard P3 of a #513 run with the accumulation: before each step the 1/(S·n)
+/// word at `res + 16` is written for the step's S and read back through the board, the lists are made at the step's S,
+/// the last micro-batch is sent up to its `opt_step`, the norm and loss are read, and a norm that is not a number makes
+/// the same step be redone at S / 2 (w, m, v untouched); S grows back after `GROW_AFTER` good steps; S and the guard's
+/// counters go into the checkpoint. Set by a board row with `--garda-scara` and, in the test build, by
+/// `gpu garda513-sim <0|1|K>`. Off by default; nothing new for the board (the same programs, one more submission).
+pub static TRAIN_513_SCALE_GUARD: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// P6-616, SIMULARE only: the step (1-based; 0 = none) whose first attempt the guard sees with a planted NaN norm (the
+/// simulator cannot overflow f16 itself); with a plant, `grow_after` = 2 so the doubling back is also seen in a few steps.
+pub static TRAIN_513_SCALE_GUARD_PLANT_SIM: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
 /// P6-519 step 2 (C-198 step 1.9): the K of Kronos's patch phase for the next #513 run (0 = off: today's step on tokens).
 /// SIMULARE only: set by `gpu bucati513-sim <0|4>` in the test build; on the board the run refuses it (4 programs that
