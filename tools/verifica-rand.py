@@ -18,6 +18,7 @@ Use:
   tools/verifica-rand.py --din docs/STATE.md --ultima-sesiune        only the newest session entry of STATE.md
 Exit code: 0 = every row accepted, 1 = at least one row refused, 2 = the tool itself could not run.
 """
+import glob
 import os
 import re
 import subprocess
@@ -54,6 +55,43 @@ def top_fn(lines, name):
     die("functia %s nu e in ciclu.rs (s-a schimbat codul? actualizeaza tools/verifica-rand.py)" % name)
 
 
+def nefinit_mod():
+    """P6-610: `board_command_form` / `board_refusal_hint` ask `nvidia_ga104::nefinit::probe_scale` (`--scara-513 S`,
+    P6-608). The function is copied from the Cyber-GPU library at the commit pinned in kernel/Cargo.toml (fetched
+    with `cargo fetch` if it is not there yet), with its two constants, into `mod nvidia_ga104::nefinit`."""
+    with open(os.path.join(ROOT, "kernel/Cargo.toml"), encoding="utf-8") as f:
+        rev = re.search(r'^nvidia-ga104 = \{ git = "[^"]+", rev = "([0-9a-f]+)" \}$', f.read(), re.M)
+    if not rev:
+        die("nvidia-ga104 (rev) nu se gaseste in kernel/Cargo.toml")
+    home = os.environ.get("CARGO_HOME", os.path.expanduser("~/.cargo"))
+    pat = os.path.join(home, "git", "checkouts", "cyber-gpu-*", rev.group(1), "crates", "nvidia-ga104", "src")
+    found = glob.glob(pat)
+    if not found:
+        subprocess.run(["cargo", "fetch", "-q", "--manifest-path", os.path.join(ROOT, "kernel/Cargo.toml")],
+                       capture_output=True, text=True)
+        found = glob.glob(pat)
+    if not found:
+        die("biblioteca nvidia-ga104 @%s nu se gaseste (cargo fetch a picat?)" % rev.group(1))
+    with open(os.path.join(found[0], "nefinit.rs"), encoding="utf-8") as f:
+        nl = f.read().split("\n")
+    with open(os.path.join(found[0], "train_step.rs"), encoding="utf-8") as f:
+        tl = f.read().split("\n")
+    s_min = [l for l in nl if re.match(r"^pub const S_MIN: f32 = [\d_.]+;$", l)]
+    top = [l for l in tl if re.match(r"^pub const LOSS_SCALE_513: f32 = [\d_.]+;$", l)]
+    if len(s_min) != 1 or len(top) != 1:
+        die("S_MIN / LOSS_SCALE_513 nu se gasesc in nvidia-ga104")
+    body = top_fn(nl, "probe_scale").replace("crate::train_step::", "")
+    return "\n".join([
+        "mod nvidia_ga104 {\npub mod nefinit {",
+        "type GpuResult<T> = Result<T, &'static str>;",
+        "fn bad(why: &'static str) -> &'static str { why }",
+        s_min[0],
+        top[0],
+        body,
+        "}\n}",
+    ])
+
+
 def build_source():
     with open(CICLU, encoding="utf-8") as f:
         lines = f.read().split("\n")
@@ -81,6 +119,7 @@ def build_source():
     base = [l for l in lines if l.startswith("const BASE_CHAIN: &[&str] = &[")]
     if len(options) != 1 or len(base) != 1 or not consts:
         die("lista optiunilor (BOARD_OPTIONS / BASE_CHAIN) sau constantele nu se gasesc in ciclu.rs")
+    nefinit = nefinit_mod()
     m = re.search(r"pub fn i9_option\(v: &str\)[^{]*\{(.*?)\n\}", golden, re.S)
     names = re.findall(r'"([a-z0-9]+)" => Some', m.group(1)) if m else []
     if not names:
@@ -101,6 +140,7 @@ def build_source():
         arata,
         pe_stick,
         pachet,
+        nefinit,
         re.sub(r"\bsuper::(arata|antrenare_pe_stick|antrenare_copiaza_pachet)::", r"\1::", top_fn(auto_lines, "allowed")),
         MAIN,
     ]
