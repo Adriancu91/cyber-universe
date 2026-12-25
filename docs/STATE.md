@@ -5,6 +5,15 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-25 08:10 RO** — sesiune programată, fără Adrian (regula nouă C-214: nimic către Adrian, totul în hub pentru centru).
+  PREDAREA Cyber-GPU `d52979c` (R-3 partea sigură, nota 22:39 (2)): **P6-613** [candidat] — `--fara-zone-moarte`, imediat după `--zone-comune [--greutati-o-data]`
+  (înaintea lui `--nefinit-unde` / `--rata-pe-pas`, nu cu `--mareste-16`; oprit implicit): `with_dead_zones_out(0x101000000000)` ultimul în `build` (−228,0 MiB la lot 6),
+  fereastra în afara adreselor alocatorului (verificată pagină cu pagină), `dead_zones::check` pe lista finală a pasului 1 și a locului 2 (zonele A0 … G + tabelele
+  `-wq` / `-wqa` / `-cst` / `-csw` / `-pmax`; tăcute = `xent_o16` / `_r` / `_r3` / `_ko16`); refuz = `R-3 REFUZAT: …` + NU A RULAT, nimic trimis. Biblioteca `1951888` → `d52979c`.
+  + **RP-1** (`e25-revizie-motor` `RATA-PE-PAS.md`): cu `--rata-pe-pas`, la capăt `rata pe pas (RP-1): N pasi, pierderile si normele SHA-256 …; cu greutatile … ; liber dupa arena … MiB`.
+  QEMU: `-513-zone-moarte-refuz` (nou; pe modelul mic capul f16 e refuzat → `xent` citește `dlogits` → check refuză QMD-ul 25 la cbuf + 0x38), `-513-rata-pas` 28 / 28 (cu suma RP-1),
+  `boot`, `ghpush`. Drumul `check: DA` nu rulează în SIMULARE (capul f16 nu intră pe modelul mic): se vede doar pe placă. CERERE DE PROBĂ Z / Z-R3 în hub.
+  **Următoarea:** predările `e25-integrator` / `e25-revizie-os` pe `767590ae` (R5-1, R8-1, R8-2, R16-1, apoi `aplica-toate.sh`), `note-ec1` + `desfacere`; rândurile DP varianta A / M-2 (nota 21:27 (4)); `wip/tuf-z7-4`.
 - **2026-12-25 05:37 RO** — sesiune programată, fără Adrian.
   C-210 notele 22:05 (a) / 22:39 (1) / 03:40: **P6-612** (`8da513c` [candidat]) — `--rata-pe-pas`, ultimul cuvânt al rândului (oprit implicit; doar cu `--rata-kronos`,
   fără `--punct-513`, fără `--nefinit-unde`): ceasul rețetei numără pași (pasul k la (k − 1) × 0,275 s; oprirea la buget după același număr de pași), deci M / Z / O au aceleași
@@ -24,20 +33,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `ckpt_513_guard_self_test`), `kronos-gpu-antrenare-513-nefinit` refăcut în trei rulări (refuz fără punct / pană după pasul 3 / reluare din 2 cu NaN la 3, 0 puncte scrise),
   `-513-scara`. Rândul probei = cel al cererii `be9219b`, neschimbat (vezi hub).
   **Următoarea:** nota 22:39 (1): rândurile M / Z / O cu rată care nu depinde de ceas; rândurile DP varianta A, M-2, 26 × 768 cu m + v în RAM (nota 21:27 (4)); `wip/tuf-z7-4` + `--note-ec1`.
-- **2026-12-24 21:50 RO** — sesiune programată, fără Adrian. C-210 nota 08:54 (2): **P6-609** (`1661ffe`, fără `[candidat]`: nimic nou pentru placa video) = reparațiile
-  Echipei 25 R4-2, Z9-1, Z9-2, Z7-3, puse neschimbate (`git apply`): fiecare rulare lungă #513 cu propriul fișier „pe parcurs” (`randuri::new_run`); `recover` după o redenumire
-  tăiată scoate doar numele în plus (`drop_name_if_shared`) și reface a doua redenumire; golirile în `rename` / `remove`; tampoanele de mărimea arenei = `OutOfMemory`, nu panică.
-  Probe QEMU noi: `disc-propriu` (două redenumiri tăiate prin `fat32::RENAME_CUT`, doar în teste), `auto-randuri` (rularea dinainte rămâne pe disc, copiată pe stick la a doua pornire),
-  `boot` (`zeroed` peste `HEAP_MAX`). QEMU `boot`, `disc-propriu`, `nvme`, `auto`, `auto-reluare`, `auto-randuri`, `auto-randuri-blocat`, `kronos-gpu-stare-ram`, `-513-nefinit` 9 / 9.
-  Nefăcute (bancul TUF): Z9-2 cu NVMe `cache=writeback` + opriri brutale; Z7-3 cu arena peste memorie în `-m 512M`.
-  **Următoarea:** unirea `wip/tuf-z7-4` (`ea69c0a`) + `--note-ec1` (nota 08:54 (3), (4)); paza NaN după Kronos; restul „Primele 10”; VITEZA nr. 5 (`e90974f`) când o cere centrul.
-- **2026-12-24 20:15 RO** — sesiune programată, fără Adrian. C-210 nota 18:01, proba (b) + PREDAREA Cyber-GPU `1951888`: **P6-608** (`638d03c` [candidat]):
-  `--scara-513 <S>` = ultimele două cuvinte, doar imediat după `--nefinit-unde` (moștenește „nimic scris, nimic trimis înainte”; semnătura punctului nu are S):
-  S putere a lui 2, 1.024 … 16.384 (`nefinit::probe_scale`, altfel refuz cu motivul); aceeași S în liste, în 1/(S·n) de la `res + 16` și în normă, verificate înaintea
-  primei trimiteri (`nefinit::check_scale_pair`, rândul „scara S = 8192 … aceeasi S: DA”); doar pe pasul mixt cu adunarea. Biblioteca `bed4c46` -> `1951888`.
-  QEMU `boot`, `kronos-gpu-antrenare-513-scara` (2 pași, 4 micro-loturi, S = 8192: 1/(S·n) = 3,05e-5, 0 puncte scrise, TRECE). Rândul probei (b):
-  `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --nefinit-unde --scara-513 8192`
-  **Următoarea:** paza NaN după Kronos; R4-2 / Z9-1 / Z9-2 / Z7-3, `wip/tuf-z7-4`, legările `e25-integrator`, `--note-ec1`; VITEZA nr. 5 (`e90974f`) când o cere centrul.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în

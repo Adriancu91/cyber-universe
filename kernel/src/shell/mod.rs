@@ -2093,6 +2093,26 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu zone-comune-sim: exista doar in build-ul de test (pe stick: test-placa ... --zone-comune [--greutati-o-data])\n");
         }
+        Some("zone-moarte-sim") => {
+            // P6-613 (C-210 R-3, PREDAREA Cyber-GPU d52979c): test build only: `dlogits` + `dwide` out of the arena on the
+            // shared zones (1 = on, 0 = off); `cap` = also the f16 head over the 8-bit step (`--pas-q8-v10 --pas-q8-cap`, as
+            // the board's own chain has it; after `pas-dw-sim`, which clears it). On the stick: `test-placa … --zone-comune
+            // [--greutati-o-data] --fara-zone-moarte`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "1")) if args.len() == 2 || (v == "1" && args.len() == 3 && args[2] == "cap") => {
+                    crate::drivers::gpu_tur::TRAIN_513_DEAD_ZONES_OUT.store(v == "1", core::sync::atomic::Ordering::SeqCst);
+                    if args.len() == 3 {
+                        crate::drivers::gpu_tur::TRAIN_513_Q8_V10_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                        crate::drivers::gpu_tur::TRAIN_513_Q8_CAP_IN_CYCLE.store(true, core::sync::atomic::Ordering::SeqCst);
+                    }
+                    out!("gpu zone-moarte-sim: dlogits + dwide scoase din arena = {}\n", if v == "0" { "NU" } else if args.len() == 3 { "DA, cu capul f16" } else { "DA" });
+                }
+                _ => out!("folosire: gpu zone-moarte-sim <0|1> [cap]\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu zone-moarte-sim: exista doar in build-ul de test (pe stick: test-placa ... --zone-comune --fara-zone-moarte)\n");
+        }
         Some("bucati513-sim") => {
             // P6-519 step 2: test build only: #513's long run on Kronos's patch phase (K = 4; 0 = off). No row of the
             // stick sets it: on the board the phase needs Adrian's separate "da" (4 new programs).

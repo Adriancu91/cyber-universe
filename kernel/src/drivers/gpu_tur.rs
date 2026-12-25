@@ -826,6 +826,12 @@ pub static TRAIN_513_SHARED_ZONES: core::sync::atomic::AtomicBool = core::sync::
 /// copies (`grad_accum::weights_once`); a row ending in `--zone-comune --greutati-o-data`, or `gpu greutati-o-data-sim
 /// <0|1>` in the test build. Off by default.
 pub static TRAIN_513_WEIGHTS_ONCE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// P6-613 (C-210 R-3, the sure part; PREDAREA Cyber-GPU d52979c): on the shared zones, `dlogits` (192 MiB at lot 6) and
+/// `dwide` (36 MiB) out of the arena (`Plan::with_dead_zones_out`), both pointing into a guard window that has no page
+/// behind it, and the final list checked once before step 1 (`dead_zones::check`; refused = "NU A RULAT", nothing sent).
+/// A board row ending in `--zone-comune [--greutati-o-data] --fara-zone-moarte [--rata-pe-pas]`, or `gpu zone-moarte-sim
+/// <0|1> [cap]` in the test build. Off by default.
+pub static TRAIN_513_DEAD_ZONES_OUT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 /// P6-601 (C-210, the growth path on the board; PREDAREA Cyber-GPU 6fd4dce): the start model grown before the arena
 /// (`model_mare::grow`, Spread: 12 -> 16 layers on the board, the small model 2 -> 4 in SIMULARE), over the shared zones;
 /// a board row ending in `--zone-comune [--greutati-o-data] --mareste-16`, or `gpu mareste16-sim <0|1>` in the test build.
