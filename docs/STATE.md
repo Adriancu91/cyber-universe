@@ -5,6 +5,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-25 01:15 RO** — sesiune programată, fără Adrian. C-210 nota 21:08 (diagnosticul NaN refuzat: punctul 88.000 scris de `36dee32`, fără amprenta K5) + nota 22:07 (2):
+  **P6-611** (`3955688` [candidat]) = reparațiile `e25-revizie-os` R14-1 + R10-1 + R10-3, puse neschimbate. Punctul fără amprentă e primit **doar** de o rulare `--nefinit-unde`
+  (nu scrie nimic), dacă semnătura lui = cea de azi fără amprentă, e la mijlocul rulării și startul e același; rândul din raport „PRIMIT DOAR pentru --nefinit-unde (R14-1 …);
+  amprenta datelor de acum: ferestre.bin <64> index.json <64>”. `--nefinit-unde` fără punctul rândului = REFUZAT înainte de primul pas (R10-1). QEMU `boot` (cazurile R14-1 în
+  `ckpt_513_guard_self_test`), `kronos-gpu-antrenare-513-nefinit` refăcut în trei rulări (refuz fără punct / pană după pasul 3 / reluare din 2 cu NaN la 3, 0 puncte scrise),
+  `-513-scara`. Rândul probei = cel al cererii `be9219b`, neschimbat (vezi hub).
+  **Următoarea:** nota 22:39 (1): rândurile M / Z / O cu rată care nu depinde de ceas; rândurile DP varianta A, M-2, 26 × 768 cu m + v în RAM (nota 21:27 (4)); `wip/tuf-z7-4` + `--note-ec1`.
 - **2026-12-24 21:50 RO** — sesiune programată, fără Adrian. C-210 nota 08:54 (2): **P6-609** (`1661ffe`, fără `[candidat]`: nimic nou pentru placa video) = reparațiile
   Echipei 25 R4-2, Z9-1, Z9-2, Z7-3, puse neschimbate (`git apply`): fiecare rulare lungă #513 cu propriul fișier „pe parcurs” (`randuri::new_run`); `recover` după o redenumire
   tăiată scoate doar numele în plus (`drop_name_if_shared`) și reface a doua redenumire; golirile în `rename` / `remove`; tampoanele de mărimea arenei = `OutOfMemory`, nu panică.
@@ -28,14 +35,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   Rândul probei (lista reluării de la 16:03, fără `antrenare punct-nou`, `ceas 30`):
   `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --nefinit-unde`
   Paza (`--garda-scarii`): nelegată, așteaptă hotărârea lui Kronos (regula A / B). **Următoarea:** R4-2 / Z9-1 / Z9-2 / Z7-3, `wip/tuf-z7-4`, legările `e25-integrator`, `--note-ec1`.
-- **2026-12-24 15:45 RO** — sesiune programată, fără Adrian. PREDAREA Cyber-GPU `ee77b3d` (nota 11:42, M-1 tăcut o oră) + C-210 brațul B (L2, L5) + nota 10:34 (1):
-  **P6-604** (`fa2e17d0` [candidat]): probele `--stare-ram` (M-1) și `--p-comun` (M-2) scriu pe loc rânduri `pe parcurs` — porțile, începutul fiecărei forme (heap), pasul 1 / la 25 de pași /
-  ultimul (pierderea, timpul plăcii și ceasul de perete), rezultatul fiecărei forme; rândurile de rutină ale jurnalului gpu ținute în memorie pe toată proba, golite o dată pe pas
-  (ca P6-174); proba nu împinge ceasul listei. QEMU `kronos-gpu-stare-ram`, `kronos-gpu-p-comun`, `boot`. **P6-605**: pe placă, `--start-pachet` ia modelul din `reteta.json`
-  (12 sau 16 straturi, restul ca #513; altfel refuz cu numele); 16 cere `--zone-comune`; poarta `budget` / `preflight` înaintea pasului 1 (L5). QEMU `kronos-gpu-antrenare-513-start`.
-  **P6-606**: banda roșie „PLACA VIDEO LUCREAZĂ …” sus pe ecran înaintea fiecărui `test-placa` din listă. QEMU `auto-placa`.
-  Rândurile reluării (centrul, cu `ceas 120`, fără Telecomandă legată): M-1 `test-placa --ram-vram --stare-ram` și M-2 `test-placa --ram-vram --p-comun`
-  **Următoarea:** R4-2 / Z9-1 / Z9-2 / Z7-3 (`e25-revizie-os`), unirea `wip/tuf-z7-4`, legările `e25-integrator` (nota 13:32), `--note-ec1`; brațul B pe placă cere pachetul de 16 de la Kronos.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
