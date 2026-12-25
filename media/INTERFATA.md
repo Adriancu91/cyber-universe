@@ -22,6 +22,9 @@ WAV (PCM 8–32 de biți, float 32 / 64, A-law, µ-law, RF64), FLAC (și în Ogg
 ## Pozele JPEG
 `cyber_media::jpeg::decode(&octeti, maxim_pixeli)` → `Some(Picture { w, h, rgba })` (RGBA, alfa 255), sau `None` (nu e JPEG, e un fel rar, ori are mai mulți pixeli decât `maxim_pixeli`). Gazda îl poate folosi la `Pagina::decode_picture` / `picture_of` pentru `<img>`; `cyber_pagina` îl folosește singură la `createImageBitmap`. `cyber_media::jpeg::encode(w, h, &rgb, calitate)` scrie JPEG (îl folosește `<canvas>`).
 
+## Filmele scrise de noi (VP8, WebM)
+`cyber_media::vp8::Encoder::new(w, h, calitate)` → `encode(&y, &u, &v)` / `encode_rgba(&rgba)` dă un cadru-cheie VP8, `encode_frame(&y, &u, &v, cheie)` / `encode_rgba_frame(&rgba, cheie)` și cadre intermediare; `cyber_media::webm::file(&piste, &cadre)` (sau `header` + `cluster`) scrie fișierul .webm. `cyber_pagina` le folosește singură la `MediaRecorder`; **gazda nu are nimic de făcut.**
+
 ## Ce face OS-ul (gazda)
 1. **`decodeAudioData`** din pagini: nimic de făcut — `cyber_pagina` cheamă singură `cyber_media` înainte de `Pagina::decode_sound`. Gazda răspunde la `decode_sound` doar pentru ce nu știe biblioteca (azi MP3, AAC, Opus), sau `None`.
 2. **`<audio>` / `<video>`:** când vine fișierul (`Pagina::open_media`), gazda poate chema `cyber_media::decode` pe octeți și ține eșantioanele; la `Pagina::media_state` le trimite plăcii de sunet din locul `at`, cu viteza `rate` și tăria `volume` (sau tăcere când `playing` e fals). Durata pentru `open_media` o dă `cyber_pagina::media::read` sau, la fel de bine, `frames() / rate`.

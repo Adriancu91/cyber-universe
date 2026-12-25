@@ -790,6 +790,22 @@ impl<P: Pagina + 'static> Bridge<P> {
                 },
                 _ => V::Null,
             },
+            // A recorder's file (MediaRecorder): the start of a WebM with one VP8 track of [1] x [2].
+            "webm" => V::Bytes(cyber_media::webm::header(&[cyber_media::webm::Track::Vp8 { w: num(a, 1) as u32, h: num(a, 2) as u32 }])),
+            // Then a cluster: [1] = for each frame (time in ms, key frame, length) as f64 LE, [2] = the frames one after another.
+            "webm cluster" => {
+                let (idx, data) = (bytes(a, 1), bytes(a, 2));
+                let mut blocks = Vec::new();
+                let mut at = 0usize;
+                for e in idx.chunks_exact(24) {
+                    let f = |i: usize| f64::from_le_bytes(e[i * 8..i * 8 + 8].try_into().unwrap_or([0; 8]));
+                    let len = f(2).max(0.0) as usize;
+                    let Some(d) = data.get(at..at.saturating_add(len)) else { break };
+                    at += len;
+                    blocks.push(cyber_media::webm::Block { track: 1, time_ms: f(0).max(0.0) as u64, key: f(1) != 0.0, data: d });
+                }
+                V::Bytes(cyber_media::webm::clusters(&blocks, 5_000))
+            }
             // A film in pieces: a new reader (its type) → its number, or null.
             "feed" => match crate::media::Feed::new(text(a, 1)) {
                 Some(f) => {
@@ -2450,6 +2466,31 @@ fn draw(d: &mut Drawings, op: Op, n: u32, a: &[V]) -> V {
             }
             return match crate::culoare::parse(text(a, 0), current) {
                 Some((c, t)) => V::List(c.iter().map(|v| V::Number(*v as f64)).chain([V::String(t)]).collect()),
+                None => V::Null,
+            };
+        }
+        // MediaRecorder: [1] = 2, a VP8 frame of quality [2] for recorder [3] (a key frame if [4], or when the
+        // canvas changed size) → [the frame, is it a key frame]; [1] = 3, recorder [3] has stopped.
+        Op::cPng if num(a, 1) >= 2.0 => {
+            let r = num(a, 3) as u32;
+            if num(a, 1) != 2.0 {
+                d.films.remove(&r);
+                return V::Null;
+            }
+            let Some(c) = d.canvases.get(&n) else { return V::Null };
+            let p = &c.picture;
+            if p.px.is_empty() {
+                return V::Null;
+            }
+            let fresh = d.films.get(&r).is_none_or(|e| e.size() != (p.w as u32, p.h as u32));
+            if fresh {
+                let Some(e) = cyber_media::vp8::Encoder::new(p.w as u32, p.h as u32, num(a, 2) as f32) else { return V::Null };
+                d.films.insert(r, e);
+            }
+            let rgba: Vec<u8> = p.px.iter().flat_map(|v| [v[0], v[1], v[2], 255]).collect();
+            let Some(e) = d.films.get_mut(&r) else { return V::Null };
+            return match e.encode_rgba_frame(&rgba, flag(a, 4) || fresh) {
+                Some((b, key)) => V::List(alloc::vec![V::Bytes(b), V::Bool(key)]),
                 None => V::Null,
             };
         }

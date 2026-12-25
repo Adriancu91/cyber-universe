@@ -1836,6 +1836,8 @@ pub struct Drawings {
     pub gls: BTreeMap<u32, alloc::boxed::Box<crate::webgl::Gl>>,
     /// The paths of SVG elements measured last, by their text.
     pub traces: Vec<(alloc::string::String, Path, Option<crate::traseu::Measured>)>,
+    /// The VP8 encoders of the recorders filming canvases (MediaRecorder), by recorder.
+    pub films: BTreeMap<u32, cyber_media::vp8::Encoder>,
     last: u32,
 }
 

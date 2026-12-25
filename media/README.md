@@ -8,6 +8,8 @@ Biblioteca navigatorului care face din octeții unui fișier eșantioane de sune
 - **Ogg Vorbis** (RFC 3533 + specificația Vorbis I): tot ce face `libvorbis` (floor 1, reziduurile 0 / 1 / 2, canalele cuplate, blocuri scurte și lungi), cu începutul și sfârșitul tăiate după granule; canalele ies în ordinea WAV (stânga, dreapta, centru, joase, spate). Lipsește floor 0 (nefolosit azi).
 - **WAV**: PCM de 8 / 16 / 24 / 32 de biți, float de 32 / 64, A-law și µ-law, `WAVE_FORMAT_EXTENSIBLE`, RIFX, RF64.
 
+- **VP8** (RFC 6386), codorul: cadre-cheie și cadre intermediare (fiecare macrobloc copiat din cadrul de dinainte sau desenat din nou, cel mai ieftin dintre ele), predicția 16×16 / 8×8, calitatea 0–1; cadrele lui decodate de ffmpeg sunt identice la bit cu reconstrucția lui. **WebM**: scrierea fișierului (EBML / Matroska), piste VP8 și Opus.
+
 ## Cum se folosește
 Foaia pentru sesiunea OS (ce face gazda cu eșantioanele): `INTERFATA.md`.
 
@@ -17,7 +19,8 @@ Foaia pentru sesiunea OS (ce face gazda cu eșantioanele): `INTERFATA.md`.
 - `cargo test --release` (fișierele mici din `tests/date/`: MD5-ul scris de codor în fișier, un flux cu blocuri de mărimi diferite, WAV-uri făcute în test, fișiere stricate).
 - Setul mare, cu ffmpeg (doar în cloud): `sh tools/set_proba.sh /tmp/set <copia WPT>` și `cargo run --release --example compara -- /tmp/set 300` — FLAC și WAV decodate la bit ca ffmpeg, Vorbis cu cel mult 0,0001 față de `libvorbis`, apoi fiecare fișier de 300 de ori stricat.
 - Pozele JPEG: `python3 tools/set_jpeg.py /tmp/jset <copia WPT>` (cere PIL și ffmpeg) și `cargo run --release --example jpeg -- /tmp/jset 300` — fiecare poză față de libjpeg (media ≤ 1, cel mai mult 12), apoi fiecare de 300 de ori stricată.
+- Filmele VP8 / WebM: `cargo run --release --example vp8 -- /tmp/vset [calitate]` — 14 filme făcute în program, scrise în .webm, decodate de ffmpeg și comparate la bit cu reconstrucția codorului; al treilea număr = un cadru-cheie la câte cadre (1 = toate).
 - Construire pentru OS: `cargo build --release --lib --target x86_64-unknown-none`.
 
 ## Urmează
-Opus (RFC 6716), MP3, AAC, floor 0 la Vorbis; apoi filmele: VP8 (RFC 6386), VP9, AV1, H.264.
+Opus (RFC 6716; codorul, pentru `MediaRecorder` cu sunet, așteaptă răspunsul centrului despre codul de referință), MP3, AAC, floor 0 la Vorbis; apoi filmele: VP8 (RFC 6386), VP9, AV1, H.264.

@@ -17,7 +17,10 @@ pub mod jpeg;
 mod num;
 pub mod ogg;
 pub mod vorbis;
+pub mod vp8;
+mod vp8_tables;
 pub mod wav;
+pub mod webm;
 
 /// How much a decoder may produce.
 #[derive(Clone, Copy, Debug)]

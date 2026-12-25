@@ -32,6 +32,11 @@ fn jpeg_and_the_site_folder() {
 }
 
 #[test]
+fn recording_a_canvas() {
+    assert_eq!(run(include_str!("media/inregistrare.html")), ["ok 15"]);
+}
+
+#[test]
 fn films_and_subtitles() {
     assert_eq!(run(include_str!("media/film.html")), ["ok 16"]);
 }

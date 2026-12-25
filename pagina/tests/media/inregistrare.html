@@ -1,0 +1,54 @@
+<!doctype html><canvas id=c width=48 height=32></canvas><script>
+// MediaRecorder: the film of a canvas written as WebM with VP8 key frames; sound is refused.
+(async () => {
+  let ok = 0;
+  const check = (v, what) => { if (v) ok++; else console.log('FAILED: ' + what); };
+  try {
+    check(MediaRecorder.isTypeSupported('video/webm') && MediaRecorder.isTypeSupported('video/webm;codecs=vp8') && MediaRecorder.isTypeSupported('VIDEO/WEBM; codecs="vp8"'), 'webm with vp8');
+    check(!MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus') && !MediaRecorder.isTypeSupported('audio/webm') && !MediaRecorder.isTypeSupported('video/mp4') && !MediaRecorder.isTypeSupported('video/webm;codecs=vp9'), 'no sound, no other kinds');
+    const c = document.getElementById('c'), x = c.getContext('2d');
+    x.fillStyle = '#0a4'; x.fillRect(0, 0, 48, 32);
+    const st = c.captureStream(30);
+    let e0 = ''; try { new MediaRecorder(st, { mimeType: 'audio/webm' }); } catch (e) { e0 = e.name; }
+    check(e0 === 'NotSupportedError', 'unknown type refused');
+    const r = new MediaRecorder(st, { videoKeyFrameIntervalCount: 1 });
+    check(r.state === 'inactive' && r.mimeType === '' && r.stream === st, 'made');
+    let e1 = ''; try { r.pause(); } catch (e) { e1 = e.name; }
+    check(e1 === 'InvalidStateError', 'pause before start');
+    const got = [], seen = [];
+    r.ondataavailable = (e) => { got.push(e.data); seen.push('data'); };
+    ['start', 'pause', 'resume'].forEach((t) => r.addEventListener(t, () => seen.push(t)));
+    const stopped = new Promise((ok) => { r.onstop = () => { seen.push('stop'); ok(); }; });
+    r.start(100);
+    check(r.state === 'recording' && r.mimeType === 'video/webm;codecs=vp8', 'recording ' + r.mimeType);
+    let e2 = ''; try { r.start(); } catch (e) { e2 = e.name; }
+    check(e2 === 'InvalidStateError', 'start twice');
+    for (let i = 0; i < 6; i++) {
+      await new Promise((ok) => setTimeout(ok, 40));
+      x.fillStyle = `rgb(${i * 40},20,${200 - i * 30})`; x.fillRect(i * 8, 0, 8, 32);
+    }
+    r.pause(); r.resume();
+    await new Promise((ok) => setTimeout(ok, 40));
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 10, 10);
+    r.stop();
+    check(r.state === 'inactive', 'stopped');
+    await stopped;
+    const file = new Uint8Array(await new Blob(got).arrayBuffer());
+    check(got.length >= 2 && got.every((b) => b.type === 'video/webm;codecs=vp8'), 'pieces ' + got.length);
+    check(file[0] === 0x1a && file[1] === 0x45 && file[2] === 0xdf && file[3] === 0xa3, 'a WebM file');
+    const has = (s) => { const t = [...s].map((c) => c.charCodeAt(0)); return file.some((_, i) => t.every((v, j) => file[i + j] === v)); };
+    check(has('V_VP8') && has('webm'), 'with a VP8 track');
+    let frames = 0; for (let i = 0; i + 2 < file.length; i++) if (file[i] === 0x9d && file[i + 1] === 0x01 && file[i + 2] === 0x2a) frames++;
+    check(frames >= 5, 'frames ' + frames);
+    check(seen[0] === 'start' && seen.includes('pause') && seen.includes('resume') && seen.at(-1) === 'stop' && seen.at(-2) === 'data', 'events ' + seen.join());
+    const ev = new BlobEvent('dataavailable', { data: got[0], timecode: 5 });
+    check(ev.data === got[0] && ev.timecode === 5, 'BlobEvent');
+    const ac = new AudioContext(), dest = ac.createMediaStreamDestination();
+    const both = new MediaStream([...st.getVideoTracks(), ...dest.stream.getAudioTracks()]);
+    let e3 = ''; try { new MediaRecorder(both).start(); } catch (e) { e3 = e.name; }
+    check(e3 === 'NotSupportedError', 'sound refused at start');
+    if (globalThis.__arata) console.log('FILE ' + file.toBase64());
+  } catch (e) { console.log('FAILED with ' + e + ' ' + e.stack); }
+  console.log('ok ' + ok);
+})();
+</script>

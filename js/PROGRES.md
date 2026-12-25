@@ -5,7 +5,7 @@ Comanda: `cargo run --release --example test262 -- <copia test262>` (din `naviga
 
 ## Ultima măsurătoare
 2026-12-25 · **48 954 / 48 974 = 100,0 %** · language 23 959 / 23 979 (99,9 %) · built-ins 23 909 / 23 909 (100,0 %) · annexB 1 086 / 1 086 (100,0 %)
-(100,0 % e rotunjit: 99,96 %; 0 căderi, 0 teste peste bugetul de pași; măsurată din nou întreagă în sesiunea 70, cu motorul neschimbat; 467 s)
+(100,0 % e rotunjit: 99,96 %; 0 căderi, 0 teste peste bugetul de pași; măsurată din nou întreagă în sesiunea 71, cu motorul neschimbat; 483 s)
 (ce lipsește, 20 de teste: toate cer decoratorii `@nume`, o propunere care nu e în standard)
 Separat, nenumărat: `test/intl402/Temporal` 204 / 2 066 — cele picate cer `Intl` sau alte calendare; dintre cele care țin doar de fusuri pică unul, unde baza IANA 2026f spune altceva decât testul (`CST6CDT`).
 
@@ -162,3 +162,4 @@ Testul vechi de viteză (`--example viteza`, fixat la J4): 1 342 → ≈ 600–8
 | 2026-12-25 | N3b: B6, părțile 235–239 (`font-size` calculat cu `calc()` și `<font size>`; numele familiilor de litere; literele în animații, ținute în limite; `math-depth` / `math-style`; rădăcina ca bloc); motorul neschimbat — sesiunea 68 | 48 954 / 48 974 | 100,0 % |
 | 2026-12-25 | N3b: B6, părțile 240–242 (crate-ul nou `cyber_media`, decodarea sunetelor: FLAC, WAV întreg, Ogg, Vorbis I, FLAC în Ogg; legat la `decodeAudioData`); motorul neschimbat — sesiunea 69 | 48 954 / 48 974 | 100,0 % |
 | 2026-12-25 | N3b: B6, părțile 243–246 (pentru pagina suitei, `suita-os/navigator/CERINTE.md`: JPEG în `cyber_media` — codorul pentru `<canvas>` și decodorul de bază / progresiv; fișierele site-ului și ale omului — WHATWG File System și File System Access; `captureStream` pe canvas și pe filme; `VideoFrame` / `VideoColorSpace` / `MediaStreamTrackProcessor`); motorul neschimbat — sesiunea 70 | 48 954 / 48 974 | 100,0 % |
+| 2026-12-25 | N3b: B6, părțile 247–249 (pentru I04 din cerințele suitei: codorul VP8 și învelișul WebM în `cyber_media`, cadre-cheie și intermediare, identice la bit cu ffmpeg; `MediaRecorder` și `BlobEvent` pentru filmul unui canvas; sunetul (Opus) așteaptă răspunsul centrului); motorul neschimbat — sesiunea 71 | 48 954 / 48 974 | 100,0 % |
