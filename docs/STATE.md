@@ -5,6 +5,15 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-25 10:35 RO** — sesiune programată, fără Adrian (regula C-214: totul pentru centru în hub).
+  Predările `e25-integrator` / `e25-revizie-os`: **P6-614** — `a13e5d7` = reparațiile R5-1, R8-1, R8-2, R16-1 (neschimbate); `722c034` = cele 12 legări
+  (`aplica-toate.sh`: TOATE TREC, avertismente 45 / 116 / 108 = baza; `memoria` NU, așteaptă hotărârea lui Adrian) + proba QEMU a lui R16-1 în `disc-propriu`.
+  Comenzi noi în OS: `antrenare pachet-refa` / `verifica-pachet` / `aduna-pachet`, Telecomanda `cec3` + intrări + schimb (după `salut 1 cec3`),
+  `run kronos … --note-ec1`, `run desface` (+ `--parquet`), `run note-r4`, `run note-examene`, `run construieste-r4`. Lista albă a modului automat: neatinsă.
+  QEMU 8 / 8: `boot`, `disc-propriu`, `lansator`, `desface`, `desface-parquet`, `kronos-kgr`, `kronos-note-ec1`, `-513-start` (ordinea așteptată schimbată: R8-1 mută
+  rândul formei din rețetă înaintea ratei). `-513-mareste` (~2 h fără KVM) nerulat aici: TUF / CI. CI pe `722c034` pornit (`3c7a01a` a stat la coadă ~4 h).
+  **Următoarea:** paza NaN după verdictul Cyber-GPU / regula Kronos S239 (nota 07:51: candidatul + CERERE de reluare din 88.000); scenariile noi în `tests/durate-ci.txt`;
+  rândurile DP varianta A / M-2 (nota 21:27 (4)); `wip/tuf-z7-4`.
 - **2026-12-25 08:10 RO** — sesiune programată, fără Adrian (regula nouă C-214: nimic către Adrian, totul în hub pentru centru).
   PREDAREA Cyber-GPU `d52979c` (R-3 partea sigură, nota 22:39 (2)): **P6-613** (`3c7a01a` [candidat]) — `--fara-zone-moarte`, imediat după `--zone-comune [--greutati-o-data]`
   (înaintea lui `--nefinit-unde` / `--rata-pe-pas`, nu cu `--mareste-16`; oprit implicit): `with_dead_zones_out(0x101000000000)` ultimul în `build` (−228,0 MiB la lot 6),
@@ -26,13 +35,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   (a) **CI roșu pe `main`** (`1661ffe`, jobul `stick`): `tools/verifica-rand.py` nu mai compila codul copiat din `ciclu.rs` (P6-608 cere `nvidia_ga104::nefinit::probe_scale`).
   **P6-610** (`432463b`): unealta copiază și `probe_scale` (cu `S_MIN`, `LOSS_SCALE_513`) din biblioteca Cyber-GPU de la commit-ul fixat; pasul din `ci.yml`
   rulat local trece. CI pe `3955688` (conține reparația): la coadă la 03:58, de verificat (`gh run list`). R14-1 l-a făcut cealaltă sesiune; copia de aici, aruncată.
-- **2026-12-25 01:15 RO** — sesiune programată, fără Adrian. C-210 nota 21:08 (diagnosticul NaN refuzat: punctul 88.000 scris de `36dee32`, fără amprenta K5) + nota 22:07 (2):
-  **P6-611** (`3955688` [candidat]) = reparațiile `e25-revizie-os` R14-1 + R10-1 + R10-3, puse neschimbate. Punctul fără amprentă e primit **doar** de o rulare `--nefinit-unde`
-  (nu scrie nimic), dacă semnătura lui = cea de azi fără amprentă, e la mijlocul rulării și startul e același; rândul din raport „PRIMIT DOAR pentru --nefinit-unde (R14-1 …);
-  amprenta datelor de acum: ferestre.bin <64> index.json <64>”. `--nefinit-unde` fără punctul rândului = REFUZAT înainte de primul pas (R10-1). QEMU `boot` (cazurile R14-1 în
-  `ckpt_513_guard_self_test`), `kronos-gpu-antrenare-513-nefinit` refăcut în trei rulări (refuz fără punct / pană după pasul 3 / reluare din 2 cu NaN la 3, 0 puncte scrise),
-  `-513-scara`. Rândul probei = cel al cererii `be9219b`, neschimbat (vezi hub).
-  **Următoarea:** nota 22:39 (1): rândurile M / Z / O cu rată care nu depinde de ceas; rândurile DP varianta A, M-2, 26 × 768 cu m + v în RAM (nota 21:27 (4)); `wip/tuf-z7-4` + `--note-ec1`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
