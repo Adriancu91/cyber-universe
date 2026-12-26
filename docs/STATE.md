@@ -10,7 +10,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   după pasul 2 → același rând cu amprentă REFUZAT → `antrenare punct-deoparte` GATA → copia cu octetul 64 schimbat: REFUZAT → octetul înapoi:
   `PRIMIT pentru o rulare care scrie …`, REIAU după pasul 1, punctele pașilor 2 și 3 cu `; date ferestre …`, copia cu aceeași sumă. `antrenare
   punct-513` are rândul nou `deoparte: … e intreaga …` / `deoparte: NU (…)` pentru un punct fără amprentă (doar citire). `boot` TRECE. `b791036` [candidat].
-  **Următoarea:** ceasul ratei la pasul 2 (întrebarea centrului 13:48), apoi I16, T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
+  **P6-630** (PREDAREA `e25-revizie-os` R36-2): o rulare care scrie cheamă `bucati::recover(punct.ck)` înaintea citirii fazei și a căutării
+  (o tăiere între cele două redenumiri nu mai duce la pasul 1); testul de pornire nou, `boot` 15 / 15. `8efde41` [candidat].
+  Noaptea 2 rulează din 14:36 pe `cand-857a` (`bffcfc2`, fără P6-629 / P6-630).
+  **Următoarea:** ceasul ratei la pasul 2 (întrebarea centrului 13:48), apoi I16 (cererea), T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
 - **2026-12-26 13:25 RO** — sesiune programată, fără Adrian (regula 5b). **P6-628** (PREDAREA `e25-revizie-os` R35-5; `e25-revizie-motor`
   `PROBA-P626-9cc7bec.md` §4 a: rândul nopții fără `--nefinit-unde` e refuzat, punctul 88.000 e scris înainte de K5): o rulare care scrie (nu
   `--nefinit-unde`, nu probă) primește un punct #513 fără amprentă **doar** dacă e același rând, la mijloc, și are copia întreagă pusă de
