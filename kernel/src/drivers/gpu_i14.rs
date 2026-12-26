@@ -21207,8 +21207,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 }
                 let mut ck = ckpt_513_checkpoint(&ckpt_sig, start_keys.as_ref().map(|s| s.sha.as_str()), step as usize, bsz, tl, w, m, v, &losses, &norms, run_secs(), at_budget.then_some(if patch_k > 0 { CKPT_513_AT_PHASE_END } else { CKPT_513_AT_BUDGET }));
                 // P6-616 (GR-3): the guard's S and counters (a checkpoint is written only after an applied step).
+                // P6-626 (C-210 note 26 Dec 05:06, the night's row with the guard): the keys also on the checkpoint's row, so a
+                // probe shows that its checkpoints carry them (`antrenare punct-513` reads them back from the disk).
+                let mut guard_keys = String::new();
                 if let Some(g) = guard.as_ref() {
                     for (key, val) in g.meta()? {
+                        guard_keys.push_str(&format!("{}{} {}", if guard_keys.is_empty() { "; cheile pazei (GR-3, P6-626): " } else { ", " }, key, val));
                         ck.meta.push((String::from(key), val));
                     }
                 }
@@ -21223,9 +21227,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                             ckpt_final = Some(sv.sha.clone());
                         }
                         format!(
-                            "{}: kronos --gpu: {}: punct de control dupa pasul {}: {} MiB {}, sha256 {}, recitit; copia VRAM -> RAM {} ms, scrierea {} ms {}{}",
+                            "{}: kronos --gpu: {}: punct de control dupa pasul {}: {} MiB {}, sha256 {}, recitit; copia VRAM -> RAM {} ms, scrierea {} ms {}{}{}",
                             p, tag, step, sv.bytes >> 20, if sv.chunks == 0 { String::from("intr-un fisier") } else { format!("in {} bucati", sv.chunks) }, &sv.sha[..16],
-                            c_k1.saturating_sub(c_k0) / 1000, c_k2.saturating_sub(c_k1) / 1000, sv.parts(),
+                            c_k1.saturating_sub(c_k0) / 1000, c_k2.saturating_sub(c_k1) / 1000, sv.parts(), guard_keys,
                             if nf.clean() { String::new() } else { format!("; ATENTIE (K2): {}; scris la {}, punctul bun din {} ramane", nf.row(), target, ckpt_path) }
                         )
                     }
@@ -23159,7 +23163,7 @@ pub const CKPT_513_PATH_SIM: &str = "/tmp/punct-513/punct.ck";
 /// P6-471 (C-201 p.1 b): the probes' checkpoint (a long run of at most `gpu_tur::TRAIN_513_PROBE_MAX` steps), next to
 /// `punct.ck` but never it: a probe never writes over the checkpoint of a run that counts.
 pub const CKPT_513_PROBE_PATH: &str = "/disk/antrenare/punct-513/punct-proba.ck";
-const CKPT_513_PROBE_PATH_SIM: &str = "/tmp/punct-513/punct-proba.ck";
+pub const CKPT_513_PROBE_PATH_SIM: &str = "/tmp/punct-513/punct-proba.ck";
 
 /// P6-435 (C-197, centre note 11 Dec 08:20): the Kronos recipe whose clock gives #513's learning rate with
 /// `--rata-kronos` on the board: `reteta.json` of the start package Adrian / the centre copies onto `CYBERDATE` (for step

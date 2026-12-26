@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-624**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-627**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -122,6 +122,7 @@ Reguli:
 - [x] **P6-624** (C-210 nota 26 dec 04:02, forma pentru noapte) paza `--garda-scara` pe două locuri de lot: câte un cuvânt 1/(S·n) pe loc, pasul k + 1 pregătit cât lucrează placa și trimis abia după verdictul pasului k; cu `--nefinit-unde` rămâne P6-620; QEMU `--lungi -513-garda-doua` (3 pași, o refacere) 30 / 30, `boot` TREC. Plan: `docs/plans/P6-624.md`.
 - [x] **P6-625** (C-199) a șaizeci și noua predare Navigator (hub `8ef6387a6`): `media/` Opus (codorul și decodorul CELT, „da”-ul lui Adrian 25 dec 23:21 pentru anexa A a RFC 6716), `pagina/` înregistrarea cu sunet; teste 25 + 239 + 55, construirea pentru nucleu. Plan: `docs/plans/P6-625.md`.
 - [ ] (revizii `e25-revizie-os` R31-1 + `e25-revizie-motor` CITIRE-L3 §4) `antrenare punct-nou` să refuze un punct neterminat care se poate relua (88.000), dacă lista nu-l numește pe pas; rândul din raport spune „neterminat, se poate relua”; scenariu QEMU cu un `punct.ck` mic neterminat.
+- [x] **P6-626** (C-210 nota 26 dec 05:06) rândul nopții cu economiile + paza pe două locuri ca probă scurtă (de la zero, ≤ 26.000 de pași, doar `punct-proba.ck`): cheile pazei pe rândul fiecărui punct și în `antrenare punct-513` (și pentru `punct-proba.ck`); QEMU `--lungi -513-bucati-garda` 17 / 17 (refacere la 8192 pe bucăți, două locuri, punct cu chei), `boot`. Plan: `docs/plans/P6-626.md`.
 - [ ] T-G4: scenariul reluării dintr-un punct scris de paza la S = 8192 (`compara_pas_lung.py` IDENTICE).
 - [x] **P6-618** (C-210 nota 08:54 (3)) unirea `wip/tuf-z7-4` (`ea69c0a`, P6-TUF-128, Z7-4): `kronos` verifică KREF și `--vectori` rând cu rând (`forward_rows`), fără logit-urile întregii secvențe în cei 32 MiB; QEMU `kronos-kgr` 118 / 118, `kronos-kgr-1` 97 / 97. Proba cu 512 simboluri pe modelul mare: nefăcută (cere un fișier de vectori nou de la Kronos). Plan: `docs/plans/P6-TUF-128.md`.
 - [x] **P6-599** (C-210, PREDAREA Cyber-GPU K2 / K5 `2a59e80`, „înaintea nopților lungi”) punctul de control al rulării #513 cu valori care nu sunt numere se scrie la `….nefinit`, cel bun rămâne, rularea se oprește sigur; reluarea verifică și `adam.m` / `adam.v`; o rulare din pachet poartă în semnătură SHA-256 al lui `ferestre.bin` și `index.json` (altă listă = „alte date”, punct fără amprentă nereluat, amprenta trece la faza pe simboluri). QEMU `boot`, `antrenare-ferestre`, `kronos-gpu-antrenare-513-punct`. Nimic nou pentru placă. Plan: `docs/plans/P6-599.md`.

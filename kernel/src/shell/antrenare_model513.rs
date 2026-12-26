@@ -28,7 +28,7 @@
 
 use super::antrenare_mini::{StartKeys, PACHET_513_DIR};
 use super::punct_control as pc;
-use crate::drivers::gpu_i14::{CKPT_513_KIND, CKPT_513_PATH, CKPT_513_PATH_SIM};
+use crate::drivers::gpu_i14::{CKPT_513_KIND, CKPT_513_PATH, CKPT_513_PATH_SIM, CKPT_513_PROBE_PATH, CKPT_513_PROBE_PATH_SIM};
 use crate::fs::{self, Kind};
 use alloc::format;
 use alloc::string::String;
@@ -845,7 +845,37 @@ pub fn punct_513() -> Vec<String> {
         secs.map_or(String::from("-"), |s| format!("{:.0} s", s))
     ));
     rows.push(format!("{}: semnatura: {}", Q, sig));
+    // P6-626 (C-210 note 26 Dec 05:06): the guard's keys (GR-3) the checkpoint carries.
+    rows.push(format!("{}: {}", Q, guard_keys_row(&h)));
     // P6-623 (C-210 note 26 Dec 01:04 p. 1): whether an agreement on the disk names this checkpoint.
     rows.push(format!("{}: {}", Q, agree_state(path.rsplit_once('/').map_or("", |(d, _)| d), &h)));
+    // P6-626: a probe's checkpoint (`punct-proba.ck`, P6-471) next to it: its step, end, SHA-256 and guard keys, so the
+    // list's last `antrenare punct-513` shows both files (the probe's never counts and never touches `punct.ck`).
+    let probe = if path == CKPT_513_PATH { CKPT_513_PROBE_PATH } else { CKPT_513_PROBE_PATH_SIM };
+    match pc::head(probe) {
+        Ok(ph) => {
+            let psha = if !ph.sha.is_empty() { Ok(ph.sha.clone()) } else { pc::file_sha(probe) };
+            rows.push(format!(
+                "{}: proba: {}: pasul {}; oprita: {}; pierderea la pas {}; sha256 {}; {}",
+                Q,
+                probe,
+                ph.get("pas").unwrap_or("?"),
+                ph.get("oprit").unwrap_or("nu"),
+                ph.get("pierdere_ultima").unwrap_or("-"),
+                psha.unwrap_or_else(|e| format!("NECITIT ({})", e)),
+                guard_keys_row(&ph)
+            ));
+        }
+        Err(_) => rows.push(format!("{}: proba: niciun {} pe disc", Q, probe)),
+    }
     rows
+}
+
+/// P6-626: the guard's keys of a checkpoint head (`scara`, `garda_buni`, `garda_refaceri`; GR-3), or that it has none
+/// (written without `--garda-scara`: a guarded run resumes it at 16384 / 0 / 0).
+fn guard_keys_row(h: &pc::Head) -> String {
+    match (h.get("scara"), h.get("garda_buni"), h.get("garda_refaceri")) {
+        (None, None, None) => String::from("cheile pazei: niciuna (punct scris fara --garda-scara)"),
+        (s, g, r) => format!("cheile pazei: scara {}, garda_buni {}, garda_refaceri {}", s.unwrap_or("-"), g.unwrap_or("-"), r.unwrap_or("-")),
+    }
 }
