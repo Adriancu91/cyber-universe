@@ -879,3 +879,101 @@ fn guard_keys_row(h: &pc::Head) -> String {
         (s, g, r) => format!("cheile pazei: scara {}, garda_buni {}, garda_refaceri {}", s.unwrap_or("-"), g.unwrap_or("-"), r.unwrap_or("-")),
     }
 }
+
+/// P6-627 (C-210 note 26 Dec 09:31, Adrian's "da" for night 2: "punctul 88.000 copiat deoparte inainte, daca se poate
+/// fara stergeri"): `antrenare punct-deoparte` copies the last #513 checkpoint (`punct.ck`, one file) to
+/// `…/antrenare/deoparte/punct-513-pas<N>.ck` before a resumed night writes its own checkpoints over `punct.ck`.
+/// Nothing is removed or overwritten: the source is only read; an existing copy with the same SHA-256 = nothing to do;
+/// one with another SHA-256, or a leftover `.nou` of a cut copy, = refused (the person decides). The copy goes to
+/// `<copy>.nou`, is flushed, read back whole for its SHA-256, and only then renamed to its name.
+pub fn punct_deoparte() -> Vec<String> {
+    let path = if fs::kind(CKPT_513_PATH).is_ok() || !cfg!(feature = "test-gpu-sim") { CKPT_513_PATH } else { CKPT_513_PATH_SIM };
+    punct_deoparte_at(path)
+}
+
+/// `punct_deoparte` for the checkpoint at `path` (the copy goes to `deoparte/` next to its directory).
+pub fn punct_deoparte_at(path: &str) -> Vec<String> {
+    const Q: &str = "antrenare punct-deoparte";
+    let h = match pc::head(path) {
+        Ok(h) => h,
+        Err(e) => return vec![format!("{}: NU: niciun punct de copiat ({}); nimic scris", Q, e)],
+    };
+    if h.chunks != 0 {
+        return vec![format!("{}: NU: {} e in {} bucati (copia stie doar punctul intr-un fisier); nimic scris", Q, path, h.chunks)];
+    }
+    let done = match h.get("pas").and_then(|v| v.parse::<usize>().ok()) {
+        Some(d) => d,
+        None => return vec![format!("{}: NU: {} nu spune pasul; nimic scris", Q, path)],
+    };
+    let top = path.rsplit_once('/').map_or("", |(d, _)| d).rsplit_once('/').map_or("", |(d, _)| d);
+    let dir = format!("{}/deoparte", top);
+    let dest = format!("{}/punct-513-pas{}.ck", dir, done);
+    let new = fs::bucati::new_name(&dest);
+    let size = match fs::size(path) {
+        Ok(s) => s,
+        Err(e) => return vec![format!("{}: NU: nu pot citi {}: {}; nimic scris", Q, path, e.message())],
+    };
+    if fs::kind(&dest).is_ok() {
+        // Already there: the same bytes = nothing to do; others = refused (never overwritten).
+        let (a, b) = (pc::file_sha(path), pc::file_sha(&dest));
+        return match (a, b) {
+            (Ok(a), Ok(b)) if a == b => vec![format!("{}: {} e deja deoparte la {} (pasul {}, sha256 {}, aceeasi suma); nimic scris", Q, path, dest, done, a)],
+            (Ok(a), Ok(b)) => vec![format!("{}: NU: la {} e alt fisier (sha256 {}, punctul are {}); nu scriu peste el; nimic scris", Q, dest, b, a)],
+            (Err(e), _) | (_, Err(e)) => vec![format!("{}: NU: {}; nimic scris", Q, e)],
+        };
+    }
+    if fs::kind(&new).is_ok() {
+        return vec![format!("{}: NU: a ramas {} de la o copie taiata; nu-l sterg (il poate sterge doar omul); nimic scris", Q, new)];
+    }
+    if let Ok(Some((_, free))) = fs::space(top) {
+        if free < size + (64 << 20) {
+            return vec![format!("{}: NU: loc pe disc {} MiB, copia cere {} MiB (+ 64 MiB rezerva); nimic scris", Q, free >> 20, size >> 20)];
+        }
+    }
+    let t0 = now_ms();
+    let fail = |what: &str, e: fs::FsError| vec![format!("{}: NU: {} {}: {}; {} ramane (nu-l sterg), punctul e neatins", Q, what, new, e.message(), new)];
+    if let Err(e) = fs::create_dirs(&dir) {
+        return vec![format!("{}: NU: nu pot face {}: {}; nimic scris", Q, dir, e.message())];
+    }
+    if let Err(e) = fs::create(&new, Kind::File) {
+        return fail("nu pot face", e);
+    }
+    let mut hs = Sha256::new();
+    let mut buf = vec![0u8; BLOCK];
+    let mut off = 0u64;
+    while off < size {
+        let n = match fs::read(path, off, &mut buf) {
+            Ok(0) => return vec![format!("{}: NU: {} se termina la {} din {} octeti; {} ramane (nu-l sterg)", Q, path, off, size, new)],
+            Ok(n) => n,
+            Err(e) => return vec![format!("{}: NU: nu pot citi {}: {}; {} ramane (nu-l sterg)", Q, path, e.message(), new)],
+        };
+        hs.update(&buf[..n]);
+        match fs::write(&new, off, &buf[..n]) {
+            Ok(w) if w == n => {}
+            Ok(_) => return fail("scriere scurta in", fs::FsError::NoSpace),
+            Err(e) => return fail("nu pot scrie", e),
+        }
+        off += n as u64;
+    }
+    if let Err(e) = fs::flush(&new) {
+        return fail("nu pot goli", e);
+    }
+    let mut sum = [0u8; 32];
+    hs.finish_into(&mut sum);
+    let src: String = sum.iter().map(|b| format!("{:02x}", b)).collect();
+    let copy_ms = now_ms().saturating_sub(t0);
+    let back = match pc::file_sha(&new) {
+        Ok(s) => s,
+        Err(e) => return vec![format!("{}: NU: copia nu se poate reciti ({}); {} ramane (nu-l sterg)", Q, e, new)],
+    };
+    if back != src {
+        return vec![format!("{}: NU: copia recitita are sha256 {}, punctul {}; {} ramane (nu-l sterg), punctul e neatins", Q, back, src, new)];
+    }
+    if let Err(e) = fs::rename(&new, &dest).and_then(|_| fs::flush(&dest)) {
+        return fail("nu pot redenumi", e);
+    }
+    vec![format!(
+        "{}: GATA: {} (pasul {}) copiat la {}: {} MiB in {} ms, recitit in {} ms; sha256 {} la amandoua (punctul doar citit, nimic sters)",
+        Q, path, done, dest, size >> 20, copy_ms, now_ms().saturating_sub(t0) - copy_ms, src
+    )]
+}

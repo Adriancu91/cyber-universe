@@ -14936,6 +14936,38 @@ fn mib_comma(bytes: u64) -> String {
     let tenths = (bytes * 10 + (1 << 19)) >> 20;
     format!("{},{}", tenths / 10, tenths % 10)
 }
+
+/// P6-627 (Cyber-GPU notes `C-210_R8_rand_dupa_prima_lista.md` and `C-210_L3_check_la_NaN.md`): the rows of the engine's
+/// savings (R-8 folded P, R-3 dead zones, weights once) with the free memory after the arena. They used to be written only
+/// in the summary at the end, so a run stopped early (a loss that is not a number without the guard, `Stop` at the floor,
+/// the clock) hid the free-memory figure the probe is judged on. Now the same rows are built here and written after the
+/// first step of the run (as `pe parcurs` rows) and on the stop path, as well as in the summary.
+#[allow(clippy::too_many_arguments)]
+fn savings_rows_513(
+    p: &str, tag: &str, plan0: &nvidia_ga104::train_step::Plan, fold: Option<[usize; 4]>, fold_lists: usize, dead: Option<[usize; 5]>, dead_phase: &str,
+    once: Option<[u32; 2]>, acc_n: usize, free_after_arena_mib: u64,
+) -> Vec<String> {
+    let mut rows = Vec::new();
+    if let (true, Some([fw, b0, b16, scanned])) = (plan0.folded_p(), fold) {
+        rows.push(format!(
+            "{}: kronos --gpu: {}: p-impaturit: DA, -{} octeti, rescrise {}/{}/{} (attn_fwd_tc_fold / attn_back_tile0_tc_v5_fold / attn_back_tile_tc16_v4_fold; {} QMD-uri cercetate, {} liste finale, liber dupa arena {} MiB; Cyber-GPU attn_fold::finish_folded: DA)",
+            p, tag, plan0.folded_p_saved(), fw, b0, b16, scanned, fold_lists, free_after_arena_mib
+        ));
+    }
+    if let (Some(d), Some([n, quiet, cb, tb, lists])) = (plan0.dead_zones(), dead) {
+        rows.push(format!(
+            "{}: kronos --gpu: {}: R-3{}: -{} MiB (dlogits + dwide), paza la {:#x}, check: {} QMD, {} tacut{} (liber dupa arena {} MiB; {} liste, {} B de constante, {} B de tabele; Cyber-GPU dead_zones::check: DA)",
+            p, tag, dead_phase, mib_comma(d.saved()), d.guard, n, quiet, if quiet == 1 { "" } else { "e" }, free_after_arena_mib, lists, cb, tb
+        ));
+    }
+    if let Some([out, sent]) = once {
+        rows.push(format!(
+            "{}: kronos --gpu: {}: greutati o data (--greutati-o-data, P6-600, VITEZA nr. 4; Cyber-GPU weights_once, T503): micro-loturile 1 … {} citesc copiile greutatilor facute de micro-lotul 0: -{} QMD pe pas ({} trimise in loc de {}); aceleasi programe, niciun registru si nicio comanda noua",
+            p, tag, acc_n - 1, out, sent, sent + out
+        ));
+    }
+    rows
+}
 // P6-346 (C-169 §81 / §83, note C-169_S81_q8-pmax2): the attention launches moved to their `_pm` twins (24 at #513; 0 =
 // not used, the step as `-pmax`).
 const KT_513_Q8_PMAX2: &str = "kt antrenare-513 atentii pe attn_fwd_tc_pm / attn_back_tile_tc16_v4_pm";
@@ -18922,6 +18954,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-613 (R-3): what `dead_zones::check` saw on step 1's list (QMDs, quiet error launches, constant / table bytes,
     // lists checked), and its refusal line (reported after the steps; nothing of that step was sent).
     let dead_seen: core::cell::Cell<Option<[usize; 5]>> = core::cell::Cell::new(None);
+    // P6-627: how many savings rows were already written as `pe parcurs` rows (they are written again when one more appears).
+    let savings_said: core::cell::Cell<usize> = core::cell::Cell::new(0);
     // R24-2 (e25-revizie-os): with the step's list number (k), so that a refusal at the second batch slot's list does not say
     // "nimic trimis" (step 1 was already sent when step 2's list is prepared).
     let dead_refused: core::cell::RefCell<Option<(String, usize)>> = core::cell::RefCell::new(None);
@@ -20597,6 +20631,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         guard_s_step = Some(jd.s_step);
                         if next_s != jd.s_step {
                             guard_rows.push(format!("dupa pasul {} (S = {}): S trece la {} ({} pasi buni la rand); {}", step, jd.s_step, next_s, g.grow_after, g.line()));
+                            // P6-627: the scale climbing back, also at once (the night's report: at what scale it went on).
+                            if long {
+                                crate::shell::auto::progress(&format!("#513 paza scarii (P6-627): {}", guard_rows.last().map_or("", |r| r.as_str())));
+                            }
                             if next_prep.take().is_some() {
                                 guard_dropped += 1;
                             }
@@ -20614,6 +20652,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                             "pasul {} REFACUT la S = {} (incercarea la S = {}: norma {:?}, pierderea {:?}; opt_step netrimis, w / m / v / pasul AdamW neatinse, nimic din pasul {} trimis, pregatirea lui aruncata; refacere la pasul {}: {} ms, in afara pasului mediu); {}",
                             step, next_s, jd.s_step, jd.norm, loss_g, step + 1, step, ms, g.line()
                         ));
+                        // P6-627 (C-210 note 26 Dec 09:44: the night's report must show every redo, its step and its scale):
+                        // each redo also as a `pe parcurs` row at once, so a night cut short still keeps them.
+                        if long {
+                            if let Some(r) = guard_rows.last() {
+                                crate::shell::auto::progress(&format!("#513 paza scarii (P6-627): {}", r));
+                            }
+                        }
                         redo_lr.set(step_lr.borrow().get(k).copied());
                         k_next = k;
                         continue 'steps;
@@ -21117,6 +21162,18 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             }
             losses.push(loss);
             norms.push(norm);
+            // P6-627 (Cyber-GPU `C-210_R8_rand_dupa_prima_lista.md`): the savings rows with the free memory after the arena,
+            // as soon as the first list that has them is through (step 1; on the patch phase the folded P and the token
+            // check come with the first list after the switch), so a run stopped before its end still shows them.
+            if long {
+                let rows = savings_rows_513(p, &tag, &plan0, fold_counts.get(), fold_lists.get(), dead_seen.get(), dead_phase, once_counts.get(), acc_n, free_after_arena_mib);
+                if rows.len() > savings_said.get() {
+                    for r in &rows {
+                        crate::shell::auto::progress(&format!("#513 pasul {} (P6-627, dupa prima lista): {}", step, r.split(": kronos --gpu: ").nth(1).unwrap_or(r)));
+                    }
+                    savings_said.set(rows.len());
+                }
+            }
             // P6-587: this step's windows (every micro-batch, in order) and where the first one is in the list.
             if let Some(j) = win_losses.as_mut() {
                 j.add(step as u64, data.first_window(k), &rows);
@@ -21668,6 +21725,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         if let (Some(after), Some(f), Some(z)) = (thermal_after, losses.first(), losses.last()) {
             lines.push(super::gpu_golden::stopped_steps_line(p, &tag, after, data.len(), losses.len(), us, tok_s, host_med, full_tok_s, *f, *z));
         }
+        // P6-627: the savings rows (R-8, R-3, weights once) with the free memory after the arena, also on a stopped run.
+        let saved_rows = savings_rows_513(p, &tag, &plan0, fold_counts.get(), fold_lists.get(), dead_seen.get(), dead_phase, once_counts.get(), acc_n, free_after_arena_mib);
+        lines.extend(saved_rows);
         lines.push(format!("{}: kronos --gpu: {}: NU A TERMINAT (vezi randul de mai sus)", p, tag));
         return Err(GpuError::Timeout { waited_us: WAIT_US });
     }
@@ -21904,26 +21964,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 ));
             }
         }
-        // P6-622 (C-210 R-8): the line the note asks for (p. 4), from the plan and from the first list's `finish_folded`.
-        if let (true, Some([fw, b0, b16, scanned])) = (plan0.folded_p(), fold_counts.get()) {
-            lines.push(format!(
-                "{}: kronos --gpu: {}: p-impaturit: DA, -{} octeti, rescrise {}/{}/{} (attn_fwd_tc_fold / attn_back_tile0_tc_v5_fold / attn_back_tile_tc16_v4_fold; {} QMD-uri cercetate, {} liste finale, liber dupa arena {} MiB; Cyber-GPU attn_fold::finish_folded: DA)",
-                p, tag, plan0.folded_p_saved(), fw, b0, b16, scanned, fold_lists.get(), free_after_arena_mib
-            ));
-        }
-        // P6-613 (C-210 R-3): the line the note asks for, from the plan and from step 1's check.
-        if let (Some(d), Some([n, quiet, cb, tb, lists])) = (plan0.dead_zones(), dead_seen.get()) {
-            lines.push(format!(
-                "{}: kronos --gpu: {}: R-3{}: -{} MiB (dlogits + dwide), paza la {:#x}, check: {} QMD, {} tacut{} (liber dupa arena {} MiB; {} liste, {} B de constante, {} B de tabele; Cyber-GPU dead_zones::check: DA)",
-                p, tag, dead_phase, mib_comma(d.saved()), d.guard, n, quiet, if quiet == 1 { "" } else { "e" }, free_after_arena_mib, lists, cb, tb
-            ));
-        }
-        // P6-600 (VITEZA nr. 4): the weight copies left out, in words and in the journal (step 1's lists).
-        if let Some([out, sent]) = once_counts.get() {
-            lines.push(format!(
-                "{}: kronos --gpu: {}: greutati o data (--greutati-o-data, P6-600, VITEZA nr. 4; Cyber-GPU weights_once, T503): micro-loturile 1 … {} citesc copiile greutatilor facute de micro-lotul 0: -{} QMD pe pas ({} trimise in loc de {}); aceleasi programe, niciun registru si nicio comanda noua",
-                p, tag, acc_n - 1, out, sent, sent + out
-            ));
+        // P6-622 (C-210 R-8), P6-613 (R-3), P6-600 (weights once): the savings rows, built by `savings_rows_513` (P6-627:
+        // the same rows are also written after the first step and on the stop path).
+        lines.extend(savings_rows_513(p, &tag, &plan0, fold_counts.get(), fold_lists.get(), dead_seen.get(), dead_phase, once_counts.get(), acc_n, free_after_arena_mib));
+        if let Some([out, _]) = once_counts.get() {
             journal.push(Event::Value { what: KT_513_WEIGHTS_ONCE_QMDS, value: out });
         }
         // P6-342 (`--pas-q8-wsf` / `--pas-q8-wsu`): in the journal and in words.
@@ -23600,6 +23644,26 @@ pub fn ckpt_513_start_self_test() {
             Ok(n) => panic!("P6-623: dupa refuzul acordului, alt rand ar scrie peste punctul neterminat: {}", n),
         }
         crate::shell::antrenare_model513::punct_nou_self_test(&path, &save);
+        // P6-627: `antrenare punct-deoparte` copies the checkpoint aside (read back, the same SHA-256), a second time does
+        // nothing, another file under the copy's name is never written over, and the checkpoint itself is untouched.
+        save("vocabular 9; pasi 170; lot 6 x 8; dupa bucati 4", 88, None);
+        let pc = crate::shell::punct_control::file_sha(&path).expect("P6-627: suma punctului");
+        let top = DIR.rsplit_once('/').map_or("", |(d, _)| d);
+        let copy = format!("{}/deoparte/punct-513-pas88.ck", top);
+        let _ = crate::fs::remove(&copy);
+        let r = crate::shell::antrenare_model513::punct_deoparte_at(&path);
+        assert!(r[0].contains("GATA") && r[0].contains(&pc) && r[0].contains("punct-513-pas88.ck"), "P6-627: copia: {:?}", r);
+        assert_eq!(crate::shell::punct_control::file_sha(&copy).as_deref(), Ok(pc.as_str()), "P6-627: suma copiei");
+        assert_eq!(crate::shell::punct_control::file_sha(&path).as_deref(), Ok(pc.as_str()), "P6-627: punctul atins");
+        let r = crate::shell::antrenare_model513::punct_deoparte_at(&path);
+        assert!(r[0].contains("deja deoparte") && r[0].contains("nimic scris"), "P6-627: a doua oara: {:?}", r);
+        save("vocabular 9; pasi 170; lot 6 x 8; dupa bucati 4; alt", 88, None);
+        let r = crate::shell::antrenare_model513::punct_deoparte_at(&path);
+        assert!(r[0].contains("NU: la") && r[0].contains("nu scriu peste el"), "P6-627: alt fisier: {:?}", r);
+        assert_eq!(crate::shell::punct_control::file_sha(&copy).as_deref(), Ok(pc.as_str()), "P6-627: copia scrisa peste");
+        let _ = crate::fs::remove(&copy);
+        let _ = crate::fs::remove(&format!("{}/deoparte", top));
+        crate::info!("test: antrenare punct-deoparte: copiat, recitit, a doua oara nimic, alt fisier refuzat (P6-627) OK");
     }
     for (n, _) in crate::fs::list(DIR).unwrap_or_default() {
         let _ = crate::fs::remove(&format!("{}/{}", DIR, n));

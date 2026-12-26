@@ -333,6 +333,8 @@ fn dispatch(line: &str) -> bool {
             ["model-pe-stick", rest @ ..] => antrenare_pe_stick::command(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-444 (C-197 note 13 Dec 04:15): the last #513 checkpoint at a glance (step, SHA-256), also in the list.
             ["punct-513"] => antrenare_model513::punct_513().iter().for_each(|r| out!("{}\n", r)),
+            // P6-627 (C-210 note 26 Dec 09:31): the last #513 checkpoint copied aside before a resumed night (no removal).
+            ["punct-deoparte"] => antrenare_model513::punct_deoparte().iter().for_each(|r| out!("{}\n", r)),
             // P6-471 (C-201 p.1 a): the list's agreement that the next run of another row may write over the checkpoint.
             // P6-623 (R31-1): an unfinished checkpoint without its model only with its step named.
             ["punct-nou"] => antrenare_model513::punct_nou(None).iter().for_each(|r| out!("{}\n", r)),

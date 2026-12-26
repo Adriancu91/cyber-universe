@@ -694,6 +694,8 @@ pub fn allowed(line: &str) -> Result<(), &'static str> {
         ["antrenare", "model-pe-stick", ..] => Err("in lista doar `antrenare model-pe-stick` sau cu pasii modelelor: `antrenare model-pe-stick 32990 66480`"),
         // P6-471 (C-201 p.1 a): writes only `acord-punct-nou.txt` next to the #513 checkpoint (the next run of another row
         // may then write over it); nothing is deleted.
+        // P6-627: the copy of the last #513 checkpoint aside (only reads it; never overwrites or removes).
+        ["antrenare", "punct-deoparte"] => Ok(()),
         ["antrenare", "punct-nou"] => Ok(()),
         // P6-623 (R31-1): the step of an unfinished checkpoint whose loss the list agrees to.
         ["antrenare", "punct-nou", pas] if pas.parse::<usize>().is_ok() => Ok(()),
