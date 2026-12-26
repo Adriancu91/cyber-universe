@@ -5,6 +5,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-26 02:15 RO** — sesiune programată, fără Adrian (regula 5b). **P6-622** PREDAREA Cyber-GPU R-8 (`b6f38fa`, P împăturit): `--p-impaturit`, oprit implicit,
+  imediat după `--zone-comune` / `--greutati-o-data` / `--fara-zone-moarte`. `Plan::with_folded_p` ultimul pe planul pe simboluri (−378 MiB la lot 6; faza pe bucăți
+  rămâne întreagă), cele 3 programe împăturite cu SHA-256, `attn_fold::finish_folded` pe fiecare listă finală după ultima rescriere; refuz pe nume fără zone comune /
+  atenția de azi, cu F7, `-v6`, `-h16`, `-f1`, `-pmax2`, `--mareste-16`. Bibliotecile Cyber-GPU la `b6f38fa`. QEMU: `boot`, `-513-impaturit-refuz` (nou) TREC;
+  `--lungi -513-impaturit` (nou, T = 128, `ram doua`, 2 micro-loturi) TRECE: `rescrise 2/2/2` pe 2 liste, pasul = oracolul. Proba R8P (martorul, apoi cu cuvântul):
+  `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --rata-pe-pas` și `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --p-impaturit --rata-pe-pas`. Cererea L-3 `ca7f5cf` îndreptată în hub (listele L3-A / L3-B ale reviziei, fără `antrenare punct-nou`).
+  **Următoarea:** paza `antrenare punct-nou` pentru un punct neterminat (propunerea §4 a celor două revizii); T-G4; restul „Primele 10” (Z4-2 p. 2, Z5-2).
 - **2026-12-25 23:45 RO** — sesiune programată, fără Adrian (regula 5b). **P6-620** (C-210 nota 20:41, PREDAREA `e25-revizie-motor` PROBA-GARDA-0bdc50d):
   pe `0bdc50d` proba pazei era refuzată la pornire pe orice rând de placă (`--baza` aduce `--doua-locuri`, paza le refuză, GR-8). Aleasă varianta (i): cu
   `--garda-scara` al doilea loc de lot e oprit (rândul `--garda-scara (P6-620): … OPRIT …` în raport); fără pază nimic schimbat. QEMU nou `--lungi -513-garda-doua`
@@ -20,13 +27,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   (`cyber_media`: JPEG, sunete, filme) la octet; teste 15 + 55 + 236, construirea pentru nucleu, test262 48 954 / 48 974; pasul `media/` în CI. **P6-618** `wip/tuf-z7-4` unită
   (Z7-4: `kronos` verify / `--vectori` rând cu rând), QEMU `kronos-kgr` 118 / 118, `kronos-kgr-1` 97 / 97. C-210 18:30: `cand-834g` = `0bdc50d` gata (bancul TUF); rândul PENTRU KRONOS (paza vs S = 8.192;
   B cere cod nou: `--scara-513` doar cu `--nefinit-unde`) în hub. **Următoarea:** T-G4 (QEMU lung); restul „Primele 10” (Z4-2 p. 2, Z5-2); `e25-note` / `e25-pachete` după probe.
-- **2026-12-25 16:30 RO** — sesiune programată, fără Adrian (regula 5b). **P6-616** paza scării `--garda-scara` (C-210 07:51 / 10:05; Cyber-GPU `a35449e`;
-  GR-1…GR-8 + GG-1…GG-5), oprită implicit, în `main` (și pe `wip/P6-616`). Cuvântul: înaintea lui `--nefinit-unde` / `--rata-pe-pas` (sau ultimul), doar cu `--pas-q8-adunare-2`,
-  nu cu `--scara-513`; refuz cu `--doua-locuri` / `--pas-v10-opt`. Cuvântul 1/(S·n) scris la S-ul pazei și citit înapoi prin placă, listele + `check_clip` la S-ul
-  pasului, perechea verificată la fiecare schimbare; ultimul micro-lot trimis până la `opt_step`, norma judecată (`after_step`); `Redo` = același k, aceeași rată,
-  nimic în pasul mediu; `scara` / `garda_buni` / `garda_refaceri` în punct, punct cu altă `scara` refuzat fără pază; `locate` + `qkv_columns` la prima refacere.
-  QEMU: `boot`, `ghpush`, `--lungi …-513-garda` (T-G3: NaN plantat → refăcut la 8192, cuvântul citit înapoi, S înapoi la 16384) 23 / 23, `-garda-martor` (T-G1: RP-1 la bit) 19 / 19.
-  **Următoarea:** proba reluării (nota 15:09) după alegerea centrului; predările Navigator 65 / 66; T-G4 ca scenariu; ajutoarele Cyber-GPU `3b4d165` (GG) opționale.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
