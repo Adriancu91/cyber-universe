@@ -18461,11 +18461,21 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let _ = crate::fs::create_dirs(ckpt_dir);
         // P6-525: in the report before any checkpoint is looked at, for the resume after a cut (`reluare::decide`).
         crate::shell::auto::progress(&crate::shell::reluare::signed(&ckpt_sig));
-        match ckpt_513_find(ckpt_path, &ckpt_sig, start_keys.as_ref().map(|s| s.sha.as_str()), steps, plan0.n_params, nf_where) {
+        // P6-628 (R35-5 of e25-revizie-os; C-210 note 26 Dec 10:16 (4)): a run that writes takes a checkpoint from before K5
+        // only when `antrenare punct-deoparte` (P6-627) put a whole copy of it aside; its first checkpoint then replaces
+        // punct.ck, the copy stays. `--nefinit-unde` and the probes keep their own way (R14-1; punct-proba.ck).
+        let kept_k5 = if nf_where || probe { None } else { ckpt_513_kept_before_k5(ckpt_path, &ckpt_sig) };
+        match ckpt_513_find(ckpt_path, &ckpt_sig, start_keys.as_ref().map(|s| s.sha.as_str()), steps, plan0.n_params, nf_where || kept_k5.is_some()) {
             Ok(r) => {
                 params0 = plan0.unflat(&r.w)?;
+                if let (true, Some((copy, sha))) = (r.before_k5, kept_k5.as_ref()) {
+                    lines.push(format!(
+                        "{}: kronos --gpu: {}: punctul de pe disc e fara amprenta datelor (scris inainte de K5), cu semnatura acestui rand fara amprenta si acelasi start: PRIMIT pentru o rulare care scrie, fiindca are copia intreaga {} (sha256 {}, P6-628 / R35-5); primul punct al acestei rulari (cu amprenta de acum) il inlocuieste in {}, copia ramane; amprenta datelor de acum: {}",
+                        p, tag, copy, sha, ckpt_path, nvidia_ga104::ckpt_guard::data_of(&ckpt_sig).map_or(String::from("?"), |(_, f, i)| format!("ferestre.bin {} index.json {}", f, i))
+                    ));
+                }
                 // R14-1 (e25-revizie-os, centre note 24 Dec 21:08): a checkpoint from before K5, taken only by `--nefinit-unde`.
-                if r.before_k5 {
+                if r.before_k5 && nf_where {
                     lines.push(format!(
                         "{}: kronos --gpu: {}: punctul de pe disc e fara amprenta datelor (scris inainte de K5), cu semnatura acestui rand fara amprenta si acelasi start: PRIMIT DOAR pentru --nefinit-unde (R14-1; in aceasta rulare nu se scrie nimic, punctul ramane fara amprenta); amprenta datelor de acum: {}",
                         p, tag, nvidia_ga104::ckpt_guard::data_of(&ckpt_sig).map_or(String::from("?"), |(_, f, i)| format!("ferestre.bin {} index.json {}", f, i))
@@ -23355,6 +23365,23 @@ fn ckpt_513_guard(dir: &str, path: &str) -> Result<String, String> {
     ))
 }
 
+/// P6-628 (R35-5 of e25-revizie-os): `Some((copy, sha))` when the checkpoint in `path` is from before K5 (no data
+/// fingerprint), is this row's signature without it, in the middle of its run, of kind #513, and `antrenare punct-deoparte`
+/// put a whole copy of it aside (same size, same SHA-256 read now). Reads only; the SHA-256 is read only for such a
+/// checkpoint (~30 s for both files on the workstation), never for one with a fingerprint.
+fn ckpt_513_kept_before_k5(path: &str, sig: &str) -> Option<(String, String)> {
+    let h = crate::shell::punct_control::head(path).ok()?;
+    let theirs = h.get("semnatura")?;
+    let same_row = h.get("fel") == Some(CKPT_513_KIND)
+        && h.get("oprit").is_none()
+        && nvidia_ga104::ckpt_guard::data_of(theirs).is_none()
+        && nvidia_ga104::ckpt_guard::data_of(sig).is_some_and(|(base, _, _)| base == theirs);
+    if !same_row {
+        return None;
+    }
+    crate::shell::antrenare_model513::kept_aside(path).ok()
+}
+
 /// P6-426: the final checkpoint's SHA-256 of the last run of this power-on that was not resumed (its signature, SHA):
 /// a resumed run of the same row compares its own final checkpoint with it (the proof that the cut changed nothing).
 static LAST_513_CKPT_UNCUT: crate::sched::Mutex<Option<(String, String)>> = crate::sched::Mutex::new(None);
@@ -23531,7 +23558,7 @@ fn ckpt_513_checkpoint(sig: &str, start: Option<&str>, done: usize, bsz: usize, 
 
 /// P6-426: the checkpoint a run of `sig` (`steps` steps, `n_params` weights) continues from; `Err` = why it starts from
 /// step 1 (none on the disk, another row's, a finished run's, a damaged one).
-/// R14-1 (e25-revizie-os): `before_k5_ok` = the run writes nothing (`--nefinit-unde`), so a checkpoint from before K5 whose
+/// R14-1 (e25-revizie-os): `before_k5_ok` = the run writes nothing (`--nefinit-unde`) or (P6-628 / R35-5) its checkpoint has a whole copy aside, so a checkpoint from before K5 whose
 /// signature is this run's without the fingerprint is taken; every other check below stays.
 fn ckpt_513_find(path: &str, sig: &str, start: Option<&str>, steps: usize, n_params: usize, before_k5_ok: bool) -> Result<Resume513, String> {
     use crate::shell::punct_control as pc;
@@ -23730,6 +23757,40 @@ pub fn ckpt_513_guard_self_test() {
     match ckpt_513_find(&path, &sig_a, None, 4, 2, false) {
         Err(why) => assert!(why.contains("fara amprenta"), "K5: punctul vechi: {}", why),
         Ok(_) => panic!("K5: un punct fara amprenta a fost reluat"),
+    }
+    // P6-628 (R35-5): a run that writes takes the same old point only with its whole copy put aside by
+    // `antrenare punct-deoparte`; the point stays untouched, a copy one byte off is not taken, another row never.
+    {
+        let sha0 = pc::file_sha(&path).expect("R35-5: suma punctului");
+        let top = DIR.rsplit_once('/').map_or("", |(d, _)| d);
+        let copy = format!("{}/deoparte/punct-513-pas1.ck", top);
+        let _ = crate::fs::remove(&copy);
+        assert!(ckpt_513_kept_before_k5(&path, &sig_a).is_none(), "R35-5: primit fara copie");
+        let r = crate::shell::antrenare_model513::punct_deoparte_at(&path);
+        assert!(r[0].contains("GATA") && r[0].contains(&sha0), "R35-5: copia: {:?}", r);
+        assert_eq!(ckpt_513_kept_before_k5(&path, &sig_a), Some((copy.clone(), sha0.clone())), "R35-5: copia intreaga nevazuta");
+        let r = ckpt_513_find(&path, &sig_a, None, 4, 2, true).expect("R35-5: punctul vechi, cu copia");
+        assert!(r.before_k5 && r.done == 1, "R35-5: punctul vechi primit fara semn");
+        assert_eq!(pc::file_sha(&path).as_deref(), Ok(sha0.as_str()), "R35-5: punctul atins");
+        let other = g::with_data("vocabular 9; lot 6 x 16; date sintetice", &fps[0].0, &fps[0].1).expect("R35-5: alt rand");
+        assert!(ckpt_513_kept_before_k5(&path, &other).is_none(), "R35-5: alt rand primit");
+        // One byte off in the copy (same size): not taken, and `punct-deoparte` does not write over it.
+        let mut b = [0u8; 1];
+        crate::fs::read(&copy, 40, &mut b).expect("R35-5: citirea copiei");
+        b[0] ^= 1;
+        crate::fs::write(&copy, 40, &b).expect("R35-5: octetul schimbat");
+        let bad = pc::file_sha(&copy).expect("R35-5: suma copiei schimbate");
+        assert!(ckpt_513_kept_before_k5(&path, &sig_a).is_none(), "R35-5: copia cu un octet altfel primita");
+        let r = crate::shell::antrenare_model513::punct_deoparte_at(&path);
+        assert!(r[0].contains("nu scriu peste el"), "R35-5: copia straina: {:?}", r);
+        assert_eq!(pc::file_sha(&copy).as_deref(), Ok(bad.as_str()), "R35-5: copia straina rescrisa");
+        let _ = crate::fs::remove(&copy);
+        let _ = crate::fs::remove(&format!("{}/deoparte", top));
+        // A point with the fingerprint is never compared with a copy (no SHA-256 read at all).
+        save(&path, &sig_a, alloc::vec![0.1f32, 0.2]);
+        assert!(ckpt_513_kept_before_k5(&path, &sig_a).is_none(), "R35-5: punctul cu amprenta");
+        save(&path, base, alloc::vec![0.1f32, 0.2]);
+        crate::info!("test: punctul #513 fara amprenta (P6-628 / R35-5): primit pentru o rulare care scrie doar cu copia intreaga deoparte; fara copie, alt rand, un octet altfel = nu; punctul neatins OK");
     }
     // R14-1 (e25-revizie-os): the same old point, by a run that writes nothing (`--nefinit-unde`): taken, and said so; another
     // row's old point stays refused (only the row without the fingerprint is compared: the fingerprint is what is missing).

@@ -891,6 +891,32 @@ pub fn punct_deoparte() -> Vec<String> {
     punct_deoparte_at(path)
 }
 
+/// P6-627: where `antrenare punct-deoparte` puts the copy of the checkpoint at `path` written after step `step`
+/// (`<parent of its folder>/deoparte/punct-513-pas<step>.ck`).
+pub fn aside_path(path: &str, step: usize) -> String {
+    let top = path.rsplit_once('/').map_or("", |(d, _)| d).rsplit_once('/').map_or("", |(d, _)| d);
+    format!("{}/deoparte/punct-513-pas{}.ck", top, step)
+}
+
+/// P6-628 (R35-5 of e25-revizie-os): the copy of the checkpoint at `path` that `antrenare punct-deoparte` put aside,
+/// whole: the same size and the same SHA-256, both files read now. `Ok((copy, sha))`; `Err` = why not. Reads only
+/// (~15 s per GiB file on the workstation's disk).
+pub fn kept_aside(path: &str) -> Result<(String, String), String> {
+    let h = pc::head(path)?;
+    let step = h.get("pas").and_then(|v| v.parse::<usize>().ok()).filter(|n| *n > 0).ok_or_else(|| String::from("antetul punctului nu spune pasul"))?;
+    let copy = aside_path(path, step);
+    let a = fs::size(path).map_err(|e| format!("{}: {}", path, e.message()))?;
+    let b = fs::size(&copy).map_err(|e| format!("nicio copie deoparte {} ({})", copy, e.message()))?;
+    if a != b {
+        return Err(format!("copia {} are {} octeti, punctul {}", copy, b, a));
+    }
+    let (sa, sb) = (pc::file_sha(path)?, pc::file_sha(&copy)?);
+    if sa != sb {
+        return Err(format!("copia {} are alt sha256 ({}...) decat punctul ({}...)", copy, sb.get(..16).unwrap_or(&sb), sa.get(..16).unwrap_or(&sa)));
+    }
+    Ok((copy, sa))
+}
+
 /// `punct_deoparte` for the checkpoint at `path` (the copy goes to `deoparte/` next to its directory).
 pub fn punct_deoparte_at(path: &str) -> Vec<String> {
     const Q: &str = "antrenare punct-deoparte";
@@ -905,9 +931,9 @@ pub fn punct_deoparte_at(path: &str) -> Vec<String> {
         Some(d) => d,
         None => return vec![format!("{}: NU: {} nu spune pasul; nimic scris", Q, path)],
     };
+    let dest = aside_path(path, done);
     let top = path.rsplit_once('/').map_or("", |(d, _)| d).rsplit_once('/').map_or("", |(d, _)| d);
     let dir = format!("{}/deoparte", top);
-    let dest = format!("{}/punct-513-pas{}.ck", dir, done);
     let new = fs::bucati::new_name(&dest);
     let size = match fs::size(path) {
         Ok(s) => s,
