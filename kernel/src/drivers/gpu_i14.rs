@@ -18455,6 +18455,37 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     // C-210 (`--nefinit-unde`), read here so the checkpoint's lookup below already knows it (R10-1, e25-revizie-os).
     let nf_where = long && super::gpu_tur::TRAIN_513_NONFINITE_WHERE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-634 (C-210 note 26 Dec 20:52 (ii), PREDAREA Cyber-GPU 522): `--din-deoparte N` = a `--nefinit-unde` run (nothing
+    // written) resumes from the copy `antrenare punct-deoparte` put aside after step N instead of `punct.ck`; the copy is
+    // only read (its SHA-256 in the report), `punct.ck` is not touched. Without the copy, or of another step: refused.
+    let from_aside = if long { super::gpu_tur::TRAIN_513_FROM_ASIDE.load(core::sync::atomic::Ordering::SeqCst) } else { 0 };
+    let aside_copy: Option<String> = if from_aside == 0 {
+        None
+    } else if !nf_where || !ckpt_on || probe {
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --din-deoparte {} (P6-634) merge doar intr-o rulare lunga cu --nefinit-unde si cu puncte de control (--punct-513), nu intr-o proba scurta; NU A RULAT, nimic trimis",
+            p, tag, from_aside
+        ));
+        return Ok(false);
+    } else {
+        let copy = crate::shell::antrenare_model513::aside_path(ckpt_path, from_aside);
+        match crate::shell::punct_control::file_sha(&copy) {
+            Ok(sha) => {
+                lines.push(format!(
+                    "{}: kronos --gpu: {}: din copia pusa deoparte (--din-deoparte {}, P6-634): caut punctul in {} (sha256 {}), doar citit, in locul lui {}; {} neatins, nimic scris (--nefinit-unde)",
+                    p, tag, from_aside, copy, sha, ckpt_path, ckpt_path
+                ));
+                Some(copy)
+            }
+            Err(e) => {
+                lines.push(format!(
+                    "{}: kronos --gpu: {}: --din-deoparte {} (P6-634) REFUZAT inainte de primul pas: nu pot citi copia {} ({}); copia se pune deoparte cu `antrenare punct-deoparte`; nimic trimis, {} neatins",
+                    p, tag, from_aside, copy, e, ckpt_path
+                ));
+                return Ok(false);
+            }
+        }
+    };
     // P6-612 (C-210, centre notes 24 Dec 22:05 (a) / 22:39 (1)): `--rata-pe-pas` = the recipe's clock counted in steps
     // (step k at (k - 1) x LR_STEP_S_513 s), so two probes get the same rates bit for bit; only on the recipe's clock,
     // without checkpoints (their clock is in seconds) and without `--nefinit-unde`.
@@ -18492,7 +18523,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // only when `antrenare punct-deoparte` (P6-627) put a whole copy of it aside; its first checkpoint then replaces
         // punct.ck, the copy stays. `--nefinit-unde` and the probes keep their own way (R14-1; punct-proba.ck).
         let kept_k5 = if nf_where || probe { None } else { ckpt_513_kept_before_k5(ckpt_path, &ckpt_sig) };
-        match ckpt_513_find(ckpt_path, &ckpt_sig, start_keys.as_ref().map(|s| s.sha.as_str()), steps, plan0.n_params, nf_where || kept_k5.is_some()) {
+        // P6-634: the copy put aside, when the row asked for it (only with `--nefinit-unde`), else punct.ck as today.
+        let find_path: &str = aside_copy.as_deref().unwrap_or(ckpt_path);
+        match ckpt_513_find(find_path, &ckpt_sig, start_keys.as_ref().map(|s| s.sha.as_str()), steps, plan0.n_params, nf_where || kept_k5.is_some()) {
+            Ok(r) if aside_copy.is_some() && r.done != from_aside => {
+                lines.push(format!(
+                    "{}: kronos --gpu: {}: --din-deoparte {} (P6-634) REFUZAT inainte de primul pas: copia {} e a pasului {}, nu {}; nimic trimis, {} neatins",
+                    p, tag, from_aside, find_path, r.done, from_aside, ckpt_path
+                ));
+                return Ok(false);
+            }
             Ok(r) => {
                 params0 = plan0.unflat(&r.w)?;
                 if let (true, Some((copy, sha))) = (r.before_k5, kept_k5.as_ref()) {
@@ -18517,7 +18557,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 }
                 lines.push(format!(
                     "{}: kronos --gpu: {}: punctele de control (--punct-513 {}, P6-426): REIAU de la punctul din {} (dupa pasul {} din {}, pierderea {:.6}): greutatile urca cu arena, m si v imediat dupa, pasii continua de la {} cu aceleasi loturi",
-                    p, tag, ckpt_every, ckpt_path, r.done, steps, r.losses.last().copied().unwrap_or(f32::NAN), r.done + 1
+                    p, tag, ckpt_every, find_path, r.done, steps, r.losses.last().copied().unwrap_or(f32::NAN), r.done + 1
                 ));
                 resume = Some(r);
             }
@@ -18527,7 +18567,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             Err(why) if nf_where => {
                 lines.push(format!(
                     "{}: kronos --gpu: {}: unde e primul nefinit (--nefinit-unde, R10-1) REFUZAT inainte de primul pas: proba reia doar din punctul de pe disc, iar in {} nu e punctul neterminat al acestui rand: {}; randul trebuie sa fie exact cel al rularii de reluat, plus --nefinit-unde; nimic trimis, punctul si acordul neatinse",
-                    p, tag, ckpt_path, why
+                    p, tag, find_path, why
                 ));
                 return Ok(false);
             }

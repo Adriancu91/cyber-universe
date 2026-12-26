@@ -864,6 +864,12 @@ pub static TRAIN_513_NONFINITE_PLANT_SIM: core::sync::atomic::AtomicUsize = core
 /// the first submission, by `nefinit::check_scale_pair` (the clipping threshold and 1/(S·n) at `res + 16` from the same
 /// S). Set by a board row or, in the test build, by `gpu scara513-sim <0|S>`. Off by default.
 pub static TRAIN_513_SCALE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// P6-634 (C-210 note 26 Dec 20:52 (ii), PREDAREA Cyber-GPU 522, `predictie_C-210_garda_creste_proba.md`): the step N of
+/// the copy `antrenare punct-deoparte` put aside (`…/antrenare/deoparte/punct-513-pas<N>.ck`) that a `--nefinit-unde` run
+/// resumes from instead of `punct.ck` (`--din-deoparte N`, only right after `--nefinit-unde`, so nothing is written:
+/// the copy and `punct.ck` are only read). 0 = `punct.ck`, as today. Set by a board row or, in the test build, by
+/// `gpu din-deoparte513-sim <0|N>`. Off by default; nothing new for the board (another file read).
+pub static TRAIN_513_FROM_ASIDE: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 /// P6-616 (C-210 notes 25 Dec 07:51 / 10:05, PREDAREA Cyber-GPU a35449e, `nefinit::{ScaleGuard, InvScaleWord}`; GR-1 …
 /// GR-8, e25-revizie-motor GG-1 … GG-5): the guard P3 of a #513 run with the accumulation: before each step the 1/(S·n)
 /// word at `res + 16` is written for the step's S and read back through the board, the lists are made at the step's S,

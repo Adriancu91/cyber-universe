@@ -2132,6 +2132,25 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu garda513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pas-q8-adunare-2 ... --garda-scara)\n");
         }
+        Some("din-deoparte513-sim") => {
+            // P6-634 (C-210 note 26 Dec 20:52 (ii)): test build only: a `--nefinit-unde` run resumes from the copy put aside
+            // after step N (`antrenare punct-deoparte`) instead of punct.ck (N), or from punct.ck as today (0). On the stick:
+            // `test-placa … --nefinit-unde --din-deoparte N`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).and_then(|v| v.parse::<usize>().ok()) {
+                Some(n) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_FROM_ASIDE.store(n, core::sync::atomic::Ordering::SeqCst);
+                    if n == 0 {
+                        out!("gpu din-deoparte513-sim: --din-deoparte = NU (punct.ck, ca azi)\n");
+                    } else {
+                        out!("gpu din-deoparte513-sim: --din-deoparte = {} (SIMULARE)\n", n);
+                    }
+                }
+                _ => out!("folosire: gpu din-deoparte513-sim <0|N>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu din-deoparte513-sim: exista doar in build-ul de test (pe stick: test-placa ... --nefinit-unde --din-deoparte N)\n");
+        }
         Some("garda-creste513-sim") => {
             // P6-633 (C-210, PREDAREA Cyber-GPU 521): test build only: the guard's good steps before S doubles back (0 =
             // 2 000 as today; with a plant, 0 = 2). N is not bounded here so a scenario sees the doubling in a few steps;
