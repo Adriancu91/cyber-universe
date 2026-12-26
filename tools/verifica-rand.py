@@ -114,6 +114,9 @@ def build_source():
     consts = [l for l in lines if re.match(r'^pub const [A-Z0-9_]+: &str = ".*";$', l)]
     # P6-426: and the checkpoint's limits (`--punct-513 M`); digits may be grouped with `_`.
     consts += [l for l in lines if re.match(r"^pub const TRAIN_513_(BATCH_MAX|STEPS_MIN|STEPS_MAX|STEPS_NO_CKPT_MAX|CKPT_MIN): usize = [\d_]+;$", l)]
+    # P6-635 (R39-1, e25-revizie-os): and the ranges of the numbered words (`--garda-creste N` P6-633,
+    # `--din-deoparte N` P6-634): every `pub const NAME: core::ops::RangeInclusive<u32|usize> = a..=b;`.
+    consts += [l for l in lines if re.match(r"^pub const [A-Z0-9_]+: core::ops::RangeInclusive<(u32|usize)> = [\d_]+\.\.=[\d_]+;$", l)]
     options = [l for l in lines if l.startswith("const BOARD_OPTIONS: &[&str] = &[")]
     # P6-412 (C191-3): `--baza` = the base chain (`BASE_CHAIN`), spelled out by `expand_base`.
     base = [l for l in lines if l.startswith("const BASE_CHAIN: &[&str] = &[")]
