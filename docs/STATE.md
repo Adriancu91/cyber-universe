@@ -5,6 +5,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-27 00:50 RO** — sesiune programată, fără Adrian (regula 5b). **P6-634** (PREDAREA Cyber-GPU 522, `predictie_C-210_garda_creste_proba.md`;
+  C-210 nota 20:52 (ii): proba scurtă `--garda-creste 250` din copia 88.000, „într-o formă care NU scrie nimic”). Pe stick `punct.ck` e acum 117.064
+  (noaptea 2), copia 88.000 în `antrenare/deoparte/`; `--nefinit-unde` căuta doar în `punct.ck` → `… --nefinit-unde --din-deoparte N` (ultimele două
+  cuvinte, N 1 … 600.000, nu cu `--scara-513`): punctul se caută în `deoparte/punct-513-pas<N>.ck` (suma în raport), doar citit; fără copie / alt pas =
+  REFUZAT înainte de primul pas. QEMU `ghpush` 166 / 166 și `--lungi kronos-gpu-antrenare-513-din-deoparte` 39 / 39 (6.134 s; prima judecată 27 / 39 din
+  ordinea textelor așteptate, îndreptată și verificată pe aceeași ieșire cu regula uneltei). `fab92af` [candidat]; CERERE DE PROBĂ în hub.
+  CI pe `main`: rulările stau în coadă ore întregi și se anulează la push-ul următor (fără roșu).
+  **Următoarea:** a 71-a / 72-a predare Navigator (C-199), T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
 - **2026-12-26 21:55 RO** — sesiune programată, fără Adrian (regula 5b). **P6-633** (PREDAREA Cyber-GPU 521, `nota-OS_C-210_garda_urcarea.md`):
   `--garda-creste N` imediat după `--garda-scara` (N 100 … 2.000, oprit implicit; fără el 2.000, ca azi): paza dublează S la loc după N pași buni
   (`ScaleGuard::new`, deja în `b6f38fa`); reluarea GR-3 neschimbată (punctul 117.064, la plafon, se reia cu orice N). QEMU `ghpush` 166 / 166
@@ -27,15 +35,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   (doar numere citite). QEMU `--lungi kronos-gpu-antrenare-513-ceas` TRECUT 16 / 16 (martor 2.498.058 / 2.498.058, paza 2.498.058 / 0). `24d04f6` [candidat].
   **Aștept centrul:** reparația (golirea înaintea ceasului, rate ca la Kronos din primul minut) schimbă drumul implicit → doar cu „da”.
   **Următoarea:** I16 (R-8 cu `--mareste-16`, QEMU, cererea), T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
-- **2026-12-26 14:50 RO** — sesiune programată, fără Adrian (regula 5b). **P6-629** (rândul „R35-5 în simulare”; C-210 nota 12:49 (i)):
-  scenariul `--lungi kronos-gpu-antrenare-513-punct-deoparte` TRECE 27 / 27 (~45 min): punct #513 fără amprentă (`gpu amprenta513-sim 0`) tăiat
-  după pasul 2 → același rând cu amprentă REFUZAT → `antrenare punct-deoparte` GATA → copia cu octetul 64 schimbat: REFUZAT → octetul înapoi:
-  `PRIMIT pentru o rulare care scrie …`, REIAU după pasul 1, punctele pașilor 2 și 3 cu `; date ferestre …`, copia cu aceeași sumă. `antrenare
-  punct-513` are rândul nou `deoparte: … e intreaga …` / `deoparte: NU (…)` pentru un punct fără amprentă (doar citire). `boot` TRECE. `b791036` [candidat].
-  **P6-630** (PREDAREA `e25-revizie-os` R36-2): o rulare care scrie cheamă `bucati::recover(punct.ck)` înaintea citirii fazei și a căutării
-  (o tăiere între cele două redenumiri nu mai duce la pasul 1); testul de pornire nou, `boot` 15 / 15. `8efde41` [candidat].
-  Noaptea 2 rulează din 14:36 pe `cand-857a` (`bffcfc2`, fără P6-629 / P6-630).
-  **Următoarea:** ceasul ratei la pasul 2 (întrebarea centrului 13:48), apoi I16 (cererea), T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
