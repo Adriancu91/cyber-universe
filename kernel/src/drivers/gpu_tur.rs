@@ -813,6 +813,12 @@ pub static TRAIN_513_SCREEN_AB: core::sync::atomic::AtomicBool = core::sync::ato
 /// and, in the test build, by `gpu ferestre513-sim <0|1>`.
 pub static TRAIN_513_WINDOWS_PACKAGE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-629 (R35-5 in SIMULARE): test build only (`gpu amprenta513-sim 1`): a run on the package's windows in SIMULARE
+/// carries a data fingerprint (K5, P6-599) as on the board: the SHA-256 of the window list made in memory and of the
+/// test disk's data line. Off (the default, `gpu amprenta513-sim 0`) a SIMULARE run signs as before K5, so a scenario can
+/// write the kind of checkpoint the workstation's 88.000 is and resume it with the fingerprint on. Never read on the board.
+pub static TRAIN_513_FINGERPRINT_SIM: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-587 (C-210, PROGRAM ×10 §1b step 0): #513's long run writes the loss of every window on the own disk
 /// (`shell::pierderi_ferestre`: one file per checkpoint, read back), for Kronos's map of difficulty (E-1). Nothing new for
 /// the board (the per-row losses every step already reads). Set only by the cycle (`test-placa … --ferestre-pachet

@@ -847,6 +847,14 @@ pub fn punct_513() -> Vec<String> {
     rows.push(format!("{}: semnatura: {}", Q, sig));
     // P6-626 (C-210 note 26 Dec 05:06): the guard's keys (GR-3) the checkpoint carries.
     rows.push(format!("{}: {}", Q, guard_keys_row(&h)));
+    // P6-629 (C-210 note 26 Dec 12:49 (i)): a checkpoint from before K5 (no data fingerprint) says whether its whole copy
+    // is aside, i.e. whether a run that writes may resume it (P6-628 / R35-5). Reads both files (~30 s on the workstation).
+    if h.get("fel") == Some(CKPT_513_KIND) && sig != "-" && nvidia_ga104::ckpt_guard::data_of(sig).is_none() {
+        rows.push(match kept_aside(path) {
+            Ok((copy, s)) => format!("{}: deoparte: {} e intreaga (aceeasi marime, sha256 {} la amandoua): un rand care scrie poate relua acest punct fara amprenta (P6-628 / R35-5)", Q, copy, s),
+            Err(e) => format!("{}: deoparte: NU ({}): un rand care scrie nu reia acest punct fara amprenta (P6-628 / R35-5)", Q, e),
+        });
+    }
     // P6-623 (C-210 note 26 Dec 01:04 p. 1): whether an agreement on the disk names this checkpoint.
     rows.push(format!("{}: {}", Q, agree_state(path.rsplit_once('/').map_or("", |(d, _)| d), &h)));
     // P6-626: a probe's checkpoint (`punct-proba.ck`, P6-471) next to it: its step, end, SHA-256 and guard keys, so the

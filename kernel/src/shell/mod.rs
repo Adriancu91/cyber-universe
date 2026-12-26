@@ -2021,6 +2021,62 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu ferestre513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N ... --ferestre-pachet)\n");
         }
+        Some("amprenta513-sim") => {
+            // P6-629 (R35-5 in SIMULARE): test build only: 1 = a SIMULARE run on the package's windows carries the K5 data
+            // fingerprint as on the board; 0 (default) = it signs as before K5. On the stick there is no such word.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "1")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_FINGERPRINT_SIM.store(v == "1", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu amprenta513-sim: amprenta datelor in punctele #513 = {}\n", if v == "1" { "DA (ca pe placa, SIMULARE)" } else { "NU (ca inainte de K5)" });
+                }
+                _ => out!("folosire: gpu amprenta513-sim <0|1>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu amprenta513-sim: exista doar in build-ul de test\n");
+        }
+        Some("deoparte513-sim") => {
+            // P6-629 (R35-5 in SIMULARE): test build only: `gpu deoparte513-sim <pas> suma` = the SHA-256 of the copy that
+            // `antrenare punct-deoparte` put aside for step <pas> of /tmp/punct-513/punct.ck; `strica` = byte 64 of it XOR 1
+            // (the same size; a second `strica` puts it back). Nothing else is touched.
+            #[cfg(feature = "test-gpu-sim")]
+            match (args.get(1).and_then(|n| n.parse::<usize>().ok()), args.get(2).copied()) {
+                (Some(step), Some(what @ ("suma" | "strica"))) if args.len() == 3 => {
+                    let copy = crate::shell::antrenare_model513::aside_path(crate::drivers::gpu_i14::CKPT_513_PATH_SIM, step);
+                    if what == "strica" {
+                        let mut b = [0u8; 1];
+                        match crate::fs::read(&copy, 64, &mut b) {
+                            Ok(1) => {
+                                b[0] ^= 1;
+                                match crate::fs::write(&copy, 64, &b).and_then(|_| crate::fs::flush(&copy)) {
+                                    Ok(_) => out!("gpu deoparte513-sim: {}: octetul 64 schimbat (XOR 1), aceeasi marime\n", copy),
+                                    Err(e) => out!("gpu deoparte513-sim: {}: {}\n", copy, e.message()),
+                                }
+                            }
+                            _ => out!("gpu deoparte513-sim: {}: nu pot citi octetul 64\n", copy),
+                        }
+                    }
+                    // The first reading is remembered; every later one says whether the copy is still those bytes.
+                    match crate::shell::punct_control::file_sha(&copy) {
+                        Ok(sha) => {
+                            let mut first = DEOPARTE_513_SIM_SHA.lock();
+                            let same = match first.as_ref() {
+                                Some(f) => if *f == sha { "aceeasi suma ca la prima citire: DA" } else { "aceeasi suma ca la prima citire: NU" },
+                                None => "prima citire, tinuta minte",
+                            };
+                            if first.is_none() {
+                                *first = Some(sha.clone());
+                            }
+                            out!("gpu deoparte513-sim: {}: sha256 {}; {}\n", copy, sha, same);
+                        }
+                        Err(e) => out!("gpu deoparte513-sim: {}: {}\n", copy, e),
+                    }
+                }
+                _ => out!("folosire: gpu deoparte513-sim <pas> <suma|strica>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu deoparte513-sim: exista doar in build-ul de test\n");
+        }
         Some("pierderi513-sim") => {
             // P6-587 (C-210): test build only: a long run writes the loss of every window (1 = on, 0 = off); on the stick
             // it is `test-placa … --ferestre-pachet --pierderi-ferestre`.
@@ -3983,3 +4039,7 @@ fn reboot(args: &[&str]) {
     out!("repornesc...\n");
     crate::power::reboot(only)
 }
+
+/// P6-629 (test build): the first SHA-256 `gpu deoparte513-sim <pas> suma` read of the copy put aside.
+#[cfg(feature = "test-gpu-sim")]
+static DEOPARTE_513_SIM_SHA: crate::sched::Mutex<Option<String>> = crate::sched::Mutex::new(None);

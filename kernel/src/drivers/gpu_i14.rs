@@ -15714,8 +15714,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // P6-519 step 5: with a patch phase, both phases read the package's one list (K = 4).
         let got = if board && (patch_k > 0 || after_k > 0) { crate::shell::antrenare_ferestre::package_batches_513(am::PACHET_513_DIR, true, bsz, a.ctx, per_step, steps, after_k > 0) } else if patch_k > 0 { am::sim_package_patches_513(bsz, tl * patch_k, per_step, steps, patch_k) } else if after_k > 0 { am::sim_package_after_patches_513(bsz, tl, per_step, steps, after_k) } else if board { am::package_windows_513(bsz, tl, per_step, steps) } else { am::sim_package_windows_513(bsz, tl, per_step, steps) };
         match got.and_then(|(d, line)| micro_of(Ok(d)).map(|d| (d, line))) {
-            Ok((d, line)) => {
+            Ok((mut d, line)) => {
                 lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, line));
+                // P6-629 (SIMULARE only, `gpu amprenta513-sim 1`): the K5 fingerprint the board's package gives, here of
+                // the list made in memory, so the resume of a checkpoint from before K5 runs in a scenario.
+                if !board && d.data_sha.is_none() && super::gpu_tur::TRAIN_513_FINGERPRINT_SIM.load(core::sync::atomic::Ordering::SeqCst) {
+                    let fp = (crate::drivers::wifi::fw::sha256_hex(line.as_bytes()), crate::drivers::wifi::fw::sha256_hex(b"index.json SIMULARE (P6-629)"));
+                    lines.push(format!("{}: kronos --gpu: {}: SIMULARE (P6-629, gpu amprenta513-sim 1): amprenta datelor (K5) ca pe placa: ferestre {}... index {}...", p, tag, &fp.0[..16], &fp.1[..16]));
+                    d.data_sha = Some(fp);
+                }
                 d
             }
             Err(e) => {
