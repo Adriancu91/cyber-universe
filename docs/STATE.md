@@ -5,6 +5,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-26 20:15 RO** — sesiune programată, fără Adrian (regula 5b). **P6-632** (I16; PREDAREA Cyber-GPU `3bf1cf6`, C-210 nota 17:10):
+  rândul primește `… --zone-comune [--greutati-o-data] --mareste-16 [--fara-zone-moarte] [--p-impaturit] [--garda-scara]` (înainte refuzat pe
+  nume); R-8 merge pe toate straturile planului; poarta modelului mărit scade din arena `model_mare::budget` ce dau înapoi R-3 / R-8 (rândul
+  `marit: poarta cu economiile (P6-632)`, doar pe placă). QEMU `boot` + `--lungi -513-mareste-impaturit` TREC (2 → 4, `rescrise 4/4/4`). R-3 pe
+  faza pe simboluri nu se poate în SIMULARE (lanțul fără capul f16): îl judecă proba I16. `2e57096` [candidat]; CERERE DE PROBĂ I16 în hub.
+  **Următoarea:** a 71-a predare Navigator (C-199, `cyber_media` WebM + `cyber_pagina` filme), T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
 - **2026-12-26 17:00 RO** — sesiune programată, fără Adrian (regula 5b). **P6-631** (C-210 nota 13:48, întrebarea OS: rata pasului 2 la P626 =
   4,37e-5 la martor, 5,4e-8 cu `--garda-scara`). **Răspunsul:** ceasul pornește la fel (pregătirea pasului 1); prima trimitere spre placă a
   rulării durează ~66 s (golirea cuvintelor VRAM puse deoparte de pregătire, `GpuState::pending`) și cade **după** pornirea ceasului la martor
@@ -29,12 +35,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   care scrie, fiindca are copia intreaga …`; primul punct nou (cu amprentă) îl înlocuiește pe `punct.ck`, copia rămâne. Fără `punct-pastreaza`
   (dublura lui `punct-deoparte`; diff-ul R35-5 nu se aplica pe `main`). QEMU `boot` TRECE (testul nou). `bffcfc2` [candidat].
   **Următoarea:** rândul „R35-5 în simulare” (scenariul `--lungi`), apoi I16, T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
-- **2026-12-26 12:55 RO** — sesiune programată, fără Adrian (regula 5b). **P6-627** (C-210 notele 09:31 „Da pentru noaptea 2” / 09:44; PREDĂRILE Cyber-GPU
-  `53a9fce` / `3bf1cf6`): rândurile economiilor (`p-impaturit: DA …`, `R-3 …`, `greutati o data …`, cu `liber dupa arena`) și ca `pe parcurs`
-  `#513 pasul N (P6-627, dupa prima lista): …` după prima listă, și în raport la o oprire (NaN, `Stop`, `ore-max`); fiecare refacere a pazei și fiecare
-  `S trece la …` și ca `pe parcurs` `#513 paza scarii (P6-627): …`; `antrenare punct-deoparte` (nou, listă albă): `punct.ck` → `/disk/antrenare/deoparte/punct-513-pas<N>.ck`,
-  recitit cu SHA-256, fără ștergeri și fără scriere peste. QEMU `boot`, `--lungi -513-impaturit` (rândurile în ordine, verificat pe jurnalul serial), `--lungi -513-bucati-garda` 19 / 19.
-  **Următoarea:** I16 (R-8 cu `--mareste-16`, azi refuzat) — rândul din „Coada”; T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
