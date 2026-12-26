@@ -5,6 +5,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-26 13:25 RO** — sesiune programată, fără Adrian (regula 5b). **P6-628** (PREDAREA `e25-revizie-os` R35-5; `e25-revizie-motor`
+  `PROBA-P626-9cc7bec.md` §4 a: rândul nopții fără `--nefinit-unde` e refuzat, punctul 88.000 e scris înainte de K5): o rulare care scrie (nu
+  `--nefinit-unde`, nu probă) primește un punct #513 fără amprentă **doar** dacă e același rând, la mijloc, și are copia întreagă pusă de
+  `antrenare punct-deoparte` (`/disk/antrenare/deoparte/punct-513-pas<N>.ck`, aceeași mărime + SHA-256 citit acum); rândul `PRIMIT pentru o rulare
+  care scrie, fiindca are copia intreaga …`; primul punct nou (cu amprentă) îl înlocuiește pe `punct.ck`, copia rămâne. Fără `punct-pastreaza`
+  (dublura lui `punct-deoparte`; diff-ul R35-5 nu se aplica pe `main`). QEMU `boot` TRECE (testul nou). `bffcfc2` [candidat].
+  **Următoarea:** rândul „R35-5 în simulare” (scenariul `--lungi`), apoi I16, T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
 - **2026-12-26 12:55 RO** — sesiune programată, fără Adrian (regula 5b). **P6-627** (C-210 notele 09:31 „Da pentru noaptea 2” / 09:44; PREDĂRILE Cyber-GPU
   `53a9fce` / `3bf1cf6`): rândurile economiilor (`p-impaturit: DA …`, `R-3 …`, `greutati o data …`, cu `liber dupa arena`) și ca `pe parcurs`
   `#513 pasul N (P6-627, dupa prima lista): …` după prima listă, și în raport la o oprire (NaN, `Stop`, `ore-max`); fiecare refacere a pazei și fiecare
@@ -24,13 +31,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   bucată trimisă abia după verdictul pasului k (Apply, S neschimbat), imediat după bucata a doua a pasului k; la Redo / S schimbat pregătirea se aruncă. QEMU
   `--lungi -513-garda-doua` (rescris: 3 pași, NaN la pasul 1) 30 / 30, `boot` TRECE. **P6-625** a 69-a predare Navigator (Opus CELT în `media/`; teste 25 + 239 + 55).
   CERERE P624 în hub (costul pe placă). **Următoarea:** T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
-- **2026-12-26 04:30 RO** — sesiune programată, fără Adrian (regula 5b). **P6-623** (R31-1 `e25-revizie-os` + `e25-revizie-motor` `CITIRE-L3-ca7f5cf.md` §4;
-  C-210 nota 01:04 p. 1): `antrenare punct-nou` **refuză** un punct neterminat (capătul rulării NU sau necunoscut) al cărui model nu e scos, afară de
-  `antrenare punct-nou <pas>` cu pasul exact al punctului (alt pas = refuzat); nimic scris la refuz. `antrenare punct-513` are rândul nou
-  `antrenare punct-513: acordul: …` (niciun acord / PENTRU ACEST PUNCT / numește alt punct). Lista albă + `verifica-rand.py`: `antrenare punct-nou 88000` PRIMIT.
-  QEMU: `boot` (testul nou: forma A2 88 / 170 refuzată, 87 refuzat, 88 primit, paza rândului lung refuză după refuz), `auto`, `antrenare-513-punct-pazit`
-  (punct neterminat → probă → `punct-nou` REFUZAT → `punct-nou 1` ACORD → rândul lung îl folosește) TREC. Nimic nou pentru placă (doar cuvinte de listă).
-  **Următoarea:** T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
