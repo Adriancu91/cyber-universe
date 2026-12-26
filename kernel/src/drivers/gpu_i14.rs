@@ -23027,8 +23027,8 @@ fn ckpt_513_guard(dir: &str, path: &str) -> Result<String, String> {
         }
     }
     Err(format!(
-        "pe disc, in {}, e punctul altei rulari (pasul {}; {}) si modelul lui NU e scos: intai `antrenare model-513` (in lista, inaintea acestui rand) sau, ca acord ca punctul sa se piarda, `antrenare punct-nou`",
-        path, done, sig
+        "pe disc, in {}, e punctul altei rulari (pasul {}; {}) si modelul lui NU e scos: intai `antrenare model-513` (in lista, inaintea acestui rand) sau, ca acord ca punctul sa se piarda, `antrenare punct-nou` (un punct neterminat: `antrenare punct-nou {}`, P6-623)",
+        path, done, sig, done
     ))
 }
 
@@ -23304,10 +23304,29 @@ pub fn ckpt_513_start_self_test() {
         assert_eq!(phase(old, 2, None), (true, false), "punct start: acordul pentru punctul vechi");
         assert_eq!(phase("nou; bucati 4", 2, Some(CKPT_513_AT_PHASE_END)), (false, true), "punct start: acordul vechi dupa faza pe bucati");
     }
+    // P6-623 (R31-1): `antrenare punct-nou` refuses an unfinished checkpoint without its model unless its step is named;
+    // after the refusal the guard of a run of another row still refuses (the checkpoint is not written over).
+    {
+        let save = |sig: &str, pas: usize, end: Option<&str>| {
+            let one = || alloc::vec![1.0f32];
+            let v = alloc::vec![2.0f32; pas];
+            let ck = ckpt_513_checkpoint(sig, None, pas, 6, 8, one(), one(), one(), &v, &v, 0.0, end);
+            crate::shell::punct_control::save_with(&path, &ck, crate::fs::bucati::CHUNK_MAX).expect("P6-623: scrierea");
+        };
+        save("vocabular 9; pasi 170; lot 6 x 8; dupa bucati 4", 88, None);
+        let _ = crate::fs::remove(&format!("{}/{}", DIR, crate::shell::antrenare_model513::AGREE_FILE));
+        let _ = crate::shell::antrenare_model513::punct_nou_at(&path, None);
+        match ckpt_513_guard(DIR, &path) {
+            Err(why) => assert!(why.contains("punct-nou 88"), "P6-623: refuzul pazei: {}", why),
+            Ok(n) => panic!("P6-623: dupa refuzul acordului, alt rand ar scrie peste punctul neterminat: {}", n),
+        }
+        crate::shell::antrenare_model513::punct_nou_self_test(&path, &save);
+    }
     for (n, _) in crate::fs::list(DIR).unwrap_or_default() {
         let _ = crate::fs::remove(&format!("{}/{}", DIR, n));
     }
     let _ = crate::fs::remove(DIR);
+    crate::info!("test: punct-nou pe un punct neterminat fara model: refuzat fara pas, primit cu pasul (P6-623) OK");
     crate::info!("test: punctul #513 isi spune startul (P6-554): alt start = alta rulare, punctele vechi merg OK");
 }
 

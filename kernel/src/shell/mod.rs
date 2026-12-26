@@ -334,7 +334,9 @@ fn dispatch(line: &str) -> bool {
             // P6-444 (C-197 note 13 Dec 04:15): the last #513 checkpoint at a glance (step, SHA-256), also in the list.
             ["punct-513"] => antrenare_model513::punct_513().iter().for_each(|r| out!("{}\n", r)),
             // P6-471 (C-201 p.1 a): the list's agreement that the next run of another row may write over the checkpoint.
-            ["punct-nou"] => antrenare_model513::punct_nou().iter().for_each(|r| out!("{}\n", r)),
+            // P6-623 (R31-1): an unfinished checkpoint without its model only with its step named.
+            ["punct-nou"] => antrenare_model513::punct_nou(None).iter().for_each(|r| out!("{}\n", r)),
+            ["punct-nou", pas] if pas.parse::<usize>().is_ok() => antrenare_model513::punct_nou(pas.parse().ok()).iter().for_each(|r| out!("{}\n", r)),
             // P6-459 (C-198 3.2): the old #513 models next to the checkpoint; deletes only with Adrian's key.
             ["roteste", rest @ ..] => reluare::roteste(rest).iter().for_each(|r| out!("{}\n", r)),
             // P6-157 (C-161 points 3 + 5): a whole small training run on Kronos's data, on the processor, with checkpoint.

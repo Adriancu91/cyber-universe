@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-623**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-624**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -118,6 +118,7 @@ Reguli:
 - [x] **P6-620** (C-210 nota 20:41; PREDAREA `e25-revizie-motor` PROBA-GARDA-0bdc50d §0 / §3 (i)) paza `--garda-scara` pe un singur loc de lot: `--baza` aduce mereu `--doua-locuri` și paza le refuza (GR-8), deci rândul probei era refuzat la pornire; acum cu paza al doilea loc e oprit (rândul `P6-620` în raport), fără paza totul ca azi. QEMU `--lungi -513-garda-doua` (forma de pe placă, `ram doua`) 19 / 19, `boot`. Varianta (ii) (două locuri, pentru noapte) rămâne la alegerea lui Kronos. Plan: `docs/plans/P6-620.md`.
 - [x] **P6-621** (C-199, a șaizeci și opta PREDARE Navigator, hub `c15bcaced`) `media/` (VP8 + WebM, după RFC 6386 / 8794) și `pagina/` (înregistrarea unui canvas) copiate la octet; `js/` neschimbat la cod. Teste `media` 18 / 18, `pagina` 237 / 237, construirea pentru nucleu la toate trei. Plan: `docs/plans/P6-621.md`.
 - [x] **P6-622** (PREDAREA Cyber-GPU R-8 `b6f38fa`, C-210) P împăturit: `--p-impaturit` (oprit implicit) = `Plan::with_folded_p` pe planul pe simboluri (−378 MiB la lot 6) + cele 3 programe împăturite puse de `attn_fold::finish_folded` în fiecare listă finală; QEMU `-513-impaturit-refuz`, `--lungi -513-impaturit` (rescrise 2/2/2, pasul = oracolul), `boot`. Proba R8P o pornește centrul. Plan: `docs/plans/P6-622.md`.
+- [x] **P6-623** (R31-1 `e25-revizie-os` + `e25-revizie-motor` `CITIRE-L3-ca7f5cf.md` §4; C-210 nota 26 dec 01:04 p. 1) `antrenare punct-nou` refuză un punct neterminat fără model scos, afară de `antrenare punct-nou <pas>`; `antrenare punct-513` spune ce acord e pe disc. Plan: `docs/plans/P6-623.md`.
 - [ ] (revizii `e25-revizie-os` R31-1 + `e25-revizie-motor` CITIRE-L3 §4) `antrenare punct-nou` să refuze un punct neterminat care se poate relua (88.000), dacă lista nu-l numește pe pas; rândul din raport spune „neterminat, se poate relua”; scenariu QEMU cu un `punct.ck` mic neterminat.
 - [ ] T-G4: scenariul reluării dintr-un punct scris de paza la S = 8192 (`compara_pas_lung.py` IDENTICE).
 - [x] **P6-618** (C-210 nota 08:54 (3)) unirea `wip/tuf-z7-4` (`ea69c0a`, P6-TUF-128, Z7-4): `kronos` verifică KREF și `--vectori` rând cu rând (`forward_rows`), fără logit-urile întregii secvențe în cei 32 MiB; QEMU `kronos-kgr` 118 / 118, `kronos-kgr-1` 97 / 97. Proba cu 512 simboluri pe modelul mare: nefăcută (cere un fișier de vectori nou de la Kronos). Plan: `docs/plans/P6-TUF-128.md`.

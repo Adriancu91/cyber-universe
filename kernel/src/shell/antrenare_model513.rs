@@ -598,11 +598,42 @@ pub fn agreed(dir: &str, h: &pc::Head) -> bool {
     fs::read_all(&format!("{}/{}", dir, AGREE_FILE)).is_ok_and(|t| t == agree_text(done, h.get("semnatura").unwrap_or("-")).as_bytes())
 }
 
+/// P6-623 (R31-1 of e25-revizie-os, §4 of e25-revizie-motor `CITIRE-L3-ca7f5cf.md`): whether the checkpoint is its run's
+/// end: `Some(true)` stopped or at the run's last step, `Some(false)` a run of the same row resumes it, `None` unknown.
+pub fn run_end(h: &pc::Head) -> Option<bool> {
+    let done: Option<usize> = h.get("pas").and_then(|v| v.parse().ok());
+    let total: Option<usize> = h.get("semnatura").unwrap_or("-").split(';').find_map(|part| part.trim().strip_prefix("pasi ")).and_then(|v| v.trim().parse().ok());
+    match (done, total, h.get("oprit")) {
+        (_, _, Some(_)) => Some(true),
+        (Some(d), Some(t), None) => Some(d >= t),
+        _ => None,
+    }
+}
+
+/// P6-623 (C-210, the centre's note of 26 Dec 01:04 p. 1): what `acord-punct-nou.txt` next to the checkpoint says, in one
+/// row, so a list shows before its long row whether the next run of another row would write over the checkpoint.
+pub fn agree_state(dir: &str, h: &pc::Head) -> String {
+    let agree = format!("{}/{}", dir, AGREE_FILE);
+    let Ok(text) = fs::read_all(&agree) else { return format!("acordul: niciun {} pe disc (o rulare a altui rand NU poate scrie peste punct)", AGREE_FILE) };
+    if agreed(dir, h) {
+        return format!("acordul: {} PENTRU ACEST PUNCT (pasul {}): urmatoarea rulare a altui rand scrie peste el", agree, h.get("pas").unwrap_or("?"));
+    }
+    let named = core::str::from_utf8(&text).ok().and_then(|t| t.strip_prefix("pas ")).and_then(|t| t.split(';').next()).map_or(String::from("?"), String::from);
+    format!("acordul: {} numeste alt punct (pasul {}): nu se potriveste cu acesta, nu face nimic", agree, named)
+}
+
 /// P6-471: `antrenare punct-nou` — the agreement (in the list, before a run of another row) that the checkpoint on the
 /// own disk may be written over without its model. Writes only `acord-punct-nou.txt` next to it; nothing is deleted.
-pub fn punct_nou() -> Vec<String> {
-    const Q: &str = "antrenare punct-nou";
+/// P6-623 (R31-1): a checkpoint that is not its run's end and whose model is not out (the night A2's 88 000) is agreed
+/// only when the list names its step (`antrenare punct-nou 88000`); else refused, nothing written.
+pub fn punct_nou(step: Option<usize>) -> Vec<String> {
     let path = if fs::kind(CKPT_513_PATH).is_ok() || !cfg!(feature = "test-gpu-sim") { CKPT_513_PATH } else { CKPT_513_PATH_SIM };
+    punct_nou_at(path, step)
+}
+
+/// P6-623: `antrenare punct-nou` for the checkpoint at `path` (the boot test gives its own).
+pub fn punct_nou_at(path: &str, step: Option<usize>) -> Vec<String> {
+    const Q: &str = "antrenare punct-nou";
     let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
     let h = match pc::head(path) {
         Ok(h) => h,
@@ -610,6 +641,30 @@ pub fn punct_nou() -> Vec<String> {
     };
     let sig = h.get("semnatura").unwrap_or("-");
     let done: usize = h.get("pas").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let model = exported_model(dir, done, sig, h.get("start"));
+    let end = run_end(&h);
+    let end_text = match end {
+        Some(true) => "DA",
+        Some(false) => "NU (neterminat, se poate relua)",
+        None => "necunoscut",
+    };
+    if let Some(s) = step {
+        if s != done {
+            return vec![
+                format!("{}: REFUZAT: pasul numit {} nu e al punctului din {} (pasul {}; {}); nimic scris", Q, s, path, done, sig),
+                format!("{}: {}", Q, agree_state(dir, &h)),
+            ];
+        }
+    }
+    if end != Some(true) && model.is_none() && step.is_none() {
+        return vec![
+            format!(
+                "{}: REFUZAT (P6-623, R31-1): punctul din {} (pasul {}; {}) e neterminat (capatul rularii: {}) si modelul lui NU e scos: un acord l-ar pierde la primul punct al altui rand. Intai `antrenare model-513`; sau, ca acord ca TOCMAI acest punct sa se piarda, lista ii spune pasul: `antrenare punct-nou {}`. Nimic scris",
+                Q, path, done, sig, end_text, done
+            ),
+            format!("{}: {}", Q, agree_state(dir, &h)),
+        ];
+    }
     let agree = format!("{}/{}", dir, AGREE_FILE);
     let text = agree_text(done, sig);
     let wrote = (|| -> Result<(), String> {
@@ -626,19 +681,48 @@ pub fn punct_nou() -> Vec<String> {
         Ok(())
     })();
     match wrote {
-        Ok(()) => {
-            let model = exported_model(dir, done, sig, h.get("start"));
-            vec![format!(
-                "{}: ACORD scris in {}: urmatoarea rulare a altui rand poate scrie peste punctul de la pasul {} ({}); modelul lui: {}",
-                Q,
-                agree,
-                done,
-                sig,
-                model.unwrap_or_else(|| String::from("NESCOS (punctul se pierde la rescriere)"))
-            )]
-        }
+        Ok(()) => vec![format!(
+            "{}: ACORD scris in {}: urmatoarea rulare a altui rand poate scrie peste punctul de la pasul {} ({}); capatul rularii: {}; modelul lui: {}",
+            Q,
+            agree,
+            done,
+            sig,
+            end_text,
+            model.unwrap_or_else(|| String::from("NESCOS (punctul se pierde la rescriere)"))
+        )],
         Err(e) => vec![format!("{}: {}: acordul nu s-a scris: {}", Q, agree, e)],
     }
+}
+
+/// P6-623, boot test (R31-1): an unfinished checkpoint without its model is not agreed without its step; with it, it is;
+/// a finished one is agreed as before; another step named is refused; the row of `agree_state` says which.
+#[cfg(feature = "qemu-test")]
+pub fn punct_nou_self_test(path: &str, save: &dyn Fn(&str, usize, Option<&str>)) {
+    let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
+    let agree = format!("{}/{}", dir, AGREE_FILE);
+    let _ = fs::remove(&agree);
+    let state = || agree_state(dir, &pc::head(path).expect("P6-623: antetul"));
+    // The night A2's shape: a token phase after patches, 88 of 170 steps, no model.
+    save("vocabular 9; pasi 170; lot 6 x 8; dupa bucati 4", 88, None);
+    let h = pc::head(path).expect("P6-623: antetul");
+    assert_eq!(run_end(&h), Some(false), "P6-623: punctul neterminat");
+    assert!(state().contains("niciun"), "P6-623: acordul inainte: {}", state());
+    let r = punct_nou_at(path, None);
+    assert!(r[0].contains("REFUZAT (P6-623") && r[0].contains("punct-nou 88") && fs::size(&agree).is_err(), "P6-623: punct neterminat acordat: {:?}", r);
+    assert!(!agreed(dir, &h), "P6-623: acord dupa refuz");
+    let r = punct_nou_at(path, Some(87));
+    assert!(r[0].contains("REFUZAT: pasul numit 87") && fs::size(&agree).is_err(), "P6-623: alt pas acordat: {:?}", r);
+    let r = punct_nou_at(path, Some(88));
+    assert!(r[0].contains("ACORD scris") && r[0].contains("NU (neterminat") && agreed(dir, &h), "P6-623: pasul numit: {:?}", r);
+    assert!(state().contains("PENTRU ACEST PUNCT"), "P6-623: acordul dupa: {}", state());
+    // A finished run (its last step, or stopped): as before, without a step.
+    save("vocabular 9; pasi 170; lot 6 x 8; dupa bucati 4", 170, None);
+    assert!(state().contains("numeste alt punct (pasul 88)"), "P6-623: acordul vechi: {}", state());
+    let r = punct_nou_at(path, None);
+    assert!(r[0].contains("ACORD scris") && r[0].contains("capatul rularii: DA"), "P6-623: punct terminat: {:?}", r);
+    save("vocabular 9; pasi 170; lot 6 x 8", 40, Some("oprita"));
+    assert!(punct_nou_at(path, None)[0].contains("ACORD scris"), "P6-623: punct oprit");
+    let _ = fs::remove(&agree);
 }
 
 /// P6-432: the signature parser and the KREF writer checked without a checkpoint (runs in the self-tests).
@@ -761,5 +845,7 @@ pub fn punct_513() -> Vec<String> {
         secs.map_or(String::from("-"), |s| format!("{:.0} s", s))
     ));
     rows.push(format!("{}: semnatura: {}", Q, sig));
+    // P6-623 (C-210 note 26 Dec 01:04 p. 1): whether an agreement on the disk names this checkpoint.
+    rows.push(format!("{}: {}", Q, agree_state(path.rsplit_once('/').map_or("", |(d, _)| d), &h)));
     rows
 }
