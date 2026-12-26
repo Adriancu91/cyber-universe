@@ -5,6 +5,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-26 14:50 RO** — sesiune programată, fără Adrian (regula 5b). **P6-629** (rândul „R35-5 în simulare”; C-210 nota 12:49 (i)):
+  scenariul `--lungi kronos-gpu-antrenare-513-punct-deoparte` TRECE 27 / 27 (~45 min): punct #513 fără amprentă (`gpu amprenta513-sim 0`) tăiat
+  după pasul 2 → același rând cu amprentă REFUZAT → `antrenare punct-deoparte` GATA → copia cu octetul 64 schimbat: REFUZAT → octetul înapoi:
+  `PRIMIT pentru o rulare care scrie …`, REIAU după pasul 1, punctele pașilor 2 și 3 cu `; date ferestre …`, copia cu aceeași sumă. `antrenare
+  punct-513` are rândul nou `deoparte: … e intreaga …` / `deoparte: NU (…)` pentru un punct fără amprentă (doar citire). `boot` TRECE. `b791036` [candidat].
+  **Următoarea:** ceasul ratei la pasul 2 (întrebarea centrului 13:48), apoi I16, T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
 - **2026-12-26 13:25 RO** — sesiune programată, fără Adrian (regula 5b). **P6-628** (PREDAREA `e25-revizie-os` R35-5; `e25-revizie-motor`
   `PROBA-P626-9cc7bec.md` §4 a: rândul nopții fără `--nefinit-unde` e refuzat, punctul 88.000 e scris înainte de K5): o rulare care scrie (nu
   `--nefinit-unde`, nu probă) primește un punct #513 fără amprentă **doar** dacă e același rând, la mijloc, și are copia întreagă pusă de
@@ -25,12 +31,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   Proba (de la zero, scrie doar `punct-proba.ck`): `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 4000 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --fara-zone-moarte` și `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 4000 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --fara-zone-moarte --garda-scara`.
   Și (C-210 nota 07:06, întâi R-8 + R-3 pe forma de noapte, fără cod nou, din 88.000, nimic scris): `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --fara-zone-moarte --p-impaturit --nefinit-unde`.
   **Următoarea:** T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
-- **2026-12-26 06:03 RO** — sesiune programată, fără Adrian (regula 5b). **P6-624** (C-210 / C-205 notele 26 dec 04:02, forma pentru noapte; `PROBA-GARDA-0bdc50d` (ii)):
-  `--garda-scara` **pe două locuri de lot** când rândul NU are `--nefinit-unde` (cu el rămâne forma P6-620, un loc, la bit). Câte un cuvânt 1/(S·n) pe loc (`res + 16`
-  al planului locului, scris + citit înapoi + `confirm_at` la fiecare schimbare a lui S); pasul k + 1 pregătit cât placa lucrează pasul k până la tăietură, prima lui
-  bucată trimisă abia după verdictul pasului k (Apply, S neschimbat), imediat după bucata a doua a pasului k; la Redo / S schimbat pregătirea se aruncă. QEMU
-  `--lungi -513-garda-doua` (rescris: 3 pași, NaN la pasul 1) 30 / 30, `boot` TRECE. **P6-625** a 69-a predare Navigator (Opus CELT în `media/`; teste 25 + 239 + 55).
-  CERERE P624 în hub (costul pe placă). **Următoarea:** T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
