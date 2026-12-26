@@ -19011,6 +19011,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // the same rates and the same budget of training time as one without (they are only for a power cut; Kronos's loop,
     // `cyberspace` `module/model_trepte.py`, saves nothing inside its budget).
     let clock_paused_us: core::cell::Cell<u64> = core::cell::Cell::new(0);
+    // P6-631 (C-210 note 26 Dec 13:48, the OS question: why the clock's rate at step 2 differs between the witness row and
+    // the guard's row): the VRAM words still waiting to be written (`GpuState::pending`, flushed through the VRAM window by
+    // the next submission to the board) at the top of the run's first step and when the clock starts, and the clock at the
+    // preparation of the run's first three steps. On the board the first submission flushes everything the set-up queued
+    // (~66 s at P626); it falls after the clock's start in the witness row (step 1's own parts) and before it with the guard
+    // (the 1/(S·n) word read back before step 1 is prepared). Nothing new for the board: only numbers read and a row.
+    let clock_pending: core::cell::Cell<[Option<usize>; 2]> = core::cell::Cell::new([None, None]);
+    let clock_prep: core::cell::RefCell<Vec<(u32, f64)>> = core::cell::RefCell::new(Vec::new());
     let run_secs = || -> f64 {
         match clock_t0.get() {
             Some(t) => clock_base_s + crate::time::since_boot_us().unwrap_or(t).saturating_sub(t).saturating_sub(clock_paused_us.get()) as f64 / 1e6,
@@ -19070,12 +19078,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             Some(c) => {
                 if clock_t0.get().is_none() {
                     clock_t0.set(crate::time::since_boot_us());
+                    let [top, _] = clock_pending.get();
+                    clock_pending.set([top, Some(st.pending.borrow().len())]);
                 }
                 // P6-612: step k + 1 at k x LR_STEP_S_513 on the clock of steps (`--rata-pe-pas`).
                 let x = match redo_lr.get() {
                     Some(x) => x,
-                    None if lr_per_step => c.at(k as f64 * LR_STEP_S_513),
-                    None => c.at(run_secs()),
+                    None => {
+                        let secs = if lr_per_step { k as f64 * LR_STEP_S_513 } else { run_secs() };
+                        // P6-631: the clock of the run's first three steps, as their rates were taken.
+                        if clock_prep.borrow().len() < 3 {
+                            clock_prep.borrow_mut().push((step, secs));
+                        }
+                        c.at(secs)
+                    }
                 };
                 if let Some(v) = step_lr.borrow_mut().get_mut(k) {
                     *v = x;
@@ -20387,6 +20403,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             let xy = data.get(k).map_err(|_| bad("antrenare-513: lotul pasului nu s-a putut citi"))?;
             let (x, y) = (&xy.0, &xy.1);
             let step = k as u32 + 1;
+            // P6-631: the VRAM words queued by the set-up, at the top of the run's first step (before the guard's word).
+            if clock_pending.get()[0].is_none() {
+                clock_pending.set([Some(st.pending.borrow().len()), None]);
+            }
             let c_t0 = crate::time::since_boot_us().unwrap_or(0);
             let c_w0 = crate::mem::heap::work().0;
             let mut cs = [0u64; 9];
@@ -21730,6 +21750,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 p, tag, losses.len(), &hex(&ln)[..16], &hex(&all)[..16], free_after_arena_mib
             ));
         }
+    }
+    // P6-631: where the clock started against the first flush of the VRAM words, and the clock at the first three steps.
+    if clock_t0.get().is_some() {
+        let [top, at_t0] = clock_pending.get();
+        let where_ = match (top, at_t0) {
+            (_, Some(n)) if n > 0 => "golite la prima trimitere spre placa, DUPA pornirea ceasului: timpul lor intra in ceas, la rata pasului 2",
+            (Some(n), _) if n > 0 => "golite INAINTE de pornirea ceasului (de citirea inapoi a cuvantului pazei): timpul lor nu intra in ceas",
+            _ => "nimic de golit",
+        };
+        let at: Vec<String> = clock_prep.borrow().iter().map(|(s, t)| format!("pasul {} la {:.3} s", s, t)).collect();
+        lines.push(format!(
+            "{}: kronos --gpu: {}: ceasul retetei (P6-631): pornit la pregatirea pasului {}; cuvinte VRAM negolite: {} la inceputul pasilor, {} la pornirea ceasului ({}); ceasul la pregatirea pasilor: {}",
+            p, tag, start + 1, top.unwrap_or(0), at_t0.unwrap_or(0), where_, at.join(", ")
+        ));
     }
     let us = median_us(&board_ns);
     let host_med = median_us(&host_us.iter().map(|u| u * 1000).collect::<Vec<u64>>());
