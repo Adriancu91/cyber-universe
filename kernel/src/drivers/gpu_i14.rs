@@ -18466,6 +18466,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     if ckpt_on {
         let _ = crate::fs::create_dirs(ckpt_dir);
+        // R36-2 (e25-revizie-os): a rewrite of punct.ck cut between its two renames leaves only punct.ck.vechi (and the
+        // whole punct.ck.nou); `punct_control::head` does not put it back, so the lookup below would see no checkpoint and
+        // start from step 1, and the first save (whose `recover` brings the old one back) would then write over it. A run
+        // that writes puts it back here, before the lookup (the same `recover` the first save does); `--nefinit-unde` and
+        // the probes write nothing on punct.ck and keep their way.
+        if !nf_where && !probe {
+            let _ = crate::fs::bucati::recover(ckpt_path);
+        }
         // P6-525: in the report before any checkpoint is looked at, for the resume after a cut (`reluare::decide`).
         crate::shell::auto::progress(&crate::shell::reluare::signed(&ckpt_sig));
         // P6-628 (R35-5 of e25-revizie-os; C-210 note 26 Dec 10:16 (4)): a run that writes takes a checkpoint from before K5
@@ -23434,7 +23442,13 @@ fn row_phase_513(board: bool, lines: &mut Vec<String>, p: &str) -> bool {
     use core::sync::atomic::Ordering::SeqCst;
     let steps = super::gpu_tur::TRAIN_513_STEPS.load(SeqCst);
     let steps = if board { steps } else { steps.min(SIM_STEPS_513_MAX) };
-    let (dir, path) = ckpt_513_place(board, steps <= super::gpu_tur::TRAIN_513_PROBE_MAX.load(SeqCst));
+    let probe = steps <= super::gpu_tur::TRAIN_513_PROBE_MAX.load(SeqCst);
+    let (dir, path) = ckpt_513_place(board, probe);
+    // R36-2 (e25-revizie-os): the phase is read from the checkpoint, so a rewrite cut between its two renames is put back
+    // first (see the same call before `ckpt_513_find`); not for `--nefinit-unde` and the probes (they write nothing there).
+    if !probe && !super::gpu_tur::TRAIN_513_NONFINITE_WHERE.load(SeqCst) {
+        let _ = crate::fs::bucati::recover(path);
+    }
     let h = crate::shell::punct_control::head(path).ok();
     let point = h.as_ref().map(|h| (h.get("semnatura").unwrap_or("?"), h.get("oprit"), h.get("pas").and_then(|x| x.parse().ok()).unwrap_or(0)));
     let agreed = h.as_ref().is_some_and(|h| crate::shell::antrenare_model513::agreed(dir, h));
@@ -23798,6 +23812,24 @@ pub fn ckpt_513_guard_self_test() {
         assert!(ckpt_513_kept_before_k5(&path, &sig_a).is_none(), "R35-5: punctul cu amprenta");
         save(&path, base, alloc::vec![0.1f32, 0.2]);
         crate::info!("test: punctul #513 fara amprenta (P6-628 / R35-5): primit pentru o rulare care scrie doar cu copia intreaga deoparte; fara copie, alt rand, un octet altfel = nu; punctul neatins OK");
+    }
+    // R36-2 (e25-revizie-os): a rewrite of punct.ck cut between its two renames (only `.vechi` and a whole `.nou` on the
+    // disk): the lookup alone sees no checkpoint; after `recover` (what a run that writes now does first) it is the old one,
+    // the same bytes, with no `.vechi` / `.nou` left.
+    {
+        let sha0 = pc::file_sha(&path).expect("R36-2: suma punctului");
+        let (new, old) = (crate::fs::bucati::new_name(&path), format!("{}.vechi", path));
+        let other = format!("{}/altul.ck", DIR);
+        save(&other, base, alloc::vec![0.3f32, 0.4]);
+        crate::fs::rename(&path, &old).expect("R36-2: prima redenumire");
+        crate::fs::rename(&other, &new).expect("R36-2: punctul nou intreg");
+        assert!(ckpt_513_find(&path, &sig_a, None, 4, 2, true).is_err_and(|w| w.contains("niciun punct")), "R36-2: fara recover, punctul vazut");
+        crate::fs::bucati::recover(&path).expect("R36-2: recover");
+        let r = ckpt_513_find(&path, &sig_a, None, 4, 2, true).expect("R36-2: punctul vechi dupa recover");
+        assert!(r.done == 1 && r.m == alloc::vec![0.1f32, 0.2], "R36-2: alt punct dupa recover");
+        assert_eq!(pc::file_sha(&path).as_deref(), Ok(sha0.as_str()), "R36-2: punctul vechi schimbat");
+        assert!(crate::fs::kind(&old).is_err() && crate::fs::kind(&new).is_err(), "R36-2: au ramas .vechi / .nou");
+        crate::info!("test: punctul #513 taiat intre cele doua redenumiri (R36-2): recover inaintea cautarii pune inapoi punctul vechi, aceiasi octeti, nimic ramas OK");
     }
     // R14-1 (e25-revizie-os): the same old point, by a run that writes nothing (`--nefinit-unde`): taken, and said so; another
     // row's old point stays refused (only the row without the fingerprint is compared: the fingerprint is what is missing).
