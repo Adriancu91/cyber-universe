@@ -480,6 +480,8 @@ pub struct Audio {
     pub ended: Vec<u32>,
     /// The listener: its nine values are the parameters of node 0.
     pub work: u64,
+    /// Nodes whose output is kept for a recorder (MediaRecorder): two channels each, until taken.
+    pub taps: BTreeMap<u32, [Vec<f32>; 2]>,
 }
 
 /// Why `render` has stopped.
@@ -499,7 +501,7 @@ const BIG: f64 = 3.402_823_466_385_288_6e38;
 impl Audio {
     /// Node 1 is the destination, node 0 the listener.
     pub fn new(rate: f64, channels: usize, q: usize) -> Audio {
-        let mut a = Audio { rate, frame: 0, q: q.clamp(1, 1 << 20), nodes: BTreeMap::new(), next: 0, order: Vec::new(), circle: Vec::new(), mute: Vec::new(), sorted: false, at: 0, result: vec![Vec::new(); channels], ended: Vec::new(), work: 0 };
+        let mut a = Audio { rate, frame: 0, q: q.clamp(1, 1 << 20), nodes: BTreeMap::new(), next: 0, order: Vec::new(), circle: Vec::new(), mute: Vec::new(), sorted: false, at: 0, result: vec![Vec::new(); channels], ended: Vec::new(), work: 0, taps: BTreeMap::new() };
         a.add(Kind::Gain, 0, 0);
         a.nodes.entry(0).and_modify(|n| n.params = [0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0].map(|d| param(d, -BIG, BIG, false)).into());
         a.add(Kind::Destination, 1, 0);
@@ -838,6 +840,25 @@ impl Audio {
                         }
                     } else if !self.play(id) {
                         return Stop::Worklet(id);
+                    }
+                    if let Some(t) = self.taps.get_mut(&id) {
+                        let q = self.q;
+                        match self.nodes.get(&id).and_then(|n| n.out.first()) {
+                            Some(b) if !b.silent => {
+                                for (k, t) in t.iter_mut().enumerate() {
+                                    let c = b.ch.get(k).or(b.ch.first());
+                                    t.extend_from_slice(c.map_or(&[][..], |c| c.as_slice()));
+                                }
+                            }
+                            _ => t.iter_mut().for_each(|t| t.resize(t.len() + q, 0.0)),
+                        }
+                        // (Nobody has taken them for ten seconds: the oldest go.)
+                        let most = (self.rate * 10.0) as usize;
+                        for t in t.iter_mut() {
+                            if t.len() > most {
+                                t.drain(..t.len() - most);
+                            }
+                        }
                     }
                 }
                 self.at += 1;

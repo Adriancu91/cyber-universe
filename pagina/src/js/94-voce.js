@@ -86,15 +86,15 @@ member(HTMLMediaElement, {
   // (Locked films are not opened here: `requestMediaKeySystemAccess` says no, so nobody can have keys to give.)
   async setMediaKeys(mediaKeys) { if (arguments.length < 1) few(1, arguments.length); E(this); if (mediaKeys !== null) throw new TypeError('not a MediaKeys'); },
 });
-// ---- MediaRecorder (MediaStream Recording): the pictures of canvases written as VP8 key frames in WebM
-// (cyber_media). Sound cannot be written yet (no Opus coder here), so every type with sound is refused, and so is a
-// stream that has sound, when recording starts.
-/** null = not a type written here; else the type as it will be reported. */
+// ---- MediaRecorder (MediaStream Recording): the pictures of canvases written as VP8 and the sound of Web Audio as
+// Opus, in WebM (cyber_media). Sound tracks the page cannot hear (an element's sound is the host's) are written as silence.
+const REC_KNOWN_NOT = /^(vorbis|vp9|vp09|av1|av01|avc1|avc3|hvc1|hev1|mp4a|pcm|flac|h264|h265|theora|aac|mp3)(\.|$)/;
+/** null = not a type written here; else { type, kind: 'video' | 'audio', codecs (null = any), unknown: a codec not known yet }. */
 function recordType(type) {
   const t = `${type}`.trim();
-  if (t === '') return '';
+  if (t === '') return { type: '', kind: '', codecs: null, unknown: false };
   const parts = t.split(';'), kind = lower(parts[0].trim());
-  if (kind !== 'video/webm') return null;
+  if (kind !== 'video/webm' && kind !== 'audio/webm') return null;
   let codecs = null;
   for (const p of parts.slice(1)) {
     const i = p.indexOf('=');
@@ -103,8 +103,16 @@ function recordType(type) {
     if (v.length >= 2 && v[0] === '"' && v[v.length - 1] === '"') v = v.slice(1, -1);
     if (lower(p.slice(0, i).trim()) === 'codecs') codecs = v.split(',').map((c) => lower(c.trim()));
   }
-  if (codecs !== null && (codecs.length === 0 || codecs.some((c) => c !== 'vp8' && !c.startsWith('vp8.')))) return null;
-  return t;
+  if (codecs !== null && codecs.length === 0) return null;
+  let unknown = false;
+  for (const c of codecs ?? []) {
+    const vp8 = c === 'vp8' || c.startsWith('vp8.');
+    if (vp8 && kind === 'video/webm') continue;
+    if (c === 'opus') continue;
+    if (vp8 || REC_KNOWN_NOT.test(c) || c === '') return null;
+    unknown = true; // (said asynchronously, when recording starts)
+  }
+  return { type: t, kind: kind.slice(0, 5), codecs, unknown };
 }
 class BlobEvent extends Event {
   constructor(type, init) {
@@ -121,12 +129,18 @@ const Rec_ = (o) => { const s = typeof o === 'object' && o !== null && branded(o
 const recFire = (r, type) => dispatch(S(r), r, makeEvent(Event, type, {}));
 /** What was gathered since the last time, as a Blob event (the file's start the first time). */
 function recFlush(r, upto = Infinity) {
-  const s = Rec_(r), parts = [], frames = s.frames.splice(0, upto);
-  if (!s.started && frames.length) { const f = frames[0]; parts.push(new Uint8Array(hMedia('webm', f.w, f.h))); s.started = true; }
+  const s = Rec_(r), parts = [];
+  // (The file starts with the first frame, once the size of the picture is known.)
+  const frames = s.started || s.frames.slice(0, upto).some((f) => !f.audio || !s.recVideo) ? s.frames.splice(0, upto) : [];
+  if (!s.started && frames.length) {
+    const v = frames.find((f) => !f.audio);
+    parts.push(new Uint8Array(hMedia('webm', v ? v.w : 0, v ? v.h : 0, s.recAudio ? s.channels : 0))); s.started = true;
+  }
   if (frames.length) {
-    const idx = new Float64Array(frames.length * 3), data = new Uint8Array(frames.reduce((n, f) => n + f.bytes.length, 0));
+    frames.sort((a, b) => a.t - b.t);
+    const idx = new Float64Array(frames.length * 4), data = new Uint8Array(frames.reduce((n, f) => n + f.bytes.length, 0));
     let at = 0;
-    frames.forEach((f, i) => { idx[i * 3] = f.t; idx[i * 3 + 1] = f.key ? 1 : 0; idx[i * 3 + 2] = f.bytes.length; data.set(f.bytes, at); at += f.bytes.length; });
+    frames.forEach((f, i) => { idx[i * 4] = f.t; idx[i * 4 + 1] = f.key ? 1 : 0; idx[i * 4 + 2] = f.bytes.length; idx[i * 4 + 3] = f.audio && s.recVideo ? 2 : 1; data.set(f.bytes, at); at += f.bytes.length; });
     parts.push(new Uint8Array(hMedia('webm cluster', idx.buffer, data.buffer)));
   }
   const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -136,8 +150,29 @@ function recFlush(r, upto = Infinity) {
   dispatch(s, r, makeEvent(BlobEvent, 'dataavailable', { data: blob, timecode: s.began + s.sent }));
   s.sent = hNow() - s.began;
 }
+/** The sound heard since the last time, as Opus packets (20 ms each); `last` = the recording ends. */
+function recSound(s, last = false) {
+  if (!s.recAudio) return;
+  const a = s.sound, ch = s.channels;
+  let got = [];
+  const c = a.from?.c;
+  if (c !== undefined) {
+    const heard = c.state === 'closed' ? null : hSound(c.cid, 'tapped', a.from.n);
+    if (heard !== null && heard !== undefined && s.state === 'recording' && S(a.track).enabled) got = hSound(0, 'opus', s.recId, c.rate, ch, s.audio, heard[0], heard[1]) ?? [];
+    else if (heard && s.state === 'recording') got = hSound(0, 'opus', s.recId, c.rate, ch, s.audio, heard[0].byteLength / 4) ?? [];
+  } else if (s.state === 'recording') {
+    // (Silence, as long as the recording has lasted.)
+    const t = hNow() - s.began - s.pausedFor, due = Math.max(0, Math.floor(t * 48) - a.given);
+    a.given += due;
+    got = hSound(0, 'opus', s.recId, 48000, ch, s.audio, due) ?? [];
+  }
+  if (last) got = got.concat(hSound(0, 'opus end', s.recId) ?? []);
+  for (const bytes of got) { s.frames.push({ t: a.sent * 20, key: true, bytes: new Uint8Array(bytes), audio: true }); a.sent++; }
+}
 /** The pictures of the stream's canvases now, if one is due (the track's frame rate, else at most 60 a second). */
 function recSnap(s, last = false) {
+  recSound(s);
+  if (!s.recVideo) return;
   const t = hNow() - s.began - s.pausedFor;
   for (const track of s.stream.getVideoTracks()) {
     const st = S(track);
@@ -148,19 +183,21 @@ function recSnap(s, last = false) {
     const key = s.lastKey === null || (s.keyCount !== undefined ? s.sinceKey + 1 >= s.keyCount : t - s.lastKey >= (s.keyTime ?? 2000));
     const f = st.enabled ? canvasKit().canvasFilm(S(st.canvasEl), s.quality, s.recId, key) : null;
     if (f !== null) {
-      s.frames.push({ t: Math.max(0, Math.round(t)), ...f }); s.last = t;
+      s.frames.push({ t: Math.max(0, Math.round(t)), ...f, audio: false }); s.last = t;
       if (f.key) { s.lastKey = t; s.sinceKey = 0; } else s.sinceKey++;
     }
     return; // (One picture track is written.)
   }
 }
-function recStop(r, error) {
+function recStop(r, error, name = 'InvalidModificationError') {
   const s = Rec_(r);
   if (s.state === 'inactive') return;
   if (s.state === 'recording' && s.stream.active) recSnap(s, true); // (what is on the canvas when it stops)
+  if (s.recAudio) { const st = s.state; s.state = 'paused'; recSound(s, true); s.state = st; }
+  if (s.sound?.from?.c && s.sound.from.c.state !== 'closed') hSound(s.sound.from.c.cid, 'tap', s.sound.from.n, false);
   s.state = 'inactive'; s.round++;
   canvasKit().canvasFilm(null, 0, s.recId);
-  addTimer(() => { if (error) dispatch(s, r, makeEvent(win.ErrorEvent, 'error', { error: new DOMException(error, 'InvalidModificationError'), message: error })); recFlush(r); recFire(r, 'stop'); }, 0, false, []);
+  addTimer(() => { if (error) dispatch(s, r, makeEvent(win.ErrorEvent, 'error', { error: new DOMException(error, name), message: error })); recFlush(r); recFire(r, 'stop'); }, 0, false, []);
 }
 class MediaRecorder extends EventTarget {
   constructor(stream, options = undefined) {
@@ -172,10 +209,11 @@ class MediaRecorder extends EventTarget {
     const all = bits(d.bitsPerSecond), video = bits(d.videoBitsPerSecond) ?? (all === undefined ? 2500000 : Math.max(all - 128000, 0)), audio = bits(d.audioBitsPerSecond) ?? 128000;
     const keyTime = d.videoKeyFrameIntervalDuration, keyCount = d.videoKeyFrameIntervalCount; // (every frame is a key frame here)
     if (keyTime !== undefined && keyCount !== undefined) fail('NotSupportedError', 'Give the distance between key frames in time or in frames, not both');
-    if (recordType(type) === null) fail('NotSupportedError', `'${type}' cannot be written here: only video/webm with VP8, without sound`);
+    const kind = recordType(type);
+    if (kind === null) fail('NotSupportedError', `'${type}' cannot be written here: only WebM, with VP8 and Opus`);
     super();
     const pos = (v) => (v === undefined ? undefined : Math.max(Math.trunc(+v) >>> 0, 1));
-    Object.assign(S(this), { recorder: true, recId: (X.recorders = (X.recorders ?? 0) + 1), stream, mimeType: type, state: 'inactive', video, audio, round: 0, keyTime: pos(keyTime), keyCount: pos(keyCount) });
+    Object.assign(S(this), { recorder: true, recId: (X.recorders = (X.recorders ?? 0) + 1), stream, mimeType: type, kind, state: 'inactive', video, audio, round: 0, keyTime: pos(keyTime), keyCount: pos(keyCount) });
   }
   get stream() { return Rec_(this).stream; } get mimeType() { return Rec_(this).mimeType; } get state() { return Rec_(this).state; }
   get videoBitsPerSecond() { return Rec_(this).video; } get audioBitsPerSecond() { return Rec_(this).audio; } get audioBitrateMode() { Rec_(this); return 'variable'; }
@@ -184,23 +222,36 @@ class MediaRecorder extends EventTarget {
     if (s.state !== 'inactive') fail('InvalidStateError', 'The recorder is already recording');
     if (S(win).dead) fail('NotSupportedError', 'The page of this recorder is gone');
     if (!s.stream.active) fail('NotSupportedError', 'The stream has no live track');
-    if (s.stream.getAudioTracks().length) fail('NotSupportedError', 'Sound cannot be written here yet');
     for (const t of s.stream.getVideoTracks()) if (S(t).canvasEl && S(S(t).canvasEl).drawing?.tainted) fail('SecurityError', 'The canvas has pictures of another site');
     const slice = timeslice === undefined ? 0 : Math.max(Math.trunc(+timeslice) >>> 0, 0);
-    if (s.mimeType === '') s.mimeType = 'video/webm;codecs=vp8';
+    // What is written: pictures when the type allows them, sound when it allows it (a type that names only
+    // one of them leaves the other out).
+    const k = s.kind, may = (c) => k.codecs === null || k.codecs.some((x) => x === c || x.startsWith(`${c}.`));
+    const vt = s.stream.getVideoTracks().find((t) => S(t).canvasEl), at = s.stream.getAudioTracks()[0];
+    const recVideo = k.kind !== 'audio' && may('vp8') && vt !== undefined, recAudio = may('opus') && at !== undefined;
+    if (s.mimeType !== '' && !k.unknown && !(k.kind !== 'audio' && may('vp8') && s.stream.getVideoTracks().length) && !recAudio) fail('NotSupportedError', `'${s.mimeType}' cannot hold the tracks of this stream`);
+    const from = at ? S(at).info?.from : undefined;
+    const channels = from?.node ? Math.min(2, Math.max(1, S(from.node).count ?? 2)) : 2;
+    if (from?.c && from.c.state !== 'closed') hSound(from.c.cid, 'tap', from.n, true);
+    const chosen = recVideo && recAudio ? 'video/webm;codecs=vp8,opus' : recVideo ? 'video/webm;codecs=vp8' : recAudio ? 'audio/webm;codecs=opus' : 'video/webm';
     // About 0.8 at 2.5 Mbit/s, lower for fewer bits, never below 0.3.
     s.quality = Math.min(0.95, Math.max(0.3, 0.55 + Math.log2(Math.max(s.video, 1) / 2500000) * 0.1 + 0.25));
-    Object.assign(s, { tracks: s.stream.getTracks(), state: 'recording', began: hNow(), pausedFor: 0, pausedAt: 0, sent: 0, last: null, lastKey: null, sinceKey: 0, frames: [], started: false });
+    Object.assign(s, { tracks: s.stream.getTracks(), state: 'recording', began: hNow(), pausedFor: 0, pausedAt: 0, sent: 0, last: null, lastKey: null, sinceKey: 0, frames: [], started: false, recVideo, recAudio, channels, sound: { track: at, from, given: 0, sent: 0 } });
     const round = ++s.round;
     const took = () => {
       if (s.round !== round || s.state === 'inactive') return;
       const now = s.stream.getTracks();
       if (now.length !== s.tracks.length || now.some((t, i) => t !== s.tracks[i])) { recStop(r, 'A track was added to the stream or taken from it'); return; }
       if (!s.stream.active) { recStop(r, null); return; }
-      if (s.state === 'recording') recSnap(s);
+      if (s.state === 'recording') recSnap(s); else recSound(s); // (sound heard while paused is let go)
       (X.framesWanted ??= new Set()).add(took);
     };
-    addTimer(() => { if (s.round !== round) return; took(); recFire(r, 'start'); }, 0, false, []);
+    addTimer(() => {
+      if (s.round !== round) return;
+      if (s.mimeType === '') s.mimeType = chosen;
+      if (k.unknown) { recStop(r, `'${s.mimeType}' names a codec that cannot be written here`, 'NotSupportedError'); return; }
+      took(); recFire(r, 'start');
+    }, 0, false, []);
     // (Tracks that end or change without a new picture are seen within a tenth of a second.)
     const watch = () => { if (s.round !== round || s.state === 'inactive') return; const now = s.stream.getTracks(); if (!s.stream.active || now.length !== s.tracks.length || now.some((t, i) => t !== s.tracks[i])) { took(); return; } addTimer(watch, 100, false, []); };
     addTimer(watch, 100, false, []);
@@ -224,10 +275,11 @@ class MediaRecorder extends EventTarget {
   requestData() {
     const s = Rec_(this);
     if (s.state === 'inactive') fail('InvalidStateError', 'The recorder is not recording');
+    if (s.state === 'recording') recSound(s);
     const upto = s.frames.length; // (what was gathered when it was asked)
     addTimer(() => { if (s.state !== 'inactive') recFlush(this, upto); }, 0, false, []);
   }
-  static isTypeSupported(type) { if (arguments.length < 1) few(1, arguments.length); return recordType(str(type)) !== null; }
+  static isTypeSupported(type) { if (arguments.length < 1) few(1, arguments.length); const k = recordType(str(type)); return k !== null && !k.unknown; }
 }
 idl(MediaRecorder);
 handlerAccessors(MediaRecorder.prototype, ['start', 'stop', 'dataavailable', 'pause', 'resume', 'error']);

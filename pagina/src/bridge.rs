@@ -791,18 +791,28 @@ impl<P: Pagina + 'static> Bridge<P> {
                 _ => V::Null,
             },
             // A recorder's file (MediaRecorder): the start of a WebM with one VP8 track of [1] x [2].
-            "webm" => V::Bytes(cyber_media::webm::header(&[cyber_media::webm::Track::Vp8 { w: num(a, 1) as u32, h: num(a, 2) as u32 }])),
-            // Then a cluster: [1] = for each frame (time in ms, key frame, length) as f64 LE, [2] = the frames one after another.
+            // [1] x [2] = the picture (0 = no picture track), [3] = channels of the sound (0 = none); the picture is track 1.
+            "webm" => {
+                let mut t = Vec::new();
+                if num(a, 1) > 0.0 {
+                    t.push(cyber_media::webm::Track::Vp8 { w: num(a, 1) as u32, h: num(a, 2) as u32 });
+                }
+                if num(a, 3) > 0.0 {
+                    t.push(cyber_media::webm::Track::Opus { channels: if num(a, 3) >= 2.0 { 2 } else { 1 }, input_rate: 48_000, pre_skip: cyber_media::opus::DELAY as u16 });
+                }
+                V::Bytes(cyber_media::webm::header(&t))
+            }
+            // Then a cluster: [1] = for each frame (time in ms, key frame, length, track) as f64 LE, [2] = the frames one after another.
             "webm cluster" => {
                 let (idx, data) = (bytes(a, 1), bytes(a, 2));
                 let mut blocks = Vec::new();
                 let mut at = 0usize;
-                for e in idx.chunks_exact(24) {
+                for e in idx.chunks_exact(32) {
                     let f = |i: usize| f64::from_le_bytes(e[i * 8..i * 8 + 8].try_into().unwrap_or([0; 8]));
                     let len = f(2).max(0.0) as usize;
                     let Some(d) = data.get(at..at.saturating_add(len)) else { break };
                     at += len;
-                    blocks.push(cyber_media::webm::Block { track: 1, time_ms: f(0).max(0.0) as u64, key: f(1) != 0.0, data: d });
+                    blocks.push(cyber_media::webm::Block { track: f(3).clamp(1.0, 2.0) as u8, time_ms: f(0).max(0.0) as u64, key: f(1) != 0.0, data: d });
                 }
                 V::Bytes(cyber_media::webm::clusters(&blocks, 5_000))
             }
@@ -2195,6 +2205,59 @@ struct Sounds {
     waves: BTreeMap<u32, Rc<Wave>>,
     /// The simple waves: square, sawtooth, triangle.
     simple: [Option<Rc<Wave>>; 4],
+    /// The Opus encoders of the recorders (MediaRecorder), by the recorder's number.
+    opus: BTreeMap<u32, OpusRec>,
+}
+
+/// One recorder's sound: samples brought to 48 kHz, then 20 ms packets.
+struct OpusRec {
+    enc: cyber_media::opus::Encoder,
+    /// Samples at the page's rate not used yet (the first one is the last used), and where we are between them.
+    inbuf: [Vec<f32>; 2],
+    pos: f64,
+    /// At 48 kHz, interleaved, waiting for a whole packet.
+    pend: Vec<f32>,
+}
+
+impl OpusRec {
+    fn feed(&mut self, rate: f64, ch: [Vec<f32>; 2]) -> Vec<V> {
+        let c = self.enc.channels() as usize;
+        let step = if rate > 0.0 && rate.is_finite() { rate / 48_000.0 } else { 1.0 };
+        for (b, x) in self.inbuf.iter_mut().zip(ch) {
+            b.extend_from_slice(&x);
+        }
+        let n = self.inbuf[0].len().min(self.inbuf[1].len());
+        while self.pos + 1.0 < n as f64 {
+            let i = self.pos as usize;
+            let f = (self.pos - i as f64) as f32;
+            for k in 0..c {
+                let b = &self.inbuf[k];
+                self.pend.push(b[i] + (b[i + 1] - b[i]) * f);
+            }
+            self.pos += step;
+        }
+        let used = (self.pos as usize).min(n);
+        for b in self.inbuf.iter_mut() {
+            b.drain(..used.min(b.len()));
+        }
+        self.pos -= used as f64;
+        self.packets(false)
+    }
+    fn packets(&mut self, last: bool) -> Vec<V> {
+        let c = self.enc.channels() as usize;
+        let step = cyber_media::opus::FRAME * c;
+        if last {
+            // The rest, then one packet more for the samples the decoder gives late.
+            let k = self.pend.len().div_ceil(step) * step + step;
+            self.pend.resize(k, 0.0);
+        }
+        let mut out = Vec::new();
+        while self.pend.len() >= step {
+            out.push(V::Bytes(self.enc.encode(&self.pend[..step])));
+            self.pend.drain(..step);
+        }
+        out
+    }
 }
 
 fn floats(v: &V) -> Vec<f32> {
@@ -2248,6 +2311,25 @@ impl<P: Pagina + 'static> Bridge<P> {
                 z.waves.insert(id, Rc::new(w));
                 return V::Number(id as f64);
             }
+            // A recorder's sound: (recorder, rate, channels, bits per second, then the two channels as floats or a
+            // number of silent samples) → the new Opus packets.
+            "opus" => {
+                let id = u(2);
+                if !z.opus.contains_key(&id) {
+                    let Some(enc) = cyber_media::opus::Encoder::new(if u(4) >= 2 { 2 } else { 1 }, u(5)) else { return V::Null };
+                    z.opus.insert(id, OpusRec { enc, inbuf: [alloc::vec![0.0], alloc::vec![0.0]], pos: 0.0, pend: Vec::new() });
+                }
+                let chan = |v: Option<&V>| match v {
+                    Some(V::Number(k)) => alloc::vec![0.0; k.clamp(0.0, 4_800_000.0) as usize],
+                    Some(v) => floats(v),
+                    None => Vec::new(),
+                };
+                let (l, r) = (chan(a.get(6)), chan(a.get(7)));
+                let r = if a.get(7).is_none() { l.clone() } else { r };
+                let rate = num(a, 3);
+                return z.opus.get_mut(&id).map_or(V::Null, |o| V::List(o.feed(rate, [l, r])));
+            }
+            "opus end" => return z.opus.remove(&u(2)).map_or(V::List(Vec::new()), |mut o| V::List(o.packets(true))),
             "decode" => {
                 let b = bytes(a, 2);
                 let s = sunet::own(b).or_else(|| self.page.decode_sound(b));
@@ -2348,6 +2430,14 @@ impl<P: Pagina + 'static> Bridge<P> {
                 return V::List([kind as f64, id as f64, work as f64].map(V::Number).into());
             }
             "ended" => return list(core::mem::take(&mut c.ended)),
+            "tap" => {
+                if flag(a, 3) {
+                    c.taps.entry(u(2)).or_default();
+                } else {
+                    c.taps.remove(&u(2));
+                }
+            }
+            "tapped" => return c.taps.get_mut(&u(2)).map_or(V::Null, |t| V::List(t.iter_mut().map(|t| float_bytes(&core::mem::take(t))).collect())),
             "heard" => return V::List(c.heard(u(2)).iter().map(|c| float_bytes(c)).collect()),
             "answered" => c.answered(u(2), rest(3).iter().map(floats).collect()),
             "worklet param" => c.worklet_param(u(2), num(a, 3), num(a, 4), num(a, 5), flag(a, 6)),

@@ -56,3 +56,82 @@ pub fn sin_cos(x: f64) -> (f64, f64) {
         _ => (-c, s),
     }
 }
+
+/// Square root (0 for negative or NaN input).
+pub fn sqrt(x: f64) -> f64 {
+    if !(x > 0.0) {
+        return 0.0;
+    }
+    if !x.is_finite() {
+        return x;
+    }
+    let mut y = f64::from_bits((x.to_bits() >> 1) + (1023u64 << 51));
+    for _ in 0..6 {
+        y = 0.5 * (y + x / y);
+    }
+    y
+}
+
+/// Base-2 logarithm of a positive number (very negative for 0 or less).
+pub fn log2(x: f64) -> f64 {
+    if !(x > 0.0) {
+        return -1.0e30;
+    }
+    if !x.is_finite() {
+        return 1.0e30;
+    }
+    let mut x = x;
+    let mut e = 0i32;
+    if x < f64::MIN_POSITIVE {
+        x *= 18_014_398_509_481_984.0; // 2^54
+        e -= 54;
+    }
+    let bits = x.to_bits();
+    e += ((bits >> 52) & 0x7FF) as i32 - 1023;
+    let mut m = f64::from_bits((bits & 0x000F_FFFF_FFFF_FFFF) | (1023u64 << 52));
+    if m > core::f64::consts::SQRT_2 {
+        m *= 0.5;
+        e += 1;
+    }
+    let t = (m - 1.0) / (m + 1.0);
+    let t2 = t * t;
+    let mut term = t;
+    let mut sum = 0.0;
+    let mut k = 1.0;
+    for _ in 0..12 {
+        sum += term / k;
+        term *= t2;
+        k += 2.0;
+    }
+    e as f64 + 2.0 * sum / core::f64::consts::LN_2
+}
+
+/// Angle of the point (x, y) for x, y >= 0, between 0 and pi/2.
+pub fn atan2_pos(y: f64, x: f64) -> f64 {
+    let (y, x) = (y.abs(), x.abs());
+    if !(x > 0.0) && !(y > 0.0) {
+        return 0.0;
+    }
+    if !(x > 0.0) {
+        return FRAC_PI_2;
+    }
+    if y > x {
+        return FRAC_PI_2 - atan_unit(x / y);
+    }
+    atan_unit(y / x)
+}
+
+/// atan(z) for 0 <= z <= 1.
+fn atan_unit(z: f64) -> f64 {
+    let (base, w) = if z > 0.414_213_562_373_095 { (core::f64::consts::FRAC_PI_4, (z - 1.0) / (z + 1.0)) } else { (0.0, z) };
+    let w2 = w * w;
+    let mut term = w;
+    let mut sum = 0.0;
+    let mut k = 1.0;
+    for i in 0..20 {
+        sum += if i % 2 == 0 { term / k } else { -term / k };
+        term *= w2;
+        k += 2.0;
+    }
+    base + sum
+}

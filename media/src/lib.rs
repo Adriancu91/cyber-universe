@@ -16,6 +16,9 @@ pub mod flac;
 pub mod jpeg;
 mod num;
 pub mod ogg;
+pub mod opus;
+pub mod opus_dec;
+mod opus_tables;
 pub mod vorbis;
 pub mod vp8;
 mod vp8_tables;
@@ -93,6 +96,10 @@ pub enum Kind {
     Vorbis,
     /// FLAC in Ogg.
     OggFlac,
+    /// Opus in Ogg (CELT packets only are read here).
+    OggOpus,
+    /// Opus in WebM.
+    WebmOpus,
 }
 
 pub fn sniff(b: &[u8]) -> Option<Kind> {
@@ -104,6 +111,10 @@ pub fn sniff(b: &[u8]) -> Option<Kind> {
         Some(Kind::Vorbis)
     } else if flac::is_ogg_flac(b) {
         Some(Kind::OggFlac)
+    } else if opus_dec::is_ogg_opus(b) {
+        Some(Kind::OggOpus)
+    } else if opus_dec::is_webm_opus(b) {
+        Some(Kind::WebmOpus)
     } else {
         None
     }
@@ -116,5 +127,7 @@ pub fn decode(b: &[u8], limit: Limit) -> Option<Sound> {
         Kind::Flac => flac::decode(b, limit),
         Kind::Vorbis => vorbis::decode(b, limit),
         Kind::OggFlac => flac::decode_ogg(b, limit),
+        Kind::OggOpus => opus_dec::decode_ogg(b, limit),
+        Kind::WebmOpus => opus_dec::decode_webm(b, limit),
     }
 }

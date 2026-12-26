@@ -345,7 +345,7 @@ if (!frame?.worker) {
   class MediaCapabilities {
     constructor() { illegal(); }
     async decodingInfo(configuration) { if (arguments.length < 1) few(1, arguments.length); S(this); return mediaAnswer(configuration, ['file', 'media-source', 'webrtc'], (t, type) => (type === 'media-source' ? win.MediaSource.isTypeSupported(t) : document.createElement('video').canPlayType(t) !== '')); }
-    async encodingInfo(configuration) { if (arguments.length < 1) few(1, arguments.length); S(this); return mediaAnswer(configuration, ['record', 'webrtc'], () => false); }
+    async encodingInfo(configuration) { if (arguments.length < 1) few(1, arguments.length); S(this); return mediaAnswer(configuration, ['record', 'webrtc'], (t, type) => type === 'record' && win.MediaRecorder.isTypeSupported(t)); }
   }
   /** Is this film one that can be shown? The measures have to make sense first. */
   const mediaAnswer = (configuration, types, can) => {

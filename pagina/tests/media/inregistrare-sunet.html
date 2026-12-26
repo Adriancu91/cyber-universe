@@ -1,0 +1,55 @@
+<!doctype html><canvas id=c width=64 height=48></canvas><script>
+// MediaRecorder with sound: an oscillator of 440 Hz heard through a MediaStreamAudioDestinationNode, written as
+// Opus next to the VP8 film of a canvas, then alone; a codec not known yet is refused when recording starts.
+(async () => {
+  let ok = 0;
+  const check = (v, what) => { if (v) ok++; else console.log('FAILED: ' + what); };
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const record = async (stream, ms, draw, options) => {
+    const r = new MediaRecorder(stream, options), got = [];
+    r.ondataavailable = (e) => got.push(e.data);
+    const started = new Promise((ok) => { r.onstart = ok; }), stopped = new Promise((ok) => { r.onstop = ok; });
+    r.start(250);
+    const before = r.mimeType;
+    await started;
+    for (let t = 0; t < ms; t += 40) { draw?.(t); await wait(40); }
+    r.stop();
+    await stopped;
+    return { r, before, got, file: new Uint8Array(await new Blob(got).arrayBuffer()) };
+  };
+  try {
+    check(MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus') && MediaRecorder.isTypeSupported('video/webm; codecs="vp8, opus"') && MediaRecorder.isTypeSupported('audio/webm') && MediaRecorder.isTypeSupported('audio/webm;codecs=opus'), 'types with sound');
+    check(!MediaRecorder.isTypeSupported('audio/webm;codecs=vp8') && !MediaRecorder.isTypeSupported('video/webm;codecs=vp8,vorbis') && !MediaRecorder.isTypeSupported('audio/ogg') && !MediaRecorder.isTypeSupported('audio/webm;codecs=futureaudiocodec'), 'not these');
+    let e0 = ''; try { new MediaRecorder(new MediaStream(), { mimeType: 'video/webm;codecs=vp8,vorbis' }); } catch (e) { e0 = e.name; }
+    check(e0 === 'NotSupportedError', 'vorbis refused');
+    const ac = new AudioContext(), osc = new OscillatorNode(ac, { frequency: 440 }), dest = ac.createMediaStreamDestination();
+    const g = new GainNode(ac, { gain: 0.5 });
+    osc.connect(g).connect(dest); osc.start();
+    const c = document.getElementById('c'), x = c.getContext('2d');
+    x.fillStyle = '#048'; x.fillRect(0, 0, 64, 48);
+    const st = c.captureStream(25);
+    const both = new MediaStream([...st.getVideoTracks(), ...dest.stream.getAudioTracks()]);
+    const a = await record(both, 1000, (t) => { x.fillStyle = `rgb(${(t / 4) % 255},90,40)`; x.fillRect((t / 20) % 64, 0, 8, 48); });
+    check(a.before === '' && a.r.mimeType === 'video/webm;codecs=vp8,opus', 'type ' + a.before + ' / ' + a.r.mimeType);
+    check(a.got.length >= 2 && a.got.every((b) => b.type === 'video/webm;codecs=vp8,opus'), 'pieces ' + a.got.length);
+    const has = (f, s) => { const t = [...s].map((c) => c.charCodeAt(0)); return f.some((_, i) => t.every((v, j) => f[i + j] === v)); };
+    check(has(a.file, 'V_VP8') && has(a.file, 'A_OPUS') && has(a.file, 'OpusHead'), 'two tracks');
+    const b = await record(dest.stream, 500);
+    check(b.r.mimeType === 'audio/webm;codecs=opus' && has(b.file, 'A_OPUS') && !has(b.file, 'V_VP8'), 'sound alone ' + b.r.mimeType);
+    let packets = 0; for (let i = 0; i + 1 < b.file.length; i++) if (b.file[i] === 0xa3) packets++;
+    check(packets >= 20, 'packets ' + packets);
+    // The recording read back (WebM with Opus, decoded by cyber_media).
+    const back = await new OfflineAudioContext(2, 48000, 48000).decodeAudioData(b.file.buffer.slice(0));
+    const d0 = back.getChannelData(0);
+    let cross = 0; for (let i = 1; i < d0.length; i++) if (d0[i - 1] < 0 && d0[i] >= 0) cross++;
+    const hz = cross / back.duration;
+    check(back.numberOfChannels === 2 && Math.abs(back.duration - 0.5) < 0.15 && Math.abs(hz - 440) < 15, 'read back ' + back.numberOfChannels + ' ' + back.duration + ' s ' + hz + ' Hz');
+    const r3 = new MediaRecorder(dest.stream, { mimeType: 'audio/webm;codecs=futureaudiocodec' });
+    const ev = await new Promise((ok) => { r3.onerror = ok; r3.onstart = ok; r3.start(); });
+    check(ev.type === 'error' && ev.error.name === 'NotSupportedError', 'future codec ' + ev.type);
+    osc.stop(); await ac.close();
+    if (location.hash === '#arata') { console.log('FILE ' + a.file.toBase64()); console.log('FILE2 ' + b.file.toBase64()); }
+  } catch (e) { console.log('FAILED with ' + e + ' ' + e.stack); }
+  console.log('ok ' + ok);
+})();
+</script>

@@ -122,11 +122,12 @@ pub fn header(tracks: &[Track]) -> Vec<u8> {
 /// One cluster holding `blocks` (in time order). The cluster starts at the first block's time; a block more
 /// than 32 seconds later must go in a new cluster ([`clusters`] does that split).
 pub fn cluster(blocks: &[Block]) -> Vec<u8> {
-    let t0 = blocks.first().map_or(0, |b| b.time_ms);
+    // (Blocks of two tracks may come a little out of order: the cluster starts at the earliest.)
+    let t0 = blocks.iter().map(|b| b.time_ms).min().unwrap_or(0);
     let mut body = Vec::new();
     uint(&mut body, 0xE7, t0); // Timestamp
     for b in blocks {
-        let rel = (b.time_ms.saturating_sub(t0)).min(i16::MAX as u64) as i16;
+        let rel = (b.time_ms - t0).min(i16::MAX as u64) as i16;
         let mut sb = Vec::with_capacity(4 + b.data.len());
         size(&mut sb, b.track as u64);
         sb.extend_from_slice(&rel.to_be_bytes());

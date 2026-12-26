@@ -37,6 +37,49 @@ fn recording_a_canvas() {
 }
 
 #[test]
+fn recording_with_sound() {
+    assert_eq!(run(include_str!("media/inregistrare-sunet.html")), ["ok 10"]);
+}
+
+#[test]
+fn decoding_opus() {
+    // An Ogg Opus file made by our encoder: one second of 440 Hz in the left channel, 880 Hz in the right.
+    let mut enc = cyber_media::opus::Encoder::new(2, 96_000).unwrap();
+    let mut packets = Vec::new();
+    for f in 0..51 {
+        let pcm: Vec<f32> = (0..960 * 2)
+            .map(|i| {
+                let t = (f * 960 + i / 2) as f32 / 48_000.0;
+                let hz = if i % 2 == 0 { 440.0 } else { 880.0 };
+                if f < 50 { 0.4 * (2.0 * std::f32::consts::PI * hz * t).sin() } else { 0.0 }
+            })
+            .collect();
+        packets.push(enc.encode(&pcm));
+    }
+    let file = cyber_media::opus::ogg_file(2, &packets, 960 - 120);
+    let s = cyber_media::decode(&file, cyber_media::Limit::default()).expect("our own Opus is read");
+    assert_eq!((s.rate, s.channels(), s.frames()), (48_000, 2, 48_000));
+    let b64: String = {
+        const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        file.chunks(3)
+            .flat_map(|c| {
+                let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+                (0..4).map(move |k| if k <= c.len() { A[(n >> (18 - 6 * k) & 63) as usize] as char } else { '=' })
+            })
+            .collect()
+    };
+    let page = format!(
+        "<!doctype html><script>(async () => {{ let ok = 0; try {{ const b = Uint8Array.fromBase64('{b64}'); \
+         const s = await new OfflineAudioContext(2, 48000, 48000).decodeAudioData(b.buffer); \
+         const hz = (d) => {{ let n = 0; for (let i = 1; i < d.length; i++) if (d[i - 1] < 0 && d[i] >= 0) n++; return n / s.duration; }}; \
+         if (s.length === 48000 && s.numberOfChannels === 2) ok++; else console.log('FAILED: ' + s.length); \
+         if (Math.abs(hz(s.getChannelData(0)) - 440) < 5 && Math.abs(hz(s.getChannelData(1)) - 880) < 5) ok++; else console.log('FAILED: ' + hz(s.getChannelData(0))); \
+         }} catch (e) {{ console.log('FAILED with ' + e); }} console.log('ok ' + ok); }})();</script>"
+    );
+    assert_eq!(run(&page), ["ok 2"]);
+}
+
+#[test]
 fn films_and_subtitles() {
     assert_eq!(run(include_str!("media/film.html")), ["ok 16"]);
 }
