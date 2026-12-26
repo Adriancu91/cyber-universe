@@ -872,6 +872,10 @@ pub static TRAIN_513_SCALE: core::sync::atomic::AtomicU32 = core::sync::atomic::
 /// counters go into the checkpoint. Set by a board row with `--garda-scara` and, in the test build, by
 /// `gpu garda513-sim <0|1|K>`. Off by default; nothing new for the board (the same programs, one more submission).
 pub static TRAIN_513_SCALE_GUARD: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// P6-633 (C-210, PREDAREA Cyber-GPU 521, GU-1 ... GU-3): the good steps after which the guard doubles S back (0 =
+/// `nefinit::GROW_AFTER` 2 000, as today). Set by a board row with `--garda-scara --garda-creste N` (N in 100 ... 2 000).
+/// Off by default; nothing new for the board (a comparison on the processor).
+pub static TRAIN_513_GUARD_GROW_AFTER: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 /// P6-616, SIMULARE only: the step (1-based; 0 = none) whose first attempt the guard sees with a planted NaN norm (the
 /// simulator cannot overflow f16 itself); with a plant, `grow_after` = 2 so the doubling back is also seen in a few steps.
 pub static TRAIN_513_SCALE_GUARD_PLANT_SIM: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);

@@ -2132,6 +2132,25 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu garda513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pas-q8-adunare-2 ... --garda-scara)\n");
         }
+        Some("garda-creste513-sim") => {
+            // P6-633 (C-210, PREDAREA Cyber-GPU 521): test build only: the guard's good steps before S doubles back (0 =
+            // 2 000 as today; with a plant, 0 = 2). N is not bounded here so a scenario sees the doubling in a few steps;
+            // on the stick: `test-placa … --garda-scara --garda-creste N` (N 100 ... 2 000).
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).and_then(|v| v.parse::<u32>().ok()) {
+                Some(n) if args.len() == 2 && n <= 2000 => {
+                    crate::drivers::gpu_tur::TRAIN_513_GUARD_GROW_AFTER.store(n, core::sync::atomic::Ordering::SeqCst);
+                    if n == 0 {
+                        out!("gpu garda-creste513-sim: --garda-creste = NU (2000, ca azi)\n");
+                    } else {
+                        out!("gpu garda-creste513-sim: --garda-creste = {} (SIMULARE)\n", n);
+                    }
+                }
+                _ => out!("folosire: gpu garda-creste513-sim <0|N>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu garda-creste513-sim: exista doar in build-ul de test (pe stick: test-placa ... --garda-scara --garda-creste N)\n");
+        }
         Some("scara513-sim") => {
             // C-210 (centre note 24 Dec 18:01, PREDAREA Cyber-GPU 1951888): test build only: the #513 run's loss scale S
             // (`--scara-513 S`; a power of two 1 024 … 16 384, checked by `nefinit::probe_scale` at the run), or 0 = today's.

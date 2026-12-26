@@ -18578,8 +18578,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         if guard_on {
             let plant = if board { 0 } else { super::gpu_tur::TRAIN_513_SCALE_GUARD_PLANT_SIM.load(core::sync::atomic::Ordering::SeqCst) };
             // SIMULARE with a plant: S grows back after 2 good steps, so the doubling is seen in a few steps.
+            // P6-633: `--garda-creste N` = S grows back after N good steps (0 = GROW_AFTER 2 000, as today).
+            let grow_n = super::gpu_tur::TRAIN_513_GUARD_GROW_AFTER.load(core::sync::atomic::Ordering::SeqCst);
+            // SIMULARE with a plant and `gpu garda-creste513-sim N`: S grows back after N good steps (default 2).
+            let plant_grow = if grow_n > 0 { grow_n } else { 2 };
             let base = if plant > 0 {
-                ScaleGuard::new(ts::LOSS_SCALE_513, nvidia_ga104::nefinit::S_MIN, 2, nvidia_ga104::nefinit::MAX_SKIPS_IN_A_ROW)?
+                ScaleGuard::new(ts::LOSS_SCALE_513, nvidia_ga104::nefinit::S_MIN, plant_grow, nvidia_ga104::nefinit::MAX_SKIPS_IN_A_ROW)?
+            } else if grow_n > 0 {
+                ScaleGuard::new(ts::LOSS_SCALE_513, nvidia_ga104::nefinit::S_MIN, grow_n, nvidia_ga104::nefinit::MAX_SKIPS_IN_A_ROW)?
             } else {
                 ScaleGuard::proposed(ts::LOSS_SCALE_513)?
             };
@@ -18598,7 +18604,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     (Some(_), None) => String::from("; punctul de pe disc e fara cheile pazei: 16384 / 0 / 0, ca azi"),
                     _ => String::new(),
                 },
-                if plant > 0 { format!("; SIMULARE: norma NaN plantata la prima incercare a pasului {}, creste inapoi dupa 2 pasi buni", plant) } else { String::new() }
+                if plant > 0 { format!("; SIMULARE: norma NaN plantata la prima incercare a pasului {}, creste inapoi dupa {} pasi buni", plant, plant_grow) } else { String::new() }
             ));
             guard = Some(g);
         } else if let Some(x) = meta[0].as_deref().filter(|x| x.trim() != format!("{}", scale as u32)) {
