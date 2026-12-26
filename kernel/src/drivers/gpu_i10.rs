@@ -635,6 +635,10 @@ impl SimGpu {
             // P6-346 (C-169 §81 / §83, cyber-gpu `ae0ea92`): the attention producers' `_pm` twins (`--pas-q8-pmax2`).
             cp.register_program_with_needs(nvidia_ga104::attn_fwd_tc::ATTN_FWD_TC_PM, c::attn_fwd_tc_pm_on_cpu, c::ATTN_FWD_TC_PM_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::attn_back_tile_tc16_v4::ATTN_BACK_TILE_TC16_V4_PM, c::attn_back_tile_tc16_v4_pm_on_cpu, c::ATTN_BACK_TILE_TC16_V4_PM_NEEDS);
+            // P6-622 (C-210 R-8, cyber-gpu `b6f38fa`): the three folded attention programs (`--p-impaturit`).
+            cp.register_program_with_needs(nvidia_ga104::attn_fold::ATTN_FWD_TC_FOLD, c::attn_fwd_tc_fold_on_cpu, c::ATTN_FWD_TC_FOLD_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::attn_fold::ATTN_BACK_TILE0_TC_V5_FOLD, c::attn_back_tile0_tc_v5_fold_on_cpu, c::ATTN_BACK_TILE0_TC_V5_FOLD_NEEDS);
+            cp.register_program_with_needs(nvidia_ga104::attn_fold::ATTN_BACK_TILE_TC16_V4_FOLD, c::attn_back_tile_tc16_v4_fold_on_cpu, c::ATTN_BACK_TILE_TC16_V4_FOLD_NEEDS);
             // P6-290 (C-168 v10 F2, cyber-gpu `2a20086`): `mm_tc_v10n_nt` / `mm_tc_v10_nt` (A and B read as f16 copies, flags TB only).
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10N_NT, c::mm_tc_v10n_nt_on_cpu, c::MM_TC_V10N_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::mm_tc_v10::MM_TC_V10_NT, c::mm_tc_v10_nt_on_cpu, c::MM_TC_V10_NEEDS);
