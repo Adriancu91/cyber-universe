@@ -5,6 +5,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-26 08:55 RO** — sesiune programată, fără Adrian (regula 5b). **P6-626** (C-210 nota 26 dec 05:06: „rândul nopții cu economiile + paza în forma de noapte,
+  ca probă scurtă”): rândul fiecărui punct de control are la capăt `; cheile pazei (GR-3, P6-626): scara S, garda_buni G, garda_refaceri R` (doar cu paza);
+  `antrenare punct-513` arată `cheile pazei: …` pentru `punct.ck` și un rând `proba: …punct-proba.ck: pasul …; sha256 …; cheile pazei …` (doar citire).
+  QEMU nou `--lungi -513-bucati-garda` (faza pe bucăți + zone comune + greutățile o dată + R-3 + paza pe două locuri, NaN la pasul 1, punct cu chei) 17 / 17, `boot` TRECE.
+  Proba (de la zero, scrie doar `punct-proba.ck`): `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 4000 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --fara-zone-moarte` și `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 4000 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --fara-zone-moarte --garda-scara`.
+  Și (C-210 nota 07:06, întâi R-8 + R-3 pe forma de noapte, fără cod nou, din 88.000, nimic scris): `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --fara-zone-moarte --p-impaturit --nefinit-unde`.
+  **Următoarea:** T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
 - **2026-12-26 06:03 RO** — sesiune programată, fără Adrian (regula 5b). **P6-624** (C-210 / C-205 notele 26 dec 04:02, forma pentru noapte; `PROBA-GARDA-0bdc50d` (ii)):
   `--garda-scara` **pe două locuri de lot** când rândul NU are `--nefinit-unde` (cu el rămâne forma P6-620, un loc, la bit). Câte un cuvânt 1/(S·n) pe loc (`res + 16`
   al planului locului, scris + citit înapoi + `confirm_at` la fiecare schimbare a lui S); pasul k + 1 pregătit cât placa lucrează pasul k până la tăietură, prima lui
@@ -25,12 +32,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `--lungi -513-impaturit` (nou, T = 128, `ram doua`, 2 micro-loturi) TRECE: `rescrise 2/2/2` pe 2 liste, pasul = oracolul. Proba R8P (martorul, apoi cu cuvântul):
   `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --rata-pe-pas` și `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --p-impaturit --rata-pe-pas`. Cererea L-3 `ca7f5cf` îndreptată în hub (listele L3-A / L3-B ale reviziei, fără `antrenare punct-nou`).
   **Următoarea:** paza `antrenare punct-nou` pentru un punct neterminat (propunerea §4 a celor două revizii); T-G4; restul „Primele 10” (Z4-2 p. 2, Z5-2).
-- **2026-12-25 23:45 RO** — sesiune programată, fără Adrian (regula 5b). **P6-620** (C-210 nota 20:41, PREDAREA `e25-revizie-motor` PROBA-GARDA-0bdc50d):
-  pe `0bdc50d` proba pazei era refuzată la pornire pe orice rând de placă (`--baza` aduce `--doua-locuri`, paza le refuză, GR-8). Aleasă varianta (i): cu
-  `--garda-scara` al doilea loc de lot e oprit (rândul `--garda-scara (P6-620): … OPRIT …` în raport); fără pază nimic schimbat. QEMU nou `--lungi -513-garda-doua`
-  (forma de pe placă, `ram doua`, 1 pas, ~45 min) 19 / 19, `boot` TRECE. Candidatul = commit-ul STATE `[candidat]`; CERERE DE PROBĂ în hub (biții 0x37800000 / 0x38000000, PG-a).
-  **P6-621** a 68-a predare Navigator (hub `c15bcaced`): `media/` VP8 + WebM, `pagina/` înregistrarea unui canvas; teste 18 + 237, construirea pentru nucleu.
-  **Următoarea:** (ii) paza pe două locuri doar dacă Kronos alege paza pentru noapte (S239; costul (i) ~+19 % pe pas, PG-c); T-G4 (QEMU lung); restul „Primele 10” (Z4-2 p. 2, Z5-2).
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
