@@ -16038,8 +16038,6 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             Some("cere zonele comune (--zone-comune)")
         } else if fa_on {
             Some("nu merge cu --pas-atentie-fa (F7 nu are P)")
-        } else if ld(&gt::TRAIN_513_GROW16) {
-            Some("nu merge cu --mareste-16")
         } else if ![&gt::TRAIN_513_ATTN_TC16_IN_CYCLE, &gt::TRAIN_513_ATTN_V4_IN_CYCLE, &gt::TRAIN_513_ATTN_DS_IN_CYCLE, &gt::TRAIN_513_ATTN_V5_IN_CYCLE, &gt::TRAIN_513_ATTN_FWD_TC_IN_CYCLE].iter().all(|a| ld(a)) {
             Some("cere atentia de azi: attn_fwd_tc, attn_back_tile0_tc_v5 si attn_back_tile_tc16_v4 (--atentie-tc16 --atentie-v4 --atentie-ds, -v5 implicit, --pas-atentie-fwd-tc)")
         } else if [&gt::TRAIN_513_ATTN_V6_IN_CYCLE, &gt::TRAIN_513_ATTN_H16_IN_CYCLE, &gt::TRAIN_513_ATTN_F1_IN_CYCLE, &gt::TRAIN_513_Q8_PMAX2_IN_CYCLE].iter().any(|a| ld(a)) {
@@ -16296,7 +16294,21 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         let to = if board { a.layers } else { 16 };
         let word = if grow_on { "marit" } else { "forma din reteta (L5, P6-605)" };
         let free_mib = free >> 20;
-        let b = mm::budget(mm::arch(to), bsz, acc_n, true)?;
+        let mut b = mm::budget(mm::arch(to), bsz, acc_n, true)?;
+        // P6-632 (I16): `model_mare::budget` counts the arena of `Plan::new_tiles3` (P whole, dlogits / dwide inside); with
+        // R-3 / R-8 on, the arena that will be mapped is smaller by exactly what the plan gives back (CALCUL from the plan
+        // built above at this shape and batch). The reserve stays the same; only the arena of the gate is the real one.
+        let saved_r3 = probe0.dead_zones().map_or(0, |d| d.saved());
+        let saved_r8 = probe0.folded_p_saved();
+        // In SIMULARE the gate reads the board's shape while the plan is the small model's: nothing subtracted there.
+        if board && saved_r3 + saved_r8 > 0 {
+            let before = b.arena;
+            b.arena = b.arena.saturating_sub(saved_r3 + saved_r8);
+            lines.push(format!(
+                "{}: kronos --gpu: {}: {}: poarta cu economiile (P6-632): arena model_mare::budget {} MiB - R-3 {} MiB - R-8 {} MiB = {} MiB (din planul acestei forme; rezerva neschimbata)",
+                p, tag, word, before >> 20, mib_comma(saved_r3), mib_comma(saved_r8), b.arena >> 20
+            ));
+        }
         let fit = mm::preflight(&b, free_mib);
         let probe_run = long && steps_ask <= super::gpu_tur::TRAIN_513_PROBE_MAX.load(core::sync::atomic::Ordering::SeqCst);
         let pick = match mm::choose(to, free_mib)? {
