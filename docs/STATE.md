@@ -5,6 +5,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-27 21:50 RO** — sesiune programată, fără Adrian (regula 5b). **P6-644 R45-1** (PREDAREA `e25-revizie-os`, C-210 A3 / A4):
+  pe faza pe bucăți poarta `model_mare` număra arena pe simboluri (5 928 MiB la 16 × 768) → LA LIMITĂ la liberul de 7 474 MiB → orice noapte la
+  16 straturi pe bucăți ar fi fost oprită (`randul nu e o proba`). Acum, pe placă cu `--faza-bucati`, arena porții = planul pe bucăți (2 656 MiB,
+  R-3 scos) + rândul `poarta pe faza pe bucati (R45-1): …`; pragul, `batch_fits`, poarta pe simboluri neschimbate. Modelul T45 al reviziei
+  reprodus pe procesor (azi LA LIMITĂ marja 360; cu R45-1 ÎNCAPE marja 3 632). QEMU `--lungi -513-bucati-mareste` 20 / 20 (~3 h în cloud,
+  regresie: ramura nouă cere placa). `bdca408` [candidat] în `main`; CERERE DE PROBĂ în hub (după A3, cu A4).
+  **Următoarea:** unirea `wip/P6-639` după proba ZQ; A4 (după A3, cu R45-1); A6 după pachetul de 16 straturi (B2); T-G4; restul „Primele 10”.
 - **2026-12-27 17:50 RO** — sesiune programată, fără Adrian (regula 5b). **P6-642 A5** (C-210, `PLAN-5-IANUARIE.md` A5 / L-5: notele la
   16 straturi): scenariul nou `--lungi kronos-note-mare-16` — `run kronos --note-kronos` pe un model cu forma lui #513 mărit (16 × 768,
   482 MiB, `tools/kgr-mare.py … 16 16`), toate 16 straturile calculate, pe procesor: TRECUT din prima în 2 467 s (cod 0, cadrele înapoi,
@@ -27,14 +34,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `--lungi -513-ceas` 16 / 16, `cuvinte VRAM negolite` 2.498.058 → 10 (ZQ-3). **P6-640** (R42-2) `ecb937d` în `main`: rândul G în refuzul pazei
   doar când e motivul. CERERE DE PROBĂ ZQ în hub (după proba scurtă a `a9819f2`).
   **Următoarea:** predările Navigator 70 … 74 (C-199); T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2); unirea `wip/P6-639` după proba ZQ.
-- **2026-12-27 10:15 RO** — sesiune programată, fără Adrian (regula 5b). **P6-637** (R40-1, PREDAREA `e25-revizie-os`): rândul
-  `--faza-bucati … --nefinit-unde --din-deoparte N` își citea faza din `punct.ck`; după noaptea 2 acesta e o rulare terminată la buget → faza
-  BUCATI → semnătura nu e a copiei 88.000 → proba scurtă `--garda-creste 250` ar fi fost REFUZATĂ înainte de primul pas. Acum faza se citește din
-  copia pe care o reia. QEMU `--lungi kronos-gpu-antrenare-513-din-deoparte-faza` (nou) TRECUT 37 / 37. `a9819f2` [candidat] — **candidatul probei
-  scurte** (în locul lui `84701ee`). **P6-638** (R41-1): `raport-lung` reia măsurarea de cel mult 3 ori (pica la gazda încărcată); QEMU TRECUT.
-  Necomutate: ZERO-ACC (Cyber-GPU / e25-revizie-motor: scrierea a doua a zerourilor în `acc`, ~66 / ~85 s la pasul 1) schimbă drumul implicit →
-  se face pe `wip/` și intră după proba scurtă (un singur lucru nou); predările Navigator 70 … 73.
-  **Următoarea:** ZERO-ACC pe `wip/P6-639`; predările Navigator 70 … 73 (C-199); T-G4; restul „Primele 10”.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
