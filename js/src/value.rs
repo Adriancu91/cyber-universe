@@ -41,6 +41,66 @@ impl Drop for StrData {
     }
 }
 
+/// The engine's fixed texts (names of natives, `typeof` results, descriptor keys …), each made once per machine and
+/// shared after (part 272). Only short ASCII texts; past `ATOMS_MAX` new ones are made but not kept.
+#[derive(Default)]
+pub struct Atoms {
+    slots: Vec<Option<JsStr>>,
+    n: usize,
+}
+
+const ATOMS_MAX: usize = 16_384;
+const ATOM_LEN_MAX: usize = 48;
+
+impl Atoms {
+    pub fn get(&mut self, s: &str) -> JsStr {
+        if s.len() > ATOM_LEN_MAX || !s.is_ascii() {
+            return JsStr::from_str(s);
+        }
+        // The same hash as `JsStr::hash`, so the text comes with it.
+        let mut h: u32 = 0x811C_9DC5;
+        for b in s.bytes() {
+            h = (h ^ b as u32).wrapping_mul(0x0100_0193);
+        }
+        let h = crate::hashindex::mix(h as u64).max(1);
+        if self.slots.is_empty() {
+            self.slots.resize(1024, None);
+        }
+        let mask = self.slots.len() - 1;
+        let mut i = h as usize & mask;
+        while let Some(Some(j)) = self.slots.get(i) {
+            if j.0.hash.get() == h && j.0.len == s.len() && j.units().iter().zip(s.bytes()).all(|(a, b)| *a == b as u16) {
+                return j.clone();
+            }
+            i = (i + 1) & mask;
+        }
+        let j = JsStr::from_str(s);
+        j.0.hash.set(h);
+        if self.n >= ATOMS_MAX {
+            return j;
+        }
+        if let Some(slot) = self.slots.get_mut(i) {
+            *slot = Some(j.clone());
+            self.n += 1;
+        }
+        if self.n * 2 > self.slots.len() {
+            let old = core::mem::take(&mut self.slots);
+            self.slots.resize(old.len() * 2, None);
+            let mask = self.slots.len() - 1;
+            for j in old.into_iter().flatten() {
+                let mut i = j.0.hash.get() as usize & mask;
+                while let Some(Some(_)) = self.slots.get(i) {
+                    i = (i + 1) & mask;
+                }
+                if let Some(slot) = self.slots.get_mut(i) {
+                    *slot = Some(j);
+                }
+            }
+        }
+        j
+    }
+}
+
 impl PartialEq for JsStr {
     #[inline]
     fn eq(&self, o: &JsStr) -> bool {

@@ -374,6 +374,8 @@ pub struct Vm {
     /// The key "length", made once.
     pub k_length: PropKey,
     pub keys: Keys,
+    /// The engine's fixed texts, made once (part 272).
+    pub atoms: Atoms,
     /// The one-unit strings of the first 256 units, made once.
     pub chars: Vec<JsStr>,
     /// While `generator_step` runs: how many frames there are when its generator is on top, and how that one
@@ -535,6 +537,7 @@ impl Vm {
             dead: Object::new(None, Kind::Ordinary),
             current_native: None,
             k_length: PropKey::from_str("length"),
+            atoms: Atoms::default(),
             keys: Keys {
                 name: PropKey::from_str("name"),
                 prototype: PropKey::from_str("prototype"),
@@ -2546,11 +2549,25 @@ impl Vm {
     pub fn make_native(&mut self, name: &str, length: u32, f: NativeFn, ctor: bool) -> ObjId {
         let p = self.intr.function_proto;
         let o = self.alloc(Object::new(p, Kind::Native { f, ctor, data: Value::Undefined }));
+        let (kl, kn, name) = (self.k_length.clone(), self.keys.name.clone(), self.atoms.get(name));
         if let Some(obj) = self.obj_mut(o) {
-            obj.props.insert(PropKey::from_str("length"), Prop::data(Value::Num(length as f64), false, false, true));
-            obj.props.insert(PropKey::from_str("name"), Prop::data(Value::str(name), false, false, true));
+            obj.props.reserve(2);
+            obj.props.insert(kl, Prop::data(Value::Num(length as f64), false, false, true));
+            obj.props.insert(kn, Prop::data(Value::Str(name), false, false, true));
         }
         o
+    }
+
+    /// The fixed text `s`, made once per machine.
+    #[inline]
+    pub fn atom(&mut self, s: &str) -> JsStr {
+        self.atoms.get(s)
+    }
+
+    /// The property key of the fixed text `s`, made once per machine.
+    #[inline]
+    pub fn atom_key(&mut self, s: &str) -> PropKey {
+        PropKey::Str(self.atoms.get(s))
     }
 
     pub fn make_closure(&mut self, t: &Rc<FuncTemplate>, env: EnvId) -> ObjId {
@@ -4967,7 +4984,8 @@ impl Vm {
                     Some(v) => self.type_of(&v),
                     None => "undefined",
                 };
-                self.push(Value::str(t));
+                let t = self.atoms.get(t);
+                self.push(Value::Str(t));
             }
             Op::DeleteName(n) => {
                 let name = self.kname(n);
@@ -5320,7 +5338,8 @@ impl Vm {
             Op::TypeOf => {
                 let v = self.pop();
                 let t = self.type_of(&v);
-                self.push(Value::str(t));
+                let t = self.atoms.get(t);
+                self.push(Value::Str(t));
             }
             Op::NewObject(n) => {
                 let o = self.plain_object();
@@ -5347,8 +5366,9 @@ impl Vm {
                 let a = self.peek(0);
                 if let Value::Obj(ao) = a {
                     let len = self.array_len(ao);
+                    let kl = self.k_length.clone();
                     if let Some(o) = self.obj_mut(ao) {
-                        if let Some(p) = o.props.get_mut(&PropKey::from_str("length")) {
+                        if let Some(p) = o.props.get_mut(&kl) {
                             p.slot = Slot::Data(Value::Num(len + 1.0));
                         }
                     }
@@ -5459,12 +5479,13 @@ impl Vm {
                         other => self.to_string(other)?,
                     };
                     if prefix == 1 {
-                        name = JsStr::from_str("get ").concat(&name);
+                        name = self.atoms.get("get ").concat(&name);
                     } else if prefix == 2 {
-                        name = JsStr::from_str("set ").concat(&name);
+                        name = self.atoms.get("set ").concat(&name);
                     }
+                    let kn = self.keys.name.clone();
                     if let Some(o) = self.obj_mut(fo) {
-                        o.props.insert(PropKey::from_str("name"), Prop::data(Value::Str(name), false, false, true));
+                        o.props.insert(kn, Prop::data(Value::Str(name), false, false, true));
                     }
                 }
             }
@@ -6669,6 +6690,7 @@ impl Vm {
             Value::Str(s) => s.clone(),
             other => self.to_string(other)?,
         };
+        let (kn, kp, kc) = (self.keys.name.clone(), self.keys.prototype.clone(), self.keys.constructor.clone());
         if let Some(o) = self.obj_mut(f) {
             o.proto = ctor_parent;
             if let Kind::Function(c) = &mut o.kind {
@@ -6676,11 +6698,11 @@ impl Vm {
                 c.home = Some(proto);
                 c.ctor = if derived { CtorKind::Derived } else { CtorKind::Base };
             }
-            o.props.insert(PropKey::from_str("name"), Prop::data(Value::Str(name), false, false, true));
-            o.props.insert(PropKey::from_str("prototype"), Prop::data(Value::Obj(proto), false, false, false));
+            o.props.insert(kn, Prop::data(Value::Str(name), false, false, true));
+            o.props.insert(kp, Prop::data(Value::Obj(proto), false, false, false));
         }
         if let Some(po) = self.obj_mut(proto) {
-            po.props.insert(PropKey::from_str("constructor"), Prop::data(Value::Obj(f), true, false, true));
+            po.props.insert(kc, Prop::data(Value::Obj(f), true, false, true));
         }
         self.push(Value::Obj(f));
         self.push(Value::Obj(proto));
@@ -6898,7 +6920,8 @@ impl Vm {
 
     /// GetMethod(V, P): undefined when absent, TypeError when not callable.
     pub fn get_method(&mut self, v: &Value, name: &str) -> Res<Value> {
-        let m = self.get_v(v, &PropKey::from_str(name))?;
+        let k = self.atom_key(name);
+        let m = self.get_v(v, &k)?;
         if m.is_nullish() {
             return Ok(Value::Undefined);
         }

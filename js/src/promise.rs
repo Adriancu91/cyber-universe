@@ -127,16 +127,17 @@ fn record(vm: &mut Vm) -> ObjId {
     vm.new_object(None)
 }
 
-fn rec_get(vm: &Vm, r: ObjId, k: &str) -> Value {
-    match vm.obj(r).props.get(&PropKey::from_str(k)).map(|p| &p.slot) {
+fn rec_get(vm: &Vm, r: ObjId, k: &'static str) -> Value {
+    match vm.obj(r).props.get(&vm.key(k)).map(|p| &p.slot) {
         Some(Slot::Data(v)) => v.clone(),
         _ => Value::Undefined,
     }
 }
 
 fn rec_set(vm: &mut Vm, r: ObjId, k: &str, v: Value) {
+    let k = vm.atom_key(k);
     if let Some(o) = vm.obj_mut(r) {
-        o.props.insert(PropKey::from_str(k), Prop::data(v, true, true, true));
+        o.props.insert(k, Prop::data(v, true, true, true));
     }
 }
 

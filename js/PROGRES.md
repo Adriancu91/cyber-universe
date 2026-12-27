@@ -5,7 +5,7 @@ Comanda: `cargo run --release --example test262 -- <copia test262>` (din `naviga
 
 ## Ultima măsurătoare
 2026-12-27 · **48 954 / 48 974 = 100,0 %** · language 23 959 / 23 979 (99,9 %) · built-ins 23 909 / 23 909 (100,0 %) · annexB 1 086 / 1 086 (100,0 %)
-(100,0 % e rotunjit: 99,96 %; 0 căderi, 0 teste peste bugetul de pași; măsurată din nou întreagă în sesiunea 78, cu colectorul schimbat: 346 s)
+(100,0 % e rotunjit: 99,96 %; 0 căderi, 0 teste peste bugetul de pași; măsurată din nou întreagă în sesiunea 79, cu textele fixe făcute o dată: 351 s)
 (ce lipsește, 20 de teste: toate cer decoratorii `@nume`, o propunere care nu e în standard)
 Separat, nenumărat: `test/intl402/Temporal` 204 / 2 066 — cele picate cer `Intl` sau alte calendare; dintre cele care țin doar de fusuri pică unul, unde baza IANA 2026f spune altceva decât testul (`CST6CDT`).
 
@@ -170,3 +170,4 @@ Testul vechi de viteză (`--example viteza`, fixat la J4): 1 342 → ≈ 600–8
 | 2026-12-27 | N3b: B6, partea 267 (lumile `AudioWorklet` ale contextelor închise eliberate; sunetul dintre contexte fără găuri; procesorul întrebat din nou când îi vine sunet); motorul neschimbat — sesiunea 76 | 48 954 / 48 974 | 100,0 % |
 | 2026-12-27 | N3b: B6, partea 268 (lumile JavaScript noi — worker, worklet — mai repede: preludiul face mai puțin într-un worker și ține tabelele o dată pe pagină); motorul neschimbat — sesiunea 77 | 48 954 / 48 974 | 100,0 % |
 | 2026-12-27 | N3b: B6, partea 269 (colectorul de gunoi: lumile eliberate se recunosc în timpul marcării, nu printr-o trecere prin toate obiectele pentru fiecare lume; o trecere pe o pagină cu multe lumi face de ~2,3 ori mai puține instrucțiuni, pe ceas ~15 % mai repede); motorul schimbat doar în `src/vm.rs`; partea 270 (semnele într-un tabel de biți) încercată, fără câștig, nepăstrată — sesiunea 78 | 48 954 / 48 974 | 100,0 % |
+| 2026-12-27 | N3b: B6, partea 272 (textele fixe ale motorului — numele funcțiilor native, rezultatele lui `typeof`, cheile descriptorilor — ținute o dată, în tabelul `Atoms`, nu făcute din nou la fiecare folosire: pe o pagină cu multe lumi −5,9 % instrucțiuni, −7 % pe ceas); partea 271 (obiectele moarte eliberate câte puțin) încercată, mai încet pe ceas, nepăstrată — sesiunea 79 | 48 954 / 48 974 | 100,0 % |

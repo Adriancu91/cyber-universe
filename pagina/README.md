@@ -332,6 +332,11 @@ Model de urmat: `src/arbore.rs` (arborele de probă) și `examples/pagina.rs`.
 - Locurile din `@keyframes` pot fi scrise cu `calc()` (`calc(10%)`, `entry calc(10%)`).
 - `cyber_js` **nu s-a schimbat** în sesiunea asta.
 
+### Sesiunea 79 (27 dec 2026)
+- **Schimbat doar `cyber_js`** (`src/value.rs`: `Atoms`; `src/vm.rs`: câmpul `atoms`, `atom`, `atom_key`, și locurile care le folosesc; `src/builtins.rs`, `src/promise.rs`, `src/proxy.rs`, `src/temporal/objects.rs`); `cyber_pagina` și `cyber_media` neschimbate. **De la gazdă: nimic.**
+- **Textele fixe ale motorului se fac o singură dată pe mașină:** numele fiecărei funcții native și cheile ei `length` / `name`, rezultatul fiecărui `typeof`, cheile `value` / `writable` / `get` / `set` / `enumerable` / `configurable` ale descriptorilor și altele nu mai sunt copiate din nou la fiecare folosire (pe pagina de probă: 0,91 milioane de texte → 0,059 milioane). Textele sunt aceleași. Pe o pagină cu multe lumi: −5,9 % instrucțiuni, −25 % eliberări de memorie, ~7 % mai repede pe ceas; o lume nouă (worker, worklet, cadru) ~5–8 % mai repede.
+- **Încercat și lăsat deoparte (partea 271):** obiectele moarte eliberate câte puțin, la fiecare obiect nou, în loc de toate deodată la colector — același număr de instrucțiuni, dar mai încet pe ceas (pagina 4,1–4,4 → 4,9–6,5 s).
+
 ### Sesiunea 78 (27 dec 2026)
 - **Schimbat doar `cyber_js`** (`src/vm.rs`: câmpul `realm_seen`, `mark`, `drain_marks`, `realm_alive`); `cyber_pagina` și `cyber_media` neschimbate. **De la gazdă: nimic.**
 - **Colectorul de gunoi face de ~2,3 ori mai puține instrucțiuni pe o pagină cu multe lumi** (workeri, worklet-uri, cadre): ca să afle dacă o lume eliberată mai e folosită, nu mai trece prin toate obiectele, pentru fiecare lume, la fiecare pas; marcarea notează singură lumile ale căror funcții le atinge. Rezultatul e același. Pe ceas, colectorul e ~15 % mai repede (o trecere ~100 → ~87 ms pe pagina de probă).

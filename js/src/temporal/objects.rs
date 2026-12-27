@@ -1369,7 +1369,8 @@ fn getter(vm: &mut Vm, proto: ObjId, name: &str, f: NativeFn, data: usize) {
     if let Some(Object { kind: Kind::Native { data: d, .. }, .. }) = vm.obj_mut(g) {
         *d = Value::Num(data as f64);
     }
-    define(vm, proto, PropKey::from_str(name), Prop { slot: crate::object::Slot::Accessor { get: Some(g), set: None }, writable: false, enumerable: false, configurable: true });
+    let k = vm.atom_key(name);
+    define(vm, proto, k, Prop { slot: crate::object::Slot::Accessor { get: Some(g), set: None }, writable: false, enumerable: false, configurable: true });
 }
 
 type Methods<'a> = &'a [(&'a str, u32, NativeFn)];

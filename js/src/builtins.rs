@@ -15,8 +15,9 @@ fn arg(args: &[Value], i: usize) -> Value {
 
 pub fn method(vm: &mut Vm, o: ObjId, name: &str, len: u32, f: NativeFn) -> ObjId {
     let m = vm.make_native(name, len, f, false);
+    let k = vm.atom_key(name);
     if let Some(obj) = vm.obj_mut(o) {
-        obj.props.insert(PropKey::from_str(name), Prop::data(Value::Obj(m), true, false, true));
+        obj.props.insert(k, Prop::data(Value::Obj(m), true, false, true));
     }
     m
 }
@@ -30,8 +31,9 @@ fn sym_method(vm: &mut Vm, o: ObjId, sym: SymId, name: &str, len: u32, f: Native
 }
 
 fn value_prop(vm: &mut Vm, o: ObjId, name: &str, v: Value, w: bool, e: bool, c: bool) {
+    let k = vm.atom_key(name);
     if let Some(obj) = vm.obj_mut(o) {
-        obj.props.insert(PropKey::from_str(name), Prop::data(v, w, e, c));
+        obj.props.insert(k, Prop::data(v, w, e, c));
     }
 }
 
@@ -1067,7 +1069,10 @@ pub fn to_desc(vm: &mut Vm, v: &Value) -> Res<Desc> {
         return Ok(d);
     }
     let mut d = Desc::default();
-    let has = |vm: &mut Vm, n: &str| vm.has_property(o, &PropKey::from_str(n));
+    let has = |vm: &mut Vm, n: &str| {
+        let k = vm.atom_key(n);
+        vm.has_property(o, &k)
+    };
     if has(vm, "enumerable")? {
         d.enumerable = { let x = vm.get(o, &vm.key("enumerable"))?; Some(vm.to_boolean(&x)) };
     }
@@ -1103,8 +1108,9 @@ pub fn to_desc(vm: &mut Vm, v: &Value) -> Res<Desc> {
 pub fn from_desc(vm: &mut Vm, d: &Desc) -> Value {
     let o = vm.plain_object();
     let add = |vm: &mut Vm, n: &str, v: Value| {
+        let k = vm.atom_key(n);
         if let Some(obj) = vm.obj_mut(o) {
-            obj.props.insert(PropKey::from_str(n), Prop::data(v, true, true, true));
+            obj.props.insert(k, Prop::data(v, true, true, true));
         }
     };
     if let Some(v) = &d.value {

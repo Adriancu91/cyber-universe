@@ -31,7 +31,8 @@ fn parts(vm: &mut Vm, p: ObjId) -> Res<(ObjId, ObjId)> {
 
 /// GetMethod(handler, name): undefined when absent.
 fn trap(vm: &mut Vm, h: ObjId, name: &str) -> Res<Value> {
-    let f = vm.get(h, &PropKey::from_str(name))?;
+    let k = vm.atom_key(name);
+    let f = vm.get(h, &k)?;
     if f.is_nullish() {
         return Ok(Value::Undefined);
     }
