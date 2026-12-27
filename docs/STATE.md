@@ -5,6 +5,15 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-27 06:55 RO** — sesiune programată, fără Adrian (regula 5b). **P6-635** (R39-1, PREDAREA `e25-revizie-os`): `tools/verifica-rand.py`
+  nu se mai compila de la P6-633 / P6-634 (`GUARD_GROW_RANGE`, `FROM_ASIDE_RANGE`) → orice rând „nejudecat”, candidatul `71eb14a` picat la laborator,
+  pasul P6-256 din CI ar fi ieșit roșu. Acum copiază orice interval `RangeInclusive<u32|usize>` din `ciclu.rs`; CI verifică și rândul I16 cu
+  `--garda-creste 250`, proba `--din-deoparte 88000` (PRIMIT) și `--garda-creste 99` (REFUZAT). **P6-636** (PREDAREA Cyber-GPU 523, cheia G):
+  biblioteca `b6f38fa` → `367721c` (+ `cb9f0e6`, `finish_folded` cu zonele sortate, pe procesor); cu `--garda-scara` punctul primește `garda_creste`;
+  o reluare cu alt G e refuzată înainte de primul pas (CGQ-1), cheia lipsă la plafon primită cu orice G (CGQ-2), fără pază nimic schimbat (CGQ-3).
+  QEMU `--lungi -513-garda-cheia` TRECUT 22 / 22; `-garda-cheia-lipsa` (~2 h) tăiat de două ori de oprirea sesiunii cloud (CGQ-2 / CGQ-3 văzute în
+  prima încercare) → de rulat pe TUF. `[candidat]` cu ambele; nimic nou pentru placă. CI pe `main`: rulările stau în coadă ore întregi (fără roșu).
+  **Următoarea:** a 71-a / 72-a predare Navigator (C-199), T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
 - **2026-12-27 00:50 RO** — sesiune programată, fără Adrian (regula 5b). **P6-634** (PREDAREA Cyber-GPU 522, `predictie_C-210_garda_creste_proba.md`;
   C-210 nota 20:52 (ii): proba scurtă `--garda-creste 250` din copia 88.000, „într-o formă care NU scrie nimic”). Pe stick `punct.ck` e acum 117.064
   (noaptea 2), copia 88.000 în `antrenare/deoparte/`; `--nefinit-unde` căuta doar în `punct.ck` → `… --nefinit-unde --din-deoparte N` (ultimele două
@@ -27,14 +36,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `marit: poarta cu economiile (P6-632)`, doar pe placă). QEMU `boot` + `--lungi -513-mareste-impaturit` TREC (2 → 4, `rescrise 4/4/4`). R-3 pe
   faza pe simboluri nu se poate în SIMULARE (lanțul fără capul f16): îl judecă proba I16. `2e57096` [candidat]; CERERE DE PROBĂ I16 în hub.
   **Următoarea:** a 71-a predare Navigator (C-199, `cyber_media` WebM + `cyber_pagina` filme), T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
-- **2026-12-26 17:00 RO** — sesiune programată, fără Adrian (regula 5b). **P6-631** (C-210 nota 13:48, întrebarea OS: rata pasului 2 la P626 =
-  4,37e-5 la martor, 5,4e-8 cu `--garda-scara`). **Răspunsul:** ceasul pornește la fel (pregătirea pasului 1); prima trimitere spre placă a
-  rulării durează ~66 s (golirea cuvintelor VRAM puse deoparte de pregătire, `GpuState::pending`) și cade **după** pornirea ceasului la martor
-  (`partile lui trimise aici 66370125` us, pasul 1) și **înainte** cu paza (`pregatit aici 70788849`: citirea înapoi a cuvântului 1/(S·n)), în
-  toate rapoartele din 26 dec. Rândul nou `ceasul retetei (P6-631): … cuvinte VRAM negolite: A la inceputul pasilor, B la pornirea ceasului …`
-  (doar numere citite). QEMU `--lungi kronos-gpu-antrenare-513-ceas` TRECUT 16 / 16 (martor 2.498.058 / 2.498.058, paza 2.498.058 / 0). `24d04f6` [candidat].
-  **Aștept centrul:** reparația (golirea înaintea ceasului, rate ca la Kronos din primul minut) schimbă drumul implicit → doar cu „da”.
-  **Următoarea:** I16 (R-8 cu `--mareste-16`, QEMU, cererea), T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
