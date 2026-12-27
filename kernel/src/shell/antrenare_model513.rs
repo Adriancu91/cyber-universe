@@ -604,6 +604,9 @@ pub fn run_end(h: &pc::Head) -> Option<bool> {
     let done: Option<usize> = h.get("pas").and_then(|v| v.parse().ok());
     let total: Option<usize> = h.get("semnatura").unwrap_or("-").split(';').find_map(|part| part.trim().strip_prefix("pasi ")).and_then(|v| v.trim().parse().ok());
     match (done, total, h.get("oprit")) {
+        // T47-3 (e25-revizie-os, trecerea 47): the end of a patch phase is not its run's end: the same `--faza-bucati` row
+        // goes on from it with the tokens (`reluare::row_phase`).
+        (_, _, Some(o)) if o == crate::drivers::gpu_i14::CKPT_513_AT_PHASE_END => Some(false),
         (_, _, Some(_)) => Some(true),
         (Some(d), Some(t), None) => Some(d >= t),
         _ => None,
@@ -656,11 +659,14 @@ pub fn punct_nou_at(path: &str, step: Option<usize>) -> Vec<String> {
             ];
         }
     }
-    if end != Some(true) && model.is_none() && step.is_none() {
+    // T47-3 (e25-revizie-os, trecerea 47): also when its model is out (a cut by `ore-max` writes it): on a second start of
+    // the same list a bare agreement names the night's own checkpoint, and the `--faza-bucati` row (`row_phase`: agreed =
+    // a new run) starts again from step 1, writing over it at its first checkpoint.
+    if end != Some(true) && step.is_none() {
         return vec![
             format!(
-                "{}: REFUZAT (P6-623, R31-1): punctul din {} (pasul {}; {}) e neterminat (capatul rularii: {}) si modelul lui NU e scos: un acord l-ar pierde la primul punct al altui rand. Intai `antrenare model-513`; sau, ca acord ca TOCMAI acest punct sa se piarda, lista ii spune pasul: `antrenare punct-nou {}`. Nimic scris",
-                Q, path, done, sig, end_text, done
+                "{}: REFUZAT (P6-623, R31-1): punctul din {} (pasul {}; {}) e neterminat (capatul rularii: {}) si modelul lui {}: un acord fara pas l-ar pierde la primul punct al altui rand si, la a doua pornire a aceleiasi liste, ar porni de la pasul 1 chiar rularea care il continua (T47-3). Ca acord ca TOCMAI acest punct sa se piarda, lista ii spune pasul: `antrenare punct-nou {}`. Nimic scris",
+                Q, path, done, sig, end_text, model.as_deref().map_or(String::from("NU e scos"), |m| format!("e scos ({})", m)), done
             ),
             format!("{}: {}", Q, agree_state(dir, &h)),
         ];
@@ -722,6 +728,14 @@ pub fn punct_nou_self_test(path: &str, save: &dyn Fn(&str, usize, Option<&str>))
     assert!(r[0].contains("ACORD scris") && r[0].contains("capatul rularii: DA"), "P6-623: punct terminat: {:?}", r);
     save("vocabular 9; pasi 170; lot 6 x 8", 40, Some("oprita"));
     assert!(punct_nou_at(path, None)[0].contains("ACORD scris"), "P6-623: punct oprit");
+    // T47-3: the end of a patch phase is not a run's end: without its step, refused; with it, agreed.
+    let _ = fs::remove(&agree);
+    save("vocabular 9; pasi 170; lot 6 x 8; bucati 4", 60, Some(crate::drivers::gpu_i14::CKPT_513_AT_PHASE_END));
+    let h = pc::head(path).expect("T47-3: antetul");
+    assert_eq!(run_end(&h), Some(false), "T47-3: capatul fazei pe bucati");
+    let r = punct_nou_at(path, None);
+    assert!(r[0].contains("REFUZAT (P6-623, R31-1)") && r[0].contains("T47-3") && fs::size(&agree).is_err(), "T47-3: capatul fazei acordat fara pas: {:?}", r);
+    assert!(punct_nou_at(path, Some(60))[0].contains("ACORD scris") && agreed(dir, &h), "T47-3: cu pasul");
     let _ = fs::remove(&agree);
 }
 
