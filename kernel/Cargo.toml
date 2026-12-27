@@ -323,6 +323,8 @@ test-kronos-reglaj = ["qemu-test"]
 test-kronos-kgr = ["qemu-test"]
 # P6-481: `kronos --note-kronos` on a model with the sizes of #513 (374 MiB; disk build/note-mare.img, run with -m 2G).
 test-kronos-note-mare = ["qemu-test"]
+# P6-642 (C-210 A5): the same with the shape of #513 grown to 16 layers (482 MiB, all 16 computed; tests/lungi.txt).
+test-kronos-note-mare-16 = ["test-kronos-note-mare"]
 # `kronos --note-ec1` (notes N1-N5) on the tiny model and nonsense texts (scenario disk=note-ec1.img).
 test-kronos-note-ec1 = ["qemu-test"]
 # P1-13: a write to .rodata must fault (the kernel image keeps its per-segment rights).

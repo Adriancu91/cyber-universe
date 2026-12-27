@@ -2,6 +2,8 @@
 //! context 512, vocabulary 16 384, a file of 374 MiB), with the very command of the workstation. On 15 December that
 //! command stopped there with "memory allocation of 33554432 bytes failed": the logits of one whole window (512 x 16 384
 //! floats) did not fit in the program's heap, and every test model was too small to show it. Every frame must come back.
+//! P6-642 (C-210 A5, L-5): with `test-kronos-note-mare-16` the model has the shape of #513 grown with `--mareste-16`
+//! (16 layers x E 768, 482 MiB) and all 16 layers are computed: the notes of a grown model, on the processor.
 
 use crate::mem::frame;
 
@@ -19,4 +21,6 @@ pub fn run() {
     let after = frame::free_frames();
     assert!(after == before, "note-mare: cadre pierdute ({} -> {})", before, after);
     crate::info!("test: note-mare: notele lui Kronos pe un model cat #513 OK");
+    #[cfg(feature = "test-kronos-note-mare-16")]
+    crate::info!("test: note-mare-16: notele lui Kronos pe un model de 16 straturi x E 768 (marit, 482 MiB), toate 16 calculate, OK");
 }

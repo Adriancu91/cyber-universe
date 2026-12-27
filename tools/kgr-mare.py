@@ -12,8 +12,12 @@ not depend on the number of layers).
 The weights are pseudo-random multiples of 2^-13 made with integers only, so every machine writes the same bytes; only the
 standard library is needed (CI and the TUF have no numpy).
 
-    tools/kgr-mare.py <tests/kronos/mic_f32.kgr> <out.kgr> [layers computed]
+    tools/kgr-mare.py <tests/kronos/mic_f32.kgr> <out.kgr> [layers computed] [layers in the file]
 writes <out.kgr> and <out.kgr>.sha256.
+
+P6-642 (C-210 A5, L-5): the layers in the file can be 16 (the shape of #513 grown with `--mareste-16`: 16 x 768,
+126 383 616 weights, a file of 482 MiB), for the scenario `kronos-note-mare-16` (tests/lungi.txt). With 12 (the default)
+the bytes are those of P6-481.
 """
 import array
 import hashlib
@@ -21,7 +25,7 @@ import random
 import struct
 import sys
 
-EMB, HEADS, CONTEXT, VOCAB, LAYERS = 768, 12, 512, 16384, 12
+EMB, HEADS, CONTEXT, VOCAB = 768, 12, 512, 16384
 PERIOD = 65521  # a prime: the rows of a matrix never start at the same place of the block
 
 
@@ -48,11 +52,11 @@ def tokenizer_of(path):
     sys.exit("lipseste tokenizer.bpe")
 
 
-def shapes():
+def shapes(layers_in_file):
     e = EMB
     yield "emb_token.weight", (VOCAB, e)
     yield "emb_pozitie.weight", (CONTEXT, e)
-    for i in range(LAYERS):
+    for i in range(layers_in_file):
         p = f"straturi.{i}."
         yield p + "ln1.weight", (e,)
         yield p + "ln1.bias", (e,)
@@ -73,6 +77,9 @@ def shapes():
 def main():
     src, dst = sys.argv[1], sys.argv[2]
     layers = int(sys.argv[3]) if len(sys.argv) > 3 else 1
+    in_file = int(sys.argv[4]) if len(sys.argv) > 4 else 12
+    if not 1 <= layers <= in_file:
+        sys.exit("straturi calculate %d: trebuie intre 1 si %d (cate sunt in fisier)" % (layers, in_file))
     rng = random.Random(481)
     # Sum of 4 uniform integers in [-256, 255], as multiples of 2^-13: standard deviation ~0.036.
     units = [sum(rng.getrandbits(9) - 256 for _ in range(4)) for _ in range(PERIOD)]
@@ -90,7 +97,7 @@ def main():
     kv += [("n_straturi", 1, layers), ("n_capete", 1, HEADS), ("n_emb", 1, EMB), ("context", 1, CONTEXT), ("vocabular", 1, VOCAB)]
     kv += [("ln_eps", 2, 1e-5), ("cap_legat", 1, 1), ("tokenizer.bpe", 3, tokenizer_of(src))]
     meta, off = [], 0
-    for name, shape in shapes():
+    for name, shape in shapes(in_file):
         n = 4
         for d in shape:
             n *= d

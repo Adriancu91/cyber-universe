@@ -184,15 +184,19 @@ fi
 if [[ ",$EXTRA_FEATURES," == *",test-kronos-note-mare,"* ]]; then
     BIG="$BUILD/note-mare.img"; BIGDIR="$BUILD/note-mare"
     rm -rf "$BIG" "$BIGDIR" && mkdir -p "$BIGDIR/antrenare/punct-513"
-    python3 "$ROOT/tools/kgr-mare.py" "$ROOT/tests/kronos/mic_f32.kgr" "$BIGDIR/antrenare/punct-513/model_513_pas_481.kgr" "${CYBER_NOTE_MARE_STRATURI:-1}"
+    # P6-642 (C-210 A5): with test-kronos-note-mare-16 the model has the shape of #513 grown with --mareste-16 (16 x 768,
+    # 482 MiB) and all 16 layers are computed (tests/lungi.txt, ~40 min without KVM); the disk grows with it.
+    NM_IN_FILE=12; NM_LAYERS="${CYBER_NOTE_MARE_STRATURI:-1}"; NM_DISK=420
+    if [[ ",$EXTRA_FEATURES," == *",test-kronos-note-mare-16,"* ]]; then NM_IN_FILE=16; NM_LAYERS=16; NM_DISK=560; fi
+    python3 "$ROOT/tools/kgr-mare.py" "$ROOT/tests/kronos/mic_f32.kgr" "$BIGDIR/antrenare/punct-513/model_513_pas_481.kgr" "$NM_LAYERS" "$NM_IN_FILE"
     for d in validare/1 validare/2 validare/3 examen_bpb martori/cod martori/numere martori/fabule; do mkdir -p "$BIGDIR/antrenare/$d"; done
     for i in 1 2 3; do cp "$ROOT/tests/kronos/validare_web.txt" "$BIGDIR/antrenare/validare/$i/validare_curata.txt"; done
     for d in cod numere fabule; do cp "$ROOT/tests/kronos/validare_web.txt" "$BIGDIR/antrenare/martori/$d/validare.txt"; done
     for i in 1 2 3 4; do cat "$ROOT/tests/kronos/validare.txt"; done > "$BIGDIR/antrenare/examen_bpb/validare.txt"
     echo "scriere permisa" > "$BIGDIR/cyber.rw"
-    truncate -s 420M "$BIG"
-    printf 'label: gpt\nstart=2048, size=418M, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n' | PATH="$PATH:/usr/sbin:/sbin" sfdisk -q "$BIG"
-    PATH="$PATH:/usr/sbin:/sbin" mkfs.fat -F 32 -s 8 -n CYBERDATE --offset 2048 "$BIG" $((418 * 1024)) >/dev/null 2>&1
+    truncate -s "${NM_DISK}M" "$BIG"
+    printf 'label: gpt\nstart=2048, size=%dM, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n' $((NM_DISK - 2)) | PATH="$PATH:/usr/sbin:/sbin" sfdisk -q "$BIG"
+    PATH="$PATH:/usr/sbin:/sbin" mkfs.fat -F 32 -s 8 -n CYBERDATE --offset 2048 "$BIG" $(((NM_DISK - 2) * 1024)) >/dev/null 2>&1
     MTOOLS_SKIP_CHECK=1 mcopy -s -i "$BIG@@1M" "$BIGDIR"/* ::/
     rm -rf "$BIGDIR"
 fi
