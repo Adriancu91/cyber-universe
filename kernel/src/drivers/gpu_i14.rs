@@ -18641,7 +18641,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 Err(e) => {
                     lines.push(format!(
                         "{}: kronos --gpu: {}: --garda-scara (P6-616, GR-3; P6-636 cheia G): cheile pazei din punctul de pe disc REFUZATE ({:?}){}; NU A RULAT, nimic trimis, punctul neatins",
-                        p, tag, e, grow_row.as_deref().map(|r| format!("; {}", r)).unwrap_or_default()
+                        // P6-640 (R42-2): the G row only when the G key is the reason (it ends in NU); a checkpoint refused
+                        // for another reason must not also say `garda_creste … : DA`.
+                        p, tag, e, grow_row.as_deref().filter(|r| r.ends_with(": NU")).map(|r| format!("; {}", r)).unwrap_or_default()
                     ));
                     return Ok(false);
                 }
