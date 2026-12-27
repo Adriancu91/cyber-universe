@@ -9,7 +9,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `e25-revizie-motor`): `antrenare punct-nou` fără pas, la a doua pornire a listei nopții, dădea acordul pentru punctul nopții înseși (capătul
   fazei pe bucăți sau o tăiere `ore-max` cu modelul scris) → rândul pornea de la pasul 1 și scria peste punct. Acum: capătul fazei nu e capăt
   de rulare, iar un punct neterminat cere pasul și cu modelul scos. Reparația reviziei aplicată neschimbată. QEMU `boot` + `-punct-pazit` TRECUT.
-  **Următoarea:** unirea `wip/P6-639` după proba ZQ (rezultatul nu e încă în hub); A4; P-A dacă o cere centrul; A6 după B2; T-G4; „Primele 10”.
+  **P6-648:** proba ZQ a TRECUT (`cand-857i`, nota centrului 00:06) → `wip/P6-639` (ZERO-ACC) unit în `main`; QEMU `boot` + `-513-q8-adunare` TRECUT.
+  **Următoarea:** A4 (cererea cu lista, acordul cu pas); P-A dacă o cere centrul; A6 după B2; T-G4; „Primele 10”.
 - **2026-12-27 23:10 RO** — sesiune programată, fără Adrian (regula 5b). **P6-645 T46-2** (PREDAREA `e25-revizie-os`): după R45-1 un rând
   de 16 straturi care nu e probă (> 26 000 de pași) ar fi rescris `punct.ck` 117 064 (12 straturi, modelul scos) fără acord. Acum „modelul
   scos” ajunge doar pentru un rând de aceeași formă; altfel `REFUZAT … (T46-2)` până la `antrenare punct-nou` în listă. QEMU `boot` TRECUT.
