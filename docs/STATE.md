@@ -5,6 +5,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-28 00:46 RO** — sesiune programată, fără Adrian (regula 5b). **P6-647 T47-3** (PREDAREA `e25-revizie-os`, confirmată „sigur” de
+  `e25-revizie-motor`): `antrenare punct-nou` fără pas, la a doua pornire a listei nopții, dădea acordul pentru punctul nopții înseși (capătul
+  fazei pe bucăți sau o tăiere `ore-max` cu modelul scris) → rândul pornea de la pasul 1 și scria peste punct. Acum: capătul fazei nu e capăt
+  de rulare, iar un punct neterminat cere pasul și cu modelul scos. Reparația reviziei aplicată neschimbată. QEMU `boot` + `-punct-pazit` TRECUT.
+  **Următoarea:** unirea `wip/P6-639` după proba ZQ (rezultatul nu e încă în hub); A4; P-A dacă o cere centrul; A6 după B2; T-G4; „Primele 10”.
 - **2026-12-27 23:10 RO** — sesiune programată, fără Adrian (regula 5b). **P6-645 T46-2** (PREDAREA `e25-revizie-os`): după R45-1 un rând
   de 16 straturi care nu e probă (> 26 000 de pași) ar fi rescris `punct.ck` 117 064 (12 straturi, modelul scos) fără acord. Acum „modelul
   scos” ajunge doar pentru un rând de aceeași formă; altfel `REFUZAT … (T46-2)` până la `antrenare punct-nou` în listă. QEMU `boot` TRECUT.
@@ -25,13 +30,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   **P6-643 (C-199):** predările Navigator 70 … 75 (hub `cbafbd805`) în repo la octet; teste 55 / 252 / 28, test262 48 954 / 48 974. Nelegate (N3b).
   **Următoarea:** unirea `wip/P6-639` după proba ZQ (candidatul `7ebab60` e la laborator); A6 după pachetul de 16 straturi al lui Kronos (B2);
   T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
-- **2026-12-27 16:20 RO** — sesiune programată, fără Adrian (regula 5b). **P6-641 A3** (C-210 nota 12:55, `PLAN-5-IANUARIE.md` A3, rândul nopții
-  la 16 × 768): `--mareste-16` era REFUZAT pe faza pe bucăți (`nu cu faza pe bucati`, prudența P6-601) → rândul A3 n-ar fi pornit. Acum merge pe
-  ambele faze (planul de bucăți și cel pe simboluri iau orice număr de straturi; punctul semnat `marit … printre`); verificarea mării pe procesor
-  citește lotul ca bucăți. QEMU nou `--lungi kronos-gpu-antrenare-513-bucati-mareste` TRECUT 20 / 20 (~1 h 25 min): faza pe bucăți 2 → 4 straturi
-  ACEEASI FUNCTIE, punctul capătului fazei, trecerea la simboluri cu m și v din punct, semnătura `marit 2 -> 4 printre; … dupa bucati 4`.
-  CERERE DE PROBĂ A3 + PREDARE → centru (L-4: `acc` e 0 din urcarea arenei pe orice rând; L-5: notele rulează pe procesor) în hub.
-  **Următoarea:** unirea `wip/P6-639` după proba ZQ; A5 (notele pe un model de 16 straturi, testul `note-mare`); predările Navigator 70 … 74 (C-199); T-G4.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
