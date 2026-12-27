@@ -18790,17 +18790,30 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             p, tag, scale as u32, if scale_probe { "--scara-513, C-210 18:01; azi 16384" } else { "LOSS_SCALE_513" }
         ));
     }
-    // P6-366 pasul 4 (c): `acc` = 0 once (`Accum::uploads`; the rows of `emb_pozitie` past the text length are never
-    // written, in `acc` as in `g`), in 1 MiB pieces (392 MB at #513).
+    // P6-366 pasul 4 (c): `acc` must be 0 before step 1 (`Accum::uploads`; without the shared zones and with a text shorter
+    // than ctx the rows of `emb_pozitie` past it are never written, Cyber-GPU T532).
+    // P6-639 (ZERO-ACC, e25-revizie-motor `ZERO-ACC.md`, Cyber-GPU note `nota-OS_C-210_zero_acc.md`): the arena uploaded
+    // above already brought those zeros (`acc` lies inside it and every piece is zero-filled before the weights and the
+    // small uploads go in). The second write, word by word through the VRAM window at the first flush (~66 s at 12 x 768,
+    // ~85 s at 16 x 768), is gone. Checked here instead, on the CPU: `acc` inside the uploaded arena and no arena upload
+    // inside `acc`; otherwise refused before step 1.
     if let Some(acc) = &acc2 {
-        let w = st.mem.writer_mut();
-        let zero = alloc::vec![0u8; 1 << 20];
-        let mut va = acc.acc;
-        while va < acc.end {
-            let n = ((acc.end - va) as usize).min(zero.len());
-            put_bytes(w, varena.pa + (va - varena.va), &zero[..n])?;
-            va += n as u64;
+        let hits = |va: u64, len: u64| va < acc.end && va + len > acc.acc;
+        let in_arena = acc.acc >= varena.va && acc.end <= varena.va + arena_bytes;
+        let weight_in = w_vas.iter().zip(params0.iter()).any(|(&va, t)| hits(va, 4 * t.len() as u64));
+        let small_in = small.iter().any(|(va, b)| hits(*va, b.len() as u64));
+        if !in_arena || weight_in || small_in {
+            lines.push(format!(
+                "{}: kronos --gpu: {}: zona acc a adunarii (P6-639): {}; REFUZAT inainte de primul pas, nimic trimis",
+                p, tag,
+                if !in_arena { "nu e in arena urcata" } else { "o urcare a arenei cade in ea (nu mai e zero)" }
+            ));
+            return Err(bad("antrenare-513: zona acc nu e zero din urcarea arenei"));
         }
+        lines.push(format!(
+            "{}: kronos --gpu: {}: zona acc a adunarii ({} MiB) = 0 din urcarea arenei, fara a doua scriere prin fereastra VRAM (P6-639, ZERO-ACC)",
+            p, tag, (acc.end - acc.acc) >> 20
+        ));
     }
     // P6-217: slot 1's `res = [0, 1]` and 1/S, once (slot 0's came with the arena and the mixed uploads above).
     if slots_on {
@@ -21817,6 +21830,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             lines.push(format!(
                 "{}: kronos --gpu: {}: faza pe bucati: {} loc(uri) de lot, lotul {}: pierderile, normele si greutatile SHA-256 {}",
                 p, tag, n_slots, if via_ram_on { "prin RAM" } else { "prin fereastra VRAM" }, &sha[..16]
+            ));
+        }
+        // P6-639 (ZERO-ACC, SIMULARE): with the accumulation, the numbers of the whole run as one SHA-256, so a run with and
+        // without the second write of `acc`'s zeros can be compared bit for bit (ZQ-1).
+        if !board && patch_k == 0 && acc2.is_some() && stopped.is_none() {
+            let bits = |v: &[f32]| v.iter().flat_map(|x| x.to_bits().to_le_bytes()).collect::<Vec<u8>>();
+            let sha = sha256_hex(&[bits(&losses), bits(&norms), bits(&board_w)].concat());
+            lines.push(format!(
+                "{}: kronos --gpu: {}: cu adunarea (SIMULARE, P6-639): {} pasi, pierderile, normele si greutatile SHA-256 {}",
+                p, tag, losses.len(), &sha[..16]
             ));
         }
         if let (Some((h, ln)), None) = (rp_sha.take(), &stopped) {
