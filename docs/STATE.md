@@ -5,6 +5,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-27 10:15 RO** — sesiune programată, fără Adrian (regula 5b). **P6-637** (R40-1, PREDAREA `e25-revizie-os`): rândul
+  `--faza-bucati … --nefinit-unde --din-deoparte N` își citea faza din `punct.ck`; după noaptea 2 acesta e o rulare terminată la buget → faza
+  BUCATI → semnătura nu e a copiei 88.000 → proba scurtă `--garda-creste 250` ar fi fost REFUZATĂ înainte de primul pas. Acum faza se citește din
+  copia pe care o reia. QEMU `--lungi kronos-gpu-antrenare-513-din-deoparte-faza` (nou) TRECUT 37 / 37. `a9819f2` [candidat] — **candidatul probei
+  scurte** (în locul lui `84701ee`). **P6-638** (R41-1): `raport-lung` reia măsurarea de cel mult 3 ori (pica la gazda încărcată); QEMU TRECUT.
+  Necomutate: ZERO-ACC (Cyber-GPU / e25-revizie-motor: scrierea a doua a zerourilor în `acc`, ~66 / ~85 s la pasul 1) schimbă drumul implicit →
+  se face pe `wip/` și intră după proba scurtă (un singur lucru nou); predările Navigator 70 … 73.
+  **Următoarea:** ZERO-ACC pe `wip/P6-639`; predările Navigator 70 … 73 (C-199); T-G4; restul „Primele 10”.
 - **2026-12-27 06:55 RO** — sesiune programată, fără Adrian (regula 5b). **P6-635** (R39-1, PREDAREA `e25-revizie-os`): `tools/verifica-rand.py`
   nu se mai compila de la P6-633 / P6-634 (`GUARD_GROW_RANGE`, `FROM_ASIDE_RANGE`) → orice rând „nejudecat”, candidatul `71eb14a` picat la laborator,
   pasul P6-256 din CI ar fi ieșit roșu. Acum copiază orice interval `RangeInclusive<u32|usize>` din `ciclu.rs`; CI verifică și rândul I16 cu
@@ -30,12 +38,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   **I16 (C-210 nota 20:33 + `PROBA-I16-2e57096.md`):** rândul cererii `2e57096` avea `--ferestre-pachet` fără `--faza-bucati` → pe S230 (K = 4)
   refuzat înaintea primului pas (`antrenare_mini.rs:1463`); `--faza-bucati` nu ajută (`gpu_i14.rs:15775`). Cererea din hub îndreptată: fără `--ferestre-pachet`.
   **Următoarea:** a 71-a predare Navigator (C-199), T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
-- **2026-12-26 20:15 RO** — sesiune programată, fără Adrian (regula 5b). **P6-632** (I16; PREDAREA Cyber-GPU `3bf1cf6`, C-210 nota 17:10):
-  rândul primește `… --zone-comune [--greutati-o-data] --mareste-16 [--fara-zone-moarte] [--p-impaturit] [--garda-scara]` (înainte refuzat pe
-  nume); R-8 merge pe toate straturile planului; poarta modelului mărit scade din arena `model_mare::budget` ce dau înapoi R-3 / R-8 (rândul
-  `marit: poarta cu economiile (P6-632)`, doar pe placă). QEMU `boot` + `--lungi -513-mareste-impaturit` TREC (2 → 4, `rescrise 4/4/4`). R-3 pe
-  faza pe simboluri nu se poate în SIMULARE (lanțul fără capul f16): îl judecă proba I16. `2e57096` [candidat]; CERERE DE PROBĂ I16 în hub.
-  **Următoarea:** a 71-a predare Navigator (C-199, `cyber_media` WebM + `cyber_pagina` filme), T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
