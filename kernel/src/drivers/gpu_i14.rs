@@ -18609,7 +18609,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 let note = if probe {
                     Ok(String::from("; proba: punctele ei stau separat, punct.ck neatins (C-201 p.1 b)"))
                 } else {
-                    ckpt_513_guard(ckpt_dir, ckpt_path)
+                    ckpt_513_guard(ckpt_dir, ckpt_path, &ckpt_sig)
                 };
                 match note {
                     Ok(note) => lines.push(format!(
@@ -23481,7 +23481,10 @@ fn ckpt_513_place(board: bool, probe: bool) -> (&'static str, &'static str) {
 /// `Ok(note)` when there is none, when its model is already out (`antrenare model-513` or the model a long run writes at
 /// its end), or when the list's agreement (`antrenare punct-nou`) names exactly it (the agreement is then used up);
 /// `Err(why)` otherwise — the run is refused before its first step.
-fn ckpt_513_guard(dir: &str, path: &str) -> Result<String, String> {
+/// T46-2 (e25-revizie-os, trecerea 46): the model being out is enough only for a row of the checkpoint's number of layers;
+/// a row of another shape (the 16-layer row over the 12-layer `punct.ck` 117 064) would lose its m and v without a word,
+/// so it needs the list's agreement for exactly that checkpoint. `row_sig` = this row's signature.
+fn ckpt_513_guard(dir: &str, path: &str, row_sig: &str) -> Result<String, String> {
     use crate::shell::antrenare_model513 as m513;
     use crate::shell::punct_control as pc;
     let Ok(h) = pc::head(path) else { return Ok(String::new()) };
@@ -23490,7 +23493,12 @@ fn ckpt_513_guard(dir: &str, path: &str) -> Result<String, String> {
     if done == 0 {
         return Ok(String::new());
     }
-    if let Some(model) = m513::exported_model(dir, done, &sig, h.get("start")) {
+    let other_shape = match (ckpt_513_sig_layers(&sig), ckpt_513_sig_layers(row_sig)) {
+        (Some(theirs), Some(ours)) if theirs != ours => Some((theirs, ours)),
+        _ => None,
+    };
+    let model = m513::exported_model(dir, done, &sig, h.get("start"));
+    if let (Some(model), None) = (&model, other_shape) {
         return Ok(format!("; punctul vechi (pasul {}) e scos ca model: {} (C-201 p.1)", done, model));
     }
     let agree = format!("{}/{}", dir, m513::AGREE_FILE);
@@ -23504,10 +23512,23 @@ fn ckpt_513_guard(dir: &str, path: &str) -> Result<String, String> {
             return Ok(format!("; acordul listei (antrenare punct-nou) pentru punctul vechi (pasul {}) folosit, mutat in {} (C-201 p.1)", done, used));
         }
     }
+    if let (Some(model), Some((theirs, ours))) = (&model, other_shape) {
+        return Err(format!(
+            "pe disc, in {}, e punctul altei rulari (pasul {}; {}), de {} straturi, iar acest rand are {} straturi (T46-2): modelul lui e scos ({}), dar m si v ale pasului {} s-ar pierde; pentru un rand de alta forma trebuie acordul listei `antrenare punct-nou` (inaintea acestui rand); punctul neatins",
+            path, done, sig, theirs, ours, model, done
+        ));
+    }
     Err(format!(
         "pe disc, in {}, e punctul altei rulari (pasul {}; {}) si modelul lui NU e scos: intai `antrenare model-513` (in lista, inaintea acestui rand) sau, ca acord ca punctul sa se piarda, `antrenare punct-nou` (un punct neterminat: `antrenare punct-nou {}`, P6-623)",
         path, done, sig, done
     ))
+}
+
+/// T46-2: the number of layers a #513 signature names (`… straturi N …`, `ckpt_513_signature`); `None` = it names none.
+fn ckpt_513_sig_layers(sig: &str) -> Option<usize> {
+    let rest = &sig[sig.find("straturi ")? + "straturi ".len()..];
+    let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+    rest[..end].parse().ok()
 }
 
 /// P6-628 (R35-5 of e25-revizie-os): `Some((copy, sha))` when the checkpoint in `path` is from before K5 (no data
@@ -23824,7 +23845,7 @@ pub fn ckpt_513_start_self_test() {
         save("vocabular 9; pasi 170; lot 6 x 8; dupa bucati 4", 88, None);
         let _ = crate::fs::remove(&format!("{}/{}", DIR, crate::shell::antrenare_model513::AGREE_FILE));
         let _ = crate::shell::antrenare_model513::punct_nou_at(&path, None);
-        match ckpt_513_guard(DIR, &path) {
+        match ckpt_513_guard(DIR, &path, "vocabular 9; pasi 170; lot 6 x 8; alt rand") {
             Err(why) => assert!(why.contains("punct-nou 88"), "P6-623: refuzul pazei: {}", why),
             Ok(n) => panic!("P6-623: dupa refuzul acordului, alt rand ar scrie peste punctul neterminat: {}", n),
         }
@@ -23849,6 +23870,48 @@ pub fn ckpt_513_start_self_test() {
         let _ = crate::fs::remove(&copy);
         let _ = crate::fs::remove(&format!("{}/deoparte", top));
         crate::info!("test: antrenare punct-deoparte: copiat, recitit, a doua oara nimic, alt fisier refuzat (P6-627) OK");
+    }
+    // T46-2 (e25-revizie-os, trecerea 46): a finished 12-layer checkpoint whose model is out may be written over by another
+    // row of 12 layers (C-201 p.1, as before), but not by a row of 16 layers without the list's agreement; with the agreement
+    // for exactly it, the 16-layer row goes on and the agreement is used up.
+    {
+        use crate::shell::antrenare_model513 as m513;
+        let old = "vocabular 9 E 8 capete 2 straturi 12 context 8; pasi 170; lot 6 x 8";
+        let one = || alloc::vec![1.0f32];
+        let v = alloc::vec![2.0f32; 88];
+        let ck = ckpt_513_checkpoint(old, None, 88, 6, 8, one(), one(), one(), &v, &v, 0.0, Some(CKPT_513_AT_BUDGET));
+        crate::shell::punct_control::save_with(&path, &ck, crate::fs::bucati::CHUNK_MAX).expect("T46-2: scrierea");
+        let sursa = m513::model_sursa(88, old, None);
+        let keys = alloc::vec![("sursa", gpu_compute::card::KeyValue::Text(sursa.as_str()))];
+        let model = format!("{}/model_513_pas_88.kgr", DIR);
+        crate::revenire::write_file(&model, &gpu_compute::kgr1::header_f32(&keys, &[])).expect("T46-2: modelul");
+        let _ = crate::fs::remove(&format!("{}/{}", DIR, m513::AGREE_FILE));
+        let sha0 = crate::shell::punct_control::file_sha(&path).expect("T46-2: suma punctului");
+        assert_eq!(ckpt_513_sig_layers(old), Some(12), "T46-2: straturile semnaturii");
+        assert_eq!(ckpt_513_sig_layers("fara forma"), None, "T46-2: semnatura fara straturi");
+        let same = "vocabular 9 E 8 capete 2 straturi 12 context 8; pasi 200000; lot 6 x 8";
+        match ckpt_513_guard(DIR, &path, same) {
+            Ok(n) => assert!(n.contains("scos ca model"), "T46-2: randul de 12 straturi: {}", n),
+            Err(why) => panic!("T46-2: randul de 12 straturi refuzat (C-201 p.1 s-a schimbat): {}", why),
+        }
+        let big = "vocabular 9 E 8 capete 2 straturi 16 context 8; pasi 26001; lot 6 x 8; marit 12 -> 16 printre";
+        match ckpt_513_guard(DIR, &path, big) {
+            Err(why) => assert!(why.contains("T46-2") && why.contains("de 12 straturi") && why.contains("16 straturi") && why.contains("punct-nou"), "T46-2: refuzul: {}", why),
+            Ok(n) => panic!("T46-2: randul de 16 straturi ar scrie peste punctul de 12 fara acord: {}", n),
+        }
+        assert_eq!(crate::shell::punct_control::file_sha(&path).as_deref(), Ok(sha0.as_str()), "T46-2: punctul atins");
+        crate::revenire::write_file(&format!("{}/{}", DIR, m513::AGREE_FILE), m513::agree_text(88, old).as_bytes()).expect("T46-2: acordul");
+        match ckpt_513_guard(DIR, &path, big) {
+            Ok(n) => assert!(n.contains("acordul listei"), "T46-2: cu acordul: {}", n),
+            Err(why) => panic!("T46-2: refuzat si cu acordul: {}", why),
+        }
+        assert!(crate::fs::size(&format!("{}/{}", DIR, m513::AGREE_FILE)).is_err(), "T46-2: acordul nefolosit");
+        match ckpt_513_guard(DIR, &path, big) {
+            Err(why) => assert!(why.contains("T46-2"), "T46-2: a doua oara: {}", why),
+            Ok(n) => panic!("T46-2: acordul folosit de doua ori: {}", n),
+        }
+        let _ = crate::fs::remove(&model);
+        crate::info!("test: punctul de 12 straturi cu modelul scos (T46-2): alt rand de 12 straturi il poate rescrie, unul de 16 doar cu acordul listei, o data; punctul neatins OK");
     }
     for (n, _) in crate::fs::list(DIR).unwrap_or_default() {
         let _ = crate::fs::remove(&format!("{}/{}", DIR, n));
