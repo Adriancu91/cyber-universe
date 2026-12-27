@@ -18629,13 +18629,26 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             } else {
                 ScaleGuard::proposed(ts::LOSS_SCALE_513)?
             };
-            let g = match ScaleGuard::resumed(base, meta[0].as_deref(), meta[1].as_deref(), meta[2].as_deref()) {
+            // P6-636 (C-210, Cyber-GPU 367721c, CGQ-1 / CGQ-2): the checkpoint's G key against the row's G. Another G = refused
+            // before the first step, also at the ceiling; no key (checkpoints before P6-636) = at the ceiling any G, under it
+            // only G = 2 000; the row `garda_creste: punct <N|lipsa>, rand <G>: DA|NU` says which.
+            let grow_row = resume.as_ref().map(|_| {
+                let at_ceiling = meta[0].as_deref().is_none_or(|x| x.trim() == format!("{}", ts::LOSS_SCALE_513 as u32));
+                nvidia_ga104::nefinit::grow_key_line(meta[3].as_deref(), base.grow_after, at_ceiling)
+            });
+            let g = match ScaleGuard::resumed_with_grow(base, meta[0].as_deref(), meta[1].as_deref(), meta[2].as_deref(), meta[3].as_deref()) {
                 Ok(g) => g,
                 Err(e) => {
-                    lines.push(format!("{}: kronos --gpu: {}: --garda-scara (P6-616, GR-3): cheile pazei din punctul de pe disc REFUZATE ({:?}); NU A RULAT, nimic trimis", p, tag, e));
+                    lines.push(format!(
+                        "{}: kronos --gpu: {}: --garda-scara (P6-616, GR-3; P6-636 cheia G): cheile pazei din punctul de pe disc REFUZATE ({:?}){}; NU A RULAT, nimic trimis, punctul neatins",
+                        p, tag, e, grow_row.as_deref().map(|r| format!("; {}", r)).unwrap_or_default()
+                    ));
                     return Ok(false);
                 }
             };
+            if let Some(r) = grow_row.as_deref() {
+                lines.push(format!("{}: kronos --gpu: {}: --garda-scara, cheia G a punctului (P6-636): {}", p, tag, r));
+            }
             lines.push(format!(
                 "{}: kronos --gpu: {}: paza scarii (--garda-scara, P6-616; C-210 notele 07:51 / 10:05, Cyber-GPU a35449e ScaleGuard + InvScaleWord, GR-1 ... GR-8, GG-1 ... GG-5): {}; la fiecare pas cuvantul 1/(S*n) de la res + 16 scris pentru S-ul pasului si citit inapoi prin placa, listele la S-ul pasului, ultimul micro-lot trimis pana la opt_step, apoi norma si pierderea citite: norma care nu e numar = acelasi pas refacut la S / 2 (w, m, v neatinse){}{}",
                 p, tag, g.line(),
@@ -21371,7 +21384,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 // probe shows that its checkpoints carry them (`antrenare punct-513` reads them back from the disk).
                 let mut guard_keys = String::new();
                 if let Some(g) = guard.as_ref() {
-                    for (key, val) in g.meta()? {
+                    // P6-636 (C-210, the G key): the fourth key `garda_creste` = the run's G, when it is one a row can ask
+                    // (100 ... 2 000); a SIMULARE plant's G of 2 or 3 is not written (its checkpoint has the three keys of today).
+                    let keys: Vec<(&str, String)> = if (nvidia_ga104::nefinit::GROW_AFTER_MIN..=nvidia_ga104::nefinit::GROW_AFTER_MAX).contains(&g.grow_after) {
+                        g.meta_with_grow()?.into_iter().collect()
+                    } else {
+                        g.meta()?.into_iter().collect()
+                    };
+                    for (key, val) in keys {
                         guard_keys.push_str(&format!("{}{} {}", if guard_keys.is_empty() { "; cheile pazei (GR-3, P6-626): " } else { ", " }, key, val));
                         ck.meta.push((String::from(key), val));
                     }
@@ -23508,7 +23528,8 @@ struct Resume513 {
     /// R14-1 (e25-revizie-os): a checkpoint written before K5 (no data fingerprint), taken by a run that writes nothing.
     before_k5: bool,
     /// P6-616 (GR-3): the guard's keys (`scara`, `garda_buni`, `garda_refaceri`) as written; `None` = not in the checkpoint.
-    guard_meta: [Option<String>; 3],
+    /// P6-636 (C-210, the G key): and `garda_creste` (G of the run that wrote it), fourth.
+    guard_meta: [Option<String>; 4],
 }
 
 /// P6-519 step 4: the signature of the token run that continues a patch phase whose checkpoints are signed `patch`: the
@@ -23727,8 +23748,8 @@ fn ckpt_513_find(path: &str, sig: &str, start: Option<&str>, steps: usize, n_par
     // P6-599 (K2): all five regions, m and v too (before: losses, norms and w only; a NaN in m was resumed).
     nvidia_ga104::ckpt_guard::resume_check(&w, &m, &v, &losses, &norms)?;
     let secs = h.get("secunde").and_then(|x| u64::from_str_radix(x, 16).ok()).map(f64::from_bits).filter(|x| x.is_finite() && *x >= 0.0).unwrap_or(0.0);
-    use nvidia_ga104::nefinit::{META_GOOD, META_REDOS, META_SCALE};
-    let guard_meta = [META_SCALE, META_GOOD, META_REDOS].map(|k| h.get(k).map(String::from));
+    use nvidia_ga104::nefinit::{META_GOOD, META_GROW, META_REDOS, META_SCALE};
+    let guard_meta = [META_SCALE, META_GOOD, META_REDOS, META_GROW].map(|k| h.get(k).map(String::from));
     Ok(Resume513 { done, w, m, v, losses, norms, secs, from_patches, before_k5, guard_meta })
 }
 

@@ -882,9 +882,17 @@ pub fn punct_513() -> Vec<String> {
 /// P6-626: the guard's keys of a checkpoint head (`scara`, `garda_buni`, `garda_refaceri`; GR-3), or that it has none
 /// (written without `--garda-scara`: a guarded run resumes it at 16384 / 0 / 0).
 fn guard_keys_row(h: &pc::Head) -> String {
+    // P6-636 (C-210, the G key): and `garda_creste` (G of the run that wrote it); `lipsa` = written before P6-636 (or a
+    // SIMULARE plant's G): a guarded run resumes it at the ceiling with any G, under the ceiling only with G = 2 000.
     match (h.get("scara"), h.get("garda_buni"), h.get("garda_refaceri")) {
         (None, None, None) => String::from("cheile pazei: niciuna (punct scris fara --garda-scara)"),
-        (s, g, r) => format!("cheile pazei: scara {}, garda_buni {}, garda_refaceri {}", s.unwrap_or("-"), g.unwrap_or("-"), r.unwrap_or("-")),
+        (s, g, r) => format!(
+            "cheile pazei: scara {}, garda_buni {}, garda_refaceri {}, garda_creste {}",
+            s.unwrap_or("-"),
+            g.unwrap_or("-"),
+            r.unwrap_or("-"),
+            h.get("garda_creste").unwrap_or("lipsa")
+        ),
     }
 }
 
