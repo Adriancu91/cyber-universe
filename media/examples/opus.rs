@@ -1,6 +1,6 @@
 //! The Opus encoder's test set: sounds made here, encoded at several bit rates, written as raw packets (with the
 //! encoder's final range), Ogg Opus and WebM, for `tools/proba_opus.py` (libopus + ffmpeg) to check.
-//! Usage: cargo run --release --example opus -- <dir>
+//! Usage: cargo run --release --example opus -- <dir> (`LM=0` … `3`: frames of 2.5 … 20 ms; 20 ms without it)
 
 use cyber_media::opus::{self, Encoder};
 use cyber_media::webm;
@@ -88,6 +88,8 @@ fn main() {
     let dir = std::env::args().nth(1).expect("dir");
     std::fs::create_dir_all(&dir).unwrap();
     let mut list = std::fs::File::create(format!("{dir}/lista.txt")).unwrap();
+    let lm: u8 = std::env::var("LM").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
+    let fr = 120usize << lm;
     for (name, ch, pcm) in sounds() {
         let rates: &[(u32, bool)] = if ch == 1 {
             &[(12_000, true), (32_000, true), (64_000, true), (128_000, true), (510_000, true)]
@@ -95,18 +97,18 @@ fn main() {
             &[(24_000, true), (64_000, true), (64_000, false), (128_000, true), (256_000, false)]
         };
         for &(rate, auto) in rates {
-            let mut enc = Encoder::new(ch, rate).unwrap();
+            let mut enc = Encoder::with_frame(ch, rate, lm).unwrap();
             if !auto {
                 enc.dual = !enc.dual;
             }
             let c = ch as usize;
-            let frames = pcm.len() / c / opus::FRAME;
+            let frames = pcm.len() / c / fr;
             let mut packets = Vec::new();
             let mut raw = Vec::new();
             let start = std::time::Instant::now();
             for f in 0..=frames {
-                let a = f * opus::FRAME * c;
-                let chunk: Vec<f32> = if f < frames { pcm[a..a + opus::FRAME * c].to_vec() } else { vec![0.0; opus::FRAME * c] };
+                let a = f * fr * c;
+                let chunk: Vec<f32> = if f < frames { pcm[a..a + fr * c].to_vec() } else { vec![0.0; fr * c] };
                 let p = enc.encode(&chunk);
                 raw.extend_from_slice(&enc.final_range.to_le_bytes());
                 raw.extend_from_slice(&(p.len() as u16).to_le_bytes());
@@ -114,22 +116,22 @@ fn main() {
                 packets.push(p);
             }
             let ms = start.elapsed().as_secs_f64() * 1000.0;
-            let base = format!("{dir}/{name}_{}k{}", rate / 1000, if auto { "" } else if enc.dual { "_dual" } else { "_int" });
+            let base = format!("{dir}/{name}_{}k{}{}", rate / 1000, if lm == 3 { String::new() } else { format!("_lm{lm}") }, if auto { "" } else if enc.dual { "_dual" } else { "_int" });
             std::fs::write(format!("{base}.pkt"), &raw).unwrap();
             let mut orig = Vec::new();
             for v in &pcm {
                 orig.extend_from_slice(&v.to_le_bytes());
             }
             std::fs::write(format!("{base}.f32"), &orig).unwrap();
-            std::fs::write(format!("{base}.opus"), opus::ogg_file(ch, &packets, opus::FRAME - opus::DELAY)).unwrap();
+            std::fs::write(format!("{base}.opus"), opus::ogg_file_of(ch, &packets, fr.saturating_sub(opus::DELAY), fr)).unwrap();
             let track = webm::Track::Opus { channels: ch, input_rate: 48_000, pre_skip: opus::DELAY as u16 };
             let blocks: Vec<webm::Block> = packets
                 .iter()
                 .enumerate()
-                .map(|(i, p)| webm::Block { track: 1, time_ms: i as u64 * 20, key: true, data: p })
+                .map(|(i, p)| webm::Block { track: 1, time_ms: (i * fr / 48) as u64, key: true, data: p })
                 .collect();
             std::fs::write(format!("{base}.webm"), webm::file(&[track], &blocks)).unwrap();
-            writeln!(list, "{base} {ch} {}", packets.len()).unwrap();
+            writeln!(list, "{base} {ch} {} {fr}", packets.len()).unwrap();
             println!("{name} {}k: {} pachete de {} octeți, {:.0} ms", rate / 1000, packets.len(), enc.packet_size(), ms);
         }
     }

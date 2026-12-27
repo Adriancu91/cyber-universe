@@ -561,10 +561,11 @@ class MediaElementAudioSourceNode extends AudioNode {
     if (typeof e !== 'object' || e === null || !branded(e) || !['audio', 'video'].includes(S(e).local)) throw new TypeError('not an HTMLMediaElement');
     if (c.offline) throw new TypeError('not an AudioContext');
     if (S(e).heardBy) fail('InvalidStateError', 'The element has such a node already');
-    // (Films and songs are played by the page engine: what comes here is silence.)
-    prepare(c, 'constant', [], 0, 1);
+    // (The element's sound comes here, given by the film's side as it plays: 87-media.js `elementHeard`.)
+    prepare(c, 'feed', [], 0, 1);
     super(); adopt(this);
     S(this).element = e; S(e).heardBy = this;
+    X.elementHeard(S(e), c.cid, S(this).n);
   }
   get mediaElement() { return N_(this).element; }
 }
@@ -617,14 +618,40 @@ class MediaStreamAudioDestinationNode extends AudioNode {
   get stream() { return N_(this).stream; }
 }
 idl(MediaStreamAudioDestinationNode);
-/** (Sound that comes from the same context is heard; one of another context is silence.) */
-function hear(o, c, track) { const s = S(o), { from } = S(track).info; s.track = track; if (from?.c === c) hSound(c.cid, 'connect', from.n, 0, s.n, 0, false, true); }
+/** The node that hears a track: the track's node joined to it when both are of the same context; a feed, given the other
+ * context's output as it is made (`render`, `sendOn`), when they are not. */
+const kindToHear = (c, track) => { const { from } = S(track).info ?? {}; return from?.c && from.c !== c ? 'feed' : 'gain'; };
+let sendKeys = 0;
+function hear(o, c, track) {
+  const s = S(o), { from } = S(track).info ?? {};
+  s.track = track;
+  if (from?.c === c) hSound(c.cid, 'connect', from.n, 0, s.n, 0, false, true);
+  else if (from?.c && from.c.state !== 'closed') {
+    const key = ++sendKeys;
+    (from.c.sends ??= new Map()).set(key, { c, n: s.n, from: from.n, track });
+    (c.hears ??= new Set()).add(from.c);
+    hSound(from.c.cid, 'send', from.n, key, true);
+  }
+}
+/** What a context has made goes to the nodes of other contexts that hear it (while their track lives and is on). */
+function sendOn(c) {
+  for (const [key, l] of c.sends) {
+    if (l.c.state === 'closed') { c.sends.delete(key); hSound(c.cid, 'send', l.from, key, false); continue; }
+    const got = hSound(c.cid, 'sent', l.from, key);
+    const t = S(l.track);
+    if (t.state === 'live' && t.enabled) { if (got && got.length && got[0].byteLength) hSound(l.c.cid, 'feed', l.n, c.rate, ...got); }
+    // (A track stopped or turned off is silence at once: what was on its way is forgotten.)
+    else hSound(l.c.cid, 'unfeed', l.n);
+  }
+}
+/** A context closes: those that heard it hear nothing more, at once. */
+function unsend(c) { for (const l of c.sends?.values() ?? []) { l.c.hears?.delete(c); if (l.c.state !== 'closed') hSound(l.c.cid, 'unfeed', l.n); } c.sends?.clear(); c.hears = null; }
 class MediaStreamAudioSourceNode extends AudioNode {
   constructor(context, options) {
     if (arguments.length < 2) few(2, arguments.length);
     const c = onlineArg(context), { mediaStream } = dict(options), l = [...M_(mediaStream).tracks].filter((x) => S(x).kind === 'audio').sort((a, b) => (S(a).uuid < S(b).uuid ? -1 : 1));
     if (l.length === 0) fail('InvalidStateError', 'The stream has no sound');
-    prepare(c, 'gain', [], 0, 1);
+    prepare(c, kindToHear(c, l[0]), [], 0, 1);
     super(); adopt(this);
     S(this).mediaStream = mediaStream;
     hear(this, c, l[0]);
@@ -637,7 +664,7 @@ class MediaStreamTrackAudioSourceNode extends AudioNode {
     if (arguments.length < 2) few(2, arguments.length);
     const c = onlineArg(context), { mediaStreamTrack } = dict(options);
     if (trackArg(mediaStreamTrack).kind !== 'audio') fail('InvalidStateError', 'The track is not a sound');
-    prepare(c, 'gain', [], 0, 1);
+    prepare(c, kindToHear(c, mediaStreamTrack), [], 0, 1);
     super(); adopt(this);
     hear(this, c, mediaStreamTrack);
   }
@@ -748,6 +775,7 @@ function render(c, frames) {
     if (kind === 1) runScript(c, n); else if (kind === 2) runWorklet(c, n); else break;
     if (c.state === 'closed') break;
   }
+  if (c.sends?.size) sendOn(c);
   for (const n of hSound(c.cid, 'ended')) {
     const o = c.playing.get(n);
     c.playing.delete(n);
@@ -783,7 +811,8 @@ class AudioContext extends BaseAudioContext {
     c.sink = sink; c.asked = null; c.waits = [];
     liveContexts.add(c);
     if (hSound(0, 'allowed') || userActive()) { later(() => startClock(c)); } else c.blocked = true;
-    S(win).ending.add(() => { closeContext(c); c.state = 'closed'; });
+    c.end = () => { closeContext(c); c.state = 'closed'; };
+    S(win).ending.add(c.end);
   }
   get baseLatency() { const s = A_(this); return s.quantum / s.rate; } get outputLatency() { A_(this); return 0; }
   get sinkId() { return A_(this).sink; }
@@ -812,17 +841,27 @@ function startClock(c) {
   c.startedAt = hNow(); c.base = now(c);
   const tick = () => {
     if (c.state !== 'running') return;
-    const want = (c.base + (hNow() - c.startedAt) / 1000 + AHEAD) * c.rate, have = hSound(c.cid, 'frame');
-    // (After a long stop the sound goes on from where it was, not all at once.)
-    if (want - have > c.rate) { c.base = have / c.rate; c.startedAt = hNow(); render(c, c.quantum); } else if (want > have) render(c, want - have);
+    // (The contexts that this one hears make theirs first, so that their sound is here before it is needed.)
+    for (const p of c.hears ?? []) if (p.sends?.size) catchUp(p);
+    catchUp(c);
     hSound(c.cid, 'play', typeof c.sink === 'string');
     c.timer = addTimer(tick, Math.max(10, 1000 * c.quantum / c.rate), false, []);
   };
   for (const r of c.waits.splice(0)) r();
   tick();
 }
+/** A playing context renders up to where its clock is, and a little ahead. */
+function catchUp(c) {
+  if (c.state !== 'running' || c.startedAt === undefined || c.catching) return;
+  c.catching = true;
+  try {
+    const want = (c.base + (hNow() - c.startedAt) / 1000 + AHEAD) * c.rate, have = hSound(c.cid, 'frame');
+    // (After a long stop the sound goes on from where it was, not all at once.)
+    if (want - have > c.rate) { c.base = have / c.rate; c.startedAt = hNow(); render(c, c.quantum); } else if (want > have) render(c, want - have);
+  } finally { c.catching = false; }
+}
 function stopClock(c) { if (c.timer !== undefined) timers.delete(c.timer); c.timer = undefined; }
-function closeContext(c) { stopClock(c); liveContexts.delete(c); c.lastTime = now(c); setState(c, 'closed'); c.playing.clear(); }
+function closeContext(c) { if (c.end) { S(win).ending.delete(c.end); c.end = null; } stopClock(c); liveContexts.delete(c); c.lastTime = now(c); setState(c, 'closed'); c.playing.clear(); unsend(c); endWorklet(c); }
 
 class OfflineAudioCompletionEvent extends Event {
   constructor(type, init) { if (arguments.length < 2) few(2, arguments.length); super(type, init); const d = dict(init); if (d.renderedBuffer === undefined || bufferArg(d.renderedBuffer) === null) throw new TypeError('renderedBuffer is needed'); S(this).renderedBuffer = d.renderedBuffer; }
@@ -847,7 +886,9 @@ class OfflineAudioContext extends BaseAudioContext {
     super();
     const c = furnish(this);
     Object.assign(c, { length: l, given: 0, parts: [], started: false });
-    S(win).ending.add(() => { c.state = 'closed'; c.parts.length = 0; });
+    // (Once it is done, the page holds nothing of it at its end.)
+    c.end = () => { c.state = 'closed'; c.parts.length = 0; };
+    S(win).ending.add(c.end);
   }
   get length() { return O_(this).length; }
   async startRendering(chunkSize = undefined) {
@@ -872,7 +913,7 @@ class OfflineAudioContext extends BaseAudioContext {
     return new Promise((ok) => { s.suspends.push({ f, ok }); s.suspends.sort((x, y) => x.f - y.f); });
   }
   async resume() { const s = O_(this); active(); if (!s.started || s.state === 'closed') fail('InvalidStateError', 'It is not stopped'); if (s.state === 'running') return; setState(s, 'running'); later(() => goOn(s)); }
-  async close() { const s = O_(this); active(); if (s.state === 'closed') fail('InvalidStateError', 'It is closed'); s.closing = true; if (s.parts.length > 0) await new Promise((r) => { s.idle = r; }); s.lastTime = now(s); setState(s, 'closed'); }
+  async close() { const s = O_(this); active(); if (s.state === 'closed') fail('InvalidStateError', 'It is closed'); s.closing = true; if (s.parts.length > 0) await new Promise((r) => { s.idle = r; }); s.lastTime = now(s); S(win).ending.delete(s.end); setState(s, 'closed'); }
 }
 handlerAccessors(OfflineAudioContext.prototype, ['complete']);
 idl(OfflineAudioContext);
@@ -891,11 +932,11 @@ function goOn(s) {
   s.parts.shift();
   if (last) s.lastTime = at / s.rate;
   part.ok(b);
-  if (last) { setState(s, 'closed'); later(() => { fireAt(s.self, OfflineAudioCompletionEvent, 'complete', { renderedBuffer: b }); }); }
+  if (last) { S(win).ending.delete(s.end); setState(s, 'closed'); later(() => { fireAt(s.self, OfflineAudioCompletionEvent, 'complete', { renderedBuffer: b }); }); }
   if (s.parts.length > 0) later(() => goOn(s)); else s.idle?.();
 }
 
 const worklets = makeWorkletKit({ contextArg, prepare, adopt, channelOptions, newParam, word, count, single, real, listOf, floatsOf, later, fireAt, N_, AudioNode, TOP, now });
-const { newWorklet, runWorklet } = worklets;
+const { newWorklet, runWorklet, endWorklet } = worklets;
 return { newTrack, MediaStreamTrack };
 }

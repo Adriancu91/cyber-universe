@@ -1,0 +1,22 @@
+<script>
+// AudioData (WebCodecs): made, copied out in other formats, cloned, sent, closed.
+let ok = 0;
+const want = (name, got, good) => { if (JSON.stringify(got) === JSON.stringify(good)) ok++; else console.log(`${name}: ${JSON.stringify(got)} instead of ${JSON.stringify(good)}`); };
+const d = new AudioData({ format: 's16', sampleRate: 16000, numberOfFrames: 3, numberOfChannels: 2, timestamp: -7, data: new Int16Array([-32768, 32767, 0, 16384, 100, -100]) });
+want('fields', [d.format, d.sampleRate, d.numberOfFrames, d.numberOfChannels, d.duration, d.timestamp], ['s16', 16000, 3, 2, 187, -7]);
+want('size', [d.allocationSize({ planeIndex: 0 }), d.allocationSize({ planeIndex: 1, format: 'f32-planar' }), d.allocationSize({ planeIndex: 0, format: 'u8', frameOffset: 1 })], [12, 12, 4]);
+const f = new Float32Array(3); d.copyTo(f, { planeIndex: 1, format: 'f32-planar' });
+want('planar', Array.from(f), [32767 / 32768, 0.5, -100 / 32768].map(Math.fround));
+const u = new Uint8Array(4); d.copyTo(u, { planeIndex: 0, format: 'u8', frameOffset: 1, frameCount: 2 });
+want('u8', Array.from(u), [128, 192, 128, 127]);
+const errors = [];
+for (const o of [{ planeIndex: 1 }, { planeIndex: 0, frameOffset: 3 }, { planeIndex: 0, frameCount: 4 }, { planeIndex: 2, format: 's16-planar' }]) try { d.copyTo(new Uint8Array(64), o); errors.push('none'); } catch (e) { errors.push(e.name); }
+want('errors', errors, ['RangeError', 'RangeError', 'RangeError', 'RangeError']);
+const c = structuredClone(d);
+d.close();
+want('closed', [d.format, d.numberOfFrames, c.numberOfFrames, c.format], [null, 0, 3, 's16']);
+try { structuredClone(d); want('clone closed', 'none', 'DataCloneError'); } catch (e) { want('clone closed', e.name, 'DataCloneError'); }
+const ch = new MessageChannel();
+ch.port2.onmessage = (e) => { want('sent', [e.data.numberOfFrames, c.numberOfFrames], [3, 0]); console.log('ok ' + ok); };
+ch.port1.postMessage(c, [c]);
+</script>

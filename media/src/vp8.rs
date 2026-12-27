@@ -12,9 +12,9 @@ use alloc::vec::Vec;
 /// Most pixels a frame may have (about 8K).
 pub const MAX_PIXELS: u64 = 36_000_000;
 
-const ZIGZAG: [usize; 16] = [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15];
-const BANDS: [usize; 16] = [0, 1, 2, 3, 6, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7];
-const CAT_PROBS: [&[u8]; 6] = [
+pub(crate) const ZIGZAG: [usize; 16] = [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15];
+pub(crate) const BANDS: [usize; 16] = [0, 1, 2, 3, 6, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7];
+pub(crate) const CAT_PROBS: [&[u8]; 6] = [
     &[159],
     &[165, 145],
     &[173, 148, 140],
@@ -22,7 +22,7 @@ const CAT_PROBS: [&[u8]; 6] = [
     &[180, 157, 141, 134, 130],
     &[254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129],
 ];
-const CAT_BASE: [i32; 6] = [5, 7, 11, 19, 35, 67];
+pub(crate) const CAT_BASE: [i32; 6] = [5, 7, 11, 19, 35, 67];
 const MAX_LEVEL: i32 = 2048;
 /// `vp8_mode_contexts[cnt][0]` of RFC 6386 16.3: the chance of ZEROMV given the census of zero vectors.
 const MODE_CONTEXTS: [u8; 6] = [7, 14, 135, 60, 159, 234];
@@ -125,14 +125,14 @@ enum Mode {
 
 /// Dequantization factors of one quantizer index (RFC 6386, 14.1 and the reference decoder's `dixie.c`).
 #[derive(Clone, Copy)]
-struct Factors {
-    y1: [i32; 2],
-    y2: [i32; 2],
-    uv: [i32; 2],
+pub(crate) struct Factors {
+    pub(crate) y1: [i32; 2],
+    pub(crate) y2: [i32; 2],
+    pub(crate) uv: [i32; 2],
 }
 
 impl Factors {
-    fn of(q: usize) -> Factors {
+    pub(crate) fn of(q: usize) -> Factors {
         let q = q.min(127);
         let dc = DC_Q[q] as i32;
         let ac = AC_Q[q] as i32;
@@ -141,7 +141,7 @@ impl Factors {
 }
 
 /// The RFC's inverse DCT (14.4), on coefficients in raster order; returns the residue.
-fn idct(c: &[i32; 16]) -> [i32; 16] {
+pub(crate) fn idct(c: &[i32; 16]) -> [i32; 16] {
     const C1: i32 = 20091;
     const S1: i32 = 35468;
     let mut t = [0i32; 16];
@@ -172,7 +172,7 @@ fn idct(c: &[i32; 16]) -> [i32; 16] {
 }
 
 /// The RFC's inverse Walsh-Hadamard transform (14.3): the 16 luma DC values, in block order.
-fn iwht(c: &[i32; 16]) -> [i32; 16] {
+pub(crate) fn iwht(c: &[i32; 16]) -> [i32; 16] {
     let mut t = [0i32; 16];
     for i in 0..4 {
         let a1 = c[i] + c[12 + i];
@@ -484,6 +484,10 @@ pub struct Encoder {
     basis: [[f64; 4]; 4],
     /// A frame was encoded, so the next may be predicted from it.
     has_prev: bool,
+    /// Only to try decoders: the loop filter written into the headers of key frames (simple, level, sharpness). The
+    /// reconstruction kept here ignores it, so frames predicted from such a frame are not what a decoder shows.
+    #[doc(hidden)]
+    pub header_filter: (bool, u8, u8),
 }
 
 impl Encoder {
@@ -497,7 +501,7 @@ impl Encoder {
         let (w, h) = (w as usize, h as usize);
         let (mbw, mbh) = (w.div_ceil(16), h.div_ceil(16));
         let p = |n: usize| Plane { w: mbw * n, px: vec![0; mbw * n * mbh * n] };
-        Some(Encoder { w, h, mbw, mbh, q: q.min(127), rec: [p(16), p(8), p(8)], basis: basis(), has_prev: false })
+        Some(Encoder { w, h, mbw, mbh, q: q.min(127), rec: [p(16), p(8), p(8)], basis: basis(), has_prev: false, header_filter: (false, 0, 0) })
     }
 
     /// The quantizer index in use (0 = finest, 127 = coarsest).
@@ -574,9 +578,10 @@ impl Encoder {
             e.literal(1, 0); // the decoder clamps
         }
         e.literal(1, 0); // no segmentation
-        e.literal(1, 0); // normal loop filter type
-        e.literal(6, 0); // loop filter level 0: off
-        e.literal(3, 0); // sharpness
+        let (simple, level, sharpness) = if key { self.header_filter } else { (false, 0, 0) };
+        e.literal(1, simple as u32); // the loop filter type: normal (or simple, see `header_filter`)
+        e.literal(6, level.min(63) as u32); // loop filter level 0: off
+        e.literal(3, sharpness.min(7) as u32); // sharpness
         e.literal(1, 0); // no loop filter adjustments
         e.literal(2, 0); // one token partition
         e.literal(7, self.q as u32);

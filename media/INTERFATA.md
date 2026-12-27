@@ -17,7 +17,7 @@ let canale = sunet.to_f32();      // Vec<Vec<f32>>, câte o listă pe canal, val
 - **Ordinea canalelor** e mereu cea din WAV / Web Audio: stânga, dreapta, centru, joase (LFE), spate stânga, spate dreapta (Vorbis e pus în ordinea asta de bibliotecă).
 
 ## Ce știe azi
-WAV (PCM 8–32 de biți, float 32 / 64, A-law, µ-law, RF64), FLAC (și în Ogg), Ogg Vorbis, **Opus** în Ogg și în WebM (doar stratul CELT: muzica și tot ce înregistrează `MediaRecorder` aici; un fișier cu vorbire SILK dă `None`). Nu știe încă: MP3, AAC, Opus SILK și nicio imagine de film (MP4 / WebM cu VP8, VP9, AV1, H.264) — vin în loturile următoare, în aceeași formă (`decode` pentru sunete; pentru filme va fi un decodor pe cadre, scris aici când apare).
+WAV (PCM 8–32 de biți, float 32 / 64, A-law, µ-law, RF64), FLAC (și în Ogg), Ogg Vorbis, **Opus** în Ogg și în WebM (doar stratul CELT: muzica și tot ce înregistrează `MediaRecorder` aici; un fișier cu vorbire SILK dă `None`). Nu știe încă: MP3, AAC, Opus SILK; din filme știe VP8 întreg (mai jos) — VP9, AV1, H.264 nu.
 
 ## Pozele JPEG
 `cyber_media::jpeg::decode(&octeti, maxim_pixeli)` → `Some(Picture { w, h, rgba })` (RGBA, alfa 255), sau `None` (nu e JPEG, e un fel rar, ori are mai mulți pixeli decât `maxim_pixeli`). Gazda îl poate folosi la `Pagina::decode_picture` / `picture_of` pentru `<img>`; `cyber_pagina` îl folosește singură la `createImageBitmap`. `cyber_media::jpeg::encode(w, h, &rgb, calitate)` scrie JPEG (îl folosește `<canvas>`).
@@ -34,3 +34,12 @@ Sunetul: `cyber_media::opus::Encoder::new(canale, biti_pe_secunda)` → `encode(
 
 ## Cum se verifică
 `cargo test --release` în `navigator/media/` (10 teste, fișiere mici în `tests/date/`). Setul mare, cu ffmpeg doar în cloud: `README.md` de lângă. Ce s-a decodat la bit și cu ce sursă: `PROVENIENTA.md`.
+
+## Decodorul VP8 (sesiunea 73)
+`cyber_media::vp8_dec::Decoder::new()` — unul pe film: ține cadrele de referință (ultimul, „golden”, „altref”) și probabilitățile de la un cadru la altul. `decode(&octeții_cadrului)` → `Ok(Frame { width, height, y, u, v, show, … })` (Y la mărimea întreagă, U și V la jumătate rotunjit în sus, rând după rând, fără margini; `show == false` = un cadru „altref” care nu se arată, dar trebuie decodat), `Err(Error::Broken)` (stricat, ori un cadru intermediar fără un cadru-cheie înainte), `Err(Error::TooBig)`. Octeții unui cadru sunt cei ai unui bloc WebM (`SimpleBlock`) sau ai unui cadru IVF; cadrele se dau în ordinea din fișier. Pe 276 de filme de probă (59 făcute de `libvpx`, cu cadre intermediare, ascunse, „golden”, toate profilele; 217 ale codorului nostru), fiecare cadru arătat e identic la octet cu ce dă ffmpeg. **De la gazdă (recomandat):** la `<video>` / `VideoDecoder` cu VP8, octeții fiecărui cadru din WebM la `decode`, iar cadrele cu `show` la ecran (din YUV în RGB e treaba gazdei, ca la desenul ei de acum).
+
+## Cititorul WebM (sesiunea 74)
+`cyber_media::webm_dec::read(&octeti)` → `Some(Film { tracks, frames, duration_ns })`: pistele (`number`, `kind` — `Video` / `Audio`, `codec` — `"V_VP8"`, `"A_OPUS"`, `"A_VORBIS"` …, `width`, `height`, `rate`, `channels`, `private`, `delay_ns`) și toate cadrele în ordinea din fișier (`track`, `time_ns`, `key`, `start`, `len` = unde stau octeții lor). `film.seconds()` = durata. `webm_dec::sound(&film, &octeti, Limit)` decodează sunetul primei piste Opus (CELT) sau Vorbis. Merge și pe fișierele live (mărimi necunoscute), pe toate trei felurile de „lacing”, și pe fișiere tăiate (dă ce a venit). **`cyber_pagina` îl folosește singură** pentru `<video>` cu WebM VP8 când gazda nu știe filmul (`navigator/pagina/README.md`, „Sesiunea 74”): gazda nu are nimic de făcut aici, doar să arate imaginea (`Page::film_picture`).
+
+## Codorul Opus cu cadre scurte (sesiunea 75)
+`cyber_media::opus::Encoder::with_frame(canale, biți_pe_secundă, lm)` — cadre de `120 << lm` eșantioane (`lm` 0 … 3: 2,5, 5, 10, 20 ms; `Encoder::new` = 20 ms, ca înainte); `enc.frame()` = câte eșantioane pe canal cere `encode`. `enc.vbr = true`: un cadru de tăcere iese în 3 octeți. Pe 4 × 90 de sunete, decodorul de referință ajunge la fiecare pachet în starea codorului. **De la gazdă: nimic** (`AudioEncoder` din pagină îl folosește singur).

@@ -1,0 +1,27 @@
+<script>
+// AudioDecoder: PCM s16 and G.711, the samples out as AudioData f32 (interleaved); what it cannot decode it says so.
+let ok = 0;
+const want = (name, got, good) => { if (JSON.stringify(got) === JSON.stringify(good)) ok++; else console.log(`${name}: ${JSON.stringify(got)} instead of ${JSON.stringify(good)}`); };
+(async () => {
+  want('support', await Promise.all(['pcm-s16', 'opus', 'vorbis', 'flac', 'ulaw', 'mp3', 'mp4a.40.2'].map(async (codec) => (await AudioDecoder.isConfigSupported({ codec, sampleRate: 8000, numberOfChannels: 1 })).supported)), [true, true, true, true, true, false, false]);
+  const got = [];
+  const d = new AudioDecoder({ output: (a) => { const f = new Float32Array(a.numberOfFrames); a.copyTo(f, { planeIndex: 1, format: 'f32-planar' }); got.push([a.timestamp, a.numberOfFrames, a.numberOfChannels, a.format, Array.from(f)]); a.close(); }, error: (e) => got.push(e.name) });
+  d.configure({ codec: 'pcm-s16', sampleRate: 8000, numberOfChannels: 2 });
+  d.decode(new EncodedAudioChunk({ type: 'key', timestamp: 10, data: new Int16Array([0, 16384, 0, -16384]) }));
+  d.decode(new EncodedAudioChunk({ type: 'key', timestamp: 999, data: new Int16Array([0, 8192]) }));
+  await d.flush();
+  want('pcm', got, [[10, 2, 2, 'f32', [0.5, -0.5]], [260, 1, 2, 'f32', [0.25]]]);
+  const g = [];
+  const u = new AudioDecoder({ output: (a) => { const f = new Float32Array(a.numberOfFrames); a.copyTo(f, { planeIndex: 0 }); g.push(Array.from(f)); a.close(); }, error: (e) => g.push(e.name) });
+  u.configure({ codec: 'ulaw', sampleRate: 8000, numberOfChannels: 1 });
+  u.decode(new EncodedAudioChunk({ type: 'key', timestamp: 0, data: new Uint8Array([0xff, 0x7f, 0x80, 0x00]) }));
+  await u.flush();
+  want('ulaw', g, [[0, 0, 32124 / 32768, -32124 / 32768].map(Math.fround)]);
+  const e = [];
+  const bad = new AudioDecoder({ output: () => e.push('out'), error: (x) => e.push(x.name) });
+  bad.configure({ codec: 'flac', sampleRate: 8000, numberOfChannels: 1, description: new Uint8Array(4) });
+  await new Promise((r) => setTimeout(r, 10));
+  want('bad', [e, bad.state], [['NotSupportedError'], 'closed']);
+  console.log('ok ' + ok);
+})().catch((x) => console.log('greșeală ' + x));
+</script>

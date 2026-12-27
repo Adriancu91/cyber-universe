@@ -1148,7 +1148,7 @@ class HTMLElement extends Element {
   attachInternals() { return attachInternals(E(this)); }
 }
 mixin([HTMLElement], commonElement);
-handlerAccessors(HTMLElement.prototype, GLOBAL_HANDLERS, (o, name) => {
+if (!frame?.worker) handlerAccessors(HTMLElement.prototype, GLOBAL_HANDLERS, (o, name) => {
   const s = S(o);
   return (s.local === 'body' || s.local === 'frameset') && s.ns === HTML && REFLECTED_ON_WINDOW.has(name) ? docState(s).view : null;
 });
@@ -1204,6 +1204,8 @@ const reflectors = {
   },
 };
 function reflect(C, spec) {
+  // (A worker shows no element: what its elements would reflect is not made there.)
+  if (frame?.worker) return;
   // Read once for all realms.
   let list = X.reflected.get(spec);
   if (!list) {
@@ -1314,11 +1316,11 @@ class SVGElement extends Element {
 }
 const CLASS_NAME = { prop: 'className', attr: 'class', kind: 'S' };
 mixin([SVGElement], commonElement);
-handlerAccessors(SVGElement.prototype, GLOBAL_HANDLERS);
+if (!frame?.worker) handlerAccessors(SVGElement.prototype, GLOBAL_HANDLERS);
 idl(SVGElement);
 class MathMLElement extends Element {}
 mixin([MathMLElement], commonElement);
-handlerAccessors(MathMLElement.prototype, GLOBAL_HANDLERS);
+if (!frame?.worker) handlerAccessors(MathMLElement.prototype, GLOBAL_HANDLERS);
 idl(MathMLElement);
 
 function elementClass(ns, local) {
@@ -1671,8 +1673,8 @@ member(G.HTMLCanvasElement, {
   get width() { return upTo(hAttr(E(this).id, 'width'), 0, 300); }, set width(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'width', `${n > MOST ? 300 : n}`); },
   get height() { return upTo(hAttr(E(this).id, 'height'), 0, 150); }, set height(v) { const n = v >>> 0; changeAttr(E(this), null, null, 'height', `${n > MOST ? 150 : n}`); },
 });
-handlerAccessors(G.HTMLBodyElement.prototype, WINDOW_HANDLERS, (o) => docState(E(o)).view);
-handlerAccessors(G.HTMLFrameSetElement.prototype, WINDOW_HANDLERS, (o) => docState(E(o)).view);
+if (!frame?.worker) handlerAccessors(G.HTMLBodyElement.prototype, WINDOW_HANDLERS, (o) => docState(E(o)).view);
+if (!frame?.worker) handlerAccessors(G.HTMLFrameSetElement.prototype, WINDOW_HANDLERS, (o) => docState(E(o)).view);
 
 function cloneFormState(from, to) {
   if (from.nonce) to.nonce = from.nonce;

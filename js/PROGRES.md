@@ -4,8 +4,8 @@ Măsura: `navigator/CLAUDE.md` §5 — test262 `e4a5a93b`, `test/language` + `te
 Comanda: `cargo run --release --example test262 -- <copia test262>` (din `navigator/js/`).
 
 ## Ultima măsurătoare
-2026-12-26 · **48 954 / 48 974 = 100,0 %** · language 23 959 / 23 979 (99,9 %) · built-ins 23 909 / 23 909 (100,0 %) · annexB 1 086 / 1 086 (100,0 %)
-(100,0 % e rotunjit: 99,96 %; 0 căderi, 0 teste peste bugetul de pași; măsurată din nou întreagă în sesiunea 72, cu motorul neschimbat; 288 s)
+2026-12-27 · **48 954 / 48 974 = 100,0 %** · language 23 959 / 23 979 (99,9 %) · built-ins 23 909 / 23 909 (100,0 %) · annexB 1 086 / 1 086 (100,0 %)
+(100,0 % e rotunjit: 99,96 %; 0 căderi, 0 teste peste bugetul de pași; măsurată din nou întreagă în sesiunea 78, cu colectorul schimbat: 346 s)
 (ce lipsește, 20 de teste: toate cer decoratorii `@nume`, o propunere care nu e în standard)
 Separat, nenumărat: `test/intl402/Temporal` 204 / 2 066 — cele picate cer `Intl` sau alte calendare; dintre cele care țin doar de fusuri pică unul, unde baza IANA 2026f spune altceva decât testul (`CST6CDT`).
 
@@ -164,3 +164,9 @@ Testul vechi de viteză (`--example viteza`, fixat la J4): 1 342 → ≈ 600–8
 | 2026-12-25 | N3b: B6, părțile 243–246 (pentru pagina suitei, `suita-os/navigator/CERINTE.md`: JPEG în `cyber_media` — codorul pentru `<canvas>` și decodorul de bază / progresiv; fișierele site-ului și ale omului — WHATWG File System și File System Access; `captureStream` pe canvas și pe filme; `VideoFrame` / `VideoColorSpace` / `MediaStreamTrackProcessor`); motorul neschimbat — sesiunea 70 | 48 954 / 48 974 | 100,0 % |
 | 2026-12-25 | N3b: B6, părțile 247–249 (pentru I04 din cerințele suitei: codorul VP8 și învelișul WebM în `cyber_media`, cadre-cheie și intermediare, identice la bit cu ffmpeg; `MediaRecorder` și `BlobEvent` pentru filmul unui canvas; sunetul (Opus) așteaptă răspunsul centrului); motorul neschimbat — sesiunea 71 | 48 954 / 48 974 | 100,0 % |
 | 2026-12-26 | N3b: B6, părțile 250–252 (codorul Opus, `MediaRecorder` cu sunet, decodorul Opus CELT, în `cyber_media` și `cyber_pagina`); motorul neschimbat — sesiunea 72 | 48 954 / 48 974 | 100,0 % |
+| 2026-12-26 | N3b: B6, părțile 253–259 (cerințele suitei E05 și F14: fonturile calculatorului și pipeta; decodorul VP8 întreg în `cyber_media`; WebCodecs în pagină: bucățile codate, `VideoDecoder` și `VideoEncoder` pentru VP8); motorul neschimbat — sesiunea 73 | 48 954 / 48 974 | 100,0 % |
+| 2026-12-26 | N3b: B6, părțile 260–262 (cerința suitei I01: `<video>` / `<audio>` redate de noi când gazda nu știe fișierul — cititorul WebM în `cyber_media`, filmele VP8 cu sunet Opus / Vorbis în `cyber_pagina`; WebCodecs `AudioData` și `AudioDecoder`); motorul neschimbat — sesiunea 74 | 48 954 / 48 974 | 100,0 % |
+| 2026-12-26 | N3b: B6, părțile 263–266 (WebCodecs `AudioEncoder`; `MediaElementAudioSourceNode` cu sunetul elementului; codorul Opus cu cadre de 2,5 / 5 / 10 ms; sunetul dintre două `AudioContext`); motorul neschimbat — sesiunea 75 | 48 954 / 48 974 | 100,0 % |
+| 2026-12-27 | N3b: B6, partea 267 (lumile `AudioWorklet` ale contextelor închise eliberate; sunetul dintre contexte fără găuri; procesorul întrebat din nou când îi vine sunet); motorul neschimbat — sesiunea 76 | 48 954 / 48 974 | 100,0 % |
+| 2026-12-27 | N3b: B6, partea 268 (lumile JavaScript noi — worker, worklet — mai repede: preludiul face mai puțin într-un worker și ține tabelele o dată pe pagină); motorul neschimbat — sesiunea 77 | 48 954 / 48 974 | 100,0 % |
+| 2026-12-27 | N3b: B6, partea 269 (colectorul de gunoi: lumile eliberate se recunosc în timpul marcării, nu printr-o trecere prin toate obiectele pentru fiecare lume; o trecere pe o pagină cu multe lumi face de ~2,3 ori mai puține instrucțiuni, pe ceas ~15 % mai repede); motorul schimbat doar în `src/vm.rs`; partea 270 (semnele într-un tabel de biți) încercată, fără câștig, nepăstrată — sesiunea 78 | 48 954 / 48 974 | 100,0 % |

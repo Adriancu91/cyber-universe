@@ -30,6 +30,14 @@ X ??= {
   /* What takes long (91-lungi.js): */ slow: { scripts: [], inputs: [], count: 0, asked: Infinity, look: 0, settled: null, timer: 0, shown: null, hidden: null }, frameNow: undefined,
   makers: new Map(), mainMaker: null, framed: false, /* There are registries of custom elements besides those of the windows: */ scopedUsed: false, /* Scripts of other sites, whose errors are not shown to the page: */ muted: new Set(), /* Rejected promises that a page was told about: */ told: new WeakSet(), /* HTML streams that wait for a script: script → stream: */ streamed: undefined, /* Scripts that wait for their turn (nobody else may hold them): */ scripts: new Set(), /* Frames whose page has not come yet, by number: */ frames: new Map(), frameId: 0, /* The element that has caught the mouse: */ lock: null, /* Events of the whole screen that wait for the next frame: */ fullEvents: [], early: undefined, /* Scrolls that can be seen, under way: */ gliding: new Map(), /* Mouse and fingers: */ pointers: undefined, pointedAt: [], pointedGone: null, running: win, depth: 0, focused: null, blobs: new Map(), requests: new Map(), requestId: 0,
 };
+// What the standards show on the global object of every worker (97-lucratori.js keeps only these, and what is its own): read
+// once for all realms (first by the page itself, which lives as long as they do). `lazy` makes no other name there.
+const WORKER_GLOBALS = X.workerGlobals ??= new Set(`AbortController AbortSignal Blob BroadcastChannel ByteLengthQueuingStrategy CloseEvent CompressionStream CountQueuingStrategy Crypto CryptoKey CustomEvent DOMException DOMMatrix DOMMatrixReadOnly DOMPoint DOMPointReadOnly DOMQuad
+    DOMRect DOMRectReadOnly CanvasGradient CanvasPattern ImageBitmap ImageBitmapRenderingContext ImageData OffscreenCanvas OffscreenCanvasRenderingContext2D Path2D TextMetrics createImageBitmap DOMStringList DecompressionStream AudioData AudioDecoder AudioEncoder EncodedAudioChunk EncodedVideoChunk VideoDecoder VideoEncoder VideoFrame VideoColorSpace ErrorEvent Event EventSource EventTarget File FileList FileReader FormData Headers IDBCursor IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBKeyRange IDBObjectStore IDBOpenDBRequest IDBRecord IDBRequest
+    IDBTransaction IDBVersionChangeEvent Lock LockManager MessageChannel MessageEvent MessagePort Origin Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming PerformanceServerTiming PerformanceResourceTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent
+    Cache CacheStorage caches ServiceWorker ServiceWorkerRegistration ServiceWorkerContainer NavigationPreloadManager QuotaExceededError SecurityPolicyViolationEvent ReportingObserver ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader Request Response Scheduler SubtleCrypto TrustedHTML TrustedScript TrustedScriptURL TrustedTypePolicy TrustedTypePolicyFactory trustedTypes TextDecoder TextDecoderStream TextEncoder TextEncoderStream
+    TransformStream TransformStreamDefaultController URL URLPattern URLSearchParams WebSocket WorkerGlobalScope WorkerLocation WorkerNavigator WritableStream WritableStreamDefaultController WritableStreamDefaultWriter XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Worker
+    atob btoa clearInterval clearTimeout console crossOriginIsolated crossOriginEmbedderPolicy StorageManager Notification TaskController TaskSignal TaskPriorityChangeEvent crypto fetch indexedDB isSecureContext origin performance queueMicrotask reportError scheduler self setInterval setTimeout structuredClone Intl`.split(/\s+/));
 
 const {
   kind: hKind, parent: hParent, first: hFirst, last: hLast, next: hNext, prev: hPrev, owner: hOwner, name: hName, data: hData, setData: hSetData,
@@ -107,7 +115,7 @@ function idl(C, { constants, expose = true, name = C.name, unscopables } = {}) {
 function lazy(names, init) {
   let done = false;
   const run = () => { if (!done) { done = true; init(); } };
-  for (const k of names.split(' ')) oDefine(win, k, { get() { run(); return win[k]; }, set(v) { run(); win[k] = v; }, configurable: true });
+  for (const k of names.split(' ')) if (!frame?.worker || WORKER_GLOBALS.has(k)) oDefine(win, k, { get() { run(); return win[k]; }, set(v) { run(); win[k] = v; }, configurable: true });
 }
 
 // ---- DOMException

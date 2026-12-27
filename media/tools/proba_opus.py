@@ -23,7 +23,9 @@ d = sys.argv[1]
 ok = bad = 0
 fails = []
 for line in open(d + "/lista.txt"):
-    base, ch, npk = line.split()
+    parts = line.split()
+    base, ch, npk = parts[:3]
+    fr = int(parts[3]) if len(parts) > 3 else 960
     ch = int(ch)
     raw = open(base + ".pkt", "rb").read()
     err = ctypes.c_int()
@@ -39,11 +41,11 @@ for line in open(d + "/lista.txt"):
         pkt = raw[pos:pos + ln]
         pos += ln
         got = lib.opus_decode_float(ctypes.c_void_p(dec), pkt, ln, buf, 960, 0)
-        fr = ctypes.c_uint32()
-        lib.opus_decoder_ctl(ctypes.c_void_p(dec), GET_FINAL_RANGE, ctypes.byref(fr))
-        if got != 960 or fr.value != rng:
+        fr_ = ctypes.c_uint32()
+        lib.opus_decoder_ctl(ctypes.c_void_p(dec), GET_FINAL_RANGE, ctypes.byref(fr_))
+        if got != fr or fr_.value != rng:
             mism += 1
-        out.append(np.frombuffer(bytes(buf), dtype=np.float32).copy())
+        out.append(np.frombuffer(bytes(buf), dtype=np.float32)[: max(got, 0) * ch].copy())
         n += 1
     y = np.concatenate(out).reshape(-1, ch)[120:]
     x = np.fromfile(base + ".f32", dtype=np.float32).reshape(-1, ch)

@@ -21,9 +21,11 @@ pub mod opus_dec;
 mod opus_tables;
 pub mod vorbis;
 pub mod vp8;
+pub mod vp8_dec;
 mod vp8_tables;
 pub mod wav;
 pub mod webm;
+pub mod webm_dec;
 
 /// How much a decoder may produce.
 #[derive(Clone, Copy, Debug)]
@@ -100,6 +102,8 @@ pub enum Kind {
     OggOpus,
     /// Opus in WebM.
     WebmOpus,
+    /// Vorbis in WebM.
+    WebmVorbis,
 }
 
 pub fn sniff(b: &[u8]) -> Option<Kind> {
@@ -115,6 +119,8 @@ pub fn sniff(b: &[u8]) -> Option<Kind> {
         Some(Kind::OggOpus)
     } else if opus_dec::is_webm_opus(b) {
         Some(Kind::WebmOpus)
+    } else if webm_dec::is_webm(b) && b.windows(8).take(1 << 16).any(|w| w == b"A_VORBIS") {
+        Some(Kind::WebmVorbis)
     } else {
         None
     }
@@ -129,5 +135,6 @@ pub fn decode(b: &[u8], limit: Limit) -> Option<Sound> {
         Kind::OggFlac => flac::decode_ogg(b, limit),
         Kind::OggOpus => opus_dec::decode_ogg(b, limit),
         Kind::WebmOpus => opus_dec::decode_webm(b, limit),
+        Kind::WebmVorbis => webm_dec::sound(&webm_dec::read(b)?, b, limit),
     }
 }

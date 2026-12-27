@@ -148,7 +148,8 @@ const ARIA = ('Atomic AutoComplete BrailleLabel BrailleRoleDescription Busy Chec
   + 'Orientation Placeholder PosInSet Pressed ReadOnly Relevant Required RoleDescription RowCount RowIndex RowIndexText RowSpan Selected SetSize Sort ValueMax ValueMin ValueNow ValueText').split(' ').map((n) => [`aria${n}`, `aria-${lower(n)}`]);
 ARIA.push(['role', 'role']);
 const ariaMember = (p, a) => ({ get [p]() { return hAttr(E(this).id, a); }, set [p](v) { const s = E(this); if (v === null || v === undefined) dropAttr(s, null, a); else changeAttr(s, null, null, a, str(v)); } });
-for (const [prop, attr] of ARIA) newRealm.mix(Element.prototype, ariaMember(prop, attr));
+// (Not in a worker: it shows no element.)
+if (!frame?.worker) for (const [prop, attr] of ARIA) newRealm.mix(Element.prototype, ariaMember(prop, attr));
 // The same for those that name other elements (HTML 2.6.1, "reflecting … elements"): [property, attribute, a list?].
 const ARIA_LINKS = 'ActiveDescendant Actions Controls DescribedBy Details ErrorMessage FlowTo LabelledBy Owns'.split(' ').map((n) => [`aria${n}Element${n === 'ActiveDescendant' ? '' : 's'}`, `aria-${lower(n)}`, n !== 'ActiveDescendant']);
 for (const l of ARIA_LINKS) knownAttrs.set(l[1], 1);
@@ -177,7 +178,7 @@ function elementsGiven(v) {
   for (const x of l) if (!branded(x) || S(x).k !== ELEMENT) throw new TypeError('not an Element');
   return l;
 }
-for (const [prop, attr, many] of ARIA_LINKS) {
+if (!frame?.worker) for (const [prop, attr, many] of ARIA_LINKS) {
   newRealm.mix(Element.prototype, many ? {
     get [prop]() { const s = E(this); return sameList(s, attr, ariaRefs(s, attr)); },
     set [prop](v) {
@@ -203,7 +204,7 @@ member(Element, {
 const getComputedStyleOf = (el) => win.getComputedStyle(el);
 
 /** What the user may be asked for. The page engine knows the answers (`Pagina::permission`); frames also need the word of the page around them. */
-const PERMISSIONS = new Set(('accelerometer ambient-light-sensor background-fetch background-sync bluetooth camera clipboard-read clipboard-write display-capture fullscreen geolocation gyroscope keyboard-lock magnetometer microphone midi nfc notifications ' +
+const PERMISSIONS = new Set(('accelerometer ambient-light-sensor background-fetch background-sync bluetooth camera clipboard-read clipboard-write display-capture fullscreen geolocation gyroscope keyboard-lock local-fonts magnetometer microphone midi nfc notifications ' +
   'persistent-storage pointer-lock push screen-wake-lock speaker-selection storage-access window-management xr-spatial-tracking').split(' '));
 const permissionState = (name) => { const d = S(document); return !S(win).worker && name in FEATURES && !permits(d, name) ? 'denied' : hFull('permission', originText(d), name); };
 /** What a page is told: that the user has said no to its cookies stays hidden. */

@@ -461,7 +461,8 @@ function tooMany() {
 }
 function changeEntry(h, state, url, replace) {
   if (S(win).dead) fail('SecurityError', 'The page is gone');
-  const doc = S(document), data = structuredClone(state);
+  // (What the history keeps is kept "for storage": HTML 7.4.4.)
+  const doc = S(document), data = structuredClone(state, true);
   let u = doc.url;
   if (url !== null && url !== undefined && str(url) !== '') {
     const p = hUrlParse(usv(url), baseUrl(doc)), q = hUrlParse(doc.url, null);
@@ -783,7 +784,8 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
   S(win).api.registry = () => registry;
   oDefine(win, 'console', { value: console, writable: true, configurable: true });
 }
-handlerAccessors(win, [...GLOBAL_HANDLERS, ...WINDOW_HANDLERS]);
+// (A worker gets its own, at its end: 97-lucratori.js.)
+if (!frame?.worker) handlerAccessors(win, [...GLOBAL_HANDLERS, ...WINDOW_HANDLERS]);
 
 const constructorFor = (name, X, tag) => {
   const f = { [name](...args) { if (!new.target) throw new TypeError(`${name} needs 'new'`); return X(args); } }[name];

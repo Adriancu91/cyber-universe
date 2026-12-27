@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script>
+// How long a new JavaScript world takes (part 268): `cargo run --release --example pagina -- bench/lumi-noi.html`;
+// one kind alone: `URL='file:///lumi.html?k=worker'` before it (worklet, worker, iframe).
+(async () => {
+  const N = (+new URLSearchParams(location.search).get("n")) || 60, kinds = (new URLSearchParams(location.search).get('k') ?? 'worklet worker iframe').split(' ');
+  const each = (t) => ((performance.now() - t) / N).toFixed(1);
+  if (kinds.includes('worklet')) {
+    const url = URL.createObjectURL(new Blob(['registerProcessor("one", class extends AudioWorkletProcessor { process(i, [o]) { return true; } })'], { type: 'text/javascript' }));
+    const t = performance.now();
+    for (let k = 0; k < N; k++) { const c = new AudioContext(); await c.audioWorklet.addModule(url); await c.close(); }
+    console.log(`worklet: ${each(t)} ms each`);
+  }
+  if (kinds.includes('worker')) {
+    const url = URL.createObjectURL(new Blob(['postMessage(1)'], { type: 'text/javascript' }));
+    const t = performance.now();
+    for (let k = 0; k < N; k++) { const w = new Worker(url); await new Promise((r) => { w.onmessage = r; }); w.terminate(); }
+    console.log(`worker: ${each(t)} ms each`);
+  }
+  if (kinds.includes('iframe')) {
+    const t = performance.now();
+    for (let k = 0; k < N; k++) { const f = document.createElement('iframe'); document.documentElement.appendChild(f); f.contentWindow.document; f.remove(); }
+    console.log(`iframe: ${each(t)} ms each`);
+  }
+})();
+</script>

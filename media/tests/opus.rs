@@ -119,3 +119,49 @@ fn our_packets_decode_back() {
         Decoder::new(2).packet(&p, &mut o);
     }
 }
+
+#[test]
+fn shorter_frames_decode_back_and_do_not_fall() {
+    // Frames of 2.5, 5, 10 ms: our decoder ends every packet in the encoder's range state, the tone comes back; a
+    // silent frame in a variable bit rate takes 3 bytes; strange input does not fall.
+    for lm in 0..3u8 {
+        for ch in [1u8, 2] {
+            for rate in [12_000u32, 64_000, 256_000] {
+                let mut enc = Encoder::with_frame(ch, rate, lm).unwrap();
+                let n = enc.frame();
+                assert_eq!(n, 120 << lm);
+                let c = ch as usize;
+                let pcm: Vec<f32> = (0..n * c * 40).map(|i| 0.5 * (2.0 * std::f32::consts::PI * 440.0 * (i / c) as f32 / 48_000.0).sin()).collect();
+                let mut dec = cyber_media::opus_dec::Celt::new(c);
+                let mut out = vec![Vec::new(); c];
+                for chunk in pcm.chunks(n * c) {
+                    let p = enc.encode(chunk);
+                    assert_eq!(p.len(), enc.packet_size());
+                    assert_eq!(p[0] >> 3, 28 + lm);
+                    let r = dec.frame(&p[1..], c, lm as usize, 21, &mut out);
+                    assert_eq!(r, enc.final_range, "lm {lm} ch {ch} rate {rate}");
+                }
+                if rate >= 64_000 {
+                    let (mut e, mut d) = (0f64, 0f64);
+                    for i in 2000..n * 40 - 200 {
+                        let x = pcm[(i - opus::DELAY) * c] as f64;
+                        e += x * x;
+                        d += (x - out[0][i] as f64).powi(2);
+                    }
+                    assert!(10.0 * (e / d).log10() > 8.0, "lm {lm} ch {ch} rate {rate}: {}", 10.0 * (e / d).log10());
+                }
+                enc.vbr = true;
+                // (The frames after the sound still hold some of it.)
+                assert_eq!(enc.encode(&vec![0.0; n * c]).len(), enc.packet_size());
+                for _ in 0..3 {
+                    let _ = enc.encode(&vec![0.0; n * c]);
+                }
+                assert_eq!(enc.encode(&vec![0.0; n * c]).len(), 3);
+                for v in [f32::NAN, f32::INFINITY, -3.0, 1e-40] {
+                    let _ = enc.encode(&vec![v; n * c]);
+                }
+            }
+        }
+    }
+    assert!(Encoder::with_frame(1, 64_000, 4).is_none());
+}

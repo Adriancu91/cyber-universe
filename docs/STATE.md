@@ -10,8 +10,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   482 MiB, `tools/kgr-mare.py … 16 16`), toate 16 straturile calculate, pe procesor: TRECUT din prima în 2 467 s (cod 0, cadrele înapoi,
   `romana 4.295643`, `examen_bpb 4.402101`). Fără cod nou în `kronos` (nimic nu era legat de 12 straturi). Regresie `kronos-note-mare` 13 / 13.
   Nimic nou pentru placă. CI programată 06:32 UTC roșie doar la „Set up job” (`teste-38`, mașina GitHub).
+  **P6-643 (C-199):** predările Navigator 70 … 75 (hub `cbafbd805`) în repo la octet; teste 55 / 252 / 28, test262 48 954 / 48 974. Nelegate (N3b).
   **Următoarea:** unirea `wip/P6-639` după proba ZQ (candidatul `7ebab60` e la laborator); A6 după pachetul de 16 straturi al lui Kronos (B2);
-  predările Navigator 70 … 75 (C-199); T-G4.
+  T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
 - **2026-12-27 16:20 RO** — sesiune programată, fără Adrian (regula 5b). **P6-641 A3** (C-210 nota 12:55, `PLAN-5-IANUARIE.md` A3, rândul nopții
   la 16 × 768): `--mareste-16` era REFUZAT pe faza pe bucăți (`nu cu faza pe bucati`, prudența P6-601) → rândul A3 n-ar fi pornit. Acum merge pe
   ambele faze (planul de bucăți și cel pe simboluri iau orice număr de straturi; punctul semnat `marit … printre`); verificarea mării pe procesor

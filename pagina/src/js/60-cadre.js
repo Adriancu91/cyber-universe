@@ -700,6 +700,8 @@ function structuredClone(value, stored = false, seen = new Map()) {
       const s = S(v);
       if (s.exception) return keep(new DOMException(s.message, s.name));
       if (s.imageData || s.bitmap || s.matrix || s.quad || s.point) { const c = canvasKit().cloneDrawn(s); if (c !== null) return keep(c); }
+      if (s.chunk) { if (stored) bad('An encoded chunk'); return keep(chunkKit().cloneChunk(s)); }
+      if (s.audioData) { if (stored) bad('An AudioData'); if (s.closed) bad('A closed AudioData'); return keep(audioDataKit().cloneData(s)); }
       if (s.blob) return keep(brand(oCreate(s.name !== undefined ? File.prototype : Blob.prototype), { ...s }));
       if (s.fsHandle && landing && !S(win).api.secure()) bad('A file handle, for a page not brought safely,');
       if (s.fsHandle) return keep(fsKit().cloneHandle(s));
@@ -740,11 +742,12 @@ function structuredClone(value, stored = false, seen = new Map()) {
 function cloneMessage(value, options) {
   const given = options === undefined || options === null ? undefined : typeof options === 'object' && Symbol.iterator in options ? options : dict(options).transfer;
   if (given !== undefined && (given === null || typeof given !== 'object' || typeof given[Symbol.iterator] !== 'function')) throw new TypeError('The list of transferred values is not a sequence');
-  const list = given === undefined ? [] : [...given], ports = [], buffers = [], streams = [], drawn = [];
+  const list = given === undefined ? [] : [...given], ports = [], buffers = [], streams = [], drawn = [], sounds = [];
   for (const x of list) {
     if (x === null || (typeof x !== 'object' && typeof x !== 'function')) throw new TypeError('A transferred value is not an object');
     if (branded(x) && S(x).port && !S(x).away && !S(x).closed && !ports.includes(x)) ports.push(x);
     else if (branded(x) && (S(x).bitmap || S(x).offscreen) && !drawn.includes(x)) { canvasKit().mayGive(S(x)); drawn.push(x); }
+    else if (branded(x) && S(x).audioData && !sounds.includes(x)) { if (S(x).closed) fail('DataCloneError', 'A closed AudioData cannot be transferred'); sounds.push(x); }
     else if (Object.prototype.toString.call(x) === '[object ArrayBuffer]' && !x.detached && !buffers.includes(x)) buffers.push(x);
     else if (isStream(x) && !streams.includes(x)) streams.push(x);
     else fail('DataCloneError', 'A value cannot be transferred');
@@ -754,6 +757,8 @@ function cloneMessage(value, options) {
   for (const p of ports) if (S(p).away) fail('DataCloneError', 'A port was already given away');
   for (const s of streams) checkStream(s);
   for (const b of buffers) b.transfer();
+  // (A transferred AudioData is closed here: the copy has its samples.)
+  for (const x of sounds) audioDataKit().closeData(S(x));
   return { data, ports: ports.map(sendPort), streams: streams.map(sendStream), drawn: drawn.map((x) => ({ from: x, state: canvasKit().giveAway(S(x)) })) };
 }
 /** Takes a port from its owner: { from, state }. */

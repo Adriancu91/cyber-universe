@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script>
+// Many contexts with a worklet, one after another, each closed: their worklet worlds must go (part 267).
+(async () => {
+  let ok = 0, made = 0;
+  const want = (what, got, wanted) => { if (JSON.stringify(got) === JSON.stringify(wanted)) ok++; else console.log(`wrong ${what}: ${JSON.stringify(got)}`); };
+  const url = URL.createObjectURL(new Blob(['registerProcessor("one", class extends AudioWorkletProcessor { process(i, [o]) { o[0].fill(1); return true; } })'], { type: 'text/javascript' }));
+  try {
+    for (let k = 0; k < 300; k++) {
+      const c = new AudioContext();
+      await c.audioWorklet.addModule(url);
+      new AudioWorkletNode(c, 'one').connect(c.destination);
+      await c.close();
+      made++;
+    }
+  } catch (e) { console.log(`stopped: ${e.name} ${e.message}`); }
+  want('closed', made, 300);
+  // Offline ones keep their world while the page lives (known): still, after the 300 above, there is room for many.
+  let rendered = 0;
+  try {
+    for (let k = 0; k < 100; k++) {
+      const c = new OfflineAudioContext(1, 128, 8000);
+      await c.audioWorklet.addModule(url);
+      new AudioWorkletNode(c, 'one').connect(c.destination);
+      const b = await c.startRendering();
+      if (b.getChannelData(0)[5] === 1) rendered++;
+    }
+  } catch (e) { console.log(`stopped offline: ${e.name} ${e.message}`); }
+  want('offline', rendered, 100);
+  // A closed context still says what it is; a new module there is refused or ignored, never a fall.
+  const c = new AudioContext();
+  await c.audioWorklet.addModule(url);
+  const n = new AudioWorkletNode(c, 'one');
+  await c.close();
+  want('after', [c.state, n.port instanceof MessagePort, n.parameters.size], ['closed', true, 0]);
+  const again = await c.audioWorklet.addModule(url).then(() => 'added', (e) => e.name);
+  want('module after', ['added', 'InvalidStateError', 'AbortError'].includes(again), true);
+  console.log(`ok ${ok}`);
+})();
+</script>

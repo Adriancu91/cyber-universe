@@ -15,7 +15,7 @@ function mediaOf(s) {
   return (s.media = {
     s, network: MEDIA_EMPTY, ready: 0, error: null, url: '', source: null, paused: true, ended: false, seeking: false, autoplaying: true,
     duration: NaN, w: 0, h: 0, shows: false, video: null, at: 0, since: 0, start: 0, rate: 1, usual: 1, pitch: true, volume: 1, hush: null, played: [], from: null,
-    waiting: [], promised: [], gen: 0, pick: 0, seek: 0, tick: null, told: 0, marched: null, tracks: [], list: null, sink: '', stopFetch: null, letGo: null, next: null, ms: null, limit: null, awaits: null, given: null, audio: null,
+    waiting: [], promised: [], gen: 0, own: false, ownSound: false, pump: null, pic: null, pick: 0, seek: 0, tick: null, told: 0, marched: null, tracks: [], list: null, sink: '', stopFetch: null, letGo: null, next: null, ms: null, limit: null, awaits: null, given: null, audio: null, ear: null, twin: false, bytes: null,
   });
 }
 /** Silent: as a script has said, else as the attribute says. */
@@ -52,10 +52,43 @@ function mediaTurn(m, at = mediaAt(m)) {
   m.runs = moving(m);
   if (m.runs) m.from = at;
   if (m.ready > 0) hMedia('now', m.s.id, m.runs, at, m.rate, silent(m) ? 0 : m.volume);
+  ownSound(m);
   mediaPlan(m);
   if (m.calls?.list.size) frameCalls(m);
   tellOpen(m.s);
 }
+/** A film we play ourselves (the page engine did not know it): its sound is given to the page engine bit by bit while it plays. */
+function ownSound(m) {
+  const on = ((m.own && m.ownSound) || m.twin) && m.runs && m.rate > 0 && m.ready > 0;
+  if (on && m.pump === null) { hMedia('own sound', m.s.id); m.pump = addTimer(() => hMedia('own sound', m.s.id), 50, true, []); }
+  else if (!on && m.pump !== null) { timers.delete(m.pump); m.pump = null; }
+}
+/** The picture of our own film at the current position: { picture, w, h, time }, or null; kept while the same frame shows. */
+function ownPicture(m) {
+  if (!m.own || m.ready < 2) return null;
+  const f = hMedia('own at', m.s.id, mediaAt(m));
+  if (f === null) return null;
+  const [i, time, w, h] = f;
+  if (m.pic?.i !== i || m.pic.w !== w || m.pic.h !== h) {
+    const n = hMedia('own picture', m.s.id);
+    if (n === null) return null;
+    m.pic = { i, w, h, time, picture: canvasKit().keptNumber({ number: n }, n) };
+  }
+  return m.pic;
+}
+X.ownPicture = ownPicture;
+/** A MediaElementAudioSourceNode hears the element (Web Audio 1.1.21): from now on its sound goes to node `n` of context
+ * `cid` only. A file the page engine plays is decoded here too, for the node (`bytes`, or the ones kept when it came). */
+function elementHeard(s, cid, n, bytes = undefined) {
+  const m = mediaOf(s);
+  m.ear = { cid, n };
+  hMedia('heard', s.id, cid, n, !!m.foreign);
+  const b = bytes ?? m.bytes;
+  m.bytes = null;
+  if (!m.own && b) m.twin = !!hMedia('twin', s.id, b.slice().buffer);
+  ownSound(m);
+}
+X.elementHeard = elementHeard;
 function addRange(l, a, b) {
   l.push([a, b]);
   l.sort((x, y) => x[0] - y[0]);
@@ -140,6 +173,7 @@ function mediaLoad(s) {
   if (m.network !== MEDIA_EMPTY) {
     mediaEvent(m, 'emptied');
     if (m.ready > 0) hMedia('gone', s.id);
+    m.own = m.ownSound = m.twin = false; m.bytes = null; m.pic = null; ownSound(m);
     for (const t of m.tracks) for (const c of t.cues) S(c).active = false;
     const at = mediaAt(m);
     m.ready = 0;
@@ -239,6 +273,8 @@ function bringMedia(m, url, failed, here) {
       if (known === null) { failed(); return; }
       m.foreign = x.type === 'opaque';
       mediaArrivedWhole(m, known, url);
+      if (m.ear) elementHeard(s, m.ear.cid, m.ear.n, x.bytes);
+      else if (!known[5] && x.bytes.byteLength <= 64 << 20) m.bytes = x.bytes;
     });
     m.stopFetch = () => { if (!ended) stop(); };
   };
@@ -247,8 +283,9 @@ function bringMedia(m, url, failed, here) {
     m.wake = () => { m.wake = null; holdMedia(m); mediaTask(m, () => { m.network = MEDIA_LOADING; go(); }); };
   } else go();
 }
-function mediaArrivedWhole(m, [duration, w, h, audio, video], url) {
+function mediaArrivedWhole(m, [duration, w, h, audio, video, own], url) {
   const { s } = m;
+  m.own = !!own; m.ownSound = !!own && audio; m.pic = null;
   mediaTask(m, () => {
     tellMedia(s, 'progress');
     mediaTask(m, () => {

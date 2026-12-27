@@ -450,6 +450,8 @@ pub struct Vm {
     pub fn_realms: Vec<u16>,
     /// Realms the host does not need any more (`release_realm`): they go when nothing of them is in use.
     released: Vec<u32>,
+    /// By realm: did the last marking reach a function of it? (Set while marking.)
+    realm_seen: Vec<bool>,
     /// How many since the last collection.
     released_now: u32,
     /// Places in `realms` left by them.
@@ -586,6 +588,7 @@ impl Vm {
             last_realm: 0,
             fn_realms: Vec::new(),
             released: Vec::new(),
+            realm_seen: Vec::new(),
             released_now: 0,
             free_realms: Vec::new(),
         };
@@ -7362,12 +7365,14 @@ impl Vm {
 
     /// Is a released realm still in use? (Valid while the marks are set.) Its code needs it; plain objects do not.
     fn realm_alive(&self, r: u32) -> bool {
-        r == self.cur_realm || self.fn_realms.iter().zip(&self.objects).any(|(k, o)| *k as u32 == r && o.as_ref().is_some_and(|o| o.mark))
+        r == self.cur_realm || self.realm_seen.get(r as usize).copied().unwrap_or(false)
     }
 
     /// Marks everything in use. `groups`: objects that keep each other alive, but are not in use by themselves (the
     /// nodes of a tree that is not in the page); those found in use are emptied here.
     fn mark(&mut self, groups: &mut [Vec<ObjId>]) {
+        self.realm_seen.clear();
+        self.realm_seen.resize(self.realms.len(), false);
         let mut vals: Vec<Value> = Vec::new();
         let mut envs: Vec<EnvId> = Vec::new();
         vals.push(Value::Obj(self.global));
@@ -7515,6 +7520,13 @@ impl Vm {
                         continue;
                     }
                     obj.mark = true;
+                    if let Some(&k) = self.fn_realms.get(o.0 as usize) {
+                        if k != 0 {
+                            if let Some(s) = self.realm_seen.get_mut(k as usize) {
+                                *s = true;
+                            }
+                        }
+                    }
                     let obj = &self.objects[o.0 as usize];
                     if let Some(obj) = obj {
                         trace_object(obj, vals, envs);

@@ -1,0 +1,54 @@
+<script>
+// AudioEncoder: Opus (20 ms and 2.5 ms frames, at 48 and 24 kHz), decoded again by AudioDecoder; PCM s16 and G.711; what it
+// cannot encode it says so.
+let ok = 0;
+const want = (name, got, good) => { if (JSON.stringify(got) === JSON.stringify(good)) ok++; else console.log(`${name}: ${JSON.stringify(got)} instead of ${JSON.stringify(good)}`); };
+const tone = (rate, frames, ts = 0) => { const d = new Float32Array(frames); for (let i = 0; i < frames; i++) d[i] = 0.5 * Math.sin(2 * Math.PI * 440 * i / rate); return new AudioData({ format: 'f32-planar', sampleRate: rate, numberOfFrames: frames, numberOfChannels: 1, timestamp: ts, data: d }); };
+async function opus(rate, frameDuration) {
+  const chunks = [], out = [];
+  let config = null;
+  const dec = new AudioDecoder({ output: (a) => { const f = new Float32Array(a.numberOfFrames); a.copyTo(f, { planeIndex: 0, format: 'f32-planar' }); out.push(...f); a.close(); }, error: (e) => out.push(e.name) });
+  const enc = new AudioEncoder({ output: (c, m) => { if (m.decoderConfig) { config = m.decoderConfig; dec.configure(config); } chunks.push([c.timestamp, c.duration]); dec.decode(c); }, error: (e) => chunks.push(e.name) });
+  enc.configure({ codec: 'opus', sampleRate: rate, numberOfChannels: 1, bitrate: 128000, opus: { frameDuration } });
+  enc.encode(tone(rate, rate / 10));
+  await enc.flush();
+  await dec.flush();
+  // (The sound comes back, without the delay: the same tone, near enough, from the first sample.)
+  let err = 0; for (let i = 0; i < 2000; i++) err = Math.max(err, Math.abs(out[i] - 0.5 * Math.sin(2 * Math.PI * 440 * i / 48000)));
+  return [chunks.length, chunks[0], chunks[1], config.codec, config.sampleRate, new Uint8Array(config.description).slice(0, 4).join(), err < 0.2];
+}
+(async () => {
+  want('support', await Promise.all([['opus', 48000, 2], ['opus', 8000, 1], ['opus', 48000, 3], ['pcm-s16', 44100, 2], ['alaw', 8000, 1], ['mp4a.40.2', 48000, 2], ['flac', 48000, 2]].map(async ([codec, sampleRate, numberOfChannels]) => (await AudioEncoder.isConfigSupported({ codec, sampleRate, numberOfChannels })).supported)), [true, true, false, true, true, false, false]);
+  want('opus 20 ms', await opus(48000, 20000), [6, [0, 20000], [20000, 20000], 'opus', 48000, '79,112,117,115', true]);
+  want('opus 7.5 ms at 24 kHz', await opus(24000, 7500), [14, [0, 7500], [7500, 7500], 'opus', 24000, '79,112,117,115', true]);
+  const got = [];
+  const p = new AudioEncoder({ output: (c) => { const b = new Uint8Array(c.byteLength); c.copyTo(b); got.push([c.timestamp, Array.from(b)]); }, error: (e) => got.push(e.name) });
+  p.configure({ codec: 'pcm-s16', sampleRate: 8000, numberOfChannels: 1 });
+  p.encode(new AudioData({ format: 'f32', sampleRate: 8000, numberOfFrames: 2, numberOfChannels: 1, timestamp: 5, data: new Float32Array([0.5, -1]) }));
+  p.configure({ codec: 'ulaw', sampleRate: 8000, numberOfChannels: 1 });
+  p.encode(new AudioData({ format: 's16', sampleRate: 8000, numberOfFrames: 2, numberOfChannels: 1, timestamp: 9, data: new Int16Array([0, -32124]) }));
+  await p.flush();
+  want('pcm', got, [[5, [0, 64, 0, 128]], [9, [255, 0]]]);
+  // (G.711 there and back: near the samples given.)
+  const back = [];
+  for (const codec of ['ulaw', 'alaw']) {
+    let bytes = null;
+    const g = new AudioEncoder({ output: (c) => { bytes = new Uint8Array(c.byteLength); c.copyTo(bytes); }, error: () => {} });
+    g.configure({ codec, sampleRate: 8000, numberOfChannels: 1 });
+    g.encode(new AudioData({ format: 'f32', sampleRate: 8000, numberOfFrames: 4, numberOfChannels: 1, timestamp: 0, data: new Float32Array([0.5, -0.25, 0.01, -0.9]) }));
+    await g.flush();
+    const d = new AudioDecoder({ output: (a) => { const f = new Float32Array(4); a.copyTo(f, { planeIndex: 0, format: 'f32-planar' }); back.push(Array.from(f).every((v, i) => Math.abs(v - [0.5, -0.25, 0.01, -0.9][i]) < 0.02)); }, error: () => back.push('error') });
+    d.configure({ codec, sampleRate: 8000, numberOfChannels: 1 });
+    d.decode(new EncodedAudioChunk({ type: 'key', timestamp: 0, data: bytes }));
+    await d.flush();
+  }
+  want('g711', back, [true, true]);
+  const e = [];
+  const bad = new AudioEncoder({ output: () => e.push('out'), error: (x) => e.push(x.name) });
+  bad.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 1 });
+  bad.encode(tone(44100, 100));
+  await bad.flush().catch((x) => e.push('flush ' + x.name));
+  want('bad', [e, bad.state], [['EncodingError', 'flush EncodingError'], 'closed']);
+  console.log('ok ' + ok);
+})().catch((x) => console.log('greșeală ' + x));
+</script>

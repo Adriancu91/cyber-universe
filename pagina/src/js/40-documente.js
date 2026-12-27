@@ -276,7 +276,7 @@ idl(Document, { unscopables: PARENT_NODE });
 // Every document has it as its own, and it cannot be changed ("LegacyUnforgeable").
 const locationOfDocument = { ...oGetDesc(Document.prototype, 'location'), enumerable: true, configurable: false };
 delete Document.prototype.location;
-handlerAccessors(Document.prototype, [...GLOBAL_HANDLERS, 'readystatechange', 'visibilitychange', 'freeze', 'resume', 'fullscreenchange', 'fullscreenerror', 'pointerlockchange', 'pointerlockerror']);
+if (!frame?.worker) handlerAccessors(Document.prototype, [...GLOBAL_HANDLERS, 'readystatechange', 'visibilitychange', 'freeze', 'resume', 'fullscreenchange', 'fullscreenerror', 'pointerlockchange', 'pointerlockerror']);
 class XMLDocument extends Document { constructor() { illegal(); } }
 idl(XMLDocument);
 oDefine(win, 'HTMLDocument', { value: Document, writable: true, configurable: true });

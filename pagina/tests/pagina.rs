@@ -1063,6 +1063,13 @@ fn workers_of_plain_http() {
     assert_eq!(lines(&mut p), ["false undefined false,undefined"]);
 }
 
+/// A worker shows only what is its own: what the prelude no longer makes there (part 268) is not missed.
+#[test]
+fn worker_globals_only_their_own() {
+    let mut p = open("<script>const w = new Worker(URL.createObjectURL(new Blob([\"postMessage([typeof HTMLElement, typeof SVGLength, 'onclick' in self, typeof onmessage, typeof indexedDB, typeof OffscreenCanvas, typeof AudioContext, typeof new DOMMatrix().a, Object.getOwnPropertyNames(self).filter((k) => /^(SVG|HTML|on)/.test(k)).length].join())\"]))); w.onmessage = (e) => console.log(e.data)</script>");
+    assert_eq!(lines(&mut p), ["undefined,undefined,false,object,object,function,undefined,number,9"]);
+}
+
 /// The hash that an import map gives for a file counts for `import` too; each window has a map of its own.
 #[test]
 fn import_map_hashes() {
@@ -4655,4 +4662,180 @@ fn the_root_is_a_block() {
         const c = getComputedStyle(document.documentElement); console.log(c.display + ' ' + c.viewTransitionName);\
         document.documentElement.style.display = 'contents'; console.log(c.display)</script>");
     assert_eq!(lines(&mut p), ["flex none", "block"]);
+}
+
+/// A font file with only a `name` table (Windows, US English): family, style, full name, PostScript name.
+fn tiny_font(family: &str, style: &str, full: &str, postscript: &str) -> Vec<u8> {
+    let texts = [(1u16, family), (2, style), (4, full), (6, postscript)];
+    let mut strings = Vec::new();
+    let mut table = vec![0, 0, 0, 4, 0, (6 + 12 * 4) as u8];
+    for (id, t) in texts {
+        let b: Vec<u8> = t.encode_utf16().flat_map(|c| c.to_be_bytes()).collect();
+        for v in [3u16, 1, 0x409, id, b.len() as u16, strings.len() as u16] {
+            table.extend(v.to_be_bytes());
+        }
+        strings.extend(b);
+    }
+    table.extend(strings);
+    let mut f = vec![0, 1, 0, 0, 0, 1, 0, 16, 0, 0, 0, 0];
+    f.extend(b"name");
+    f.extend([0u8; 4]);
+    f.extend(28u32.to_be_bytes());
+    f.extend((table.len() as u32).to_be_bytes());
+    f.extend(table);
+    f
+}
+
+/// Local Font Access: the fonts that the page engine gives, after the person allows it.
+#[test]
+fn fonts_of_the_computer() {
+    run(|| {
+        let a = tiny_font("Zeta", "Bold", "Zeta Bold", "Zeta-Bold");
+        let b = tiny_font("Alfa", "Regular", "Alfa", "Alfa-Regular");
+        let bad = tiny_font("Rea", "Regular", "Rea", "Rea (veche)");
+        assert_eq!(cyber_pagina::fonturi::names(&a)[0].full, "Zeta Bold");
+        assert!(cyber_pagina::fonturi::names(&bad).is_empty());
+        // (Broken files give no font, or one, and never bring anything down.)
+        let mut seed = 7u32;
+        for _ in 0..20_000 {
+            let mut f = a.clone();
+            for _ in 0..1 + seed % 4 {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                let i = (seed >> 8) as usize % f.len();
+                f[i] = (seed >> 16) as u8;
+            }
+            if seed % 5 == 0 {
+                f.truncate((seed >> 4) as usize % f.len());
+            }
+            assert!(cyber_pagina::fonturi::names(&f).len() <= 1);
+        }
+        let page = "<script>const show = (l) => l.map((f) => [f instanceof FontData, f.postscriptName, f.fullName, f.family, f.style].join('/')).join(' ');\
+            queryLocalFonts().then(() => console.log('?'), (e) => console.log('fara voie', e.name));\
+            window.go = async () => { console.log(show(await queryLocalFonts())); console.log(show(await queryLocalFonts({ postscriptNames: ['Zeta-Bold', 'Rea'] })));\
+              const blob = await (await queryLocalFonts())[1].blob(); console.log(blob.type, blob.size, new Uint8Array(await blob.arrayBuffer())[1]); };</script>";
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        tree.world.local_fonts = Some(vec![a.clone(), b, bad]);
+        tree.open(page);
+        let mut p = Page::new(tree, Limits { max_steps: 20_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["fara voie SecurityError"]);
+        p.page_mut().world.permissions.insert("local-fonts".into(), 2);
+        p.permissions_changed();
+        p.run_script("go()", "").unwrap();
+        assert_eq!(lines(&mut p), ["true/Alfa-Regular/Alfa/Alfa/Regular true/Zeta-Bold/Zeta Bold/Zeta/Bold", "true/Zeta-Bold/Zeta Bold/Zeta/Bold", format!("application/octet-stream {} 1", a.len()).as_str()]);
+        p.page_mut().world.permissions.insert("local-fonts".into(), 0);
+        p.permissions_changed();
+        p.run_script("queryLocalFonts().then((l) => console.log('nu', l.length))", "").unwrap();
+        assert_eq!(lines(&mut p), ["nu 0"]);
+        // Without fonts from the page engine the function is not there.
+        let mut q = open("<script>console.log('queryLocalFonts' in window, typeof FontData, 'EyeDropper' in window)</script>");
+        assert_eq!(lines(&mut q), ["false undefined false"]);
+    });
+}
+
+/// The EyeDropper API: one at a time, after a press; the colour, giving up and the AbortSignal.
+#[test]
+fn eyedropper() {
+    run(|| {
+        let page = "<button id=b>pipeta</button><script>const d = new EyeDropper(); let step = 0;\
+            d.open().catch((e) => console.log('fara apasare', e.name));\
+            b.onclick = () => { step++;\
+              if (step === 1) { d.open().then((r) => console.log('ales', r.sRGBHex)); new EyeDropper().open().catch((e) => console.log('a doua', e.name)); }\
+              if (step === 2) d.open().catch((e) => console.log('renunta', e.name));\
+              if (step === 3) { const c = new AbortController(); d.open({ signal: c.signal }).catch((e) => console.log('oprit', e.name)); c.abort(); }\
+              if (step === 4) d.open({ signal: AbortSignal.abort('gata') }).catch((e) => console.log('dinainte', e)); };</script>";
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/pagina.html".into();
+        tree.world.now_ms = Some(now);
+        tree.world.eyedropper = true;
+        tree.open(page);
+        let mut p = Page::new(tree, Limits { max_steps: 20_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        assert_eq!(lines(&mut p), ["fara apasare NotAllowedError"]);
+        let click = |p: &mut Page<Arbore>| {
+            let n = Some(by_id(p, "b"));
+            for k in ["move", "down", "up"] {
+                p.mouse(k, n, 1.0, 1.0, 0);
+            }
+        };
+        click(&mut p);
+        assert_eq!(lines(&mut p), ["a doua InvalidStateError"]);
+        p.colour_picked(1, Some([255, 0, 16]));
+        p.colour_picked(1, Some([1, 2, 3]));
+        assert_eq!(lines(&mut p), ["ales #ff0010"]);
+        click(&mut p);
+        p.colour_picked(2, None);
+        assert_eq!(lines(&mut p), ["renunta AbortError"]);
+        click(&mut p);
+        click(&mut p);
+        assert_eq!(lines(&mut p), ["oprit AbortError", "dinainte gata"]);
+        assert_eq!(p.page().world.droppers, [(1, true), (2, true), (3, true), (3, false)]);
+    });
+}
+
+/// WebCodecs: the coded pieces of films and sounds, and their copies.
+#[test]
+fn encoded_chunks() {
+    run(|| {
+        let mut p = open("<script>const c = new EncodedVideoChunk({ type: 'key', timestamp: -5, duration: 40, data: new Uint8Array([1, 2, 3]) });\
+            const out = new Uint8Array(3); c.copyTo(out);\
+            const buf = new ArrayBuffer(2); const a = new EncodedAudioChunk({ type: 'delta', timestamp: 7, data: buf, transfer: [buf] });\
+            const bad = []; for (const f of [() => new EncodedVideoChunk({ type: 'x', timestamp: 0, data: out }), () => c.copyTo(new Uint8Array(2)), () => new EncodedVideoChunk({ type: 'key', data: out })]) try { f(); bad.push('?') } catch (e) { bad.push(e.name) }\
+            try { history.pushState({ c }, '') } catch (e) { bad.push(e.name) }\
+            const copy = structuredClone(c), o2 = new Uint8Array(3); copy.copyTo(o2);\
+            console.log([c.type, c.timestamp, c.duration, c.byteLength, [...out].join(''), String(a.duration), a.byteLength, buf.detached, bad.join(), copy instanceof EncodedVideoChunk, copy.timestamp, [...o2].join('')].join(' '))</script>");
+        assert_eq!(lines(&mut p), ["key -5 40 3 123 null 2 true TypeError,TypeError,TypeError,DataCloneError true -5 123"]);
+    });
+}
+
+/// WebCodecs: VideoDecoder with VP8 (the decoder of `cyber_media`), its queue, its errors.
+#[test]
+fn decoding_vp8_with_webcodecs() {
+    run(|| {
+        let (w, h) = (32usize, 16usize);
+        let y: Vec<u8> = (0..w * h).map(|i| (i % w * 8) as u8).collect();
+        let (u, v) = (vec![90u8; 16 * 8], vec![160u8; 16 * 8]);
+        let mut enc = cyber_media::vp8::Encoder::new(w as u32, h as u32, 0.9).unwrap();
+        let key = enc.encode(&y, &u, &v).unwrap();
+        let first = enc.reconstruction().0[5 * w + 9];
+        let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
+        let mut p = open(&format!("<script>const key = Uint8Array.fromHex('{hex}'); const log = [];\
+            const d = new VideoDecoder({{ output: (f) => {{ const b = new Uint8Array(f.allocationSize()); f.copyTo(b).then(() => {{ log.push(['out', f.format, f.codedWidth, f.codedHeight, f.timestamp, b[5 * 32 + 9]].join(' ')); f.close(); }}); }}, error: (e) => log.push('error ' + e.name) }});\
+            d.ondequeue = () => log.push('dequeue ' + d.decodeQueueSize);\
+            (async () => {{\
+              log.push((await VideoDecoder.isConfigSupported({{ codec: 'vp8' }})).supported, (await VideoDecoder.isConfigSupported({{ codec: 'vp9' }})).supported);\
+              d.configure({{ codec: 'vp8' }});\
+              try {{ d.decode(new EncodedVideoChunk({{ type: 'delta', timestamp: 0, data: key }})) }} catch (e) {{ log.push(e.name) }}\
+              d.decode(new EncodedVideoChunk({{ type: 'key', timestamp: 7, data: key }}));\
+              log.push('queue ' + d.decodeQueueSize);\
+              await d.flush();\
+              d.decode(new EncodedVideoChunk({{ type: 'key', timestamp: 8, data: new Uint8Array(3) }}));\
+              try {{ await d.flush() }} catch (e) {{ log.push('flush ' + e.name, d.state) }}\
+              console.log(log.join(' | '));\
+            }})();</script>"));
+        assert_eq!(lines(&mut p), [format!("true | false | DataError | queue 1 | out I420 32 16 7 {first} | dequeue 0 | error EncodingError | flush EncodingError | closed")]);
+    });
+}
+
+/// WebCodecs: VideoEncoder with VP8 (our encoder), then back through VideoDecoder.
+#[test]
+fn encoding_vp8_with_webcodecs() {
+    run(|| {
+        let mut p = open("<script>const log = []; (async () => {\
+            log.push((await VideoEncoder.isConfigSupported({ codec: 'vp8', width: 32, height: 16 })).supported, (await VideoEncoder.isConfigSupported({ codec: 'vp8', width: 32, height: 16, scalabilityMode: 'L1T3' })).supported);\
+            try { new VideoEncoder({}).configure({}) } catch (e) { log.push(e.name) }\
+            const dec = new VideoDecoder({ output: (f) => { const b = new Uint8Array(f.allocationSize()); f.copyTo(b); log.push('frame ' + f.timestamp + ' ' + f.codedWidth + 'x' + f.codedHeight + ' ' + (Math.abs(b[0] - 81) < 6)); f.close(); }, error: (e) => log.push('dec ' + e.name) });\
+            const enc = new VideoEncoder({ output: (c, m) => { log.push(c.type + ' ' + c.timestamp + ' ' + (m.decoderConfig ? m.decoderConfig.codec + ' ' + m.decoderConfig.codedWidth : '-')); if (m.decoderConfig) dec.configure(m.decoderConfig); dec.decode(c); }, error: (e) => log.push('enc ' + e.name) });\
+            enc.configure({ codec: 'vp8', width: 32, height: 16, bitrate: 2000000 });\
+            const cv = new OffscreenCanvas(32, 16), g = cv.getContext('2d'); g.fillStyle = 'rgb(255, 0, 0)'; g.fillRect(0, 0, 32, 16);\
+            for (let i = 0; i < 3; i++) { const f = new VideoFrame(cv, { timestamp: i * 10 }); enc.encode(f, { keyFrame: i === 2 }); f.close(); }\
+            log.push('queue ' + enc.encodeQueueSize);\
+            await enc.flush(); await dec.flush();\
+            const f = new VideoFrame(cv, { timestamp: 0, rotation: 90 }); try { enc.encode(f) } catch (e) { log.push(e.name) }\
+            console.log(log.join(' | '));\
+          })();</script>");
+        assert_eq!(lines(&mut p), ["true | false | TypeError | queue 3 | key 0 vp8 32 | delta 10 - | key 20 - | frame 0 32x16 true | frame 10 32x16 true | frame 20 32x16 true | DataError"]);
+    });
 }

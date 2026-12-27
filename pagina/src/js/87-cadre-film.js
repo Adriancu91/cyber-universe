@@ -205,17 +205,20 @@ function fromImage(image, init) {
     if (d.alpha === 'discard' && hasAlpha(s.format)) s.format = RGB.has(s.format) ? s.format.replace('A', 'X') : s.format.replace(/A(?=(?:P1[02])?$)/, '');
     return finishInit(s, d, { visible: src.visible, rotation: src.rotation, flip: src.flip, dw: src.dw, dh: src.dh, duration: src.duration, metadata: src.metadata });
   }
-  if (src.local === 'video') fail('InvalidStateError', 'The film has no picture here');
+  // (A film: only one we play ourselves has its picture here; its frame's time is the timestamp.)
+  const own = src.local === 'video' ? src.media && X.ownPicture(src.media) : null;
+  if (src.local === 'video' && !own) fail('InvalidStateError', 'The film has no picture here');
   const p = k.sourceOf(image);
   if (p === null || p.w === 0 || p.h === 0) fail('InvalidStateError', 'The picture is not ready');
   if (p.tainted) fail('SecurityError', 'The picture comes from another site');
-  if (d.timestamp === undefined) throw new TypeError('A timestamp is needed for a picture');
+  if (d.timestamp === undefined && !own) throw new TypeError('A timestamp is needed for a picture');
+  const stamp = d.timestamp === undefined ? Math.round(own.time * 1e6) : d.timestamp;
   const c = hCNew(p.w, p.h, false);
   hCDraw(c, k.sourceNumber(p), 0, 0, p.w, p.h, 0, 0, p.w, p.h);
   const px = new Uint8Array(hCRead(c, 0, 0, p.w, p.h) ?? new ArrayBuffer(p.w * p.h * 4));
   hCDrop(c);
   const keep = d.alpha !== 'discard';
-  const s = { videoFrame: true, closed: false, format: keep ? 'RGBA' : 'RGBX', cw: p.w, ch: p.h, timestamp: time(d.timestamp), bytes: px, layout: [{ offset: 0, stride: p.w * 4 }], space: { ...SRGB } };
+  const s = { videoFrame: true, closed: false, format: keep ? 'RGBA' : 'RGBX', cw: p.w, ch: p.h, timestamp: time(stamp), bytes: px, layout: [{ offset: 0, stride: p.w * 4 }], space: { ...SRGB } };
   return finishInit(s, d, {});
 }
 /** For drawImage / createImageBitmap: { picture, w, h } of the rectangle shown. */

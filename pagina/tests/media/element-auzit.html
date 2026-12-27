@@ -1,0 +1,32 @@
+<script>
+// MediaElementAudioSourceNode: the sound of an <audio> goes into the graph (here a ScriptProcessorNode), whole and in
+// order, with the element's volume; the page engine plays the element silent.
+let ok = 0;
+const want = (name, got, good) => { if (JSON.stringify(got) === JSON.stringify(good)) ok++; else console.log(`${name}: ${JSON.stringify(got)} instead of ${JSON.stringify(good)}`); };
+const N = 4000, wav = new DataView(new ArrayBuffer(44 + 2 * N));
+const put = (at, s) => { for (let i = 0; i < s.length; i++) wav.setUint8(at + i, s.charCodeAt(i)); };
+put(0, 'RIFF'); wav.setUint32(4, 36 + 2 * N, true); put(8, 'WAVEfmt '); wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
+wav.setUint32(24, 8000, true); wav.setUint32(28, 16000, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true); put(36, 'data'); wav.setUint32(40, 2 * N, true);
+for (let i = 0; i < N; i++) wav.setInt16(44 + 2 * i, Math.round(8000 * Math.sin(i / 7)) + (i === 0 ? 1 : 0), true);
+const ctx = new AudioContext({ sampleRate: 8000 });
+const audio = document.createElement('audio');
+audio.src = URL.createObjectURL(new Blob([wav.buffer], { type: 'audio/wav' }));
+audio.volume = 0.5;
+const src = ctx.createMediaElementSource(audio);
+const sp = ctx.createScriptProcessor(256, 1, 1);
+let heard = [];
+sp.onaudioprocess = (e) => { heard.push(...e.inputBuffer.getChannelData(0)); };
+src.connect(sp); sp.connect(ctx.destination);
+want('channels', src.numberOfOutputs, 1);
+audio.onended = () => setTimeout(() => {
+  let a = 0; while (a < heard.length && heard[a] === 0) a++;
+  let b = heard.length; while (b > a && heard[b - 1] === 0) b--;
+  const got = heard.slice(a, b);
+  const exp = []; for (let i = 0; i < N; i++) exp.push(0.5 * (Math.round(8000 * Math.sin(i / 7)) + (i === 0 ? 1 : 0)) / 32768);
+  let e = 0; while (e < exp.length && exp[e] === 0) e++;
+  want('length', got.length, N - e);
+  want('same', got.every((v, i) => Math.abs(v - exp[e + i]) < 1e-6), true);
+  console.log('ok ' + ok);
+}, 500);
+ctx.resume().then(() => audio.play()).catch((x) => console.log('greșeală ' + x));
+</script>

@@ -173,6 +173,19 @@ const VENDOR: &str = r#"
 "#;
 
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// The `.ttf` / `.otf` files right in `fonts/` of the WPT copy, in the order of their names.
+fn computer_fonts() -> Vec<Vec<u8>> {
+    static FONTS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
+    FONTS.get_or_init(|| {
+        let mut l: Vec<PathBuf> = std::fs::read_dir(ROOT.get().map_or_else(|| PathBuf::from("."), |r| r.join("fonts"))).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+        l.retain(|p| p.extension().is_some_and(|e| e == "ttf" || e == "otf"));
+        l.sort();
+        // (One font for each PostScript name, as on a computer: `ahem-visible-zwnj.otf` says it is Ahem too.)
+        let mut seen = std::collections::HashSet::new();
+        l.iter().filter_map(|p| std::fs::read(p).ok()).filter(|b| cyber_pagina::fonturi::names(b).iter().all(|n| seen.insert(n.postscript.clone()))).collect()
+    }).clone()
+}
 /// Milliseconds the virtual clock is ahead.
 static AHEAD: AtomicU64 = AtomicU64::new(0);
 
@@ -654,11 +667,17 @@ fn one(t: &str) {
     tree.world.jar = Some(with_jar);
     tree.world.tabs = Some(Vec::new());
     tree.world.all = server();
+    // `FILME=noi`: a page engine without decoders of its own (only what the bridge plays).
+    tree.world.no_films = std::env::var("FILME").is_ok_and(|v| v == "noi");
     tree.world.services = server();
     // (`PROGRES.md` says how many tests pass only because of this.)
     tree.world.decode = Some(png::decode);
     // A disk in memory, so that the pickers of File System Access are there.
     tree.world.disk = Some(Default::default());
+    // The fonts of "the computer" (Local Font Access): those at the top of `fonts/`, as on the machines where WPT is run
+    // (Ahem among them); and an eyedropper that nobody uses (it stays open until the page closes it).
+    tree.world.local_fonts = Some(computer_fonts());
+    tree.world.eyedropper = true;
     tree.world.letters = Some(cyber_pagina::arbore::Letters { add: litere::add, drop: litere::drop, shape: litere::shape });
     tree.world.styled = std::env::var_os("NOSTYLE").is_none();
     // (The same: `NOLAYOUT=1` measures without it.)

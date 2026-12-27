@@ -399,6 +399,8 @@ function sourceOf(v) {
     if (w === 0 || h === 0) fail('InvalidStateError', 'The canvas has no size');
     return { canvas: drawingOf(s), w, h, tainted: !!s.drawing?.tainted };
   }
+  // A film we play ourselves: the frame it shows now (one the page engine plays, it draws itself: nothing here).
+  if (s.local === 'video' && s.ns === HTML) { const p = s.media && X.ownPicture(s.media); return p ? { picture: p.picture, w: p.w, h: p.h, tainted: !!s.media.foreign } : null; }
   if (s.local === 'img' || s.local === 'image') {
     const im = s.image;
     if (!im || !im.done) return null;

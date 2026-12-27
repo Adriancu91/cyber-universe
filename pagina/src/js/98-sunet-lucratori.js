@@ -20,6 +20,7 @@ class Worklet {
     const t = usv(moduleURL), d = dict(options);
     if (d.credentials !== undefined) word(d.credentials, ['omit', 'same-origin', 'include']);
     if (S(win).dead) fail('InvalidStateError', 'The page is gone');
+    if (s.ended) fail('InvalidStateError', 'The context is closed');
     const u = hUrlParse(t, baseUrl(S(document)));
     if (u === null) fail('SyntaxError', `'${t}' is not a valid address`);
     const w = await open(s), r = await S(w).api.bringModule(u[HREF], d.credentials === undefined ? 'same-origin' : str(d.credentials));
@@ -33,12 +34,19 @@ idl(Worklet);
 class AudioWorklet extends Worklet { constructor() { illegal(); } get port() { const s = W_(this); return (s.channel ??= new win.MessageChannel()).port1; } }
 idl(AudioWorklet);
 const newWorklet = (ctx) => brand(oCreate(AudioWorklet.prototype), { audioWorklet: true, ctx, w: null, opening: null });
+// (Made out here, so that what the page keeps at its end holds only the world, not the context.)
+const ender = (w) => () => killWindow(w);
+const workletReport = (m) => hLog(m);
 /** The worker of a context: made when its first module is asked for. */
 function open(s) {
   return (s.opening ??= new Promise((ok, no) => {
     const url = win.URL.createObjectURL(new win.Blob([''], { type: 'text/javascript' })), c = s.ctx;
-    const job = { ours: true, url, type: 'module', name: '', credentials: 'same-origin', kind: 'dedicated', stopped: false, report: (m) => hLog(m), failed() { no(new DOMException('The worklet cannot be made', 'AbortError')); },
-      ready(w) { s.w = w; s.channel ??= new win.MessageChannel(); S(w).api.becomeWorklet({ id: c.cid, rate: c.rate, quantum: c.quantum, m: cloneMessage(s.channel.port2, [s.channel.port2]) }); S(win).ending.add(() => killWindow(w)); (S(win).worklets ??= new Set()).add(w); ok(w); } };
+    const job = { ours: true, url, type: 'module', name: '', credentials: 'same-origin', kind: 'dedicated', stopped: false, report: workletReport,
+      failed() { no(new DOMException('The worklet cannot be made', 'AbortError')); },
+      ready(w) {
+        if (s.ended) { killWindow(w); no(new DOMException('The context is closed', 'InvalidStateError')); return; }
+        s.w = w; s.channel ??= new win.MessageChannel(); S(w).api.becomeWorklet({ id: c.cid, rate: c.rate, quantum: c.quantum, m: cloneMessage(s.channel.port2, [s.channel.port2]) }); s.end = ender(w); S(win).ending.add(s.end); ok(w);
+      } };
     startWorker(job);
   }));
 }
@@ -67,7 +75,7 @@ class AudioWorkletNode extends AudioNode {
     if (channels) given.outputChannelCount = channels;
     for (const k of ['channelCount', 'channelCountMode', 'channelInterpretation']) if (d[k] !== undefined) given[k] = d[k];
     const m = cloneMessage({ given, port: channel.port2 }, [channel.port2]);
-    Object.assign(t, { map: brand(oCreate(AudioParamMap.prototype), { map }), port: channel.port1, w, processor: null, names: [...map.keys()] });
+    Object.assign(t, { map: brand(oCreate(AudioParamMap.prototype), { map }), port: channel.port1, processor: null, names: [...map.keys()] });
     c.worklets.set(s.n, t); t.self = this;
     hSound(c.cid, 'set', s.n, 'alive', 0);
     later(() => { if (S(w).dead) return; const r = S(w).api.makeProcessor(made, m); if (r.error !== undefined) broken(t, r.error, r.at); else { t.processor = r; hSound(c.cid, 'set', s.n, 'alive', 1); } });
@@ -76,6 +84,23 @@ class AudioWorkletNode extends AudioNode {
 }
 handlerAccessors(AudioWorkletNode.prototype, ['processorerror']);
 idl(AudioWorkletNode);
+const unpair = (port) => { const p = port && S(port); if (p?.other) { p.other.other = null; p.other = null; } };
+/** An `AudioContext` is closed: its worklet world stops, and nothing here holds it any more, so that
+ * the engine can take it back (otherwise a page can make only so many contexts with a worklet). */
+function endWorklet(c) {
+  for (const t of c.worklets.values()) { t.processor = null; unpair(t.port); }
+  c.worklets.clear();
+  const s = c.worklet ? S(c.worklet) : null;
+  if (!s || s.ended) return;
+  s.ended = true;
+  const w = s.w;
+  unpair(s.channel?.port1);
+  s.w = null;
+  // (The promise of the opening holds the world; one that is still on its way is stopped when it comes, in `ready`.)
+  if (w) s.opening = null;
+  if (s.end) { S(win).ending.delete(s.end); s.end = null; }
+  if (w && !S(w).dead) killWindow(w);
+}
 function broken(s, e, at) {
   hSound(s.ctx.cid, 'set', s.n, 'alive', 0);
   const [, line, column, file] = /^(\d+) (\d+) (.*)$/s.exec(at ?? '') ?? [null, 0, 0, ''];
@@ -84,19 +109,20 @@ function broken(s, e, at) {
   later(() => { fireAt(s.self, ErrorEvent, 'processorerror', { message: `Uncaught ${errorText(e)}`, lineno: +line, colno: +column, filename: file, error: null }); });
 }
 function runWorklet(c, n) {
-  const s = c.worklets.get(n), [ins, values, counts] = hSound(c.cid, 'worklet in', n);
-  if (!s?.processor || S(s.w).dead) { hSound(c.cid, 'set', n, 'alive', 0); hSound(c.cid, 'worklet out', n); return; }
-  // One that has said it is done and hears nothing is not asked again.
-  if (s.more === false && ins.every((i) => i.length === 0)) { hSound(c.cid, 'set', n, 'alive', 0); hSound(c.cid, 'worklet out', n); c.worklets.delete(n); return; }
+  const s = c.worklets.get(n), [ins, values, counts] = hSound(c.cid, 'worklet in', n), w = c.worklet ? S(c.worklet).w : null;
+  if (!s?.processor || !w || S(w).dead) { hSound(c.cid, 'set', n, 'alive', 0); hSound(c.cid, 'worklet out', n); return; }
+  // One that has said it is done is not asked while it hears nothing (it is not "actively processing", Web Audio 1.1,
+  // 1.32.4.2); when sound comes to it again, it is asked again.
+  if (s.more === false && ins.every((i) => i.length === 0)) { hSound(c.cid, 'worklet out', n, ...counts.map(() => 0)); return; }
   // Promises go on between two blocks, not between two nodes.
   const f = hSound(c.cid, 'frame');
   if (c.lastBlock !== f) { c.lastBlock = f; checkpoint(); }
-  const r = S(s.w).api.process(s.processor, ins, values, counts, s.names);
+  const r = S(w).api.process(s.processor, ins, values, counts, s.names);
   if (r.error !== undefined) { broken(s, r.error, r.at); hSound(c.cid, 'worklet out', n); return; }
   hSound(c.cid, 'worklet out', n, ...r.out.map((o) => o.length), ...r.out.flat());
   s.more = r.more;
 }
-return { newWorklet, runWorklet };
+return { newWorklet, runWorklet, endWorklet };
 }
 
 // ---- inside

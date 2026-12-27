@@ -84,6 +84,12 @@ const PRELUDE: &[&str] = &[
     include_str!("js/77-tipat.js"),
     include_str!("js/87-canvas.js"),
     include_str!("js/87-cadre-film.js"),
+    include_str!("js/87-bucati.js"),
+    include_str!("js/87-date-sunet.js"),
+    include_str!("js/87-decodor-sunet.js"),
+    include_str!("js/87-codor-sunet.js"),
+    include_str!("js/87-decodor.js"),
+    include_str!("js/87-codor.js"),
     include_str!("js/87-webgl-nume.js"),
     include_str!("js/87-webgl.js"),
     include_str!("js/87-sunet.js"),
@@ -96,6 +102,8 @@ const PRELUDE: &[&str] = &[
     include_str!("js/93-omul.js"),
     include_str!("js/93-tipar.js"),
     include_str!("js/93-aude.js"),
+    include_str!("js/93-fonturi.js"),
+    include_str!("js/93-pipeta.js"),
     include_str!("js/94-nefolosite.js"),
     include_str!("js/94-scris.js"),
     include_str!("js/94-tras.js"),
@@ -180,6 +188,20 @@ pub struct Bridge<P: Pagina> {
     sounds: Sounds,
     /// The readers of films that come in pieces (87-sursa-media.js), and the last number given.
     feeds: (BTreeMap<u32, crate::media::Feed>, u32),
+    /// The VP8 decoders of `VideoDecoder` (87-decodor.js), by number.
+    vp8: BTreeMap<u32, cyber_media::vp8_dec::Decoder>,
+    /// The VP8 encoders of `VideoEncoder` (87-codor.js), by number.
+    vp8_enc: BTreeMap<u32, cyber_media::vp8::Encoder>,
+    /// The films and sounds we play ourselves (the page engine did not know their file), by element.
+    own: BTreeMap<Node, crate::filme::Film>,
+    /// The elements heard by a `MediaElementAudioSourceNode`: (context, node, cross-origin without CORS = silence).
+    ears: BTreeMap<Node, (u32, u32, bool)>,
+    /// The sound of a heard element that the page engine plays, decoded for the node.
+    twins: BTreeMap<Node, crate::filme::Film>,
+    /// The sound decoders of `AudioDecoder` (87-decodor-sunet.js), by number.
+    audio_dec: BTreeMap<u32, crate::sunet_dec::Decoder>,
+    /// The Opus encoders of `AudioEncoder` (87-codor-sunet.js), by number.
+    audio_enc: BTreeMap<u32, crate::sunet_dec::Encoder>,
     /// `CompressionStream` and `DecompressionStream` at work, and the last number given.
     packs: (BTreeMap<u32, Pack>, u32),
     /// The cleaning rules used last (65-curat.js), by number, and the parsers of the HTML that comes in pieces.
@@ -264,6 +286,17 @@ fn bytes(args: &[V], i: usize) -> &[u8] {
     match args.get(i) {
         Some(V::Bytes(b)) => b,
         _ => &[],
+    }
+}
+
+/// The fonts of the computer (Local Font Access, 93-fonturi.js): [1] 0 = may pages list them, 1 = the list (four texts a
+/// font), 2 = the file of the font named [2].
+#[inline(never)]
+fn local_fonts<P: Pagina>(p: &mut P, a: &[V]) -> V {
+    match num(a, 1) as u8 {
+        0 => V::Bool(p.has_local_fonts()),
+        1 => V::List(p.local_fonts().into_iter().filter(|f| crate::fonturi::good_postscript(&f.postscript)).flat_map(|f| [V::String(f.postscript), V::String(f.full), V::String(f.family), V::String(f.style)]).collect()),
+        _ => p.local_font_file(text(a, 2)).map_or(V::Null, V::Bytes),
     }
 }
 
@@ -782,14 +815,230 @@ impl<P: Pagina + 'static> Bridge<P> {
     #[inline(never)]
     fn media(&mut self, a: &[V]) -> V {
         match text(a, 0) {
-            "can" => V::Number(self.page.can_play(text(a, 1)) as f64),
+            // (What the page engine does not play, we may: `filme.rs`.)
+            "can" => V::Number(match self.page.can_play(text(a, 1)) {
+                0 => crate::filme::can_play(text(a, 1)),
+                n => n,
+            } as f64),
             "open" => match (node(a, 1), a.get(3)) {
-                (Some(el), Some(V::Bytes(b))) => match self.page.open_media(el, text(a, 2), b) {
-                    Some(m) => V::List(alloc::vec![V::Number(m.duration), V::Number(m.width as f64), V::Number(m.height as f64), V::Bool(m.audio), V::Bool(m.video)]),
-                    None => V::Null,
-                },
+                (Some(el), Some(V::Bytes(b))) => {
+                    self.drop_own(el);
+                    match self.page.open_media(el, text(a, 2), b) {
+                        Some(m) => V::List(alloc::vec![V::Number(m.duration), V::Number(m.width as f64), V::Number(m.height as f64), V::Bool(m.audio), V::Bool(m.video), V::Bool(false)]),
+                        None => match crate::filme::Film::open(b) {
+                            Some(f) => {
+                                let l = alloc::vec![V::Number(f.duration), V::Number(f.width as f64), V::Number(f.height as f64), V::Bool(f.has_sound()), V::Bool(f.has_picture()), V::Bool(true)];
+                                self.own.insert(el, f);
+                                V::List(l)
+                            }
+                            None => V::Null,
+                        },
+                    }
+                }
                 _ => V::Null,
             },
+            // Our own film [1] at [2] seconds: [the frame shown, its time, width, height], or null (no picture / broken before it).
+            "own at" => {
+                let Some(f) = node(a, 1).and_then(|el| self.own.get_mut(&el)) else { return V::Null };
+                let Some(i) = f.frame_at(num(a, 2)) else { return V::Null };
+                f.show(i);
+                match f.shown {
+                    Some(s) if f.size.0 > 0 => V::List(alloc::vec![V::Number(s as f64), V::Number(f.frame_time(s)), V::Number(f.size.0 as f64), V::Number(f.size.1 as f64)]),
+                    _ => V::Null,
+                }
+            }
+            // Its picture now, as a picture of the canvases → its number.
+            "own picture" => {
+                let Some(f) = node(a, 1).and_then(|el| self.own.get(&el)) else { return V::Null };
+                let p = crate::desen::Picture { w: f.size.0, h: f.size.1, px: f.rgba.clone() };
+                if f.rgba.len() != f.size.0 as usize * f.size.1 as usize || f.rgba.is_empty() {
+                    return V::Null;
+                }
+                V::Number(self.drawings.keep(p) as f64)
+            }
+            // Its sound, from where it was given up to a little ahead (called often while it plays).
+            "own sound" => {
+                let Some(el) = node(a, 1) else { return V::Null };
+                let now = self.page.now_ms();
+                if let Some(&(c, n, foreign)) = self.ears.get(&el) {
+                    // (Heard by a node: the sound goes there, at the rate of its context, and nowhere else.)
+                    let Some(rate) = self.sounds.contexts.get(&c).map(|x| x.rate) else { return V::Null };
+                    let f = match self.own.get_mut(&el) {
+                        Some(f) => f,
+                        None => match self.twins.get_mut(&el) {
+                            Some(f) => f,
+                            None => return V::Null,
+                        },
+                    };
+                    if let Some((jumped, ch)) = f.sound_now(now, rate, 0.1) {
+                        let x = self.sounds.contexts.get_mut(&c);
+                        if let Some(x) = x {
+                            if jumped {
+                                x.feed(n, rate, None);
+                            }
+                            if !foreign {
+                                x.feed(n, rate, Some(&ch));
+                            }
+                        }
+                    }
+                    return V::Null;
+                }
+                let rate = self.page.sound_rate();
+                let Some(f) = self.own.get_mut(&el) else { return V::Null };
+                if let Some((jumped, ch)) = f.sound_now(now, rate, 0.2) {
+                    if jumped {
+                        self.page.stop_sound(OWN_SOUND | el);
+                    }
+                    self.page.play_sound(OWN_SOUND | el, rate, &ch);
+                }
+                V::Null
+            }
+            // A MediaElementAudioSourceNode hears [1]: [2] context, [3] node, [4] cross-origin (silence).
+            "heard" => {
+                let Some(el) = node(a, 1) else { return V::Null };
+                self.ears.insert(el, (num(a, 2) as u32, num(a, 3) as u32, flag(a, 4)));
+                if self.own.get(&el).is_some_and(|f| f.has_sound()) {
+                    self.page.stop_sound(OWN_SOUND | el);
+                }
+                V::Null
+            }
+            // The file [2] of a heard element that the page engine plays: its sound, decoded here → whether there is one.
+            "twin" => {
+                let (Some(el), Some(V::Bytes(b))) = (node(a, 1), a.get(2)) else { return V::Bool(false) };
+                let s = crate::sunet::own(b).or_else(|| self.page.decode_sound(b));
+                match s.and_then(|s| crate::filme::Film::of_sound(s.ch, s.rate)) {
+                    Some(f) => {
+                        self.twins.insert(el, f);
+                        V::Bool(true)
+                    }
+                    None => V::Bool(false),
+                }
+            }
+            // One frame for the VP8 decoder number [1] (made when first asked): [width, height, Y U V, shown], or why not.
+            "vp8 decode" => {
+                let d = self.vp8.entry(num(a, 1) as u32).or_default();
+                match d.decode(bytes(a, 2)) {
+                    Ok(f) => {
+                        let mut px = f.y;
+                        px.extend(f.u);
+                        px.extend(f.v);
+                        V::List(alloc::vec![V::Number(f.width as f64), V::Number(f.height as f64), V::Bytes(px), V::Bool(f.show)])
+                    }
+                    Err(cyber_media::vp8_dec::Error::TooBig) => s("big"),
+                    Err(_) => s("broken"),
+                }
+            }
+            // The sound decoders: can we ([1] codec, [2] channels)? A new one ([1] number, codec, rate, channels, description)?
+            "audio supported" => V::Bool(crate::sunet_dec::supported(text(a, 1), num(a, 2) as u32)),
+            "audio new" => {
+                let d = match a.get(5) {
+                    Some(V::Bytes(b)) => Some(&b[..]),
+                    _ => None,
+                };
+                match crate::sunet_dec::Decoder::new(text(a, 2), num(a, 3), num(a, 4) as u32, d) {
+                    Some(dec) => {
+                        self.audio_dec.insert(num(a, 1) as u32, dec);
+                        V::Bool(true)
+                    }
+                    None => V::Bool(false),
+                }
+            }
+            "audio skip" => V::Number(self.audio_dec.get_mut(&(num(a, 1) as u32)).map_or(0.0, |d| d.skip_start())),
+            // A packet → [rate, channels, the samples one channel after another as f32], null (none yet), or "broken".
+            "audio decode" => {
+                let Some(d) = self.audio_dec.get_mut(&(num(a, 1) as u32)) else { return s("broken") };
+                match d.packet(bytes(a, 2)) {
+                    None => s("broken"),
+                    Some(ch) if ch.first().is_none_or(Vec::is_empty) => V::Null,
+                    // (Interleaved, as `f32`.)
+                    Some(ch) => {
+                        let n = ch[0].len();
+                        let mut v = Vec::with_capacity(n * ch.len());
+                        for i in 0..n {
+                            v.extend(ch.iter().map(|c| c.get(i).copied().unwrap_or(0.0)));
+                        }
+                        V::List(alloc::vec![V::Number(d.rate), V::Number(ch.len() as f64), float_bytes(&v)])
+                    }
+                }
+            }
+            "audio flush" => {
+                if let Some(d) = self.audio_dec.get_mut(&(num(a, 1) as u32)) {
+                    d.flush();
+                }
+                V::Undefined
+            }
+            // The Opus encoders: a new one ([1] number, rate, channels, bits per second, frame size (120 << [5] samples),
+            // frames per packet, DTX, VBR) →
+            // its OpusHead, or null; samples ([2] the channels as f32, one after another) → the packets (null = left out);
+            // the rest; dropped.
+            "audio enc new" => {
+                let (id, rate, ch) = (num(a, 1) as u32, num(a, 2), num(a, 3) as usize);
+                match crate::sunet_dec::Encoder::new(rate, ch, num(a, 4).clamp(0.0, 1e9) as u32, num(a, 5).clamp(0.0, 9.0) as u8, num(a, 6) as usize, flag(a, 7), flag(a, 8)) {
+                    Some(e) => {
+                        let h = e.head();
+                        self.audio_enc.insert(id, e);
+                        V::Bytes(h)
+                    }
+                    None => V::Null,
+                }
+            }
+            "audio enc" | "audio enc flush" => {
+                let flush = text(a, 0) == "audio enc flush";
+                let Some(e) = self.audio_enc.get_mut(&(num(a, 1) as u32)) else { return V::Null };
+                let out = if flush {
+                    e.flush()
+                } else {
+                    let all = floats(a.get(2).unwrap_or(&V::Null));
+                    let c = e.channels;
+                    if all.len() % c != 0 {
+                        return V::Null;
+                    }
+                    let n = all.len() / c;
+                    let ch: Vec<Vec<f32>> = (0..c).map(|k| all[k * n..(k + 1) * n].to_vec()).collect();
+                    e.feed(&ch)
+                };
+                V::List(out.into_iter().map(|p| p.map_or(V::Null, V::Bytes)).collect())
+            }
+            "audio enc drop" => {
+                self.audio_enc.remove(&(num(a, 1) as u32));
+                V::Undefined
+            }
+            "audio drop" => {
+                self.audio_dec.remove(&(num(a, 1) as u32));
+                V::Undefined
+            }
+            "vp8 drop" => {
+                self.vp8.remove(&(num(a, 1) as u32));
+                V::Undefined
+            }
+            // A frame for the VP8 encoder number [1] (made when first asked, [2] x [3] of quality [4]): [5] = I420 (or RGBA
+            // if [7]), a key frame if [6] → [the frame, is it a key frame], or null.
+            "vp8 encode" => {
+                let (id, w, h) = (num(a, 1) as u32, num(a, 2) as u32, num(a, 3) as u32);
+                if self.vp8_enc.get(&id).is_none_or(|e| e.size() != (w, h)) {
+                    let Some(e) = cyber_media::vp8::Encoder::new(w, h, num(a, 4) as f32) else { return V::Null };
+                    self.vp8_enc.insert(id, e);
+                }
+                let Some(e) = self.vp8_enc.get_mut(&id) else { return V::Null };
+                let px = bytes(a, 5);
+                let done = if flag(a, 7) {
+                    e.encode_rgba_frame(px, flag(a, 6))
+                } else {
+                    let (ys, cs) = (w as usize * h as usize, w.div_ceil(2) as usize * h.div_ceil(2) as usize);
+                    match (px.get(..ys), px.get(ys..ys + cs), px.get(ys + cs..ys + 2 * cs)) {
+                        (Some(y), Some(u), Some(v)) => e.encode_frame(y, u, v, flag(a, 6)),
+                        _ => None,
+                    }
+                };
+                match done {
+                    Some((b, key)) => V::List(alloc::vec![V::Bytes(b), V::Bool(key)]),
+                    None => V::Null,
+                }
+            }
+            "vp8 encoder drop" => {
+                self.vp8_enc.remove(&(num(a, 1) as u32));
+                V::Undefined
+            }
             // A recorder's file (MediaRecorder): the start of a WebM with one VP8 track of [1] x [2].
             // [1] x [2] = the picture (0 = no picture track), [3] = channels of the sound (0 = none); the picture is track 1.
             "webm" => {
@@ -871,9 +1120,56 @@ impl<P: Pagina + 'static> Bridge<P> {
             what => {
                 if let Some(el) = node(a, 1) {
                     let now = crate::media::Playing { playing: flag(a, 2), at: num(a, 3), rate: num(a, 4), volume: num(a, 5) };
-                    self.page.media_state(el, (what == "now").then_some(&now));
+                    let ear = self.ears.get(&el).copied();
+                    if what != "now" {
+                        self.drop_own(el);
+                    } else if self.own.contains_key(&el) || self.twins.contains_key(&el) {
+                        let t = self.page.now_ms();
+                        let f = match self.own.get_mut(&el) {
+                            Some(f) => Some(f),
+                            None => self.twins.get_mut(&el),
+                        };
+                        if let Some(f) = f {
+                            let jumped = f.told(Some(now.clone()), t) && f.has_sound();
+                            // (At the end what was given still plays out; a pause or a jump stops it.)
+                            let ended = !now.playing && now.at >= f.duration - 1e-6;
+                            match ear {
+                                Some((c, n, _)) if jumped && !ended => {
+                                    if let Some(x) = self.sounds.contexts.get_mut(&c) {
+                                        let r = x.rate;
+                                        x.feed(n, r, None);
+                                    }
+                                }
+                                Some(_) => {}
+                                None if jumped => self.page.stop_sound(OWN_SOUND | el),
+                                None => {}
+                            }
+                        }
+                    }
+                    // (The sound of a heard element goes only to its node: the page engine plays it silent.)
+                    let mut told = now.clone();
+                    if ear.is_some() {
+                        told.volume = 0.0;
+                    }
+                    self.page.media_state(el, (what == "now").then_some(&told));
                 }
                 V::Null
+            }
+        }
+    }
+
+    /// Our own film of an element is not used any more.
+    fn drop_own(&mut self, el: Node) {
+        if let Some(f) = self.own.remove(&el) {
+            if f.has_sound() {
+                self.page.stop_sound(OWN_SOUND | el);
+            }
+        }
+        self.twins.remove(&el);
+        if let Some(&(c, n, _)) = self.ears.get(&el) {
+            if let Some(x) = self.sounds.contexts.get_mut(&c) {
+                let r = x.rate;
+                x.feed(n, r, None);
             }
         }
     }
@@ -1593,6 +1889,15 @@ impl<P: Pagina + 'static> Bridge<P> {
                     p.pointed(&self.focus);
                     V::Undefined
                 }
+                "fonts" => local_fonts(p, a),
+                "dropper" => match num(a, 1) as u8 {
+                    0 => V::Bool(p.has_eyedropper()),
+                    1 => V::Bool(p.open_eyedropper(num(a, 2) as u32)),
+                    _ => {
+                        p.close_eyedropper(num(a, 2) as u32);
+                        V::Undefined
+                    }
+                },
                 "permission" => s(match p.permission(text(a, 1), text(a, 2)) {
                     0 => "denied",
                     1 => "prompt",
@@ -2437,6 +2742,24 @@ impl<P: Pagina + 'static> Bridge<P> {
                     c.taps.remove(&u(2));
                 }
             }
+            // A node's output for another context: [2] node, [3] the listener's number, [4] on or off; what came since
+            // (its channels); more for a feed node ([2] node, [3] their rate, then the channels).
+            "send" => {
+                if flag(a, 4) {
+                    c.sends.entry((u(2), u(3))).or_default();
+                } else {
+                    c.sends.remove(&(u(2), u(3)));
+                }
+            }
+            "sent" => return c.sends.get_mut(&(u(2), u(3))).map_or(V::Null, |t| V::List(t.iter_mut().map(|t| float_bytes(&core::mem::take(t))).collect())),
+            "feed" => {
+                let ch: Vec<Vec<f32>> = rest(4).iter().map(floats).collect();
+                c.feed(u(2), num(a, 3), Some(&ch));
+            }
+            "unfeed" => {
+                let r = c.rate;
+                c.feed(u(2), r, None);
+            }
             "tapped" => return c.taps.get_mut(&u(2)).map_or(V::Null, |t| V::List(t.iter_mut().map(|t| float_bytes(&core::mem::take(t))).collect())),
             "heard" => return V::List(c.heard(u(2)).iter().map(|c| float_bytes(c)).collect()),
             "answered" => c.answered(u(2), rest(3).iter().map(floats).collect()),
@@ -2469,6 +2792,9 @@ impl<P: Pagina + 'static> Bridge<P> {
         V::Undefined
     }
 }
+
+/// The numbers of `Pagina::play_sound` for our own films: this, with the element's number.
+const OWN_SOUND: u32 = 0x8000_0000;
 
 /// WebGL: `n` = the canvas.
 #[inline(never)]
@@ -2917,7 +3243,7 @@ impl<P: Pagina + 'static> Page<P> {
 
     /// The same, with the prelude kept in `cache` (first `None`) for the next pages: they start twice as fast.
     pub fn with_prelude(page: P, limits: Limits, cache: &mut Option<Prelude>) -> Result<Self, JsError> {
-        let mut engine = Engine::new(Bridge { page, hooks: BTreeMap::new(), selectors: Vec::new(), watch: 0, mirrors: false, targets: BTreeMap::new(), loose: Vec::new(), loose_mark: LOOSE, closed: 0, loose_groups: Vec::new(), hosts: BTreeMap::new(), shadows: BTreeMap::new(), focus: Rc::default(), maps: BTreeMap::new(), map_of: 0, drawings: Drawings::default(), shown: BTreeMap::new(),
+        let mut engine = Engine::new(Bridge { page, hooks: BTreeMap::new(), selectors: Vec::new(), watch: 0, mirrors: false, targets: BTreeMap::new(), loose: Vec::new(), loose_mark: LOOSE, closed: 0, loose_groups: Vec::new(), hosts: BTreeMap::new(), shadows: BTreeMap::new(), focus: Rc::default(), maps: BTreeMap::new(), map_of: 0, drawings: Drawings::default(), shown: BTreeMap::new(), vp8: BTreeMap::new(), vp8_enc: BTreeMap::new(), own: BTreeMap::new(), ears: BTreeMap::new(), twins: BTreeMap::new(), audio_dec: BTreeMap::new(), audio_enc: BTreeMap::new(),
             sounds: Sounds::default(), feeds: Default::default(), rules: Default::default(), streams: Default::default(), packs: Default::default(), local: Local::default(), news: VecDeque::new(), marked: Vec::new(), apart: BTreeMap::new(), doubled: BTreeSet::new(), policed: false, work: Work::default() }, limits);
         let compiled = match cache {
             Some(p) => p.clone(),
@@ -3603,6 +3929,15 @@ impl<P: Pagina + 'static> Page<P> {
         self.settle();
     }
 
+    /// The person has taken a colour with the eyedropper that a page opened (`Pagina::open_eyedropper`), as red, green, blue
+    /// in sRGB; `None` = he gave up (Esc). After this the eyedropper counts as closed.
+    pub fn colour_picked(&mut self, id: u32, colour: Option<[u8; 3]>) {
+        self.engine.new_task();
+        let c = colour.map_or(V::Null, |[r, g, b]| V::String(format!("#{r:02x}{g:02x}{b:02x}")));
+        self.hook("dropper", &[V::Number(id as f64), c]);
+        self.settle();
+    }
+
     /// The user has closed a tab that a script had opened (`Pagina::open_tab`).
     pub fn tab_closed(&mut self, tab: u32) {
         self.engine.new_task();
@@ -3662,6 +3997,35 @@ impl<P: Pagina + 'static> Page<P> {
         let ran = self.hook("runTimer", &[]) == V::Bool(true);
         self.settle();
         ran
+    }
+
+    /// The `<video>` elements whose film we play ourselves (the page engine did not know its file, `Pagina::open_media`) and
+    /// whose picture has changed since the last time this was asked; then [`Page::film_picture`] gives it.
+    pub fn films_changed(&mut self) -> Vec<Node> {
+        let b = self.engine().host_mut();
+        let now = b.page.now_ms();
+        let mut out = Vec::new();
+        for (&el, f) in b.own.iter_mut() {
+            if let Some(i) = f.frame_at(f.now(now)) {
+                f.show(i);
+                if f.shown.is_some() && f.told != f.shown {
+                    out.push(el);
+                }
+            }
+        }
+        out
+    }
+
+    /// The picture that our own film of this element shows now: width, height, red, green, blue, alpha (255) per pixel.
+    /// `None` = it is not ours, or has no picture (yet). Draw it as you draw the pictures of `<img>` (`object-fit` …).
+    pub fn film_picture(&mut self, el: Node) -> Option<(u32, u32, &[[u8; 4]])> {
+        let b = self.engine().host_mut();
+        let now = b.page.now_ms();
+        let f = b.own.get_mut(&el)?;
+        let i = f.frame_at(f.now(now))?;
+        f.show(i);
+        f.told = f.shown;
+        (f.size.0 > 0 && f.rgba.len() == f.size.0 as usize * f.size.1 as usize).then_some((f.size.0, f.size.1, f.rgba.as_slice()))
     }
 
     /// The canvases (`<canvas>`) whose pixels have changed since the last time this was asked.

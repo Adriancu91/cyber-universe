@@ -945,11 +945,13 @@ pub trait Pagina {
         None
     }
     /// "canPlayType" of films and sounds: 0 = no, 1 = maybe, 2 = probably ([`crate::media::known`] knows the usual types). A page
-    /// engine that plays nothing leaves it at 0: pages then offer something else.
+    /// engine that plays nothing leaves it at 0: pages then offer something else (or what we play ourselves, `open_media`).
     fn can_play(&self, _mime: &str) -> u8 {
         0
     }
     /// The file of an `<audio>` or `<video>` has come: can it be played? ([`crate::media::read`] reads its length and its size.)
+    /// `None` = not by the page engine: WebM with VP8 and the sounds `cyber_media` reads are then played by us (`Page::films_changed`,
+    /// `Page::film_picture` give the picture; the sound comes through `play_sound`).
     fn open_media(&mut self, _el: Node, _url: &str, _file: &[u8]) -> Option<crate::media::Media> {
         None
     }
@@ -974,6 +976,31 @@ pub trait Pagina {
     fn local_font(&mut self, _number: u32, _name: &str, _family: &str) -> bool {
         false
     }
+    /// May pages list the fonts of the computer (Local Font Access, `queryLocalFonts`), after the person allows it
+    /// ("local-fonts", through `permission` and `ask_permission`)? `false` = the function is not there.
+    fn has_local_fonts(&self) -> bool {
+        false
+    }
+    /// The fonts of the computer, in any order ([`crate::fonturi::names`] reads them from a font file).
+    fn local_fonts(&mut self) -> Vec<crate::fonturi::LocalFont> {
+        Vec::new()
+    }
+    /// The whole file of one of them, by its PostScript name (for a collection: the whole collection).
+    fn local_font_file(&mut self, _postscript: &str) -> Option<Vec<u8>> {
+        None
+    }
+    /// Can the person take a colour from anywhere on the screen (EyeDropper API)? `false` = the API is not there.
+    fn has_eyedropper(&self) -> bool {
+        false
+    }
+    /// A page opens the eyedropper (number `id`; one at a time). Until it is closed, the person's clicks and keys do not reach
+    /// the page. The colour chosen, or that the person gave up (Esc), comes with `Page::colour_picked`. `false` = it cannot
+    /// be opened now.
+    fn open_eyedropper(&mut self, _id: u32) -> bool {
+        false
+    }
+    /// The page does not want it any more (its `AbortSignal`, or it is gone): close it without a colour.
+    fn close_eyedropper(&mut self, _id: u32) {}
     /// A line of text for `<canvas>`, in the CSS font `font` (`italic bold 20px Arial, sans-serif`), with so much more room
     /// after each letter and each space. Without fonts: only a guess of its width.
     fn text_shape(&mut self, font: &str, text: &str, letter: f64, word: f64) -> TextShape {

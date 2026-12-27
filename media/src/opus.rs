@@ -18,7 +18,6 @@ pub const FRAME: usize = 960;
 pub const DELAY: usize = 120;
 
 pub(crate) const NB: usize = 21;
-const LM: i32 = 3;
 pub(crate) const OVERLAP: usize = 120;
 pub(crate) const BITRES: i32 = 3;
 pub(crate) const MAX_FINE_BITS: i32 = 8;
@@ -30,8 +29,9 @@ pub(crate) const SCALE: f32 = 32768.0;
 pub(crate) const TRIM_ICDF: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0];
 pub(crate) const SPREAD_ICDF: [u8; 4] = [25, 23, 2, 0];
 pub(crate) const SMALL_ENERGY_ICDF: [u8; 3] = [2, 1, 0];
-const PRED_COEF: f32 = 16384.0 / 32768.0;
-const BETA_COEF: f32 = 6554.0 / 32768.0;
+/// The prediction of the coarse energies from the frame before, and of a band from the one below, by frame size.
+const PRED_COEF: [f32; 4] = [29440.0 / 32768.0, 26112.0 / 32768.0, 21248.0 / 32768.0, 16384.0 / 32768.0];
+const BETA_COEF: [f32; 4] = [30147.0 / 32768.0, 22282.0 / 32768.0, 12124.0 / 32768.0, 6554.0 / 32768.0];
 const BETA_INTRA: f32 = 4915.0 / 32768.0;
 
 pub(crate) fn ilog(x: u32) -> i32 {
@@ -833,8 +833,18 @@ fn quant_mono(ec: &mut Range, band: usize, x: &[f32], b: i32, remaining: &mut i3
 }
 
 /// A band of two channels in intensity stereo: the sum is coded, plus one bit for an inverted right channel.
-fn quant_intensity(ec: &mut Range, band: usize, l: &[f32], r: &[f32], el: f32, er: f32, b: i32, remaining: &mut i32) {
+fn quant_intensity(ec: &mut Range, band: usize, l: &[f32], r: &[f32], el: f32, er: f32, b: i32, remaining: &mut i32, lm: i32) {
     let n = l.len();
+    // (A band of one coefficient: only the two signs.)
+    if n == 1 {
+        for v in [l[0], r[0]] {
+            if *remaining >= 1 << BITRES {
+                ec.bits((v < 0.0) as u32, 1);
+                *remaining -= 1 << BITRES;
+            }
+        }
+        return;
+    }
     let mut b = b;
     let tell = ec.tell_frac();
     let sum: Vec<f32> = (0..n).map(|j| l[j] + r[j]).collect();
@@ -852,42 +862,63 @@ fn quant_intensity(ec: &mut Range, band: usize, l: &[f32], r: &[f32], el: f32, e
     let norm = num::sqrt((el as f64) * (el as f64) + (er as f64) * (er as f64) + 1e-15) as f32;
     let sgn = if inv { -1.0 } else { 1.0 };
     let mid: Vec<f32> = (0..n).map(|j| (el * l[j] + sgn * er * r[j]) / norm).collect();
-    quant_mono(ec, band, &mid, mbits, remaining, LM);
+    quant_mono(ec, band, &mid, mbits, remaining, lm);
 }
 
 // ---------------------------------------------------------------------------------------------------------
 // The encoder.
 
-/// An Opus encoder (CELT, 20 ms, 48 kHz, fixed bit rate).
+/// An Opus encoder (CELT, frames of 2.5, 5, 10 or 20 ms, 48 kHz, fixed bit rate).
 pub struct Encoder {
     channels: usize,
+    /// The frame size: 120 << `lm` samples.
+    lm: i32,
+    n: usize,
     bytes: usize,
     hist: [[f32; OVERLAP]; 2],
     pre: [f32; 2],
     old_e: [[f32; NB]; 2],
     first: bool,
-    cos: Vec<f32>,
+    /// The fast MDCT: the twiddles of the complex FFT of n / 2 points, and those before and after it.
+    tw: Vec<(f64, f64)>,
+    pre_tw: Vec<(f64, f64)>,
+    post: Vec<(f64, f64)>,
     win: [f32; OVERLAP],
     /// The range coder's final state of the last packet (what a decoder reports as its final range).
     pub final_range: u32,
     /// Two channels coded one after the other (true) or as their mix per band, with the balance kept only by
     /// the band energies (intensity stereo, false). Set by [`Encoder::new`] from the bit rate.
     pub dual: bool,
+    /// Variable bit rate: a silent frame takes 3 bytes, not the whole packet (the others stay of fixed size).
+    pub vbr: bool,
+    /// The last packet was a silent frame.
+    pub was_silent: bool,
 }
 
 impl Encoder {
-    /// `channels` 1 or 2; `bitrate` in bits per second (clamped to 12 000 per channel … 510 000).
+    /// `channels` 1 or 2; `bitrate` in bits per second (clamped to 12 000 per channel … 510 000); frames of 20 ms.
     pub fn new(channels: u8, bitrate: u32) -> Option<Encoder> {
-        if channels != 1 && channels != 2 {
+        Encoder::with_frame(channels, bitrate, 3)
+    }
+
+    /// The same, with frames of 120 << `lm` samples (`lm` 0 … 3: 2.5, 5, 10, 20 ms).
+    pub fn with_frame(channels: u8, bitrate: u32, lm: u8) -> Option<Encoder> {
+        if (channels != 1 && channels != 2) || lm > 3 {
             return None;
         }
         let c = channels as u32;
+        let n = 120usize << lm;
         let bitrate = bitrate.clamp(12_000 * c, 510_000);
-        let bytes = ((bitrate / 400) as usize).clamp(8, 1275);
-        let mut cos = vec![0f32; 7680];
-        for (j, v) in cos.iter_mut().enumerate() {
-            *v = num::sin_cos(core::f64::consts::PI * j as f64 / 3840.0).1 as f32;
-        }
+        let bytes = ((bitrate as u64 * n as u64 / 384_000) as usize).clamp(8, 1275);
+        let h = n / 2;
+        let pi = core::f64::consts::PI;
+        let turn = |a: f64| {
+            let (s, c) = num::sin_cos(a);
+            (c, -s)
+        };
+        let tw: Vec<(f64, f64)> = (0..h).map(|e| turn(2.0 * pi * e as f64 / h as f64)).collect();
+        let pre_tw: Vec<(f64, f64)> = (0..h).map(|m| turn(pi * (4 * m + 1) as f64 / (4 * n) as f64)).collect();
+        let post: Vec<(f64, f64)> = (0..h).map(|m| turn(pi * m as f64 / n as f64)).collect();
         let mut win = [0f32; OVERLAP];
         for (i, w) in win.iter_mut().enumerate() {
             let s = num::sin_cos(0.5 * core::f64::consts::PI * (i as f64 + 0.5) / OVERLAP as f64).0;
@@ -895,15 +926,22 @@ impl Encoder {
         }
         Some(Encoder {
             channels: channels as usize,
+            lm: lm as i32,
+            n,
             bytes,
             hist: [[0.0; OVERLAP]; 2],
             pre: [0.0; 2],
             old_e: [[0.0; NB]; 2],
             first: true,
-            cos,
+            tw,
+            pre_tw,
+            post,
             win,
             final_range: 0,
-            dual: bytes >= 80,
+            // (Two channels coded apart from 32 kbit/s up.)
+            dual: bytes * 960 >= 80 * n,
+            vbr: false,
+            was_silent: false,
         })
     }
 
@@ -916,53 +954,67 @@ impl Encoder {
         self.bytes
     }
 
-    /// The MDCT of one frame: `seg` = 120 samples of the previous frame, then 960 new ones.
-    fn mdct(&self, seg: &[f32; FRAME + OVERLAP], out: &mut [f32; FRAME]) {
-        let mut z = [0f32; FRAME + OVERLAP];
-        for n in 0..FRAME + OVERLAP {
-            let w = if n < OVERLAP {
-                self.win[n]
-            } else if n >= FRAME {
-                self.win[FRAME + OVERLAP - 1 - n]
+    /// Samples per channel in a frame.
+    pub fn frame(&self) -> usize {
+        self.n
+    }
+
+    /// The MDCT of one frame: `seg` = 120 samples of the previous frame, then `n` new ones.
+    /// X[k] = 2/N sum z[i] cos(pi/N (i + N - 60 + 1/2)(k + 1/2)), k < N: z set at its place in 2N samples (y[j] =
+    /// z[j - N/2 + 60]), folded to a DCT-IV of N points ((a, b, c, d) -> (-c' - d, a - b'), ' = reversed), which is a
+    /// complex FFT of N/2 points between two turns.
+    fn mdct(&self, seg: &[f32], out: &mut [f32]) {
+        let n = self.n;
+        let h = n / 2;
+        let off = h - OVERLAP / 2;
+        let mut z = [0f64; FRAME + OVERLAP];
+        for i in 0..n + OVERLAP {
+            let w = if i < OVERLAP {
+                self.win[i]
+            } else if i >= n {
+                self.win[n + OVERLAP - 1 - i]
             } else {
                 1.0
             };
-            z[n] = seg[n] * w;
+            z[i] = (seg[i] * w) as f64;
         }
-        // X[k] = 2/N sum z[n] cos(pi/N (n + 900.5)(k + 1/2)); the argument in units of pi/3840.
-        for (k, o) in out.iter_mut().enumerate() {
-            if k >= 800 {
-                *o = 0.0;
-                continue;
-            }
-            let step = 2 * (2 * k + 1);
-            let mut idx = (1801 * (2 * k + 1)) % 7680;
-            let mut acc = 0f32;
-            for &zn in z.iter() {
-                acc += zn * self.cos[idx];
-                idx += step;
-                if idx >= 7680 {
-                    idx -= 7680;
-                    if idx >= 7680 {
-                        idx %= 7680;
-                    }
-                }
-            }
-            *o = acc / 480.0;
+        let y = |j: usize| if j >= off && j - off < n + OVERLAP { z[j - off] } else { 0.0 };
+        let u = |i: usize| if i < h { -y(n + h - 1 - i) - y(n + h + i) } else { y(i - h) - y(n - 1 - (i - h)) };
+        let v: Vec<(f64, f64)> = (0..h)
+            .map(|m| {
+                let (re, im) = (u(2 * m), u(n - 1 - 2 * m));
+                let (c, s) = self.pre_tw[m];
+                (re * c - im * s, re * s + im * c)
+            })
+            .collect();
+        let f = fft(&v, &self.tw, 1);
+        let top = (EBANDS[NB] as usize) << self.lm;
+        let scale = 1.0 / h as f64;
+        for m in 0..h {
+            let (re, im) = f[m];
+            let (c, s) = self.post[m];
+            let (wr, wi) = (re * c - im * s, re * s + im * c);
+            out[2 * m] = (wr * scale) as f32;
+            out[n - 1 - 2 * m] = (-wi * scale) as f32;
+        }
+        for o in out.iter_mut().take(n).skip(top) {
+            *o = 0.0;
         }
     }
 
-    /// Encodes 960 samples per channel (interleaved, between -1 and 1; anything else is clipped or zeroed)
-    /// into one packet.
+    /// Encodes one frame, [`Encoder::frame`] samples per channel (interleaved, between -1 and 1; anything else is
+    /// clipped or zeroed), into one packet.
     pub fn encode(&mut self, pcm: &[f32]) -> Vec<u8> {
         let cc = self.channels;
+        let (lm, nn) = (self.lm, self.n);
         let mut x = [[0f32; FRAME]; 2];
+        let mut segs = [[0f32; FRAME + OVERLAP]; 2];
         let mut silent = true;
         for c in 0..cc {
             let mut seg = [0f32; FRAME + OVERLAP];
             seg[..OVERLAP].copy_from_slice(&self.hist[c]);
             let mut m = self.pre[c];
-            for i in 0..FRAME {
+            for i in 0..nn {
                 let v = pcm.get(i * cc + c).copied().unwrap_or(0.0);
                 let v = if v.is_finite() { v.clamp(-2.0, 2.0) * SCALE } else { 0.0 };
                 seg[OVERLAP + i] = v - PREEMPH * m;
@@ -972,14 +1024,24 @@ impl Encoder {
             if seg.iter().any(|v| v.abs() > 1e-3) {
                 silent = false;
             }
-            self.hist[c].copy_from_slice(&seg[FRAME..]);
-            self.mdct(&seg, &mut x[c]);
+            self.hist[c].copy_from_slice(&seg[nn..nn + OVERLAP]);
+            segs[c] = seg;
+        }
+        // (A silent frame needs no transform.)
+        if !silent {
+            for c in 0..cc {
+                let (seg, out) = (&segs[c], &mut x[c]);
+                self.mdct(seg, out);
+            }
         }
         let c = cc;
-        let len = self.bytes - 1;
+        self.was_silent = silent;
+        // (A silent frame in a variable bit rate: the silence flag alone, 15 bits, in two bytes.)
+        let len = if silent && self.vbr { 2 } else { self.bytes - 1 };
         let mut ec = Range::new(len);
         let total_bits = (len * 8) as i32;
-        let toc = 0xF8u8 | if c == 2 { 4 } else { 0 };
+        // (The configurations 28 … 31: CELT only, full band, 2.5 … 20 ms.)
+        let toc = ((28 + lm as u8) << 3) | if c == 2 { 4 } else { 0 };
         if c == 1 {
             for i in 0..NB {
                 self.old_e[0][i] = self.old_e[0][i].max(self.old_e[1][i]);
@@ -995,7 +1057,7 @@ impl Encoder {
             }
             ec.done();
             self.final_range = ec.rng;
-            let mut p = Vec::with_capacity(self.bytes);
+            let mut p = Vec::with_capacity(len + 1);
             p.push(toc);
             p.extend_from_slice(&ec.buf);
             return p;
@@ -1005,8 +1067,8 @@ impl Encoder {
         let mut log_e = [[0f32; NB]; 2];
         for ch in 0..c {
             for i in 0..NB {
-                let a = (EBANDS[i] as usize) << LM;
-                let b = (EBANDS[i + 1] as usize) << LM;
+                let a = (EBANDS[i] as usize) << lm;
+                let b = (EBANDS[i + 1] as usize) << lm;
                 let s: f64 = x[ch][a..b].iter().map(|&v| v as f64 * v as f64).sum();
                 let e = num::sqrt(1e-27 + s);
                 band_e[ch][i] = e as f32;
@@ -1020,7 +1082,7 @@ impl Encoder {
         if total_bits >= ec.tell() + 16 {
             ec.bit_logp(false, 1); // no post-filter
         }
-        if ec.tell() + 3 <= total_bits {
+        if lm > 0 && ec.tell() + 3 <= total_bits {
             ec.bit_logp(false, 3); // not transient
         }
         let intra = self.first && ec.tell() + 3 <= total_bits;
@@ -1034,7 +1096,8 @@ impl Encoder {
             let mut budget = total_bits;
             let mut tell = ec.tell();
             let mut logp = 4;
-            let rsv = (tell + logp + 1 <= budget) as i32;
+            // (The bit of tf_select is kept back only for frames longer than 2.5 ms.)
+            let rsv = (lm > 0 && tell + logp + 1 <= budget) as i32;
             budget -= rsv;
             for _ in 0..NB {
                 if tell + logp <= budget {
@@ -1049,8 +1112,8 @@ impl Encoder {
         }
         let mut cap = [0i32; NB];
         for i in 0..NB {
-            let n = band_n(i) << LM;
-            cap[i] = (CACHE_CAPS[NB * (2 * LM as usize + c - 1) + i] as i32 + 64) * c as i32 * n >> 2;
+            let n = band_n(i) << lm;
+            cap[i] = (CACHE_CAPS[NB * (2 * lm as usize + c - 1) + i] as i32 + 64) * c as i32 * n >> 2;
         }
         let total8 = total_bits << BITRES;
         let mut tell = ec.tell_frac();
@@ -1064,7 +1127,7 @@ impl Encoder {
             ec.icdf(5, &TRIM_ICDF, 7);
         }
         let bits = ((len as i32 * 8) << BITRES) - ec.tell_frac() - 1;
-        let shape = Shape { end: NB, lm: LM, c: c as i32, trim: 5, offsets: [0; NB] };
+        let shape = Shape { end: NB, lm, c: c as i32, trim: 5, offsets: [0; NB] };
         let al = allocation(&mut ec, &cap, &shape, bits, self.dual);
         // Fine energy.
         for i in 0..NB {
@@ -1083,8 +1146,8 @@ impl Encoder {
         let total_q = (len as i32) * (8 << BITRES);
         let mut balance = al.balance;
         for i in 0..NB {
-            let n = (band_n(i) << LM) as usize;
-            let a = (EBANDS[i] as usize) << LM;
+            let n = (band_n(i) << lm) as usize;
+            let a = (EBANDS[i] as usize) << lm;
             let tell = ec.tell_frac();
             if i != 0 {
                 balance -= tell;
@@ -1096,15 +1159,16 @@ impl Encoder {
             } else {
                 0
             };
-            if b > 0 {
+            // (A band of one coefficient has its sign coded whenever a bit is left, even with nothing given to it.)
+            if b > 0 || n == 1 {
                 if c == 1 {
-                    quant_mono(&mut ec, i, &x[0][a..a + n], b, &mut remaining, LM);
+                    quant_mono(&mut ec, i, &x[0][a..a + n], b, &mut remaining, lm);
                 } else if al.dual && i < al.intensity {
-                    quant_mono(&mut ec, i, &x[0][a..a + n], b / 2, &mut remaining, LM);
-                    quant_mono(&mut ec, i, &x[1][a..a + n], b / 2, &mut remaining, LM);
+                    quant_mono(&mut ec, i, &x[0][a..a + n], b / 2, &mut remaining, lm);
+                    quant_mono(&mut ec, i, &x[1][a..a + n], b / 2, &mut remaining, lm);
                 } else {
                     let (l, r) = (&x[0][a..a + n], &x[1][a..a + n]);
-                    quant_intensity(&mut ec, i, l, r, band_e[0][i], band_e[1][i], b, &mut remaining);
+                    quant_intensity(&mut ec, i, l, r, band_e[0][i], band_e[1][i], b, &mut remaining, lm);
                 }
             }
             balance += al.pulses[i] + tell;
@@ -1140,8 +1204,9 @@ impl Encoder {
     }
 
     fn coarse(&mut self, ec: &mut Range, log_e: &[[f32; NB]; 2], intra: bool, c: usize, total_bits: i32) {
-        let prob = &E_PROB_MODEL[(LM as usize * 2 + intra as usize) * 42..][..42];
-        let (coef, beta) = if intra { (0.0, BETA_INTRA) } else { (PRED_COEF, BETA_COEF) };
+        let lm = self.lm as usize;
+        let prob = &E_PROB_MODEL[(lm * 2 + intra as usize) * 42..][..42];
+        let (coef, beta) = if intra { (0.0, BETA_INTRA) } else { (PRED_COEF[lm], BETA_COEF[lm]) };
         let budget = total_bits;
         let mut prev = [0f32; 2];
         for i in 0..NB {
@@ -1187,6 +1252,34 @@ impl Encoder {
     }
 }
 
+/// A complex FFT (forward) of `x`, whose length divides that of the table `tw` (W^e = e^(-2 pi i e / len)) by `step`:
+/// split by the smallest of 2, 3, 5 (or done directly), the parts made, then put together.
+fn fft(x: &[(f64, f64)], tw: &[(f64, f64)], step: usize) -> Vec<(f64, f64)> {
+    let n = x.len();
+    if n <= 1 {
+        return x.to_vec();
+    }
+    let p = [2usize, 3, 5].into_iter().find(|p| n % p == 0).unwrap_or(n);
+    let q = n / p;
+    let parts: Vec<Vec<(f64, f64)>> = if q == 1 {
+        x.iter().map(|&c| vec![c]).collect()
+    } else {
+        (0..p).map(|r| fft(&(0..q).map(|t| x[t * p + r]).collect::<Vec<_>>(), tw, step * p)).collect()
+    };
+    let mut out = vec![(0.0, 0.0); n];
+    for (k, o) in out.iter_mut().enumerate() {
+        let (mut ar, mut ai) = (0.0, 0.0);
+        for (r, part) in parts.iter().enumerate() {
+            let (xr, xi) = part[k % q];
+            let (c, s) = tw.get((r * k % n) * step).copied().unwrap_or((1.0, 0.0));
+            ar += xr * c - xi * s;
+            ai += xr * s + xi * c;
+        }
+        *o = (ar, ai);
+    }
+    out
+}
+
 fn num_floor(x: f32) -> i32 {
     if !x.is_finite() {
         return 0;
@@ -1198,6 +1291,11 @@ fn num_floor(x: f32) -> i32 {
 /// An Ogg Opus file (RFC 7845) of `packets` (each 20 ms); the last `trim` samples of the last packet are cut
 /// (the granule counts every decoded sample, the first `DELAY` too).
 pub fn ogg_file(channels: u8, packets: &[Vec<u8>], trim: usize) -> Vec<u8> {
+    ogg_file_of(channels, packets, trim, FRAME)
+}
+
+/// The same, with packets of `frame` samples each.
+pub fn ogg_file_of(channels: u8, packets: &[Vec<u8>], trim: usize, frame: usize) -> Vec<u8> {
     let serial: u32 = 0x4359_4255; // "CYBU"
     let mut out = Vec::new();
     let mut seq = 0u32;
@@ -1230,7 +1328,7 @@ pub fn ogg_file(channels: u8, packets: &[Vec<u8>], trim: usize) -> Vec<u8> {
             }
             lacing += l;
             group.push(&packets[i]);
-            granule += FRAME as u64;
+            granule += frame as u64;
             i += 1;
         }
         if group.is_empty() {

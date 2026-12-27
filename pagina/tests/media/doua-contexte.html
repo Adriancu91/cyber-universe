@@ -1,0 +1,21 @@
+<script>
+// The track of a MediaStreamAudioDestinationNode heard in another AudioContext, at another rate: its sound comes; off, silence.
+let ok = 0;
+const want = (name, got, good) => { if (JSON.stringify(got) === JSON.stringify(good)) ok++; else console.log(`${name}: ${JSON.stringify(got)} instead of ${JSON.stringify(good)}`); };
+const a = new AudioContext({ sampleRate: 48000 }), b = new AudioContext({ sampleRate: 32000 });
+const osc = a.createOscillator(), dest = a.createMediaStreamDestination();
+osc.connect(dest); osc.start();
+const src = b.createMediaStreamSource(dest.stream), sp = b.createScriptProcessor(1024, 1, 1);
+src.connect(sp); sp.connect(b.destination);
+let loud = 0, quiet = 0, phase = 0;
+sp.onaudioprocess = (e) => {
+  const x = e.inputBuffer.getChannelData(0), peak = x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  if (phase === 0 && peak > 0.5) loud++;
+  if (phase === 2 && peak === 0) quiet++;
+};
+Promise.all([a.resume(), b.resume()]).then(() => setTimeout(() => {
+  want('loud', loud > 3, true);
+  phase = 1; dest.stream.getAudioTracks()[0].enabled = false;
+  setTimeout(() => { phase = 2; setTimeout(() => { want('quiet', quiet > 3, true); want('kind', src.mediaStream === dest.stream, true); console.log('ok ' + ok); }, 500); }, 200);
+}, 500)).catch((x) => console.log('greșeală ' + x));
+</script>

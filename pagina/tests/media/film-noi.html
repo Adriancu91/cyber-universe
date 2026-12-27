@@ -1,0 +1,38 @@
+<video id=v></video><audio id=a></audio><script>
+// A film that the page engine does not know (it knows none): we play it ourselves. FILE = mic.webm (48x32, 10 frames a
+// second, VP8; Opus sound), PIXELS = for frames 0, 3, 9 the RGB of pixel (5, 7) as our decoder gives it.
+let ok = 0;
+const want = (name, got, good) => { if (JSON.stringify(got) === JSON.stringify(good)) ok++; else console.log(`${name}: ${JSON.stringify(got)} instead of ${JSON.stringify(good)}`); };
+const when = (o, type) => new Promise((r) => o.addEventListener(type, r, { once: true }));
+const pixel = () => { const c = document.createElement('canvas'); c.width = 48; c.height = 32; const x = c.getContext('2d'); x.drawImage(v, 0, 0); return [...x.getImageData(5, 7, 1, 1).data.slice(0, 3)]; };
+(async () => {
+  want('can', ['video/webm; codecs="vp8, opus"', 'video/webm; codecs="vp8, vorbis"', 'video/webm', 'video/webm; codecs="vp9"', 'audio/ogg', 'audio/ogg; codecs=opus', 'video/mp4', 'audio/wav'].map((t) => v.canPlayType(t)), ['probably', 'probably', 'maybe', '', 'maybe', 'probably', '', 'maybe']);
+  const b = Uint8Array.from(atob(FILE), (c) => c.charCodeAt(0));
+  v.src = URL.createObjectURL(new Blob([b], { type: 'video/webm' }));
+  await when(v, 'loadedmetadata');
+  want('meta', [v.duration, v.videoWidth, v.videoHeight, v.error], [1.008, 48, 32, null]);
+  if (v.readyState < 2) await when(v, 'loadeddata');
+  want('first', pixel(), PIXELS[0]);
+  v.currentTime = 0.35; await when(v, 'seeked');
+  want('seek', pixel(), PIXELS[1]);
+  const f = new VideoFrame(v);
+  want('frame', [f.timestamp, f.codedWidth, f.codedHeight, f.format], [300000, 48, 32, 'RGBA']);
+  f.close();
+  v.currentTime = 0.95; await when(v, 'seeked');
+  want('last', pixel(), PIXELS[2]);
+  v.currentTime = 0.05; await when(v, 'seeked');
+  want('back', pixel(), PIXELS[0]);
+  v.play();
+  await when(v, 'ended');
+  want('ended', [v.ended, v.currentTime], [true, 1.008]);
+  // A sound file of a kind the page engine does not know: also ours.
+  a.src = URL.createObjectURL(new Blob([b], { type: 'audio/webm' }));
+  await when(a, 'loadedmetadata');
+  want('audio', [a.duration > 0.99, a.error], [true, null]);
+  // Not ours, not the page engine's: an error, as before.
+  v.src = URL.createObjectURL(new Blob([b.slice(0, 20)], { type: 'video/webm' }));
+  await when(v, 'error');
+  want('bad', v.error.code, 4);
+  console.log('ok ' + ok);
+})().catch((e) => console.log('greșeală ' + e));
+</script>
