@@ -16305,8 +16305,19 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // built above at this shape and batch). The reserve stays the same; only the arena of the gate is the real one.
         let saved_r3 = probe0.dead_zones().map_or(0, |d| d.saved());
         let saved_r8 = probe0.folded_p_saved();
-        // In SIMULARE the gate reads the board's shape while the plan is the small model's: nothing subtracted there.
-        if board && saved_r3 + saved_r8 > 0 {
+        // R45-1 (e25-revizie-os): on the patch phase the arena that will be mapped is the patch plan's (T = 128, its R-3
+        // already out), not the token plan's at T = 512 that `model_mare::budget` counts (16 x 768: 2 656 MiB, not 5 928;
+        // at the measured 7 474 MiB it says LA LIMITA, which refuses any night on patches). The token run after the change of phase passes this
+        // gate again at its own start, with its own arena, R-3 and R-8 (I16: INCAPE).
+        if board && patch_k > 0 {
+            let before = b.arena;
+            b.arena = probe0.bytes();
+            lines.push(format!(
+                "{}: kronos --gpu: {}: {}: poarta pe faza pe bucati (R45-1): arena planului pe bucati {} MiB (R-3 {} MiB scos deja) in locul celei pe simboluri {} MiB; trecerea la simboluri trece din nou prin poarta",
+                p, tag, word, b.arena >> 20, mib_comma(saved_r3), before >> 20
+            ));
+        } else if board && saved_r3 + saved_r8 > 0 {
+            // In SIMULARE the gate reads the board's shape while the plan is the small model's: nothing subtracted there.
             let before = b.arena;
             b.arena = b.arena.saturating_sub(saved_r3 + saved_r8);
             lines.push(format!(
