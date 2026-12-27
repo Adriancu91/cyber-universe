@@ -23557,6 +23557,12 @@ fn row_phase_513(board: bool, lines: &mut Vec<String>, p: &str) -> bool {
     let steps = if board { steps } else { steps.min(SIM_STEPS_513_MAX) };
     let probe = steps <= super::gpu_tur::TRAIN_513_PROBE_MAX.load(SeqCst);
     let (dir, path) = ckpt_513_place(board, probe);
+    // R40-1 (e25-revizie-os): `--nefinit-unde --din-deoparte N` (P6-634) resumes from the copy put aside, so the phase is
+    // read from that copy too, not from punct.ck (after night 2: another run, finished at its budget -> "patches").
+    let from_aside = super::gpu_tur::TRAIN_513_FROM_ASIDE.load(SeqCst);
+    let aside = (!probe && from_aside > 0 && super::gpu_tur::TRAIN_513_NONFINITE_WHERE.load(SeqCst))
+        .then(|| crate::shell::antrenare_model513::aside_path(path, from_aside));
+    let path: &str = aside.as_deref().unwrap_or(path);
     // R36-2 (e25-revizie-os): the phase is read from the checkpoint, so a rewrite cut between its two renames is put back
     // first (see the same call before `ckpt_513_find`); not for `--nefinit-unde` and the probes (they write nothing there).
     if !probe && !super::gpu_tur::TRAIN_513_NONFINITE_WHERE.load(SeqCst) {
