@@ -5,6 +5,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-27 16:20 RO** — sesiune programată, fără Adrian (regula 5b). **P6-641 A3** (C-210 nota 12:55, `PLAN-5-IANUARIE.md` A3, rândul nopții
+  la 16 × 768): `--mareste-16` era REFUZAT pe faza pe bucăți (`nu cu faza pe bucati`, prudența P6-601) → rândul A3 n-ar fi pornit. Acum merge pe
+  ambele faze (planul de bucăți și cel pe simboluri iau orice număr de straturi; punctul semnat `marit … printre`); verificarea mării pe procesor
+  citește lotul ca bucăți. QEMU nou `--lungi kronos-gpu-antrenare-513-bucati-mareste` TRECUT 20 / 20 (~1 h 25 min): faza pe bucăți 2 → 4 straturi
+  ACEEASI FUNCTIE, punctul capătului fazei, trecerea la simboluri cu m și v din punct, semnătura `marit 2 -> 4 printre; … dupa bucati 4`.
+  CERERE DE PROBĂ A3 + PREDARE → centru (L-4: `acc` e 0 din urcarea arenei pe orice rând; L-5: notele rulează pe procesor) în hub.
+  **Următoarea:** unirea `wip/P6-639` după proba ZQ; A5 (notele pe un model de 16 straturi, testul `note-mare`); predările Navigator 70 … 74 (C-199); T-G4.
 - **2026-12-27 12:54 RO** — sesiune programată, fără Adrian (regula 5b). **P6-639 ZERO-ACC** (PREDĂRILE Cyber-GPU 525 / `e25-revizie-motor`), pe
   `wip/P6-639` `7ebab60` [candidat] (schimbă pornirea drumului implicit): fără a doua scriere a zerourilor în `acc` (arena urcată le aduce; pe placă
   ~66 / ~85 s la pasul 1); verificare pe procesor + rândul `zona acc … = 0 din urcarea arenei`; în SIMULARE suma `cu adunarea (SIMULARE, P6-639)`.
@@ -28,14 +35,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   o reluare cu alt G e refuzată înainte de primul pas (CGQ-1), cheia lipsă la plafon primită cu orice G (CGQ-2), fără pază nimic schimbat (CGQ-3).
   QEMU `--lungi -513-garda-cheia` TRECUT 22 / 22; `-garda-cheia-lipsa` (~2 h) tăiat de două ori de oprirea sesiunii cloud (CGQ-2 / CGQ-3 văzute în
   prima încercare) → de rulat pe TUF. `[candidat]` cu ambele; nimic nou pentru placă. CI pe `main`: rulările stau în coadă ore întregi (fără roșu).
-  **Următoarea:** a 71-a / 72-a predare Navigator (C-199), T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
-- **2026-12-27 00:50 RO** — sesiune programată, fără Adrian (regula 5b). **P6-634** (PREDAREA Cyber-GPU 522, `predictie_C-210_garda_creste_proba.md`;
-  C-210 nota 20:52 (ii): proba scurtă `--garda-creste 250` din copia 88.000, „într-o formă care NU scrie nimic”). Pe stick `punct.ck` e acum 117.064
-  (noaptea 2), copia 88.000 în `antrenare/deoparte/`; `--nefinit-unde` căuta doar în `punct.ck` → `… --nefinit-unde --din-deoparte N` (ultimele două
-  cuvinte, N 1 … 600.000, nu cu `--scara-513`): punctul se caută în `deoparte/punct-513-pas<N>.ck` (suma în raport), doar citit; fără copie / alt pas =
-  REFUZAT înainte de primul pas. QEMU `ghpush` 166 / 166 și `--lungi kronos-gpu-antrenare-513-din-deoparte` 39 / 39 (6.134 s; prima judecată 27 / 39 din
-  ordinea textelor așteptate, îndreptată și verificată pe aceeași ieșire cu regula uneltei). `fab92af` [candidat]; CERERE DE PROBĂ în hub.
-  CI pe `main`: rulările stau în coadă ore întregi și se anulează la push-ul următor (fără roșu).
   **Următoarea:** a 71-a / 72-a predare Navigator (C-199), T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate

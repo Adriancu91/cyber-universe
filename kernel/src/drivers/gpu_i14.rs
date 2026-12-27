@@ -15760,6 +15760,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // 12, Spread), the small model 2 -> 4 in SIMULARE. The new layers copy the layer below with their four outputs at zero
     // (the grown model computes the old model's function); m and v start at zero (the package's start has none). From here
     // on `a` is the grown shape: the plan, the arena, the oracle, the checkpoints and the model all take it.
+    // P6-641 (C-210 A3, the night's row at 16 x 768): the patch phase and the token run after it take the grown shape too
+    // (`Plan::new_patches_resident_tiles3` and the token plan take any `a.layers`; a resumed checkpoint is signed `marit`).
     let grow_on = super::gpu_tur::TRAIN_513_GROW16.load(core::sync::atomic::Ordering::SeqCst);
     let a_from = a;
     let mut grow_check: Option<(f64, f64)> = None;
@@ -15771,8 +15773,6 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             Some("pe placa cere startul din pachet (--start-pachet)")
         } else if !long {
             Some("cere o rulare lunga (--pasi-513 N)")
-        } else if patch_k > 0 || after_k > 0 {
-            Some("nu cu faza pe bucati")
         } else if !super::gpu_tur::TRAIN_513_SHARED_ZONES.load(core::sync::atomic::Ordering::SeqCst) {
             Some("cere zonele comune (--zone-comune)")
         } else if board && a_from.layers != train::M513.layers {
@@ -15813,9 +15813,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // SIMULARE (the small model): the same function, checked on the processor before the board takes it (DP-1 in small).
         if !board {
             if let Ok((x, y)) = data.micro(0, 0) {
-                let b = Batch { inputs: &x, targets: &y, batch: bsz, len: tl };
-                let l_old = train::loss_and_grad(&a_from, &old, &b)?.0 as f64;
-                let l_new = train::loss_and_grad(&a2, &grown, &b)?.0 as f64;
+                // P6-641 (C-210 A3): on the patch phase the batch is the windows read as patches of K, as the oracle reads it.
+                let (l_old, l_new) = if patch_k > 0 {
+                    let pb = train::PatchBatch::new(&x, bsz, patch_k)?;
+                    (train::loss_and_grad_patches(&a_from, &old, &pb)?.0 as f64, train::loss_and_grad_patches(&a2, &grown, &pb)?.0 as f64)
+                } else {
+                    let b = Batch { inputs: &x, targets: &y, batch: bsz, len: tl };
+                    (train::loss_and_grad(&a_from, &old, &b)?.0 as f64, train::loss_and_grad(&a2, &grown, &b)?.0 as f64)
+                };
                 grow_check = Some((l_old, l_new));
             }
         }
