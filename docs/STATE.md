@@ -5,6 +5,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-28 09:05 RO** — sesiune programată, fără Adrian (regula 5b). **P6-652 P-A** (C-210, nota centrului 04:37): pe rularea fazei pe
+  bucăți a modelului mărit, poarta `model_mare` judecă acum și faza pe simboluri de după trecere (planul ei, construit doar pe gazdă, cu R-3 /
+  R-8) și ia pe cea mai rea → un refuz vine la pornire, nu după ~2 h. CALCUL 16 × 768 lot 6 × 4, liber 7 474: simboluri INCAPE marja 1 035,
+  bucăți 3 632 → noaptea pornește. QEMU `--lungi kronos-gpu-antrenare-513-bucati-mareste` 21 / 21 (rândul nou în SIMULARE). `854e4dd`
+  [candidat] în `main`, CI pornit. CERERE DE PROBĂ în hub (vine cu prima noapte pe bucăți). **Următoarea:** A5 pe placă cu primul model de
+  16 straturi; A6 după B2 (Kronos); „Primele 10” (Z4-2 p. 2, Z5-2).
 - **2026-12-28 06:52 RO** — sesiune programată, fără Adrian (regula 5b). **P6-651:** predarea Navigator 77 (hub `0ae9d191a`) la octet — `js/`
   obiectul `prototype` al funcțiilor făcut la nevoie (`vm.rs`); teste 55 / 252 / 28, test262 48 954 / 48 974; nelegată (N3b). Notele centrului
   04:37 (C-210 / C-205): **A4 TRECE** (`cand-857j`, 22 036 + reluare până la 26 000, INCAPE marja 3 631) → cererile `f3d94d4` (A4) și `bdca408`
@@ -27,11 +33,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   de rulare, iar un punct neterminat cere pasul și cu modelul scos. Reparația reviziei aplicată neschimbată. QEMU `boot` + `-punct-pazit` TRECUT.
   **P6-648:** proba ZQ a TRECUT (`cand-857i`, nota centrului 00:06) → `wip/P6-639` (ZERO-ACC) unit în `main`; QEMU `boot` + `-513-q8-adunare` TRECUT.
   **Următoarea:** A4 (cererea cu lista, acordul cu pas); P-A dacă o cere centrul; A6 după B2; T-G4; „Primele 10”.
-- **2026-12-27 23:10 RO** — sesiune programată, fără Adrian (regula 5b). **P6-645 T46-2** (PREDAREA `e25-revizie-os`): după R45-1 un rând
-  de 16 straturi care nu e probă (> 26 000 de pași) ar fi rescris `punct.ck` 117 064 (12 straturi, modelul scos) fără acord. Acum „modelul
-  scos” ajunge doar pentru un rând de aceeași formă; altfel `REFUZAT … (T46-2)` până la `antrenare punct-nou` în listă. QEMU `boot` TRECUT.
-  `fe56b61` [candidat]. **P6-646:** predarea Navigator 76 la octet; teste 55 / 252, test262 48 954 / 48 974.
-  **Următoarea:** unirea `wip/P6-639` după proba ZQ; A4; P-A dacă o cere centrul; A6 după B2; T-G4; restul „Primele 10”.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
