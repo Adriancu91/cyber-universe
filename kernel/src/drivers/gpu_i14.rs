@@ -23773,8 +23773,22 @@ fn row_phase_513(board: bool, lines: &mut Vec<String>, p: &str) -> bool {
     let point = h.as_ref().map(|h| (h.get("semnatura").unwrap_or("?"), h.get("oprit"), h.get("pas").and_then(|x| x.parse().ok()).unwrap_or(0)));
     let agreed = h.as_ref().is_some_and(|h| crate::shell::antrenare_model513::agreed(dir, h));
     let (tokens, why) = crate::shell::reluare::row_phase(point, steps, agreed);
+    // T54-2 (e25-revizie-os): a probe's checkpoint at the end (or in the middle) of the tokens of a probe with another
+    // `--trecere-proba` (P6-657; or one without it) is not this probe's: the probe starts on the patches from step 1 and
+    // writes over `punct-proba.ck`, as any probe of another signature (else it was refused, with no list to clear it).
+    let s_now = super::gpu_tur::TRAIN_513_PATCH_END_PROBE_S.load(SeqCst);
+    let (tokens, why) = if tokens && probe && point.is_some_and(|(sig, _, _)| probe_end_of(sig) != (s_now > 0).then(|| f64::from(s_now))) {
+        (false, "punctul probei e al altei probe (alt `--trecere-proba`, T54-2): pornesc pe bucati de la pasul 1, punct-proba.ck se rescrie")
+    } else {
+        (tokens, why)
+    };
     lines.push(format!("{}: kronos --gpu: randul cere faza pe bucati (--faza-bucati, P6-519 pasul 5); acum: {} ({})", p, if tokens { "faza pe SIMBOLURI, din punctul fazei pe bucati" } else { "faza pe BUCATI" }, why));
     tokens
+}
+
+/// T54-2 (e25-revizie-os): the moved end of the patch phase a checkpoint's signature carries (`; trecere proba S`, P6-657).
+pub fn probe_end_of(sig: &str) -> Option<f64> {
+    sig.split("; ").find_map(|part| part.strip_prefix("trecere proba ")).and_then(|v| v.trim().parse::<f64>().ok())
 }
 
 /// P6-519 step 5: is the checkpoint in `path` the finished token phase of the row whose patch phase is signed `patch`?
@@ -23986,6 +24000,8 @@ pub fn ckpt_513_start_self_test() {
         assert!(sig != plain && sig.contains("; trecere proba 600"), "trecere proba: semnatura: {}", sig);
         let tokens = ckpt_513_after_patches(&format!("{}; bucati 4", sig)).expect("trecere proba: semnatura fazei pe simboluri");
         assert!(tokens.contains("; trecere proba 600") && tokens.ends_with("; dupa bucati 4") && tokens.contains("; lot 6 x 512;"), "trecere proba: {}", tokens);
+        // T54-2 (e25-revizie-os): the moved end is read back from both phases' signatures; none without the words.
+        assert!(probe_end_of(&sig) == Some(600.0) && probe_end_of(&tokens) == Some(600.0) && probe_end_of(&plain).is_none(), "T54-2: S din semnatura");
         c.probe_end_s = Some(9000.0);
         assert_eq!(c.end_s(true), 7296.0, "trecere proba: S dupa capatul retetei nu il muta mai tarziu");
     }

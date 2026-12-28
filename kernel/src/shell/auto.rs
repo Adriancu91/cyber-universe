@@ -265,6 +265,8 @@ pub fn run_if_present() {
     let mut results: Vec<String> = Vec::new();
     let total = plan.commands.len();
     LIST_LOOP.store(true, Ordering::Release);
+    // T54-1 (e25-revizie-os): a refused copy aside counts only for the `antrenare punct-nou` of the same list.
+    super::antrenare_model513::ASIDE_REFUSED.store(false, Ordering::SeqCst);
     for (i, cmd) in plan.commands.iter().enumerate().skip(first_row) {
         // P6-463 (C-200): a level-1 emergency stop from the hub: no further row; the list ends here.
         if super::urgenta::stop_asked() {

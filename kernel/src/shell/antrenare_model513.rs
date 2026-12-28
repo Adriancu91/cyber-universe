@@ -630,6 +630,10 @@ pub fn agree_state(dir: &str, h: &pc::Head) -> String {
 /// P6-623 (R31-1): a checkpoint that is not its run's end and whose model is not out (the night A2's 88 000) is agreed
 /// only when the list names its step (`antrenare punct-nou 88000`); else refused, nothing written.
 pub fn punct_nou(step: Option<usize>) -> Vec<String> {
+    // T54-1 (e25-revizie-os): after a copy aside that did not come out, no agreement (the list's checkpoint stays whole).
+    if ASIDE_REFUSED.load(core::sync::atomic::Ordering::SeqCst) {
+        return vec![String::from("antrenare punct-nou: REFUZAT (T54-1): `antrenare punct-deoparte` de mai sus a spus NU, deci copia intreaga nu e deoparte; fara ea acordul nu se scrie (punctul ramane neatins, randul care ar scrie peste el e refuzat); o lista fara copie = fara `antrenare punct-deoparte`")];
+    }
     let path = if fs::kind(CKPT_513_PATH).is_ok() || !cfg!(feature = "test-gpu-sim") { CKPT_513_PATH } else { CKPT_513_PATH_SIM };
     punct_nou_at(path, step)
 }
@@ -736,6 +740,17 @@ pub fn punct_nou_self_test(path: &str, save: &dyn Fn(&str, usize, Option<&str>))
     let r = punct_nou_at(path, None);
     assert!(r[0].contains("REFUZAT (P6-623, R31-1)") && r[0].contains("T47-3") && fs::size(&agree).is_err(), "T47-3: capatul fazei acordat fara pas: {:?}", r);
     assert!(punct_nou_at(path, Some(60))[0].contains("ACORD scris") && agreed(dir, &h), "T47-3: cu pasul");
+    let _ = fs::remove(&agree);
+    // T54-1 (e25-revizie-os): a copy aside that says NU is seen by the words `punct_deoparte` looks for, and after it the
+    // list's `antrenare punct-nou` is refused, even with the right step, with nothing written.
+    use core::sync::atomic::Ordering::SeqCst;
+    let no = punct_deoparte_at(&format!("{}/nu-exista/punct.ck", dir));
+    assert!(no.first().is_some_and(|l| l.contains(": NU:")), "T54-1: NU-ul copiei: {:?}", no);
+    ASIDE_REFUSED.store(true, SeqCst);
+    let r = punct_nou(Some(60));
+    ASIDE_REFUSED.store(false, SeqCst);
+    assert!(r[0].contains("REFUZAT (T54-1)") && fs::size(&agree).is_err(), "T54-1: acord dupa NU-ul copiei: {:?}", r);
+    assert!(punct_nou_at(path, Some(60))[0].contains("ACORD scris"), "T54-1: fara NU, ca inainte");
     let _ = fs::remove(&agree);
 }
 
@@ -918,8 +933,15 @@ fn guard_keys_row(h: &pc::Head) -> String {
 /// `<copy>.nou`, is flushed, read back whole for its SHA-256, and only then renamed to its name.
 pub fn punct_deoparte() -> Vec<String> {
     let path = if fs::kind(CKPT_513_PATH).is_ok() || !cfg!(feature = "test-gpu-sim") { CKPT_513_PATH } else { CKPT_513_PATH_SIM };
-    punct_deoparte_at(path)
+    let out = punct_deoparte_at(path);
+    // T54-1 (e25-revizie-os): a copy that did not come out (`NU`) is remembered, so the `antrenare punct-nou` after it in
+    // the same list does not agree to writing over the checkpoint that was meant to be kept whole (variant A).
+    ASIDE_REFUSED.store(out.first().is_some_and(|l| l.contains(": NU:")), core::sync::atomic::Ordering::SeqCst);
+    out
 }
+
+/// T54-1 (e25-revizie-os): the last `antrenare punct-deoparte` of this list said `NU`; cleared at each list's start.
+pub static ASIDE_REFUSED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// P6-627: where `antrenare punct-deoparte` puts the copy of the checkpoint at `path` written after step `step`
 /// (`<parent of its folder>/deoparte/punct-513-pas<step>.ck`).
