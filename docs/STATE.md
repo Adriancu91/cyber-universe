@@ -5,7 +5,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-28 07:15 RO** — sesiune programată, fără Adrian (regula 5b). **P6-651:** predarea Navigator 77 (hub `0ae9d191a`) la octet — `js/`
+- **2026-12-28 06:52 RO** — sesiune programată, fără Adrian (regula 5b). **P6-651:** predarea Navigator 77 (hub `0ae9d191a`) la octet — `js/`
   obiectul `prototype` al funcțiilor făcut la nevoie (`vm.rs`); teste 55 / 252 / 28, test262 48 954 / 48 974; nelegată (N3b). Notele centrului
   04:37 (C-210 / C-205): **A4 TRECE** (`cand-857j`, 22 036 + reluare până la 26 000, INCAPE marja 3 631) → cererile `f3d94d4` (A4) și `bdca408`
   (R45-1) închise. Predările `e25-revizie-motor` A4-0425 (noaptea B doar pe un candidat cu P6-648 = `cand-857m` / `f3d94d4`), `e25-revizie-os`
