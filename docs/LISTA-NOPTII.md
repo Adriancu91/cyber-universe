@@ -1,0 +1,60 @@
+# LISTA-NOPTII — prima noapte de 16 straturi (C-210, nota centrului 28 dec 14:58 (2))
+
+Scris de sesiunea OS, 28 dec 2026, pe `main` `1819610` (cu P6-645 T46-2, P6-647 T47-3, P6-648 ZERO-ACC, P6-652 P-A, P6-654 Z4-2,
+P6-656 T51-1, P6-657). Pentru centru și cele două revizii. **Ce hotărăște Adrian pe 3 ianuarie:** varianta A (punctul 117.064 păstrat
+întreg, deoparte) sau varianta B (doar acordul: m și v ale punctului 117.064 se pierd; modelul și copia 88.000 rămân). Cifrele
+`ceas` / `ore-max` / `reia` le pune centrul (aici: exemplul).
+
+Toate rândurile de mai jos: `tools/verifica-rand.py` → **PRIMIT** (codul lui `ciclu.rs` / `auto.rs` din `1819610`).
+
+## 1. Rândul nopții (același în ambele variante, scris de DOUĂ ori: întâi faza pe bucăți, apoi faza pe simboluri)
+```
+test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250
+```
+Dacă pachetul liniei noi are deja 16 straturi (nu 12 crescut la 16), `--mareste-16` iese din rând (P6-656: verificarea lotului se face
+atunci pe forma pachetului); restul rămâne.
+
+## 2. Varianta A — punctul 117.064 pus întreg deoparte
+```
+ceas 30
+ore-max 10
+reia 2
+antrenare punct-513
+antrenare punct-deoparte
+antrenare punct-nou 117064
+<rândul nopții>
+<rândul nopții>
+antrenare punct-513
+antrenare model-pe-stick
+```
+## 3. Varianta B — doar acordul
+Aceeași listă fără `antrenare punct-deoparte`.
+
+## 4. Ce rânduri se așteaptă (scrise înainte; din cererile de probă deja în `stare/cyber-universe.md`)
+| Unde | Rândul așteptat | De la |
+|---|---|---|
+| `antrenare punct-513` (întâi) | `punct.ck`: pasul 117064, 12 straturi, semnătura nopții 2; `proba:` = `punct-proba.ck` al ultimei probe | P6-626 |
+| `antrenare punct-deoparte` (doar A) | copia întreagă `/disk/antrenare/deoparte/punct-513-pas117064.ck`, aceeași sumă ca `punct.ck` | P6-627 |
+| `antrenare punct-nou 117064` | `ACORD scris … pasul 117064` | P6-623 / T47-3 |
+| rândul 1, pornirea | `randul cere faza pe bucati …; acum: faza pe BUCATI`; `acordul listei (antrenare punct-nou) … folosit` (fără acord: `REFUZAT … (T46-2)`, nimic trimis) | P6-645 |
+| rândul 1, poarta | `poarta pe ambele faze (P-A, P6-652)`: simboluri `INCAPE (marja 1035 ± 40 MiB)`, bucăți INCAPE, cea mai rea = simbolurile; liber după arenă pe bucăți 4.020 ± 10 MiB | P6-652 (Cyber-GPU 530) |
+| rândul 1, lotul | `lot 6 x 128 … arena 2713 MiB … socotit pe forma marita, 16 straturi (T51-1)`; la trecere `lot 6 x 512 … arena 5986 MiB`, `incap` | P6-656 (e25) |
+| rândul 1, punctele | la fiecare 4.000 de pași `punct de control dupa pasul … recitit`; niciun `Z4-2: pasii se opresc aici` | P6-654 |
+| rândul 1, capătul | `capatul fazei pe bucati (P6-519 pasul 3): ultimul pas pe bucati K …` (K ≈ 62.850 la ceasul de azi), punctul `faza pe bucati incheiata` | P6-519 |
+| rândul 2, pornirea | `acum: faza pe SIMBOLURI, din punctul fazei pe bucati`; `trecerea la simboluri (P6-519 pasul 4): faza pe bucati incheiata dupa pasul K …`; poarta P6-632 `6182 MiB -> INCAPE (marja 1.035 ± 40)` — **PF-4** (dacă nu a fost văzut înainte în proba P6-657) | Cyber-GPU 535 |
+| rândul 2, capătul | `oprirea la buget (P6-435 f)` după ultimul pas din buget; modelul `model_513_pas_<N>.kgr` scris în `/disk/antrenare/punct-513/` | P6-435 |
+| a doua pornire a listei (după `ore-max`) | `antrenare punct-nou 117064` → `REFUZAT: pasul numit 117064 nu e al punctului`; rândul își reia punctul (nu pornește de la 1) | T47-3 |
+| `antrenare model-pe-stick` | modelele din `/disk/antrenare/punct-513` copiate pe stick în `/usb/kgr-din-os`, cu suma | P6-537 |
+
+## 5. După noapte, listă separată (A5)
+```
+run kronos --model /disk/antrenare/punct-513/model_513_pas_<N>.kgr --note-kronos /usb/antrenare
+```
+(N = pasul din numele modelului scris; doar procesor.) Așteptat (QEMU P6-642): rândul `16 straturi, 12 capete, n_emb 768, context 512,
+vocabular 16384`, cele 7 note, cod 0; durata ~4/3 din cea la 12 straturi (~98 min) — informativ.
+
+## 6. Repetiția în QEMU (ce e probat și ce nu)
+Bucățile listei sunt probate fiecare în QEMU, în SIMULARE pe modelul mic: `-bucati-mareste` (rândul `--faza-bucati` + `--mareste-16`,
+ambele faze), `antrenare-513-punct-pazit` (acordul, T46-2 / T47-3), `-513-punct-esec` (Z4-2), `-513-lot-marit` (T51-1), `-513-bucati-garda`
+(cheile pazei), `kronos-note-mare-16` (A5). **Nu e rulată încă lista întreagă de mai sus într-o singură pornire QEMU** (cu A și B):
+în SIMULARE ar ține ~5–8 h fără KVM. Rămâne în coadă (`docs/TASKS.md`), de pus pe bancul TUF.
