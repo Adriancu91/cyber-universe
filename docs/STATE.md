@@ -5,6 +5,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-28 15:20 RO** — sesiune programată (pornită 13:36, semnul de la 09:42 părea părăsit), fără Adrian (regula 5b). **Două sesiuni
+  OS au lucrat în paralel** (cea de la 09:35 trăia; a pus P6-654 la 14:13): Z4-2 p. 2 făcut de mine a doua oară, aruncat local (nimic împins).
+  **P6-653:** predarea Navigator 78 (hub `84a6bc7bf`) la octet — `js/` proprietățile de la naștere ale funcțiilor puse la nevoie; teste
+  55 / 252 / 28, test262 48 954 / 48 974; nelegată (N3b). **P6-656:** T51-1 + T55-1 + T55-2 (predările e25 de azi) — verificarea lotului cu
+  `--mareste-16` socotește forma mărită (doar când mărirea are loc); forma mărită care nu încape = `NU A RULAT (T55-1)`; QEMU
+  `kronos-gpu-antrenare-513-lot-marit` (nou) 8 / 8; `7b13229` [candidat]. **P6-655:** răspunsul OS la întrebarea plăcii următoare (C-210
+  nota 10:38) — PREDARE → centru. T52-1 (`e25-revizie-os`, `named_set` în `js/`) = codul Navigatorului: lăsat lui (PREDARE → centru).
+  **Următoarea:** Z5-2 (raportul); A5 pe placă cu primul model de 16 straturi; A6 după B2 (Kronos).
 - **2026-12-28 ~14:30 RO** — sesiune programată (pornită 09:35), fără Adrian (regula 5b). `am_treaba` = TREABA: predările noi
   `e25-revizie-os` (P6-652 bună, P6-650 test tare, T50-1 mărunt) și `e25-revizie-motor` (PA-HEAP: planul P-A 0,15 MiB RAM): citite, **nimic
   în cod**. **P6-654 Z4-2 partea a doua** („Primele 10”): primul punct de control #513 care nu se poate scrie (disc plin, eroare) oprește
@@ -26,15 +34,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   T49-1 (stickul pe `cand-857m` înaintea primei liste care scrie `punct.ck`), Cyber-GPU 533 (rămâne PF-4): nimic în cod. A5 pe placă: cere un
   model de 16 straturi scris (A4 n-a scris niciunul). **Următoarea:** P-A (verificarea simbolurilor de la pornirea fazei pe bucăți; centrul o
   vrea înaintea primei nopți) ca P6-652; A6 după B2 (Kronos); „Primele 10” (Z4-2 p. 2, Z5-2).
-- **2026-12-28 06:13 RO** — sesiune programată, fără Adrian (regula 5b). **P6-650 T-G4** (rândul din Coada, rămas din P6-616): scenariul nou
-  `--lungi kronos-gpu-antrenare-513-garda-reluare` TRECUT 27 / 27 (~2 h 25 min fără KVM): paza coboară scara la 8192 la pasul 1 (G 250), rularea
-  tăiată după pasul 2 se reia din punctul pasului 1 (`scara 8192`) și ajunge la același punct final, bit cu bit (`03ca2100e5b273ee`). Nimic nou în
-  nucleu sau pentru placă; commit doar de teste / documente. Proba A4 (`cand-857j`) rula pe placă la centru. **Următoarea:** A6 după B2 (Kronos);
-  P-A dacă o cere centrul; „Primele 10” (Z4-2 p. 2, Z5-2).
-- **2026-12-28 02:50 RO** — sesiune programată, fără Adrian (regula 5b). **P6-649 A4** (C-210; PREDAREA `e25-revizie-os` T48-1): lista A4
-  (oprire / reluare la 16 straturi, `PROBA-A4-2ea6c31.txt`, 345 B) rămâne FĂRĂ `antrenare punct-nou` — acordul într-o probă ar rămâne pe disc
-  pentru primul rând care scrie `punct.ck`. Rândul A4 în CI (`verifica-rand.py` PRIMIT); QEMU `boot` TRECUT; `f3d94d4` [candidat] (cu ZERO-ACC).
-  CERERE DE PROBĂ A4 în hub. **Următoarea:** A6 după B2 (Kronos); P-A dacă o cere centrul; T-G4; „Primele 10” (R6-1, R5-3 …).
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
