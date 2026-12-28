@@ -5,6 +5,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-28 ~17:00 RO** — sesiune programată (pornită 15:35), fără Adrian (regula 5b). `am_treaba` = TREABA (notele C-210 / C-205 14:58,
+  C-215 15:24 / 15:41, predările Cyber-GPU 535, e25 R56, Navigator 78). **P6-657** `73e5bd8` [candidat]: PF-4 — comutatorul doar de probă
+  `--trecere-proba S` (capătul fazei pe bucăți mutat la S s; doar pe o probă ≤ 26.000 de pași a rândului `--faza-bucati`; semnat în punct;
+  altfel refuzat); QEMU `boot`, `ghpush` (166) TRECUT, `--lungi -513-trecere-proba` (nou) 25 / 26 (doar ordinea a două rânduri de curățenie, reparată); + R56-1 / R56-2 (textul opririi
+  Z4-2, `1819610`). **P6-658:** `docs/CHAT_KRONOS.md` (C-215 (A)). **P6-659:** `docs/LISTA-NOPTII.md` (variantele A / B, rândurile așteptate).
+  **P6-660** pe `wip/P6-660` (C-215 (B), „da” 15:41): chatul cu Kronos + desktopul în înfățișarea nouă; QEMU `kronos-fereastra`, `desktop`,
+  `teme`, `terminal`, `lansator`, `prima-pornire` TRECUT; capturile în hub `rezultate/2026-12-28-infatisare/`. **Următoarea:** unirea
+  `wip/P6-660` după ce o vede Adrian (prin centru) + categoria „Kronos” în meniu; finisajele chatului (TASKS, C-215 (A)); A5 / A6.
 - **2026-12-28 15:20 RO** — sesiune programată (pornită 13:36, semnul de la 09:42 părea părăsit), fără Adrian (regula 5b). **Două sesiuni
   OS au lucrat în paralel** (cea de la 09:35 trăia; a pus P6-654 la 14:13): Z4-2 p. 2 făcut de mine a doua oară, aruncat local (nimic împins).
   **P6-653:** predarea Navigator 78 (hub `84a6bc7bf`) la octet — `js/` proprietățile de la naștere ale funcțiilor puse la nevoie; teste
@@ -27,13 +35,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   bucăți 3 632 → noaptea pornește. QEMU `--lungi kronos-gpu-antrenare-513-bucati-mareste` 21 / 21 (rândul nou în SIMULARE). `854e4dd`
   [candidat] în `main`, CI pornit. CERERE DE PROBĂ în hub (vine cu prima noapte pe bucăți). **Următoarea:** A5 pe placă cu primul model de
   16 straturi; A6 după B2 (Kronos); „Primele 10” (Z4-2 p. 2, Z5-2).
-- **2026-12-28 06:52 RO** — sesiune programată, fără Adrian (regula 5b). **P6-651:** predarea Navigator 77 (hub `0ae9d191a`) la octet — `js/`
-  obiectul `prototype` al funcțiilor făcut la nevoie (`vm.rs`); teste 55 / 252 / 28, test262 48 954 / 48 974; nelegată (N3b). Notele centrului
-  04:37 (C-210 / C-205): **A4 TRECE** (`cand-857j`, 22 036 + reluare până la 26 000, INCAPE marja 3 631) → cererile `f3d94d4` (A4) și `bdca408`
-  (R45-1) închise. Predările `e25-revizie-motor` A4-0425 (noaptea B doar pe un candidat cu P6-648 = `cand-857m` / `f3d94d4`), `e25-revizie-os`
-  T49-1 (stickul pe `cand-857m` înaintea primei liste care scrie `punct.ck`), Cyber-GPU 533 (rămâne PF-4): nimic în cod. A5 pe placă: cere un
-  model de 16 straturi scris (A4 n-a scris niciunul). **Următoarea:** P-A (verificarea simbolurilor de la pornirea fazei pe bucăți; centrul o
-  vrea înaintea primei nopți) ca P6-652; A6 după B2 (Kronos); „Primele 10” (Z4-2 p. 2, Z5-2).
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
