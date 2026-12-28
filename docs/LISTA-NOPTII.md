@@ -35,6 +35,7 @@ Aceeași listă fără `antrenare punct-deoparte`.
 |---|---|---|
 | `antrenare punct-513` (întâi) | `punct.ck`: pasul 117064, 12 straturi, semnătura nopții 2; `proba:` = `punct-proba.ck` al ultimei probe | P6-626 |
 | `antrenare punct-deoparte` (doar A) | copia întreagă `/disk/antrenare/deoparte/punct-513-pas117064.ck`, aceeași sumă ca `punct.ck` | P6-627 |
+| `antrenare punct-deoparte` spune `NU` (doar A; de ex. un `.nou` rămas de la o copie tăiată) | `antrenare punct-nou: REFUZAT (T54-1)`, apoi rândul nopții `REFUZAT … (T46-2)`, nimic trimis, `punct.ck` neatins — A nu mai devine B pe tăcute; după ce omul vede de ce, lista se pornește din nou | P6-661 (e25 T54-1) |
 | `antrenare punct-nou 117064` | `ACORD scris … pasul 117064` | P6-623 / T47-3 |
 | rândul 1, pornirea | `randul cere faza pe bucati …; acum: faza pe BUCATI`; `acordul listei (antrenare punct-nou) … folosit` (fără acord: `REFUZAT … (T46-2)`, nimic trimis) | P6-645 |
 | rândul 1, poarta | `poarta pe ambele faze (P-A, P6-652)`: simboluri `INCAPE (marja 1035 ± 40 MiB)`, bucăți INCAPE, cea mai rea = simbolurile; liber după arenă pe bucăți 4.020 ± 10 MiB | P6-652 (Cyber-GPU 530) |

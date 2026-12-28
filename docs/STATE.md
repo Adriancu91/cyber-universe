@@ -5,6 +5,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-28 ~18:45 RO** — sesiune programată (pornită 17:35), fără Adrian (regula 5b). `am_treaba` = TREABA (predările `e25-revizie-os`
+  T54-1 / T54-2, `e25-revizie-motor` PF4-73e5bd8 / R58-1). **P6-661** `b5bc6f0` [candidat]: după un `NU` al lui `antrenare punct-deoparte`,
+  `antrenare punct-nou` din aceeași listă e REFUZAT (T54-1: varianta A nu mai devine B pe tăcute; rândul nopții refuzat de T46-2, punctul
+  neatins); proba `--faza-bucati` cu alt `--trecere-proba` pornește pe bucăți de la pasul 1 (T54-2). Diff-ul reviziei verificat pe cod și
+  aplicat neschimbat + teste de pornire noi; QEMU `boot` TRECUT. Cererea PF-4 din hub are acum `ore-max 2` (R58-1: fără el ambele rânduri
+  refuzate). **Următoarea:** probele QEMU lungi ale T54 (banc TUF); unirea `wip/P6-660` după ce vede Adrian; categoria „Kronos” în meniu.
 - **2026-12-28 ~17:00 RO** — sesiune programată (pornită 15:35), fără Adrian (regula 5b). `am_treaba` = TREABA (notele C-210 / C-205 14:58,
   C-215 15:24 / 15:41, predările Cyber-GPU 535, e25 R56, Navigator 78). **P6-657** `73e5bd8` [candidat]: PF-4 — comutatorul doar de probă
   `--trecere-proba S` (capătul fazei pe bucăți mutat la S s; doar pe o probă ≤ 26.000 de pași a rândului `--faza-bucati`; semnat în punct;
@@ -29,12 +35,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `boot` TRECUT. Atenție: o rulare oprită așa dă în lanț tot „toti pasii au trecut” (ca la K2) — rândul `NU A TERMINAT` e cel care contează.
   **Următoarea:** Z5-2 (reîncercarea raportului; mutarea pe `/disk/raport` — de întrebat centrul); A5 pe placă cu primul model de 16
   straturi; A6 după B2 (Kronos).
-- **2026-12-28 09:05 RO** — sesiune programată, fără Adrian (regula 5b). **P6-652 P-A** (C-210, nota centrului 04:37): pe rularea fazei pe
-  bucăți a modelului mărit, poarta `model_mare` judecă acum și faza pe simboluri de după trecere (planul ei, construit doar pe gazdă, cu R-3 /
-  R-8) și ia pe cea mai rea → un refuz vine la pornire, nu după ~2 h. CALCUL 16 × 768 lot 6 × 4, liber 7 474: simboluri INCAPE marja 1 035,
-  bucăți 3 632 → noaptea pornește. QEMU `--lungi kronos-gpu-antrenare-513-bucati-mareste` 21 / 21 (rândul nou în SIMULARE). `854e4dd`
-  [candidat] în `main`, CI pornit. CERERE DE PROBĂ în hub (vine cu prima noapte pe bucăți). **Următoarea:** A5 pe placă cu primul model de
-  16 straturi; A6 după B2 (Kronos); „Primele 10” (Z4-2 p. 2, Z5-2).
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
