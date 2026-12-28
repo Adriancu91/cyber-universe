@@ -15566,10 +15566,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             let t3 = super::gpu_tur::TRAIN_513_TILES3_IN_CYCLE.load(SeqCst);
             let mt = t3 && super::gpu_tur::TRAIN_513_MM_TILE_IN_CYCLE.load(SeqCst);
             let cs = mt && super::gpu_tur::TRAIN_513_COLSUM_SPLIT_IN_CYCLE.load(SeqCst);
+            // T51-1 (e25-revizie-os): with `--mareste-16` the run maps the grown shape (set below, P6-601), so the batch
+            // is checked on it too, not on the start's 12 layers. T55-2 (e25-revizie-motor): only when the growing will
+            // happen (on the board not for a recipe already grown, which the grow refuses below).
+            let grows = super::gpu_tur::TRAIN_513_GROW16.load(SeqCst) && !(board && a.layers != train::M513.layers);
+            let ag = if grows { train::Arch { layers: if a.layers == 12 { 16 } else { a.layers * 2 }, ..a } } else { a };
             let need = |b: usize| -> GpuResult<(u64, u64)> {
                 let x = alloc::vec![0u32; b * tl];
                 let base = nvidia_ga104::mmu::VA_BASE;
-                let pl = if t3 { Plan::new_tiles3(a, b, tl, &x, base)? } else { Plan::new(a, b, tl, &x, base)? };
+                let pl = if t3 { Plan::new_tiles3(ag, b, tl, &x, base)? } else { Plan::new(ag, b, tl, &x, base)? };
                 let pl = if mt { pl.with_mm_tile() } else { pl };
                 let pl = if cs { pl.with_colsum_split() } else { pl };
                 let r = pl.resident()?;
@@ -15581,10 +15586,21 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             match pick {
                 Ok((arena, zone, true)) => {
                     lines.push(format!(
-                        "{}: kronos --gpu: {}: lot {} x {} (--lot-513 {}): arena {} MiB + zona lansarilor {} KiB + rezerva {} MiB incap in cea mai lunga bucata libera de VRAM ({} MiB; VRAM liber {} MiB)",
-                        p, tag, want, tl, want, arena >> 20, zone >> 10, ARENA_RESERVE >> 20, largest >> 20, free >> 20
+                        "{}: kronos --gpu: {}: lot {} x {} (--lot-513 {}): arena {} MiB + zona lansarilor {} KiB + rezerva {} MiB incap in cea mai lunga bucata libera de VRAM ({} MiB; VRAM liber {} MiB){}",
+                        p, tag, want, tl, want, arena >> 20, zone >> 10, ARENA_RESERVE >> 20, largest >> 20, free >> 20,
+                        if grows { format!("; socotit pe forma marita, {} straturi (T51-1)", ag.layers) } else { String::new() }
                     ));
                     bsz = want;
+                }
+                // T55-1 (e25-revizie-motor): the grown shape that does not fit at the asked batch stops the row with the
+                // memory as the reason, instead of going down to the old batch (which a row with `--ferestre-pachet`
+                // refuses later as "another batch", and a row without it would run at a batch nobody asked).
+                Ok((arena, zone, false)) if grows => {
+                    lines.push(format!(
+                        "{}: kronos --gpu: {}: lot {} x {} (--lot-513 {}) NU INCAPE la forma marita ({} straturi, --mareste-16): arena {} MiB + zona {} KiB + rezerva {} MiB > cea mai lunga bucata libera {} MiB (VRAM liber {} MiB); NU A RULAT (T55-1), nimic trimis",
+                        p, tag, want, tl, want, ag.layers, arena >> 20, zone >> 10, ARENA_RESERVE >> 20, largest >> 20, free >> 20
+                    ));
+                    return Ok(false);
                 }
                 Ok((arena, zone, false)) => lines.push(format!(
                     "{}: kronos --gpu: {}: lot {} x {} (--lot-513 {}) NU INCAPE: arena {} MiB + zona {} KiB + rezerva {} MiB > cea mai lunga bucata libera {} MiB (VRAM liber {} MiB); revin la lotul vechi {} x {}",
