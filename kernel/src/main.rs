@@ -9700,11 +9700,11 @@ fn test_kronos_window() {
     sched::sleep_ms(500);
     serial_println!("KRONOS-FEREASTRA: captura");
     sched::sleep_ms(1500); // the harness saves the screen now
-    // "Sterge conversatia" (W-250..W-16, H-40..H-10 of the 720 x 480 window).
+    // "Sterge conversatia" (P6-660: x 16..248, y H-52..H-22 of the 960 x 600 window, at the bottom of the left column).
     let click = || {
         let (_, (sx, sy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
         let (cx, cy) = ui::cursor().expect("test kronos fereastra: serverul grafic nu merge");
-        let (x, y) = (sx + 720 - 133, sy + 480 - 25);
+        let (x, y) = (sx + 132, sy + 600 - 37);
         push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
         push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
         push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });

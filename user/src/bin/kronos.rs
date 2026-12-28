@@ -1382,26 +1382,36 @@ mod chat_win {
     use super::*;
     use cyber_user::gfx::{Canvas, Event, Window};
 
-    pub const W: usize = 720;
-    pub const H: usize = 480;
-    const TOP: usize = 48;
-    const LINE: usize = 22;
-    const INPUT_Y: usize = H - 84;
-    const BTN_Y: usize = H - 40;
-    const BTN_H: usize = 30;
-    /// (x, width) of "Sterge conversatia".
-    pub const CLEAR: (usize, usize) = (W - 250, 234);
-    const CHARS: usize = 46; // characters per bubble line at scale 2 (12 px each)
+    // P6-660 (C-215 (B), Adrian 28 Dec 15:41 "Da e OK designul": `centru/design/PROPUNERE-2026-12-28.md`): the chat window
+    // in the panel's palette: a dark title bar with the hourglass, a left column (the model, the conversations, a small
+    // "Sterge conversatia"), the bubbles TU / KRONOS, "Kronos scrie..." while it works, the input with a cyan outline and
+    // "Trimite". Only the look changed: the same history, the same answer, the same two-press clear.
+    pub const W: usize = 960;
+    pub const H: usize = 600;
+    /// The title bar's height, the left column's width.
+    const BAR: usize = 40;
+    const SIDE: usize = 264;
+    const LINE_H: usize = 22;
+    const INPUT_Y: usize = H - 76;
+    const INPUT_H: usize = 36;
+    /// (x, y, width, height) of "Sterge conversatia" (bottom of the left column) and of "Trimite".
+    pub const CLEAR: (usize, usize, usize, usize) = (16, H - 52, SIDE - 32, 30);
+    const SEND: (usize, usize, usize, usize) = (W - 16 - 108, INPUT_Y, 108, INPUT_H);
+    /// The text of a bubble: characters per line at scale 2 (12 px each), the widest bubble 3/4 of the chat area.
+    const CHARS: usize = 42;
     const MAX_INPUT: usize = 400;
 
-    const BG: u32 = 0x00_EE_F1_F5;
-    const TEXT: u32 = 0x00_10_18_20;
-    const DIM: u32 = 0x00_60_70_80;
-    const MINE: u32 = 0x00_CF_E3_F7;
-    const THEIRS: u32 = 0x00_FF_FF_FF;
-    const BUTTON: u32 = 0x00_20_70_C0;
-    const ASK: u32 = 0x00_B8_74_10;
-    const WHITE: u32 = 0x00_FF_FF_FF;
+    // The palette of the proposal (the TUF panel's, SARCINA-02); no pink.
+    const BG: u32 = 0x00_06_0B_1A;
+    const PANEL: u32 = 0x00_0A_13_29;
+    const PANEL2: u32 = 0x00_0D_1A_36;
+    const RULE: u32 = 0x00_1B_2B_52;
+    const PICK: u32 = 0x00_14_26_4D;
+    const CYAN: u32 = 0x00_22_D3_EE;
+    const GOLD: u32 = 0x00_F5_B9_42;
+    const TEXT: u32 = 0x00_E6_F1_FF;
+    const DIM: u32 = 0x00_A9_B8_D4;
+    const GREY: u32 = 0x00_7C_8B_A8;
 
     static mut PIXELS: [u32; W * H] = [0; W * H];
 
@@ -1449,85 +1459,212 @@ mod chat_win {
         }
     }
 
+    /// How many conversations were put aside next to the history (`<dir>/conversatie-vechi-N.txt`, N from 1, at most 99).
+    fn kept(hist: &str) -> usize {
+        let base = hist.strip_suffix(".txt").unwrap_or(hist);
+        (1..100).take_while(|i| cyber_user::stat(&alloc::format!("{}-vechi-{}.txt", base, i)) >= 0).count()
+    }
+
+    /// The text with `gap` more pixels between letters (the proposal's spaced capitals); its width.
+    fn spaced(c: &mut Canvas, x: usize, y: usize, s: &str, color: u32, scale: usize, gap: usize) -> usize {
+        let mut at = x;
+        for ch in s.chars() {
+            let mut b = [0u8; 4];
+            at += c.text(at, y, ch.encode_utf8(&mut b), color, scale) + gap;
+        }
+        at.saturating_sub(x + gap)
+    }
+
+    /// The text drawn twice, one pixel apart (the nearest the one bitmap font gets to bold letters); its width.
+    fn bold(c: &mut Canvas, x: usize, y: usize, s: &str, color: u32, scale: usize) -> usize {
+        c.text(x + 1, y, s, color, scale);
+        c.text(x, y, s, color, scale) + 1
+    }
+
+    /// A 1-pixel frame.
+    fn outline(c: &mut Canvas, x: usize, y: usize, w: usize, h: usize, color: u32) {
+        c.fill(x, y, w, 1, color);
+        c.fill(x, y + h - 1, w, 1, color);
+        c.fill(x, y, 1, h, color);
+        c.fill(x + w - 1, y, 1, h, color);
+    }
+
+    /// The hourglass mark, `w` x `h` (h even): cyan above, gold below, a bar at each end.
+    fn hourglass(c: &mut Canvas, x: usize, y: usize, w: usize, h: usize) {
+        let half = h / 2;
+        c.fill(x, y, w, 2, DIM);
+        c.fill(x, y + h - 2, w, 2, DIM);
+        for r in 2..half {
+            let width = (w * (half - r) / half).max(2);
+            c.fill(x + (w - width) / 2, y + r, width, 1, CYAN);
+        }
+        for r in half..h - 2 {
+            let width = (w * (r - half + 1) / half).max(2);
+            c.fill(x + (w - width) / 2, y + r, width, 1, GOLD);
+        }
+    }
+
+    /// The dark title bar with the mark and the name (also on the loading and failed screens).
+    fn title(c: &mut Canvas, right: &str) {
+        c.fill(0, 0, W, BAR, PANEL);
+        c.fill(0, BAR, W, 1, RULE);
+        hourglass(c, 16, 8, 16, 24);
+        spaced(c, 44, 10, "KRONOS", TEXT, 2, 4);
+        let right: String = right.chars().take(70).collect();
+        let w = right.chars().count() * 6;
+        c.text(W.saturating_sub(16 + w), 16, &right, GREY, 1);
+    }
+
+    /// What the left column says about the model.
+    pub struct ModelInfo {
+        pub name: String,
+        pub file: String,
+        pub layers: usize,
+        pub emb: usize,
+        pub context: usize,
+        pub vocab: usize,
+    }
+
+    impl ModelInfo {
+        /// The weights of a model of this shape (GPT-2 layout: 12·E² + 13·E per layer, the embeddings, the last norm).
+        fn params(&self) -> usize {
+            let e = self.emb;
+            self.layers * (12 * e * e + 13 * e) + self.vocab * e + self.context * e + 2 * e
+        }
+    }
+
     pub struct Chat<'a> {
         pub hist: &'a str,
-        pub name: &'a str,
+        pub model: &'a ModelInfo,
         pub input: String,
         pub status: String,
         pub asking: bool,
         pub busy: bool,
+        /// The last answer's symbols and milliseconds, shown under it.
+        pub last: Option<(usize, u64)>,
     }
 
     impl Chat<'_> {
+        fn side(&self, c: &mut Canvas, turns: usize) {
+            c.fill(0, BAR + 1, SIDE, H - BAR - 1, PANEL);
+            c.fill(SIDE, BAR + 1, 1, H - BAR - 1, RULE);
+            spaced(c, 16, BAR + 16, "MODELUL", GREY, 1, 2);
+            let name: String = self.model.name.chars().take(19).collect();
+            bold(c, 16, BAR + 32, &name, TEXT, 2);
+            let m = self.model;
+            let rows = [
+                alloc::format!("{} straturi x {}, context {}", m.layers, m.emb, m.context),
+                alloc::format!("~{} mil. greutati, vocabular {}", (m.params() + 500_000) / 1_000_000, m.vocab),
+                String::from("pe procesor (placa video neatinsa)"),
+            ];
+            for (i, r) in rows.iter().enumerate() {
+                c.text(16, BAR + 64 + i * 16, r, DIM, 1);
+            }
+            for (i, l) in wrap(&m.file, 38).iter().take(2).enumerate() {
+                c.text(16, BAR + 116 + i * 14, l, GREY, 1);
+            }
+            c.text(16, BAR + 150, "alt model: run kronos --fereastra", GREY, 1);
+            c.text(16, BAR + 164, "  --model <cale>", GREY, 1);
+            let y = BAR + 200;
+            spaced(c, 16, y, "CONVERSATII", GREY, 1, 2);
+            c.fill(8, y + 18, SIDE - 16, 28, PICK);
+            c.fill(8, y + 18, 3, 28, GOLD);
+            c.text(20, y + 22, "Azi", TEXT, 2);
+            c.text(64, y + 28, &alloc::format!("{} schimburi", turns), DIM, 1);
+            let k = kept(self.hist);
+            c.text(20, y + 58, &if k == 0 { String::from("Pastrate: niciuna") } else { alloc::format!("Pastrate: {}", k) }, DIM, 1);
+            let (bx, by, bw, bh) = CLEAR;
+            outline(c, bx, by, bw, bh, if self.asking { GOLD } else { RULE });
+            let label = if self.asking { "Sigur? Apasa iar" } else { "Sterge conversatia" };
+            c.text(bx + (bw.saturating_sub(label.chars().count() * 6)) / 2, by + 10, label, if self.asking { GOLD } else { DIM }, 1);
+        }
+
         pub fn draw(&self, c: &mut Canvas, win: &Window) {
             c.fill(0, 0, W, H, BG);
-            c.text(16, 10, "Kronos", TEXT, 2);
-            let name: String = self.name.chars().take(96).collect();
-            c.text(110, 10, &name, DIM, 1);
-            c.text(110, 24, "pe procesor; modelul doar continua text, raspunsul poate fi fara legatura", DIM, 1);
-            // The bubbles, newest at the bottom: as many as fit between TOP and the input line.
+            title(c, "Kronos continua text; raspunsul poate fi fara legatura");
             let turns = history_turns(&read_text(self.hist));
-            let mut rows: Vec<(bool, String)> = Vec::new();
-            for (q, a) in &turns {
-                for l in wrap(q, CHARS) {
-                    rows.push((true, l));
+            self.side(c, turns.len());
+            // The bubbles, newest at the bottom: as many as fit between the bar and the input line. Each has its label
+            // above it ("TU" right, "KRONOS" left in gold).
+            let left = SIDE + 16;
+            let right = W - 16;
+            let top = BAR + 12;
+            let mut bottom = INPUT_Y - 12;
+            // Under the newest answer: its symbols and time; while Kronos works, three gold squares and "Kronos scrie...".
+            if self.busy {
+                for i in 0..3 {
+                    c.fill(left + i * 10, bottom - 10, 6, 6, GOLD);
                 }
-                rows.push((true, String::new())); // marks the end of a bubble
-                for l in wrap(if a.is_empty() { "(fara raspuns)" } else { a }, CHARS) {
-                    rows.push((false, l));
-                }
-                rows.push((false, String::new()));
+                c.text(left + 40, bottom - 12, "Kronos scrie...", GOLD, 1);
+                bottom -= 22;
+            } else if let Some((n, ms)) = self.last.filter(|_| !turns.is_empty()) {
+                c.text(left, bottom - 12, &alloc::format!("{} simboluri - {}.{} secunde", n, ms / 1000, (ms % 1000) / 100), GREY, 1);
+                bottom -= 22;
             }
-            let fit = (INPUT_Y - 12 - TOP) / LINE;
-            let mut drawn = 0;
-            let mut y = INPUT_Y - 12;
-            // Walk back from the newest rows: a bubble = its lines up to an empty marker.
-            let mut i = rows.len();
-            while i > 0 && drawn < fit {
-                // rows[i-1] is a marker; collect the bubble's lines before it
-                let mine = rows[i - 1].0;
-                let mut j = i - 1;
-                while j > 0 && !rows[j - 1].1.is_empty() && rows[j - 1].0 == mine {
-                    j -= 1;
+            let mut bubbles: Vec<(bool, Vec<String>)> = Vec::new();
+            for (q, a) in &turns {
+                bubbles.push((true, wrap(q, CHARS)));
+                bubbles.push((false, wrap(if a.is_empty() { "(fara raspuns)" } else { a }, CHARS)));
+            }
+            if self.busy {
+                if let Some(q) = Some(self.input.trim()).filter(|q| !q.is_empty()) {
+                    bubbles.push((true, wrap(q, CHARS)));
                 }
-                let lines = &rows[j..i - 1];
-                if drawn + lines.len() > fit {
+            }
+            let mut y = bottom;
+            for (mine, lines) in bubbles.iter().rev() {
+                let h = lines.len() * LINE_H + 8;
+                if y < top + h + 18 {
                     break;
                 }
-                let h = lines.len() * LINE + 6;
-                y -= h + 6;
-                let wid = lines.iter().map(|(_, l)| l.chars().count()).max().unwrap_or(0) * 12 + 16;
-                let x = if mine { W - 16 - wid } else { 16 };
-                c.fill(x, y, wid, h, if mine { MINE } else { THEIRS });
-                for (k, (_, l)) in lines.iter().enumerate() {
-                    c.text(x + 8, y + 5 + k * LINE, l, TEXT, 2);
+                y -= h;
+                let wid = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) * 12 + 20;
+                let x = if *mine { right - wid } else { left };
+                if *mine {
+                    c.fill(x, y, wid, h, PICK);
+                } else {
+                    c.fill(x, y, wid, h, PANEL2);
+                    outline(c, x, y, wid, h, RULE);
                 }
-                drawn += lines.len() + 1;
-                i = j;
+                for (k, l) in lines.iter().enumerate() {
+                    c.text(x + 10, y + 6 + k * LINE_H, l, TEXT, 2);
+                }
+                y -= 14;
+                if *mine {
+                    spaced(c, right - 14, y, "TU", GREY, 1, 2);
+                } else {
+                    spaced(c, x, y, "KRONOS", GOLD, 1, 2);
+                }
+                y -= 10;
             }
-            if turns.is_empty() {
-                c.text(16, TOP + 10, "Scrie o intrebare si apasa Enter.", DIM, 2);
+            if turns.is_empty() && !self.busy {
+                c.text(left, top + 20, "Scrie o intrebare si apasa Enter sau Trimite.", DIM, 2);
             }
-            // The input line: the end of what was typed, and a cursor.
-            c.fill(12, INPUT_Y, W - 24, 32, WHITE);
+            // The input: a cyan frame, ">" and the end of what was typed, a cursor; "Trimite" beside it.
+            let iw = SEND.0 - 12 - left;
+            c.fill(left, INPUT_Y, iw, INPUT_H, PANEL);
+            outline(c, left, INPUT_Y, iw, INPUT_H, CYAN);
+            c.text(left + 10, INPUT_Y + 8, ">", CYAN, 2);
+            let room = (iw - 48) / 12;
             let shown: Vec<char> = self.input.chars().collect();
-            let from = shown.len().saturating_sub(55);
+            let from = shown.len().saturating_sub(room);
             let tail: String = shown[from..].iter().collect();
-            let w = c.text(20, INPUT_Y + 6, &tail, TEXT, 2);
+            let w = c.text(left + 34, INPUT_Y + 8, &tail, TEXT, 2);
             if !self.busy {
-                c.fill(20 + w, INPUT_Y + 4, 2, 24, TEXT);
+                c.fill(left + 34 + w, INPUT_Y + 6, 2, 24, CYAN);
             }
-            c.text(16, BTN_Y + 4, &self.status, DIM, 1);
-            let (bx, bw) = CLEAR;
-            c.fill(bx, BTN_Y, bw, BTN_H, if self.asking { ASK } else { BUTTON });
-            let label = if self.asking { "Sigur? Apasa iar" } else { "Sterge conversatia" };
-            c.text(bx + (bw.saturating_sub(label.chars().count() * 12)) / 2, BTN_Y + 6, label, WHITE, 2);
+            let (sx, sy, sw, sh) = SEND;
+            c.fill(sx, sy, sw, sh, if self.busy { RULE } else { CYAN });
+            bold(c, sx + (sw - 7 * 12) / 2, sy + 8, "Trimite", BG, 2);
+            // The last line: what happened (or the keys).
+            c.text(left, H - 26, &self.status, GREY, 1);
             win.present_all(c);
         }
 
         /// The second press of "Sterge conversatia": the history goes aside.
         pub fn clear(&mut self) {
             self.asking = false;
+            self.last = None;
             if cyber_user::stat(self.hist) < 0 {
                 self.status = String::from("conversatia e deja goala");
                 return;
@@ -1552,22 +1689,23 @@ mod chat_win {
 
     pub fn loading(win: &Window, c: &mut Canvas, what: &str) {
         c.fill(0, 0, W, H, BG);
-        c.text(16, 10, "Kronos", TEXT, 2);
-        c.text(16, 60, what, DIM, 2);
+        title(c, "");
+        c.text(SIDE + 16, BAR + 40, what, DIM, 2);
         win.present_all(c);
     }
 
     /// P6-566: Kronos stopped before the conversation: the window says why and waits for Esc.
     pub fn failed(win: Window, mut c: Canvas, code: i64, reason: &str) {
         c.fill(0, 0, W, H, BG);
-        c.text(16, 10, "Kronos nu a pornit", TEXT, 2);
+        title(&mut c, "");
+        bold(&mut c, 16, BAR + 20, "Kronos nu a pornit", GOLD, 2);
         for (i, line) in wrap(super::stopped_short(code), (W - 32) / 12).iter().enumerate() {
-            c.text(16, 60 + i * 26, line, TEXT, 2);
+            c.text(16, BAR + 60 + i * 26, line, TEXT, 2);
         }
         for (i, line) in wrap(reason, (W - 32) / 6).iter().take(8).enumerate() {
-            c.text(16, 200 + i * 16, line, DIM, 1);
+            c.text(16, BAR + 200 + i * 16, line, DIM, 1);
         }
-        c.text(16, H - 34, "Esc: inchide", DIM, 2);
+        c.text(16, H - 34, "Esc: inchide", GREY, 2);
         win.present_all(&mut c);
         println!("kronos: fereastra: Kronos nu a pornit (cod {}), motivul e pe ecran", code);
         while let Some(e) = win.wait_event() {
@@ -1577,35 +1715,47 @@ mod chat_win {
         }
     }
 
-    pub fn run(win: Window, mut c: Canvas, m: &mut Model, tok: &Tokenizer, hist: &str, n: usize, context: usize, name: &str) -> i64 {
-        let mut chat = Chat { hist, name, input: String::new(), status: String::from("Enter: intreaba   Esc: inchide"), asking: false, busy: false };
-        println!("kronos: fereastra de conversatie cu {} (istoric {})", name, hist);
+    fn inside((x0, y0, w, h): (usize, usize, usize, usize), x: usize, y: usize) -> bool {
+        (x0..x0 + w).contains(&x) && (y0..y0 + h).contains(&y)
+    }
+
+    pub fn run(win: Window, mut c: Canvas, m: &mut Model, tok: &Tokenizer, hist: &str, n: usize, context: usize, model: &ModelInfo) -> i64 {
+        let mut chat = Chat { hist, model, input: String::new(), status: String::from("Enter sau Trimite: intreaba   Esc: inchide"), asking: false, busy: false, last: None };
+        println!("kronos: fereastra de conversatie cu {} (istoric {})", model.name, hist);
         chat.draw(&mut c, &win);
         while let Some(e) = win.wait_event() {
-            match e {
+            let send = match e {
                 Event::Key('\u{1b}') => break,
-                Event::Key('\n') => {
-                    let q = String::from(chat.input.trim());
-                    if q.is_empty() {
-                        continue;
-                    }
-                    chat.asking = false;
-                    chat.busy = true;
-                    chat.status = String::from("Kronos se gandeste...");
-                    chat.draw(&mut c, &win);
-                    match answer_one(m, tok, hist, &q, n, context) {
-                        Ok(a) => {
-                            println!("kronos: fereastra: Kronos: {}", a.text);
-                            chat.input.clear();
-                            chat.status = match a.save_error {
-                                Some(e) => alloc::format!("istoricul NU s-a salvat: {}", e),
-                                None => alloc::format!("{} simboluri in {} ms ({} schimburi vechi in prompt)", a.tokens, a.ms, a.used),
-                            };
-                        }
-                        Err(e) => chat.status = e,
-                    }
-                    chat.busy = false;
+                Event::Key('\n') => true,
+                Event::Click { x, y, buttons } if buttons & 1 != 0 && inside(SEND, x, y) => true,
+                _ => false,
+            };
+            if send {
+                let q = String::from(chat.input.trim());
+                if q.is_empty() {
+                    continue;
                 }
+                chat.asking = false;
+                chat.busy = true;
+                chat.status = String::from("Kronos se gandeste...");
+                chat.draw(&mut c, &win);
+                match answer_one(m, tok, hist, &q, n, context) {
+                    Ok(a) => {
+                        println!("kronos: fereastra: Kronos: {}", a.text);
+                        chat.input.clear();
+                        chat.last = Some((a.tokens, a.ms));
+                        chat.status = match a.save_error {
+                            Some(e) => alloc::format!("istoricul NU s-a salvat: {}", e),
+                            None => alloc::format!("{} simboluri in {} ms ({} schimburi vechi in prompt)", a.tokens, a.ms, a.used),
+                        };
+                    }
+                    Err(e) => chat.status = e,
+                }
+                chat.busy = false;
+                chat.draw(&mut c, &win);
+                continue;
+            }
+            match e {
                 Event::Key('\u{8}') => {
                     chat.input.pop();
                 }
@@ -1614,8 +1764,7 @@ mod chat_win {
                     chat.asking = false;
                 }
                 Event::Click { x, y, buttons } if buttons & 1 != 0 => {
-                    let (bx, bw) = CLEAR;
-                    if (BTN_Y..BTN_Y + BTN_H).contains(&y) && (bx..bx + bw).contains(&x) {
+                    if inside(CLEAR, x, y) {
                         if chat.asking {
                             chat.clear();
                         } else {
@@ -2592,7 +2741,17 @@ fn run(held: &mut Held) -> i64 {
     }
     if let (Some((win, canvas)), Some(tok)) = (held.chat.take(), &tok) {
         let hist = o.history.clone().unwrap_or_else(|| alloc::format!("{}/conversatie.txt", dir));
-        let code = chat_win::run(win, canvas, &mut m, tok, &hist, o.n, c.context, known.map(|k| k.name).unwrap_or("model necunoscut"));
+        // P6-660: the left column names the model, its file and its shape (a model of the OS's own runs is not one of the
+        // known files, so its file name says which night and step it is).
+        let info = chat_win::ModelInfo {
+            name: String::from(known.map(|k| k.name).unwrap_or("model necunoscut")),
+            file: String::from(path.rsplit('/').next().unwrap_or(path.as_str())),
+            layers: c.layers,
+            emb: c.emb,
+            context: c.context,
+            vocab: c.vocab,
+        };
+        let code = chat_win::run(win, canvas, &mut m, tok, &hist, o.n, c.context, &info);
         kgr::stop_pool();
         return code;
     }
