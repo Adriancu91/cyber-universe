@@ -181,6 +181,7 @@ pub fn decode(b: &[u8]) -> Result<Checkpoint, String> {
 }
 
 /// Bit-for-bit equality (a NaN equals the same NaN; `==` on f32 would not say so).
+#[allow(dead_code)] // RO57-1: used by the self-tests (the one-file read-back is now on SHA-256)
 pub fn same_bits(a: &Checkpoint, b: &Checkpoint) -> bool {
     a.meta == b.meta
         && a.tensors.len() == b.tensors.len()
@@ -291,10 +292,27 @@ pub fn chunk_base(path: &str, generation: u32) -> String {
     format!("{}.g{}", path, generation)
 }
 
+/// RO57-1 (e25-revizie-os, trecerea 57; e25-revizie-motor R60-2): `parse_index` of the file at `path`, reading at most
+/// its first `INDEX_LEN` bytes. An index is `INDEX_LEN` bytes; a one-file checkpoint of GiB is no longer read whole
+/// (seconds and one more copy of it in the heap) just to learn that it is not an index.
+fn read_index(path: &str) -> Option<Result<Index, String>> {
+    let size = crate::fs::size(path).ok()?;
+    let mut b = alloc::vec![0u8; core::cmp::min(size, INDEX_LEN as u64) as usize];
+    let n = crate::fs::read(path, 0, &mut b).ok()?;
+    b.truncate(n);
+    if size != INDEX_LEN as u64 {
+        // The same answer `parse_index` gives for the whole file: not an index, or an index of the wrong length.
+        if b.len() < 8 || &b[..8] != INDEX_MAGIC {
+            return None;
+        }
+        return Some(Err(format!("index CYBKIX01 de {} octeti (astept {})", size, INDEX_LEN)));
+    }
+    parse_index(&b)
+}
+
 /// The chunk generation the index at `path` names (`None`: no index there).
 pub fn index_generation(path: &str) -> Option<u32> {
-    let b = crate::fs::read_all(path).ok()?;
-    match parse_index(&b) {
+    match read_index(path) {
         Some(Ok(i)) => Some(i.generation),
         _ => None,
     }
@@ -338,12 +356,10 @@ fn save_inner(path: &str, c: &Checkpoint, chunk: u64, cut: Option<Cut>) -> Resul
     let t = crate::time::since_boot_us();
     let _ = bucati::recover(path);
     // The generation in place now (0 = none / one file).
-    let old = match crate::fs::read_all(path) {
-        Ok(b) => match parse_index(&b) {
-            Some(Ok(i)) => i.generation,
-            _ => 0,
-        },
-        Err(_) => 0,
+    // RO57-1: only the first bytes are read (before: the whole old checkpoint, beside `c`, in the heap).
+    let old = match read_index(path) {
+        Some(Ok(i)) => i.generation,
+        _ => 0,
     };
     let total = encoded_len(c);
     let hex = |h: &[u8; 32]| -> String { h.iter().map(|b| format!("{:02x}", b)).collect() };
@@ -373,8 +389,12 @@ fn save_inner(path: &str, c: &Checkpoint, chunk: u64, cut: Option<Cut>) -> Resul
             crate::fs::write(&new, at, &[byte[0] ^ 0x10]).map_err(|e| fe("scrierea", e))?;
             let _ = crate::fs::flush(&new);
         }
-        let checked = match load(&new) {
-            Ok(back) if same_bits(c, &back) => Ok(()),
+        // RO57-1 (e25-revizie-motor R60-1): the read-back is the SHA-256 of the file on disk, 4 MiB at a time, against
+        // the encoder's (as the chunked form does). Before: the whole file read into the heap and decoded, so `c`, the
+        // file and the decoded copy were alive together (3 x the checkpoint: ~6.1 GiB at 24 x 768, under HEAP_MAX by
+        // little). Any byte that differs on disk still fails here, before the old checkpoint leaves (Z4-1).
+        let checked = match file_sha(&new) {
+            Ok(s) if s == hex(&whole) => Ok(()),
             Ok(_) => Err(format!("{}: recitit, dar diferit de ce s-a scris", path)),
             Err(e) => Err(format!("{}: recitit: {}", path, e)),
         };
