@@ -21531,6 +21531,18 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 };
                 drop(ck);
                 let save_err = saved.as_ref().err().cloned();
+                // R56-1 (e25-revizie-motor, Z42-d21e348): a write that failed AFTER the swap (`commit_new`: removing
+                // `punct.ck.vechi` or the last flush) leaves the new checkpoint (this step) as `punct.ck` already; the rows
+                // then say so instead of "the old one stays". R56-2: and the damaged regions (K2), when there are any.
+                let kept = if save_err.is_some()
+                    && nf.clean()
+                    && crate::shell::punct_control::head(ckpt_path).ok().and_then(|h| h.get("pas").and_then(|x| x.parse::<u64>().ok())) == Some(step as u64)
+                {
+                    format!("punctul de pe disc e deja cel dupa pasul {} (R56-1)", step)
+                } else {
+                    String::from("punctul vechi ramane")
+                };
+                let nf_note = if nf.clean() { String::new() } else { format!("; w, m, v au {} (K2, R56-2)", nf.row()) };
                 let c_k2 = crate::time::since_boot_us().unwrap_or(0);
                 ckpt_rows.push(match saved {
                     Ok(sv) => {
@@ -21545,8 +21557,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         )
                     }
                     Err(e) => format!(
-                        "{}: kronos --gpu: {}: punct de control dupa pasul {}: EROARE la scriere: {} ({}punctul vechi ramane)",
-                        p, tag, step, e, if (step as usize) < last_step() { "Z4-2: pasii se opresc aici; " } else { "ultimul pas; " }
+                        "{}: kronos --gpu: {}: punct de control dupa pasul {}: EROARE la scriere: {} ({}{}){}",
+                        p, tag, step, e, if (step as usize) < last_step() { "Z4-2: pasii se opresc aici; " } else { "ultimul pas; " }, kept, nf_note
                     ),
                 });
                 // Z4-2 part 2 (e25-revizie-os): the first checkpoint that could not be written stops the run safely here,
@@ -21555,8 +21567,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 // one beside it and only then swaps), so the same row resumes from it once there is room.
                 if let (Some(e), true) = (save_err.as_ref(), (step as usize) < last_step()) {
                     let why = format!(
-                        "punctul de control dupa pasul {} nu s-a scris ({}); Z4-2: oprit la primul punct nereusit, punctul vechi ramane (aceeasi lista il reia cand e loc)",
-                        step, e
+                        "punctul de control dupa pasul {} nu s-a scris ({}); Z4-2: oprit la primul punct nereusit, {} (aceeasi lista il reia cand e loc){}",
+                        step, e, kept, nf_note
                     );
                     if long {
                         crate::shell::auto::progress(&format!("#513 pasul {}: {}", step, why));
