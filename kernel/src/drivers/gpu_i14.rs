@@ -17388,6 +17388,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             return Err(bad("pasul mixt rapid: colsum_tab_add nealiniat"));
         }
         put_bytes(st.mem.writer_mut(), m.pa, r.code)?;
+        if !board {
+            crate::shell::auto::progress(&format!("#513 fara acc DIAG (SIMULARE): colsum_tab_add la va {:#x} pa {:#x} ({} B); colsum_tab la va {:#x}", m.va, m.pa, r.code.len(), cst_map.as_ref().map_or(0, |c| c.va)));
+        }
         lines.push(format!(
             "{}: kronos --gpu: {}: --adunare-fara-acc (P6-663, nota Cyber-GPU C-210 V5, PREDAREA 540): sumele micro-loturilor 1 ... n-1 adunate in g: {} ({} registre, {} B) — nou pe placa, SHA-256 verificat (8620f24a...908c); dW-urile pe mm_s8_v9n_nt_rs_res cu res = C (program deja pe placa)",
             p, tag, r.name, r.registers, r.code.len()
@@ -20272,6 +20275,26 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                         if adds == (got == 0) {
                                             *nog_refused.borrow_mut() = Some((format!("check_no_g: {} semne pe o lista care {}aduna", got, if adds { "" } else { "nu " }), k));
                                             return Err(bad("antrenare-513: NU A RULAT: fara acc: semnele listei nu sunt cele asteptate; nimic trimis"));
+                                        }
+                                        // P6-663 (SIMULARE only, diagnostic): the program addresses this list sends, once per kind of list,
+                                        // beside the addresses of the programs "no acc" uses (to name a program the model does not know).
+                                        if !board && k == start {
+                                            let mut progs: Vec<u64> = Vec::new();
+                                            for &qv in sent {
+                                                let o = (qv - ctl.va) as usize;
+                                                if o + 200 <= zb.len() {
+                                                    let w = |i: usize| u32::from_le_bytes([zb[o + 4 * i], zb[o + 4 * i + 1], zb[o + 4 * i + 2], zb[o + 4 * i + 3]]);
+                                                    let a = u64::from(w(48)) | (u64::from(w(49) & 0x1ffff) << 32);
+                                                    if !progs.contains(&a) {
+                                                        progs.push(a);
+                                                    }
+                                                }
+                                            }
+                                            progs.sort_unstable();
+                                            crate::shell::auto::progress(&format!(
+                                                "#513 fara acc DIAG (SIMULARE, lista {}): {} programe: {}; tab_add {:#x}, tab {:#x}, rs {:#x}, rs_res {:#x}",
+                                                if adds { "1..n-1" } else { "0" }, progs.len(), progs.iter().map(|a| format!("{:#x}", a)).collect::<Vec<_>>().join(" "), pg.tab_add, pg.tab, pg.rs, pg.rs_res
+                                            ));
                                         }
                                         let tab_mib = no_g0.as_ref().map_or(0, |ng| ng.extra_bytes() >> 20) as u32;
                                         let acc_mib = ((4 * plan.n_params as u64) >> 20) as u32;
