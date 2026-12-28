@@ -14945,9 +14945,17 @@ fn mib_comma(bytes: u64) -> String {
 #[allow(clippy::too_many_arguments)]
 fn savings_rows_513(
     p: &str, tag: &str, plan0: &nvidia_ga104::train_step::Plan, fold: Option<[usize; 4]>, fold_lists: usize, dead: Option<[usize; 5]>, dead_phase: &str,
-    once: Option<[u32; 2]>, acc_n: usize, free_after_arena_mib: u64,
+    once: Option<[u32; 2]>, acc_n: usize, free_after_arena_mib: u64, nog: Option<[u32; 5]>,
 ) -> Vec<String> {
     let mut rows = Vec::new();
+    // P6-663 (C-216 E, C-4): the accumulation without `acc` (tab and acc in MiB, the signs `check_no_g` found applied on
+    // micro-batches 1 ... n-1 and on micro-batch 0, the dW products and the sums `finish_no_g` moved).
+    if let Some([tab, acc, signs, signs0, lists]) = nog {
+        rows.push(format!(
+            "{}: kronos --gpu: {}: adunare fara acc: tab {} MiB (in loc de acc {} MiB), {} de semne aplicate (--adunare-fara-acc, P6-663; check_no_g: {} pe micro-lotul 0, {} pe micro-loturile 1 … {}; {} liste verificate; liber dupa arena {} MiB)",
+            p, tag, tab, acc, signs, signs0, signs, acc_n - 1, lists, free_after_arena_mib
+        ));
+    }
     if let (true, Some([fw, b0, b16, scanned])) = (plan0.folded_p(), fold) {
         rows.push(format!(
             "{}: kronos --gpu: {}: p-impaturit: DA, -{} octeti, rescrise {}/{}/{} (attn_fwd_tc_fold / attn_back_tile0_tc_v5_fold / attn_back_tile_tc16_v4_fold; {} QMD-uri cercetate, {} liste finale, liber dupa arena {} MiB; Cyber-GPU attn_fold::finish_folded: DA)",
@@ -16140,6 +16148,36 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // last rewrite, never both (F wins if both flags were set; the line refuses both).
     let q8_wsf_on = q8_wqa_on && super::gpu_tur::TRAIN_513_Q8_WSF_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
     let q8_wsu_on = q8_wqa_on && !q8_wsf_on && super::gpu_tur::TRAIN_513_Q8_WSU_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
+    // P6-663 (C-216 E, PREDAREA Cyber-GPU 540; nota V5, conditions C-1 ... C-5): `--adunare-fara-acc` = the accumulation
+    // without `acc`: `g` holds the sum, `tab` (the token table, 4 x vocab x E) in its place, micro-batches 1 ... n-1 on
+    // `NoG::micro(n - 1)` with `finish_no_g` as the last rewrite of their chain, `check_no_g` before every submission.
+    // Only on the token phase, over the shared zones, with several batches per step, on the 8-bit chain with `-cst` and
+    // without `-pf` / F7 / `--nefinit-unde` (which reads `acc` back whole); anything else refused here, nothing mapped.
+    let no_acc_on = super::gpu_tur::TRAIN_513_NO_ACC.load(core::sync::atomic::Ordering::SeqCst);
+    if no_acc_on {
+        let nf_req = super::gpu_tur::TRAIN_513_NONFINITE_WHERE.load(core::sync::atomic::Ordering::SeqCst);
+        let why = if !(q8_acc2_on && micro2 && acc_n > 1) {
+            Some("cere adunarea pe mai multe loturi (--pas-q8-adunare-2 ... --adunare-loturi-N)")
+        } else if !shared_on {
+            Some("cere zonele comune (--zone-comune)")
+        } else if patch_k > 0 {
+            Some("merge doar pe faza pe simboluri (pe bucati EmbBackK atinge g fara rol, VA-3); randul cu --faza-bucati nu e legat inca")
+        } else if !q8_cst_on {
+            Some("cere --pas-q8-cst (sumele adunate de colsum_tab_add)")
+        } else if q8_pf_on {
+            Some("nu merge cu --pas-q8-pf (dW pe geamanii _pf; biblioteca muta doar mm_s8_v9n_nt_rs)")
+        } else if fa_on {
+            Some("nu merge cu --pas-atentie-fa")
+        } else if nf_req {
+            Some("nu merge cu --nefinit-unde (citeste acc intreg)")
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            lines.push(format!("{}: kronos --gpu: {}: --adunare-fara-acc (P6-663) REFUZAT inainte de primul pas: {}; NU A RULAT, nimic trimis", p, tag, why));
+            return Ok(false);
+        }
+    }
     // P6-343 (`--pas-q8-rw`, cyber-gpu `d1c50c6`, note C-169_S75_q8-rw): over the 8-bit step and any other option, the
     // very last rewrite (`finish_rows_w`): `ln_fwd_q8` -> `ln_fwd_q8_w`, `q8_rows` -> `q8_rows_w` (one warp per row).
     let q8_rw_on = q8_on && super::gpu_tur::TRAIN_513_Q8_RW_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
@@ -16326,7 +16364,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     n_launch += fa_most;
     // P6-366 pasul 3: with the accumulation the arena also holds `acc` (4 x n_params, right after the plan's bytes).
     let arena_bytes = if q8_acc2_on {
-        let acc = nvidia_ga104::grad_accum::Accum::new(&probe0, acc_n)?;
+        // P6-663 (C-216 E): without `acc`, only `tab` in its place (the batch areas then start right after `tab`).
+        let acc = if no_acc_on {
+            let ng = no_g_513(&probe0, acc_n)?;
+            nvidia_ga104::grad_accum::Accum { n: acc_n, acc: ng.tab, end: ng.end }
+        } else {
+            nvidia_ga104::grad_accum::Accum::new(&probe0, acc_n)?
+        };
         // P6-435 d: with `--adunare-loturi`, micro-batch 0's batch area (one per batch slot) right after `acc`.
         // P6-447: one per batch slot for every micro-batch but the last (n - 1 of them).
         let end = if micro2 { acc.end.next_multiple_of(256) + (acc_n as u64 - 1) * n_slots * micro_area_513(&probe0)?.2 } else { acc.end };
@@ -16376,6 +16420,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 "{}: kronos --gpu: {}: {}: poarta cu economiile (P6-632): arena model_mare::budget {} MiB - R-3 {} MiB - R-8 {} MiB = {} MiB (din planul acestei forme; rezerva neschimbata)",
                 p, tag, word, before >> 20, mib_comma(saved_r3), mib_comma(saved_r8), b.arena >> 20
             ));
+        }
+        // P6-663 (C-216 E, C-5): without `acc` the gate counts `tab` (4 x vocab x E of the gate's shape) in its place.
+        if no_acc_on {
+            let ga = mm::arch(to);
+            let tab = 4 * (ga.vocab * ga.n_emb) as u64;
+            lines.push(format!(
+                "{}: kronos --gpu: {}: {}: poarta fara acc (--adunare-fara-acc, P6-663, C-5): tab {} MiB in locul lui acc {} MiB",
+                p, tag, word, tab >> 20, b.acc >> 20
+            ));
+            b.acc = tab;
         }
         let fit_now = mm::preflight(&b, free_mib);
         // P6-652 (C-210 P-A, nota-OS_C-210_poarta_pe_faze; Cyber-GPU 530, T535 PF-C1...PF-C3): on the patch phase the gate
@@ -16483,8 +16537,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     journal.push(Event::Value { what: KT_513_P_FOLDED_KIB, value: (plan0.folded_p_saved() >> 10) as u32 });
     // P6-366 pasul 3: `acc` must end inside the arena mapped above (never past it).
+    // P6-663 (C-216 E): with `--adunare-fara-acc` the accumulation's area is `tab` (`NoG`: the token table only); every
+    // placement after it (the batch areas of micro-batches 0 ... n-2) follows from its end, as with `acc`.
+    let no_g0 = if no_acc_on && q8_acc2_on { Some(no_g_513(&plan0, acc_n)?) } else { None };
     let acc2 = if q8_acc2_on {
-        let acc = nvidia_ga104::grad_accum::Accum::new(&plan0, acc_n)?;
+        let acc = match &no_g0 {
+            Some(ng) => nvidia_ga104::grad_accum::Accum { n: acc_n, acc: ng.tab, end: ng.end },
+            None => nvidia_ga104::grad_accum::Accum::new(&plan0, acc_n)?,
+        };
         if acc.acc < varena.va || acc.end > varena.va + varena.size {
             return Err(bad("antrenare-513: zona acc a adunarii iese din arena"));
         }
@@ -17269,6 +17329,33 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // P6-663 (C-216 E, nota V5 "Ce e nou pentru placa"): `colsum_tab_add` (never ran on a board; the one new program of
+    // the probe), SHA-256 first, at its own 256-aligned address with the tail page. Only with `--adunare-fara-acc`.
+    let tab_add_map: Option<Mapping> = if no_acc_on && cst_map.is_some() {
+        let r = &nvidia_ga104::colsum_tab::COLSUM_TAB_ADD;
+        if sha256_hex(r.code) != r.sha256 || r.sha256 != "8620f24a5e1493fd805f4f13aa76975ab4a01d294a7b3d7240bcd1622800908c" {
+            lines.push(format!("{}: kronos --gpu: {}: SHA-256 al lui colsum_tab_add nu e cel din nota V5: nimic trimis", p, tag));
+            return Err(bad("pasul mixt rapid: SHA-256 al lui colsum_tab_add gresit"));
+        }
+        if r.code.len() > 0x1_0000 {
+            return Err(bad("pasul mixt rapid: colsum_tab_add mai lung de 64 KiB"));
+        }
+        let m = map_vram(st, program_map_bytes(r.code.len() as u64))?;
+        if !m.va.is_multiple_of(256) {
+            return Err(bad("pasul mixt rapid: colsum_tab_add nealiniat"));
+        }
+        put_bytes(st.mem.writer_mut(), m.pa, r.code)?;
+        lines.push(format!(
+            "{}: kronos --gpu: {}: --adunare-fara-acc (P6-663, nota Cyber-GPU C-210 V5, PREDAREA 540): sumele micro-loturilor 1 ... n-1 adunate in g: {} ({} registre, {} B) — nou pe placa, SHA-256 verificat (8620f24a...908c); dW-urile pe mm_s8_v9n_nt_rs_res cu res = C (program deja pe placa)",
+            p, tag, r.name, r.registers, r.code.len()
+        ));
+        Some(m)
+    } else if no_acc_on {
+        lines.push(format!("{}: kronos --gpu: {}: --adunare-fara-acc (P6-663) REFUZAT: lantul nu are colsum_tab (--pas-q8-cst); NU A RULAT, nimic trimis", p, tag));
+        return Ok(false);
+    } else {
+        None
+    };
     // P6-337 (`--pas-q8-csw`, note C-169_S65_q8-csw): `q8_wmax_cs` and `q8_wscale_h` (never ran on a board), SHA-256
     // first, each at its own 256-aligned address with the tail page.
     let csw_maps: Option<[Mapping; 2]> = if q8_csw_on && cst_map.is_some() && wq_maps.is_some() {
@@ -17785,6 +17872,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let fold_lists: core::cell::Cell<usize> = core::cell::Cell::new(0);
     // The library's refusal, said in the report after the steps (nothing of that step was sent).
     let fold_refused: core::cell::RefCell<Option<(String, usize)>> = core::cell::RefCell::new(None);
+    // P6-663 (C-216 E): the all-"add" table written once (step 1) and compared at every later list; the counts for the
+    // report row (tab MiB, acc MiB, signs on 1 ... n-1, signs on micro-batch 0, lists checked); the guard's refusal.
+    let nog_table: core::cell::RefCell<Option<Vec<u8>>> = core::cell::RefCell::new(None);
+    let nog_counts: core::cell::Cell<Option<[u32; 5]>> = core::cell::Cell::new(None);
+    let nog_refused: core::cell::RefCell<Option<(String, usize)>> = core::cell::RefCell::new(None);
     let mut fast_picks = String::new();
     let pages = |first: u64, n: u64| (first..first + n).map(|i| host + i * PAGE).collect::<Vec<u64>>();
     let stage = st.mem.alloc_sys_mapped(&pages(0, piece / PAGE))?;
@@ -18262,6 +18354,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     } else {
         None
     };
+    // P6-663 (C-216 E): the all-"add" table `colsum_tab_add` reads (`NoGAdd::table_bytes`, written once at step 1), in a
+    // page of its own: never over `-cst`'s area and never over `g` (`finish_no_g` checks both).
+    let nog_zone: Option<Mapping> = if tab_add_map.is_some() && cst_zone.is_some() {
+        let m = map_vram(st, NOG_TABLE_BYTES)?;
+        if !m.va.is_multiple_of(256) {
+            return Err(bad("antrenare-513: zona tabelului colsum_tab_add nealiniata"));
+        }
+        Some(m)
+    } else if no_acc_on {
+        lines.push(format!("{}: kronos --gpu: {}: --adunare-fara-acc (P6-663) REFUZAT: lipseste zona sumelor -cst; NU A RULAT, nimic trimis", p, tag));
+        return Ok(false);
+    } else {
+        None
+    };
     // P6-337 (`--pas-q8-csw`): the pairs' H tables + partial maxima, after `-cst`'s area (`csw_area` checks again each step).
     let csw_zone: Option<Mapping> = if q8_csw_bytes > 0 && cst_zone.is_some() && csw_maps.is_some() {
         let m = map_vram(st, q8_csw_bytes)?;
@@ -18325,6 +18431,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     "{}: kronos --gpu: {}: zonele comune (--zone-comune, P6-600; Cyber-GPU C-205 Accum::micro_mixed_shared, T495): cele {} micro-loturi pe acelasi plan si pe aceleasi zone ale lantului ({} KiB, {} zone) si tabele, unul dupa altul; micro-lotul 0 pe g, apoi copia acc = g ({} MiB, programul de copiere); {} copii ale zonelor NU se mai fac ({} KiB VRAM ramasi liberi); zona acc {} MiB in arena",
                     p, tag, acc_n, z1.bytes() >> 10, z1.all().iter().flatten().count(), acc.extra_bytes() >> 20, acc_n - 1, (z1.bytes() * (acc_n as u64 - 1)) >> 10, acc.extra_bytes() >> 20
                 ));
+                if no_g0.is_some() {
+                    lines.push(format!(
+                        "{}: kronos --gpu: {}: adunarea fara acc (--adunare-fara-acc, P6-663, C-216 E; Cyber-GPU NoG + finish_no_g / check_no_g, nota V5): micro-lotul 0 scrie g, micro-loturile 1 … {} aduna in g (dW pe mm_s8_v9n_nt_rs_res cu res = C, sumele pe colsum_tab_add, tabelul simbolurilor prin tab {} MiB); copia acc = g si adunarile vadd NU se mai fac; zona acc {} MiB NU se mai tine",
+                        p, tag, acc_n - 1, acc.extra_bytes() >> 20, (4 * plan0.n_params as u64) >> 20
+                    ));
+                }
                 journal.push(Event::Value { what: KT_513_SHARED_ZONES_KIB, value: ((z1.bytes() * (acc_n as u64 - 1)) >> 10) as u32 });
                 Some(Vec::new())
             } else {
@@ -18527,6 +18639,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-447: N in the text (at N = 2 the old text, so the old checkpoints still match).
     if acc2.is_some() {
         ckpt_sig.push_str(&format!("; adunare {}", acc_n));
+    }
+    // P6-663 (C-216 E, C-2): a run without `acc` takes only a checkpoint of a run without it (otherwise V16 would find the
+    // witness's step 200 of 200 in `punct-proba.ck` and run 0 steps).
+    if no_g0.is_some() {
+        ckpt_sig.push_str("; fara acc");
     }
     // P6-601: a grown run's checkpoint is not one of the start's shape (the layers are in the text already; the words say how).
     if grow_on {
@@ -19389,6 +19506,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 // Kronos's 1.0; `Accum::check_clip` below refuses such a list. The witness is the same row without
                 // `--pas-q8-adunare-2` (the rows alternate in one start).
                 let accum_now = acc2.is_some();
+                // The OS's form of a raw mixed list (the attention on the tensor cores, as the options ask).
+                let os_list = |ml: Vec<ts::MixedLaunch>| -> GpuResult<Vec<ts::MixedLaunch>> {
+                    // P6-231: the 12 `attn_back_tile_3` launches onto `MixedLaunch::AttnTc` (nothing else changes).
+                    let ml = if attn16_map.is_some() { ts::attn_tc_list(ml)? } else { ml };
+                    // P6-241: and the 12 `attn_back_tile0_3` (dS) launches onto `MixedLaunch::Attn0Tc`.
+                    let ml = if attn0_maps.is_some() { ts::attn0_tc_list(ml)? } else { ml };
+                    // P6-265: and the aligned `attn_fwd_tile3` launches onto `MixedLaunch::AttnFwdTc`.
+                    Ok(if fwd_map.is_some() { ts::attn_fwd_tc_list(ml)? } else { ml })
+                };
                 let mixed_list = |p: &Plan| -> GpuResult<Vec<ts::MixedLaunch>> {
                     // P6-405 (`--pas-atentie-fa`): the flash list; its attention launches still name today's tensor-core
                     // programs until `finish_flash` rewrites the zone.
@@ -19399,14 +19525,17 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         return if accum_now { p.step_mixed_flash_accum(Recipe::AdamW513, &adam, step, s_now, acc_n) } else { p.step_mixed_flash(Recipe::AdamW513, &adam, step, s_now) };
                     }
                     let ml = if accum_now { p.step_mixed_accum(Recipe::AdamW513, &adam, step, s_now, acc_n)? } else { p.step_mixed(Recipe::AdamW513, &adam, step, s_now)? };
-                    // P6-231: the 12 `attn_back_tile_3` launches onto `MixedLaunch::AttnTc` (nothing else changes).
-                    let ml = if attn16_map.is_some() { ts::attn_tc_list(ml)? } else { ml };
-                    // P6-241: and the 12 `attn_back_tile0_3` (dS) launches onto `MixedLaunch::Attn0Tc`.
-                    let ml = if attn0_maps.is_some() { ts::attn0_tc_list(ml)? } else { ml };
-                    // P6-265: and the aligned `attn_fwd_tile3` launches onto `MixedLaunch::AttnFwdTc`.
-                    Ok(if fwd_map.is_some() { ts::attn_fwd_tc_list(ml)? } else { ml })
+                    os_list(ml)
                 };
-                let ml = mixed_list(&plan)?;
+                // P6-663 (C-216 E, nota V5 step 3): without `acc`, micro-batches 1 ... n-1 take the list of `NoG::micro(n - 1)`
+                // (whole, with the optimizer: `cap-dW` and `simboluri` on `tab`, `pozitii` adding, `vadd` "adunare:tabel"),
+                // in the OS's form; micro-batch 0 keeps today's list (it writes `g`; no copy `acc = g` after it).
+                let nog_list = |p: &Plan| -> GpuResult<Vec<ts::MixedLaunch>> {
+                    let ng = no_g0.as_ref().ok_or(bad("antrenare-513: fara acc: lipseste NoG"))?;
+                    let (l, _) = ng.micro(p, acc_n - 1, Recipe::AdamW513, &adam, step, s_now)?;
+                    os_list(l)
+                };
+                let ml = if no_g0.is_some() && accum_now { nog_list(&plan)? } else { mixed_list(&plan)? };
                 // P6-593 (C-210 K1): the clipping this list really does, checked on the CPU before anything is sent (every
                 // `opt:norma` launch compares with S·n·1.0, n = the micro-batches really summed; otherwise "NU A RULAT") and
                 // kept for the report from the list itself (`clip_threshold`), not as a fixed "taiere 1,0".
@@ -19432,7 +19561,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 // on a copy of the plan (g = acc) with its own zones.
                 // P6-366 pasul 3: the zones are an argument too (`z1` today; the accumulation's first chain gets `z2`).
                 // P6-435 d: the batch's copies through RAM are an argument too (micro-batch 0 has its own with `--adunare-loturi`).
-                let mut chain = |plan: &Plan, ml: &Vec<ts::MixedLaunch>, ctl: &SysMapping, z: &ChainZones, tb: &ChainTables, via: &Option<nvidia_ga104::batch_ram::ViaRam>| -> GpuResult<_> {
+                // P6-663 (C-216 E): `nog` = without `acc`, (this list adds into `g`, only its part before the cut is sent).
+                let mut chain = |plan: &Plan, ml: &Vec<ts::MixedLaunch>, ctl: &SysMapping, z: &ChainZones, tb: &ChainTables, via: &Option<nvidia_ga104::batch_ram::ViaRam>, nog: Option<(bool, bool)>| -> GpuResult<_> {
                     let ChainZones { q8: q8_zone, v10_f16, cap_f16, wq: wq_zone, dyx: dyx_zone, cst: cst_zone, csw: csw_zone, wsf: wsf_zone, pmax: pmax_zone } = *z;
                     // P6-366 pasul 4: the written-once tables of this chain.
                     let ChainTables { wq: wq_table, dyx: dyx_table, cst: cst_table, cst_prof, csw: csw_table, csw_prof, lns_prof, pmax: pmax_table } = tb;
@@ -19786,6 +19916,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                     // P6-335 (`--pas-q8-cst`): on what the finish returned, the sums' partials in their own
                                     // area, the second-pass `colsum` launches out, one `colsum_tab` before the first `gnorm`;
                                     // its table written once, the same at every step.
+                                    // P6-663: the list's `-cst` area, for `finish_no_g` / `check_no_g` below.
+                                    let mut cst_seen: Option<qt::CstArea> = None;
                                     let (q2, kinds) = match (&cst_map, &cst_zone) {
                                         (Some(cm), Some(cz)) => {
                                             let mut avoid = alloc::vec![(z.va, z.size)];
@@ -19808,6 +19940,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                                 }
                                             }
                                             let r = qt::finish_cst(&mut zb, ctl.va, &ml, &qmds, n_in, (q2, kinds), &c, cm.va)?;
+                                            cst_seen = Some(c.clone());
                                             // P6-337 (`--pas-q8-csw`): over `-wqa`'s pairs, their bias sums in `q8_wmax_cs`;
                                             // the H tables written once, the same at every step.
                                             let mut csw_used: Option<qt::CswArea> = None;
@@ -19983,6 +20116,43 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                         }
                                         None => (q2, kinds),
                                     };
+                                    // P6-663 (C-216 E, nota V5 step 3): on a list of micro-batches 1 ... n-1, the LAST 8-bit rewrite
+                                    // (after `-cst`, `-pmax`, `-wsu` / `-wsf`, `-rw`): the dW products into `g` on
+                                    // `mm_s8_v9n_nt_rs_res` with `res = C`, the one `colsum_tab` on `colsum_tab_add` over the
+                                    // all-"add" table (written once, the same at every list). A refusal leaves the zone untouched.
+                                    let nog_progs = match (&cst_map, &tab_add_map) {
+                                        (Some(cm), Some(tm)) => Some(qt::NoGPrograms { rs: m[4].va, rs_res: m[5].va, tab: cm.va, tab_add: tm.va }),
+                                        _ => None,
+                                    };
+                                    let (q2, kinds) = match nog {
+                                        Some((true, _)) => {
+                                            let c = cst_seen.as_ref().ok_or(bad("antrenare-513: NU A RULAT: fara acc: lantul fara -cst; nimic trimis"))?;
+                                            let (nz, pg) = match (&nog_zone, nog_progs) {
+                                                (Some(nz), Some(pg)) => (nz, pg),
+                                                _ => return Err(bad("antrenare-513: NU A RULAT: fara acc: lipseste colsum_tab_add sau zona tabelului; nimic trimis")),
+                                            };
+                                            let (out, add) = qt::finish_no_g(&mut zb, ctl.va, &ml, &qmds, n_in, (q2, kinds), (plan.g, pb), c, pg, nz.va).map_err(|e| {
+                                                *nog_refused.borrow_mut() = Some((format!("finish_no_g: {:?}", e), k));
+                                                e
+                                            })?;
+                                            let mut t = nog_table.borrow_mut();
+                                            match t.as_ref() {
+                                                None => {
+                                                    if add.table_bytes.len() as u64 > nz.size {
+                                                        return Err(bad("antrenare-513: NU A RULAT: fara acc: tabelul colsum_tab_add nu incape in zona lui; nimic trimis"));
+                                                    }
+                                                    put_bytes(st.mem.writer_mut(), nz.pa, &add.table_bytes)?;
+                                                    *t = Some(add.table_bytes.clone());
+                                                }
+                                                Some(old) if *old != add.table_bytes => {
+                                                    return Err(bad("antrenare-513: fara acc: tabelul colsum_tab_add s-a schimbat intre liste"));
+                                                }
+                                                Some(_) => {}
+                                            }
+                                            out
+                                        }
+                                        _ => (q2, kinds),
+                                    };
                                     if k == start {
                                         let n = |f: &dyn Fn(&qt::Q8Kind) -> bool| kinds.iter().filter(|x| f(x)).count() as u32;
                                         q8_counts.set(Some([
@@ -20036,14 +20206,47 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                                         }
                                         fold_lists.set(fold_lists.get() + 1);
                                     }
+                                    // P6-663 (C-216 E, nota V5 step 4; C-3): the guard on the finished zone, before anything of
+                                    // the list is sent: micro-batch 0 adds nothing (0), micro-batches 1 ... n-1 have every sign
+                                    // applied; a refusal = "NU A RULAT" (step 1) or the run stops (nothing of that step sent).
+                                    if let Some((adds, mid)) = nog {
+                                        let c = cst_seen.as_ref().ok_or(bad("antrenare-513: NU A RULAT: fara acc: lantul fara -cst; nimic trimis"))?;
+                                        let (nz, pg) = match (&nog_zone, nog_progs) {
+                                            (Some(nz), Some(pg)) => (nz, pg),
+                                            _ => return Err(bad("antrenare-513: NU A RULAT: fara acc: lipseste colsum_tab_add sau zona tabelului; nimic trimis")),
+                                        };
+                                        let sent: &[u64] = if mid {
+                                            let at = cut_va.and_then(|cv| q2.iter().position(|&q| q == cv)).ok_or(bad("antrenare-513: NU A RULAT: fara acc: QMD-ul primei lansari opt: lipseste din lant; nimic trimis"))?;
+                                            &q2[..at]
+                                        } else {
+                                            &q2[..]
+                                        };
+                                        let tb = nog_table.borrow().clone().unwrap_or_default();
+                                        let got = qt::check_no_g(&zb, ctl.va, &ml, &qmds, n_in, sent, (plan.g, pb), c, pg, nz.va, &tb).map_err(|e| {
+                                            *nog_refused.borrow_mut() = Some((format!("check_no_g: {:?}", e), k));
+                                            e
+                                        })?;
+                                        if adds == (got == 0) {
+                                            *nog_refused.borrow_mut() = Some((format!("check_no_g: {} semne pe o lista care {}aduna", got, if adds { "" } else { "nu " }), k));
+                                            return Err(bad("antrenare-513: NU A RULAT: fara acc: semnele listei nu sunt cele asteptate; nimic trimis"));
+                                        }
+                                        let tab_mib = no_g0.as_ref().map_or(0, |ng| ng.extra_bytes() >> 20) as u32;
+                                        let acc_mib = ((4 * plan.n_params as u64) >> 20) as u32;
+                                        let [_, _, s1, s0, lists] = nog_counts.get().unwrap_or([tab_mib, acc_mib, 0, 0, 0]);
+                                        nog_counts.set(Some(if adds { [tab_mib, acc_mib, got as u32, s0, lists + 1] } else { [tab_mib, acc_mib, s1, got as u32, lists + 1] }));
+                                    }
                                     (zb, q2)
                                 }
                                 _ if fold_progs.is_some() => return Err(bad("antrenare-513: NU A RULAT: R-8: --p-impaturit cere lantul pe 8 biti (finish_folded dupa ultima rescriere); nimic trimis")),
+                                _ if nog.is_some() => return Err(bad("antrenare-513: NU A RULAT: fara acc: cere lantul pe 8 biti (finish_no_g); nimic trimis")),
                                 _ => (zb, qmds),
                             };
                             (zb, qmds, pk, cut_va)
                         }
                         None => {
+                            if nog.is_some() {
+                                return Err(bad("antrenare-513: NU A RULAT: fara acc: cere pasul mixt rapid pe 8 biti; nimic trimis"));
+                            }
                             let (zb, qmds) = ts::pack_mixed(&ml, prog_va, tcm.va, ctl.va)?;
                             let cut_va = nvidia_ga104::grad_accum::opt_start(ml).and_then(|i| qmds.get(i).copied());
                             (zb, qmds, alloc::vec![None; ml.len()], cut_va)
@@ -20061,7 +20264,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 let mut dead_lists: Vec<(u64, Vec<u8>)> = Vec::new();
                 let (zb, qmds, pk) = match (accum_now, acc2.as_ref(), zs_a.as_ref()) {
                     (false, ..) => {
-                        let (zb, qmds, pk, _) = chain(&plan, &ml, ctl, &z1, &tabs1, &via)?;
+                        let (zb, qmds, pk, _) = chain(&plan, &ml, ctl, &z1, &tabs1, &via, None)?;
                         (zb, qmds, pk)
                     }
                     // P6-366 pasul 4 (c) (Cyber-GPU `Accum::micro_mixed`, T416 / T419): micro-batch 0 = the chain on a copy of
@@ -20098,13 +20301,18 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                             if j == 0 && !shared_on {
                                 pa.g = acc.acc;
                             }
-                            let ml_a = mixed_list(&pa)?;
-                            let (zb_a, q_a, _, cut_a) = chain(&pa, &ml_a, ctl_a, z_a, tb_a, via_a)?;
+                            // P6-663 (C-216 E): without `acc`, micro-batch 0 = today's list (it writes `g`), 1 ... n-2 = the
+                            // list of `NoG::micro(n - 1)` with `finish_no_g`; each one checked before it is sent (part only).
+                            let nog_a = no_g0.as_ref().map(|_| (j > 0, true));
+                            let ml_a = if nog_a.is_some_and(|x| x.0) { nog_list(&pa)? } else { mixed_list(&pa)? };
+                            let (zb_a, q_a, _, cut_a) = chain(&pa, &ml_a, ctl_a, z_a, tb_a, via_a, nog_a)?;
                             let ta = cut_a.and_then(|c| q_a.iter().position(|&q| q == c)).ok_or(bad("antrenare-513: NU A RULAT: adunarea: QMD-ul primei lansari opt: lipseste din lantul A; nimic trimis"))?;
                             let mut za = zb_a;
                             // P6-447: micro-batches 1 … n-2: `acc = acc + g` right after their part (the next chain rewrites g).
                             let mut q_add: Vec<u64> = Vec::new();
-                            if j > 0 {
+                            if no_g0.is_some() {
+                                // P6-663: nothing between the micro-batches: micro-batch 0 wrote `g`, 1 ... n-2 added into it.
+                            } else if j > 0 {
                                 let off = (za.len() as u64).div_ceil(256) * 256;
                                 let add = Plan::vadd_launch((acc.acc, plan.g, acc.acc), plan.n_params, "adunare:acc")?;
                                 let (zv, qv) = ts::pack(&[add], prog_va, ctl_a.va + off)?;
@@ -20170,7 +20378,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         // The last micro-batch: the plan's chain up to the cut, `g = acc + g` (packed after chain A0's part),
                         // then its optimizer.
                         let ctl_a0 = ctls_a.get(slot).ok_or(bad("antrenare-513: adunarea: lipseste zona de comenzi a lantului A"))?;
-                        let (zb, q_g, pk, cut_g) = chain(&plan, &ml, ctl, &z1, &tabs1, &via)?;
+                        // P6-663: without `acc`, the last micro-batch's list (`ml` = `NoG::micro(n - 1)`) adds into `g` and is sent whole.
+                        let (zb, q_g, pk, cut_g) = chain(&plan, &ml, ctl, &z1, &tabs1, &via, no_g0.as_ref().map(|_| (true, false)))?;
                         let tg = cut_g.and_then(|c| q_g.iter().position(|&q| q == c)).ok_or(bad("antrenare-513: NU A RULAT: adunarea: QMD-ul primei lansari opt: lipseste din lantul G; nimic trimis"))?;
                         // P6-616 (the guard's cut, `nefinit::opt_split`): `opt_step` is the list's one last launch, so its QMD is
                         // chain G's last before the copies back (through RAM); the step is sent up to it, the norm read, and
@@ -20182,14 +20391,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                             guard_cut.set(Some((q_g[at], n_out)));
                         }
                         // The vadd of `g = acc + g` goes after everything chain A0's zone already holds (its part, its loss copy).
-                        let off = (za0.len() as u64).div_ceil(256) * 256;
-                        let fin = Plan::vadd_launch((acc.acc, plan.g, plan.g), plan.n_params, "adunare:final")?;
-                        let (zv, qv) = ts::pack(&[fin], prog_va, ctl_a0.va + off)?;
-                        if off + zv.len() as u64 > zone_bytes {
-                            return Err(bad("antrenare-513: zona de control a lantului A prea mare"));
-                        }
-                        za0.resize(off as usize, 0);
-                        za0.extend_from_slice(&zv);
+                        // P6-663: without `acc` no `g = acc + g` (the sum is already in `g`).
+                        let qv: Vec<u64> = if no_g0.is_some() {
+                            Vec::new()
+                        } else {
+                            let off = (za0.len() as u64).div_ceil(256) * 256;
+                            let fin = Plan::vadd_launch((acc.acc, plan.g, plan.g), plan.n_params, "adunare:final")?;
+                            let (zv, qv) = ts::pack(&[fin], prog_va, ctl_a0.va + off)?;
+                            if off + zv.len() as u64 > zone_bytes {
+                                return Err(bad("antrenare-513: zona de control a lantului A prea mare"));
+                            }
+                            za0.resize(off as usize, 0);
+                            za0.extend_from_slice(&zv);
+                            qv
+                        };
                         ram_write(ctl_a0, &za0);
                         if dead_now {
                             dead_lists.push((ctl_a0.va, za0.clone()));
@@ -20305,7 +20520,16 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     let mut q: Vec<u64> = Vec::with_capacity(qmds.len());
                     let mut left_out = 0usize;
                     for (i, list, cut, mid, tail) in once_parts.iter() {
-                        let (wo, n_out) = weights_once(list, &mask, *i, acc_n).map_err(|_| bad("antrenare-513: NU A RULAT: greutati o data: lista micro-lotului nu se potriveste cu semnele copiilor (weights_once); nimic trimis"))?;
+                        // P6-663: without `acc` micro-batch 0's list is today's, one launch shorter than the others
+                        // (no `adunare:tabel`, near the cut): its mask is step 1's cut to its length (the copies lead).
+                        let mask0: Vec<bool>;
+                        let mask = if no_g0.is_some() && *i == 0 && mask.len() != list.len() {
+                            mask0 = { let mut m = mask.clone(); m.resize(list.len(), false); m };
+                            &mask0
+                        } else {
+                            &mask
+                        };
+                        let (wo, n_out) = weights_once(list, mask, *i, acc_n).map_err(|_| bad("antrenare-513: NU A RULAT: greutati o data: lista micro-lotului nu se potriveste cu semnele copiilor (weights_once); nimic trimis"))?;
                         if n_out > *cut {
                             return Err(bad("antrenare-513: NU A RULAT: greutati o data: copiile scoase trec de optimizator; nimic trimis"));
                         }
@@ -21408,7 +21632,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             // as soon as the first list that has them is through (step 1; on the patch phase the folded P and the token
             // check come with the first list after the switch), so a run stopped before its end still shows them.
             if long {
-                let rows = savings_rows_513(p, &tag, &plan0, fold_counts.get(), fold_lists.get(), dead_seen.get(), dead_phase, once_counts.get(), acc_n, free_after_arena_mib);
+                let rows = savings_rows_513(p, &tag, &plan0, fold_counts.get(), fold_lists.get(), dead_seen.get(), dead_phase, once_counts.get(), acc_n, free_after_arena_mib, nog_counts.get());
                 if rows.len() > savings_said.get() {
                     for r in &rows {
                         crate::shell::auto::progress(&format!("#513 pasul {} (P6-627, dupa prima lista): {}", step, r.split(": kronos --gpu: ").nth(1).unwrap_or(r)));
@@ -21751,6 +21975,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             lines.push(format!("{}: kronos --gpu: {}: R-8 REFUZAT la lista pasului {}: attn_fold::finish_folded: {}; din pasul {} nu s-a trimis nimic (--p-impaturit)", p, tag, at + 1, why, at + 1));
         }
     }
+    // P6-663 (C-216 E, C-3): a refusal of `finish_no_g` / `check_no_g` with the library's own words (nothing of that list sent).
+    if let Some((why, at)) = nog_refused.borrow_mut().take() {
+        if at == start {
+            lines.push(format!("{}: kronos --gpu: {}: fara acc REFUZAT: {}; NU A RULAT, nimic trimis (--adunare-fara-acc)", p, tag, why));
+        } else {
+            lines.push(format!("{}: kronos --gpu: {}: fara acc REFUZAT la lista pasului {}: {}; din pasul {} nu s-a trimis nimic (--adunare-fara-acc)", p, tag, at + 1, why, at + 1));
+        }
+    }
     // P6-458: a block cut short by a stop is written with the steps it had; the load ends, the screen goes back, nothing
     // stays pinned, reserved or paced.
     if screen_ab {
@@ -21989,6 +22221,18 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 "{}: kronos --gpu: {}: cu adunarea (SIMULARE, P6-639): {} pasi, pierderile, normele si greutatile SHA-256 {}",
                 p, tag, losses.len(), &sha[..16]
             ));
+            // P6-663 (C-216 E, FA-1 in SIMULARE): the run without `acc` compared with the last run with `acc` (the witness,
+            // run right before it in the same boot): the same 64 bits of the SHA-256 = the same numbers bit for bit.
+            let h = u64::from_str_radix(&sha[..16], 16).unwrap_or(0);
+            if no_g0.is_some() {
+                let w = SIM_ACC_SHA_513.load(core::sync::atomic::Ordering::SeqCst);
+                lines.push(format!(
+                    "{}: kronos --gpu: {}: fara acc fata de martorul cu acc (SIMULARE, P6-663, FA-1): {}",
+                    p, tag, if w == 0 { String::from("NEDECIS (niciun martor rulat inainte)") } else if w == h { String::from("ACELEASI NUMERE (pierderile, normele si greutatile, la bit)") } else { format!("ALTE NUMERE (martorul {:016x})", w) }
+                ));
+            } else {
+                SIM_ACC_SHA_513.store(h, core::sync::atomic::Ordering::SeqCst);
+            }
         }
         if let (Some((h, ln)), None) = (rp_sha.take(), &stopped) {
             use cyber_crypto::Digest;
@@ -22034,7 +22278,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             lines.push(super::gpu_golden::stopped_steps_line(p, &tag, after, data.len(), losses.len(), us, tok_s, host_med, full_tok_s, *f, *z));
         }
         // P6-627: the savings rows (R-8, R-3, weights once) with the free memory after the arena, also on a stopped run.
-        let saved_rows = savings_rows_513(p, &tag, &plan0, fold_counts.get(), fold_lists.get(), dead_seen.get(), dead_phase, once_counts.get(), acc_n, free_after_arena_mib);
+        let saved_rows = savings_rows_513(p, &tag, &plan0, fold_counts.get(), fold_lists.get(), dead_seen.get(), dead_phase, once_counts.get(), acc_n, free_after_arena_mib, nog_counts.get());
         lines.extend(saved_rows);
         lines.push(format!("{}: kronos --gpu: {}: NU A TERMINAT (vezi randul de mai sus)", p, tag));
         return Err(GpuError::Timeout { waited_us: WAIT_US });
@@ -22274,7 +22518,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
         // P6-622 (C-210 R-8), P6-613 (R-3), P6-600 (weights once): the savings rows, built by `savings_rows_513` (P6-627:
         // the same rows are also written after the first step and on the stop path).
-        lines.extend(savings_rows_513(p, &tag, &plan0, fold_counts.get(), fold_lists.get(), dead_seen.get(), dead_phase, once_counts.get(), acc_n, free_after_arena_mib));
+        lines.extend(savings_rows_513(p, &tag, &plan0, fold_counts.get(), fold_lists.get(), dead_seen.get(), dead_phase, once_counts.get(), acc_n, free_after_arena_mib, nog_counts.get()));
         if let Some([out, _]) = once_counts.get() {
             journal.push(Event::Value { what: KT_513_WEIGHTS_ONCE_QMDS, value: out });
         }
@@ -23822,6 +24066,24 @@ fn batch_slots_513(p: nvidia_ga104::train_step::Plan) -> GpuResult<nvidia_ga104:
 #[allow(clippy::too_many_arguments)]
 /// P6-435 d: a batch area with the layout of `plan`'s second batch slot (the plan's own when it has two; else the one
 /// `Plan::with_batch_slots` would add): (the area, its lowest address, its bytes rounded to 256).
+/// P6-663 (SIMULARE): the first 64 bits of the SHA-256 of the last run with the accumulation and `acc` (0 = none yet).
+static SIM_ACC_SHA_513: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+/// P6-663: the page of the all-"add" table of `colsum_tab_add` (32 B per sum: 2 048 sums; #513 has 98, 16 x 768 130).
+const NOG_TABLE_BYTES: u64 = 0x1_0000;
+
+/// P6-663 (C-216 E, nota V5 step 1): the plan's `NoG` for `n` micro-batches: the map of `g` read from the part before the
+/// optimizer of step 1's accumulated list (only the launches' addresses matter; the AdamW constants do not), `tab` right
+/// after the plan's arena, where `acc` stood. CALCUL on the host; nothing is sent.
+fn no_g_513(plan: &nvidia_ga104::train_step::Plan, n: usize) -> GpuResult<nvidia_ga104::grad_accum::NoG> {
+    use nvidia_ga104::grad_accum as ga;
+    let o = gpu_compute::train::AdamW::new(&[], 1e-3, 0.9, 0.999, 1e-8, 0.1);
+    let l = plan.step_mixed_accum(gpu_compute::train::Recipe::AdamW513, &o, 1, nvidia_ga104::train_step::LOSS_SCALE_513, n)?;
+    let cut = ga::opt_start(&l).ok_or(GpuError::InvalidArgument("fara acc: lista fara optimizator"))?;
+    let map = ga::no_g_map(&l[..cut], plan.g, plan.n_params)?;
+    ga::NoG::new(plan, n, &map)
+}
+
 fn micro_area_513(plan: &nvidia_ga104::train_step::Plan) -> GpuResult<(nvidia_ga104::train_step::BatchVas, u64, u64)> {
     let two = if plan.batch_slots() == 2 { plan.slot(1)? } else { batch_slots_513(plan.clone())?.slot(1)? };
     let b = two.batch_area();

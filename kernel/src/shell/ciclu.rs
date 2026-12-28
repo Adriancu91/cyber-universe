@@ -309,6 +309,14 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
     // P6-657 (C-210 note 28 Dec 14:58 (1), PF-4): `--trecere-proba S` = the very last two words of all, once, only on a
     // probe of the `--faza-bucati` row: the patch phase ends at S seconds of the recipe's clock instead of the recipe's
     // ~7 296 s, so the change to tokens is seen inside a probe (`punct-proba.ck` only). Off by default.
+    // P6-663 (C-216 E, PREDAREA Cyber-GPU 540, nota V5 `nota-OS_C-210_V5_fara_acc.md`): `--adunare-fara-acc` = the very last
+    // word of all, once, only in a long row with the accumulation over several batches (`--adunare-loturi-N`) on the shared
+    // zones (`--zone-comune`), without `--faza-bucati` and `--nefinit-unde`: `g` itself holds the sum (variant A), only the
+    // token table's `tab` beside it, `acc` is not mapped. Off by default; one new program for the board (`colsum_tab_add`).
+    let (flags, no_acc) = match flags {
+        [rest @ .., "--adunare-fara-acc"] => (rest, true),
+        f => (f, false),
+    };
     let (flags, patch_end_probe) = match flags {
         [rest @ .., "--trecere-proba", v] => match v.parse::<u32>() {
             Ok(x) if PATCH_END_PROBE_RANGE.contains(&x) && *v == alloc::format!("{}", x) => (rest, Some(x)),
@@ -1288,6 +1296,15 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         out.push_str(TRAIN_513_PATCH_END_PROBE);
         out.push_str(&alloc::format!("{}", x));
     }
+    // P6-663: "no acc", the very last word of all: only with several batches per step on the shared zones, on the token
+    // phase (never with `--faza-bucati`: there `EmbBackK` names `g` without a role, VA-3) and never with `--nefinit-unde`
+    // (it reads `acc` back whole).
+    if no_acc {
+        if !micro_distinct || !shared_zones || patch_phase || nf_where || steps_513.is_none() {
+            return Some(Err(FORM));
+        }
+        out.push_str(TRAIN_513_NO_ACC);
+    }
     Some(Ok(out))
 }
 
@@ -1331,6 +1348,14 @@ pub fn board_refusal_hint(command: &str) -> Option<String> {
     // C-210 (18:01): `--scara-513 S` = the very last two words, right after `--nefinit-unde`, once; S a power of two
     // between 1 024 and 16 384.
     // P6-612: `--rata-pe-pas` = the very last word of all, once, with `--rata-kronos`, without `--punct-513` / `--nefinit-unde`.
+    // P6-663: `--adunare-fara-acc` = the very last word of all, once, with `--adunare-loturi-N` and `--zone-comune`.
+    const FA: &str = "`--adunare-fara-acc` sta doar la sfarsitul randului (ultimul cuvant al tuturor), o singura data, intr-o rulare lunga (`--pasi-513 N`) cu `--adunare-loturi-N` si `--zone-comune`, fara `--faza-bucati` si fara `--nefinit-unde` (adunarea fara zona acc doar pe faza pe simboluri)";
+    let fa_n = words[start.min(words.len())..].iter().filter(|w| **w == "--adunare-fara-acc").count();
+    let fa = fa_n == 1 && words.len() > start + 1 && words[words.len() - 1] == "--adunare-fara-acc";
+    if (fa_n > 0 && !fa) || (fa && matches!(board_command(&words[..words.len() - 1].join(" ")), Some(Ok(_)))) {
+        return Some(String::from(FA));
+    }
+    let words: Vec<&str> = if fa { words[..words.len() - 1].to_vec() } else { words.clone() };
     // P6-657: `--trecere-proba S` = the very last two words of all, once, on a probe of the `--faza-bucati` row.
     const TP: &str = "`--trecere-proba S` sta doar la sfarsitul randului (ultimele doua cuvinte ale tuturor), o singura data, intr-o proba (`--pasi-513 N`, N cel mult 26000) a randului `--faza-bucati`, fara `--nefinit-unde` si `--rata-pe-pas`; S = secundele ceasului retetei la care se termina faza pe bucati (60 ... 7200)";
     let tp_n = words[start.min(words.len())..].iter().filter(|w| **w == "--trecere-proba").count();
@@ -2629,6 +2654,10 @@ pub const TRAIN_513_LR_PER_STEP: &str = " --rata-pe-pas";
 /// the patch phase moved to S seconds of the recipe's clock (the recipe's own end stays when it is earlier); the budget and
 /// the rate's curve stay the recipe's. Probe word only: its checkpoints stay in `punct-proba.ck`, signed with S.
 pub const TRAIN_513_PATCH_END_PROBE: &str = " --trecere-proba ";
+/// P6-663 (C-216 E, PREDAREA Cyber-GPU 540; nota V5): the very last word of all, in a long row with `--adunare-loturi-N` and
+/// `--zone-comune`, without `--faza-bucati` / `--nefinit-unde`: the accumulation without the `acc` area (`g` holds the sum,
+/// `grad_accum::NoG` + `q8_train::finish_no_g` / `check_no_g`); signed in the checkpoint (`; fara acc`).
+pub const TRAIN_513_NO_ACC: &str = " --adunare-fara-acc";
 /// P6-657: the S `--trecere-proba` takes (seconds of the recipe's clock: 60 ... 7 200, under the recipe's ~7 296).
 pub const PATCH_END_PROBE_RANGE: core::ops::RangeInclusive<u32> = 60..=7200;
 
@@ -3334,6 +3363,11 @@ pub fn board_runs() -> usize {
 /// `nth` (P6-139) = which board test of this power-on this is (1 = the first: `gpu recupereaza`; 2.. = the reset from
 /// inside at the start of the chain instead).
 pub fn board_test(i9: &str, nth: usize) -> (String, String) {
+    // P6-663: `--adunare-fara-acc` is the very last word of all, so it is stripped before everything.
+    let (i9, no_acc) = match i9.strip_suffix(TRAIN_513_NO_ACC) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
     // P6-657: `--trecere-proba S` is the very last two words of all, so it is stripped before everything.
     let (i9, patch_end_probe) = match i9.rsplit_once(TRAIN_513_PATCH_END_PROBE) {
         Some((head, v)) => match v.parse::<u32>() {
@@ -4317,6 +4351,8 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     // P6-519 step 5: the patch phase only when the list asked for it (right after `--ferestre-pachet`).
     crate::drivers::gpu_tur::TRAIN_513_PATCH_ROW.store(train_mini && train_vram && train_513 && steps_513.is_some() && !date_reale && pkg_windows && patch_phase, core::sync::atomic::Ordering::SeqCst);
     // P6-657: the moved end of the patch phase, only on the `--faza-bucati` row (0 = the recipe's end, as today).
+    // P6-663: "no acc" only on a long #513 row (the run checks the rest: accumulation, shared zones, token phase).
+    crate::drivers::gpu_tur::TRAIN_513_NO_ACC.store(train_mini && train_vram && train_513 && steps_513.is_some() && !date_reale && no_acc, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_PATCH_END_PROBE_S.store(if train_mini && train_vram && train_513 && steps_513.is_some() && !date_reale && pkg_windows && patch_phase { patch_end_probe } else { 0 }, core::sync::atomic::Ordering::SeqCst);
     // P6-587: the windows' losses only when the list asked for them (right after the package's windows).
     crate::drivers::gpu_tur::TRAIN_513_WINDOW_LOSSES.store(train_mini && train_vram && train_513 && steps_513.is_some() && !date_reale && pkg_windows && window_losses, core::sync::atomic::Ordering::SeqCst);
@@ -5147,6 +5183,7 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_WINDOWS_PACKAGE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_PATCH_ROW.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_PATCH_END_PROBE_S.store(0, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_NO_ACC.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_WINDOW_LOSSES.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_SHARED_ZONES.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_WEIGHTS_ONCE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -6998,6 +7035,25 @@ pub fn self_test() {
         ] {
             assert!(board_command(&bad).is_some_and(|x| x.is_err()), "ciclu: `{}` trebuia refuzat (P6-657 --trecere-proba)", bad);
             assert!(board_refusal_hint(&bad).is_some_and(|h| h.contains("--trecere-proba") || h.contains("--garda-scara") || h.contains("--nefinit-unde")), "ciclu: `{}`: motivul (P6-657 --trecere-proba)", bad);
+        }
+    }
+    // P6-663 (C-216 E, PREDAREA Cyber-GPU 540): `--adunare-fara-acc` = the very last word of all, once, in a long row with
+    // `--adunare-loturi-N` and `--zone-comune`, without `--faza-bucati` / `--nefinit-unde`; without it the I9 text is today's.
+    {
+        let m16 = "test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250";
+        let v16 = format!("{} --adunare-fara-acc", m16);
+        let got = board_command(&v16);
+        assert!(matches!((&got, &board_command(m16)), (Some(Ok(x)), Some(Ok(y))) if x.strip_suffix(TRAIN_513_NO_ACC) == Some(y.as_str())), "ciclu: `{}` trebuia primit, doar cu cuvantul lui (P6-663)", v16);
+        assert!(board_refusal_hint(&v16).is_none(), "ciclu: `{}`: fara motiv de refuz (P6-663)", v16);
+        let patch = "test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 8000 --punct-513 1000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250";
+        for bad in [
+            format!("{} --adunare-fara-acc --adunare-fara-acc", m16),
+            format!("{} --adunare-fara-acc", m16.replace(" --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250", "")),
+            format!("{} --adunare-fara-acc", patch),
+            format!("{} --adunare-fara-acc --garda-scara", m16.replace(" --garda-scara --garda-creste 250", "")),
+        ] {
+            assert!(board_command(&bad).is_some_and(|x| x.is_err()), "ciclu: `{}` trebuia refuzat (P6-663 --adunare-fara-acc)", bad);
+            assert!(board_refusal_hint(&bad).is_some(), "ciclu: `{}`: motivul (P6-663)", bad);
         }
     }
     // P6-633 (C-210, PREDAREA Cyber-GPU 521, GU-1 ... GU-3): `--garda-creste N` = the two words right after `--garda-scara`,
