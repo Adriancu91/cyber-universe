@@ -324,6 +324,9 @@ jobs:
           # with `--garda-creste 250`, the short probe from the copy aside, and N outside the range refused.
           tools/verifica-rand.py "test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250" "test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --garda-scara --garda-creste 250 --nefinit-unde --din-deoparte 88000"
           if tools/verifica-rand.py "test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 99"; then echo "randul gresit a fost primit"; exit 1; fi
+          # P6-649 (C-210 A4): the row of the A4 list (stop / resume at 16 layers; hub `PROBA-A4-2ea6c31.txt`, 345 B,
+          # sha256 9e808dd8...8235) is accepted by this code; 26000 steps = the longest probe (`punct-proba.ck` only).
+          tools/verifica-rand.py "test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 26000 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250"
           # P6-412 (C191-3): `--baza` (the base chain in one word) first is accepted; anywhere else it is refused.
           tools/verifica-rand.py "test-placa --baza --pas-atentie-fa --date-reale --lot-513 6 --pasi-513 1000 --norme-grupuri" "test-placa --i9 c133 --baza --lot-513 12"
           if tools/verifica-rand.py "test-placa --tablou-viteza --baza"; then echo "randul gresit a fost primit"; exit 1; fi
