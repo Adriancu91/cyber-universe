@@ -5,6 +5,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-29 ~01:55 RO** — sesiune programată (pornită 00:35), fără Adrian (regula 5b). `am_treaba` = TREABA (predările `e25-revizie-os`
+  RO57-1 / T57, `e25-revizie-motor` P662-76e9279, Cyber-GPU R-4 / 24 × 768, Navigator 80). **P6-665 `01e3b0b` [candidat]:** T57 aplicat
+  neschimbat (punctul scris într-un fișier se recitește pe SHA-256 câte 4 MiB, generația veche din primii 96 de octeți: 2 copii în heap, nu 3;
+  −2.095 MiB la 24 × 768 — ordinea reviziei motorului: T57 → candidat nou → proba de 24 cu lista neschimbată). QEMU `antrenare-punct-bucati`
+  16 / 16, `kronos-gpu-antrenare-513-punct` 25 / 25 TRECUT (~65 min fără KVM). Același diff și pe `wip/P6-663-b` (`0f48d03`, nerulat).
+  Lungile (`-513-trecere-proba`, `--lungi -513-mareste-24-proba`): bancul TUF.
 - **2026-12-29 ~00:10 RO** — sesiune programată (pornită 21:35), fără Adrian (regula 5b). `am_treaba` = TREABA (notele C-210 / C-205 / C-215,
   predările Cyber-GPU 540, `e25-chat-os`, `e25-revizie-os` T56). **P6-662 unit în `main`: `76e9279` [candidat]** (nota centrului 21:51:
   drumul M `--mareste-24`; ramura neschimbată) + CERERE DE PROBĂ 24 × 768 în hub, rândul
@@ -22,14 +28,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   neatins); proba `--faza-bucati` cu alt `--trecere-proba` pornește pe bucăți de la pasul 1 (T54-2). Diff-ul reviziei verificat pe cod și
   aplicat neschimbat + teste de pornire noi; QEMU `boot` TRECUT. Cererea PF-4 din hub are acum `ore-max 2` (R58-1: fără el ambele rânduri
   refuzate). **Următoarea:** probele QEMU lungi ale T54 (banc TUF); unirea `wip/P6-660` după ce vede Adrian; categoria „Kronos” în meniu.
-- **2026-12-28 ~17:00 RO** — sesiune programată (pornită 15:35), fără Adrian (regula 5b). `am_treaba` = TREABA (notele C-210 / C-205 14:58,
-  C-215 15:24 / 15:41, predările Cyber-GPU 535, e25 R56, Navigator 78). **P6-657** `73e5bd8` [candidat]: PF-4 — comutatorul doar de probă
-  `--trecere-proba S` (capătul fazei pe bucăți mutat la S s; doar pe o probă ≤ 26.000 de pași a rândului `--faza-bucati`; semnat în punct;
-  altfel refuzat); QEMU `boot`, `ghpush` (166) TRECUT, `--lungi -513-trecere-proba` (nou) 25 / 26 (doar ordinea a două rânduri de curățenie, reparată); + R56-1 / R56-2 (textul opririi
-  Z4-2, `1819610`). **P6-658:** `docs/CHAT_KRONOS.md` (C-215 (A)). **P6-659:** `docs/LISTA-NOPTII.md` (variantele A / B, rândurile așteptate).
-  **P6-660** pe `wip/P6-660` (C-215 (B), „da” 15:41): chatul cu Kronos + desktopul în înfățișarea nouă; QEMU `kronos-fereastra`, `desktop`,
-  `teme`, `terminal`, `lansator`, `prima-pornire` TRECUT; capturile în hub `rezultate/2026-12-28-infatisare/`. **Următoarea:** unirea
-  `wip/P6-660` după ce o vede Adrian (prin centru) + categoria „Kronos” în meniu; finisajele chatului (TASKS, C-215 (A)); A5 / A6.
 - **2026-12-28 ~20:00 RO** — sesiune programată (pornită 18:35), fără Adrian (regula 5b). `am_treaba` = TREABA (C-216, PREDAREA `e25-drum24`).
   **P6-662 pe `wip/P6-662`** (`a33966c` + docs): diff-urile `e25-drum24` 01–03 aplicate neschimbate — forma de 20 / 24 de straturi din rețetă
   primită doar pe un rând-probă (≤ 26.000 de pași: `punct-proba.ck`, niciun model), lotul unei forme de probă care nu încape oprește rândul,
@@ -56,6 +54,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
+- **Acum (29 dec 01:55):** (1) „fără `acc`” (P6-663, `wip/P6-663-b`, are și T57): găsit programul necunoscut în SIMULARE
+  (rândul de diagnostic în raport, nu în `progress`), proba la bit, CEREREA; (2) Cyber-GPU R-4 (`--act-comun` / `--ln-comun`) legat în OS,
+  oprit implicit; (3) unirea `wip/P6-660` peste P6-664 + categoria „Kronos” în meniu.
 - **Acum (28 dec 20:00, C-216):** (1) după PF-4 (rezultatul în hub): unirea `wip/P6-662` în `main` cu `[candidat]` + `CERERE DE PROBĂ` cu
   rândul din `echipa-25/e25-drum24/gata/LISTA-PROBA-24-marire.txt` (drumul M) sau `…-pachet.txt` (drumul P), după cum alege centrul;
   (2) „fără `acc`” (VITEZA nr. 5, Cyber-GPU `studiu_C-216_E_economii_24`) legat în OS, oprit implicit — centrul vrea proba lui la bit
