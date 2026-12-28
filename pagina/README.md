@@ -332,6 +332,11 @@ Model de urmat: `src/arbore.rs` (arborele de probă) și `examples/pagina.rs`.
 - Locurile din `@keyframes` pot fi scrise cu `calc()` (`calc(10%)`, `entry calc(10%)`).
 - `cyber_js` **nu s-a schimbat** în sesiunea asta.
 
+### Sesiunea 80 (28 dec 2026)
+- **Schimbat doar `cyber_js`** (`src/vm.rs`: `make_closure`, `fill_proto` și `lazy_proto` noi, chemate din `get_own_prop`, `get_with_receiver`, `set`, `define_own_property`, `ordinary_define`, `delete`, `named_get` și din uneltele preludiului `enumerable` / `mix`); `cyber_pagina` și `cyber_media` neschimbate. **De la gazdă: nimic.**
+- **Obiectul `prototype` al unei funcții obișnuite (sau al unui generator) se face abia când e citit.** Locul proprietății se pune la naștere, deci ordinea cheilor, atributele și valoarea văzute din JavaScript sunt aceleași; obiectul (cu `constructor`) se face, în lumea funcției, la prima citire. Pe pagina cu multe lumi se făceau 358 000 de astfel de obiecte nefolosite: −2,7 % instrucțiuni, colectorul −20 %, un worker nou ~20 % mai repede pe ceas.
+- **De știut pentru cine citește direct `Object::props`** (codul din `cyber_js`): valoarea `Value::Empty` la cheia `prototype` a unei funcții înseamnă „nefăcut încă”; înainte de a citi valoarea se cheamă `Vm::lazy_proto(obj, cheie)`. Prin API-ul `Engine` nu se vede nimic.
+
 ### Sesiunea 79 (27 dec 2026)
 - **Schimbat doar `cyber_js`** (`src/value.rs`: `Atoms`; `src/vm.rs`: câmpul `atoms`, `atom`, `atom_key`, și locurile care le folosesc; `src/builtins.rs`, `src/promise.rs`, `src/proxy.rs`, `src/temporal/objects.rs`); `cyber_pagina` și `cyber_media` neschimbate. **De la gazdă: nimic.**
 - **Textele fixe ale motorului se fac o singură dată pe mașină:** numele fiecărei funcții native și cheile ei `length` / `name`, rezultatul fiecărui `typeof`, cheile `value` / `writable` / `get` / `set` / `enumerable` / `configurable` ale descriptorilor și altele nu mai sunt copiate din nou la fiecare folosire (pe pagina de probă: 0,91 milioane de texte → 0,059 milioane). Textele sunt aceleași. Pe o pagină cu multe lumi: −5,9 % instrucțiuni, −25 % eliberări de memorie, ~7 % mai repede pe ceas; o lume nouă (worker, worklet, cadru) ~5–8 % mai repede.

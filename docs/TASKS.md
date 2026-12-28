@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-650**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-652**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -147,6 +147,7 @@ Reguli:
 - [x] **P6-648** unirea `wip/P6-639` (ZERO-ACC) în `main` după proba ZQ TRECE (`cand-857i`, nota centrului 28 dec 00:06); QEMU `boot` și `-513-q8-adunare` TRECUT. Plan: `docs/plans/P6-648.md`.
 - [x] **P6-649** **A4** (C-210, PREDAREA `e25-revizie-os` T48-1): cererea de probă A4 cu lista reviziei (345 B, fără `antrenare punct-nou`: un acord pus într-o listă de probă rămâne pe disc nefolosit); rândul ei în CI (`verifica-rand.py` PRIMIT); QEMU `boot` TRECUT; `[candidat]` cu tot `main`. Plan: `docs/plans/P6-649.md`.
 - [x] **P6-650** **T-G4**: reluarea dintr-un punct scris de paza la S = 8192 — QEMU `--lungi kronos-gpu-antrenare-513-garda-reluare` (nou) TRECUT 27 / 27: NaN la pasul 1 (refăcut la 8192, G 250), rularea întreagă, aceeași tăiată după pasul 2 (punctul pasului 1 cu `scara 8192`), reluată: punctul final = al rulării întregi bit cu bit (`03ca2100e5b273ee`). Nimic nou în nucleu sau pentru placă. Plan: `docs/plans/P6-650.md`.
+- [x] **P6-651** (C-199): predarea Navigator 77 (hub `0ae9d191a`) în repo la octet — `js/` obiectul `prototype` al funcțiilor făcut la nevoie (`vm.rs`: `make_closure`, `fill_proto`, `lazy_proto`); teste 55 / 252 / 28, test262 48 954 / 48 974. Nelegată (N3b). Plan: `docs/plans/P6-651.md`.
 - [x] **P6-618** (C-210 nota 08:54 (3)) unirea `wip/tuf-z7-4` (`ea69c0a`, P6-TUF-128, Z7-4): `kronos` verifică KREF și `--vectori` rând cu rând (`forward_rows`), fără logit-urile întregii secvențe în cei 32 MiB; QEMU `kronos-kgr` 118 / 118, `kronos-kgr-1` 97 / 97. Proba cu 512 simboluri pe modelul mare: nefăcută (cere un fișier de vectori nou de la Kronos). Plan: `docs/plans/P6-TUF-128.md`.
 - [x] **P6-599** (C-210, PREDAREA Cyber-GPU K2 / K5 `2a59e80`, „înaintea nopților lungi”) punctul de control al rulării #513 cu valori care nu sunt numere se scrie la `….nefinit`, cel bun rămâne, rularea se oprește sigur; reluarea verifică și `adam.m` / `adam.v`; o rulare din pachet poartă în semnătură SHA-256 al lui `ferestre.bin` și `index.json` (altă listă = „alte date”, punct fără amprentă nereluat, amprenta trece la faza pe simboluri). QEMU `boot`, `antrenare-ferestre`, `kronos-gpu-antrenare-513-punct`. Nimic nou pentru placă. Plan: `docs/plans/P6-599.md`.
 - [ ] (C-210, nota 18:06 (2)) restul din „Primele 10” ale `e25-revizie-os` (după Z4-1 … Z5-2); Z4-2 partea a doua (oprirea la primul punct nereușit) și Z5-2 mutarea raportului pe `/disk/raport` nefăcute.

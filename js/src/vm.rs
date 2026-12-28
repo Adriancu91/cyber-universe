@@ -1562,6 +1562,7 @@ impl Vm {
         if crate::module::is_namespace(self, o) {
             return crate::module::ns_get_own(self, o, k);
         }
+        self.lazy_proto(o, k);
         let own = self.get_own_property(o, k);
         if own.is_none() {
             if let Some(t) = self.tail_of(o) {
@@ -1663,6 +1664,7 @@ impl Vm {
         if crate::proxy::is_proxy(self, o) {
             return crate::proxy::define_own_property(self, o, k, d);
         }
+        self.lazy_proto(o, &k);
         if crate::module::is_namespace(self, o) {
             return crate::module::ns_define(self, o, k, d);
         }
@@ -2065,6 +2067,7 @@ impl Vm {
 
     /// OrdinaryDefineOwnProperty (10.1.6.1 / 10.1.6.3).
     pub fn ordinary_define(&mut self, o: ObjId, k: PropKey, d: Desc) -> bool {
+        self.lazy_proto(o, &k);
         let extensible = self.obj(o).extensible;
         let current = self.obj(o).props.get(&k).cloned();
         let Some(cur) = current else {
@@ -2219,6 +2222,7 @@ impl Vm {
                     return Ok(crate::typed::ta_get(self, &v, i));
                 }
             }
+            self.lazy_proto(c, k);
             if let Some(d) = self.get_own_property(c, k) {
                 if let Some(v) = d.value {
                     return Ok(v);
@@ -2315,6 +2319,7 @@ impl Vm {
                     }
                 }
             }
+            self.lazy_proto(c, &k);
             if let Some(d) = self.get_own_property(c, &k) {
                 own_desc = Some(d);
                 break;
@@ -2388,6 +2393,7 @@ impl Vm {
                 return Ok(!crate::typed::valid_index(self, &v, i));
             }
         }
+        self.lazy_proto(o, k);
         match self.get_own_property(o, k) {
             None => Ok(true),
             Some(d) => {
@@ -2601,24 +2607,53 @@ impl Vm {
                 obj.props.insert_new(kc, Prop::data(Value::Undefined, false, false, false));
             }
         }
-        if t.is_generator {
-            let gp = if t.is_async { self.intr.async_generator_proto } else { self.intr.generator_proto };
-            let proto = self.new_object(gp);
+        // The `prototype` object itself is made when first looked at (`fill_proto`); its place, in its order, is kept now.
+        if t.is_generator || ctor == CtorKind::Base {
             if let Some(obj) = self.obj_mut(o) {
-                obj.props.insert_new(kp.clone(), Prop::data(Value::Obj(proto), true, false, false));
-            }
-        }
-        if ctor == CtorKind::Base {
-            let proto = self.plain_object();
-            let kctor = self.keys.constructor.clone();
-            if let Some(po) = self.obj_mut(proto) {
-                po.props.insert_new(kctor, Prop::data(Value::Obj(o), true, false, true));
-            }
-            if let Some(obj) = self.obj_mut(o) {
-                obj.props.insert_new(kp.clone(), Prop::data(Value::Obj(proto), true, false, false));
+                obj.props.insert_new(kp, Prop::data(Value::Empty, true, false, false));
             }
         }
         o
+    }
+
+    /// Makes the `prototype` object of `f` if its place still holds `Value::Empty` (a plain function's or a
+    /// generator's, not yet looked at), in `f`'s realm: what MakeConstructor (10.2.5) and step 2 of 15.5.4 / 15.6.4 make at once.
+    #[cold]
+    #[inline(never)]
+    fn fill_proto(&mut self, f: ObjId) {
+        let kp = self.keys.prototype.clone();
+        let obj = self.obj(f);
+        let Kind::Function(c) = &obj.kind else { return };
+        if !matches!(obj.props.get(&kp), Some(Prop { slot: Slot::Data(Value::Empty), .. })) {
+            return;
+        }
+        let (generator, asynchronous) = (c.template.is_generator, c.template.is_async);
+        let saved = self.cur_realm;
+        let r = self.fn_realm(f);
+        self.switch_realm(r);
+        let proto = if generator {
+            let gp = if asynchronous { self.intr.async_generator_proto } else { self.intr.generator_proto };
+            self.new_object(gp)
+        } else {
+            let p = self.plain_object();
+            let kc = self.keys.constructor.clone();
+            if let Some(po) = self.obj_mut(p) {
+                po.props.insert_new(kc, Prop::data(Value::Obj(f), true, false, true));
+            }
+            p
+        };
+        self.switch_realm(saved);
+        if let Some(Prop { slot: Slot::Data(v @ Value::Empty), .. }) = self.obj_mut(f).and_then(|o| o.props.get_mut(&kp)) {
+            *v = Value::Obj(proto);
+        }
+    }
+
+    /// Before the own property `k` of `o` is read: a `prototype` not made yet is made now.
+    #[inline]
+    pub fn lazy_proto(&mut self, o: ObjId, k: &PropKey) {
+        if matches!(self.obj(o).kind, Kind::Function(_)) && *k == self.keys.prototype {
+            self.fill_proto(o);
+        }
     }
 
     /// The TypeError of calling a class constructor, made in the constructor's realm (10.2.1 step 2).
@@ -8061,6 +8096,7 @@ pub fn parses(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<
 pub fn enumerable(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     if let Some(c) = args.first().and_then(slot_obj) {
         let key = vm.key("prototype");
+        vm.lazy_proto(c, &key);
         let proto = vm.obj(c).props.get(&key).and_then(|p| if let crate::object::Slot::Data(v) = &p.slot { slot_obj(v) } else { None });
         // (An interface may have a `name` or a `length` of its own.)
         let but: [(Option<ObjId>, &[&str]); 2] = [(Some(c), &["prototype", "length", "name"]), (proto, &["constructor"])];
@@ -8184,6 +8220,7 @@ pub fn waiting(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res
 pub fn mix(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     if let (Some(to), Some(from)) = (args.first().and_then(slot_obj), args.get(1).and_then(slot_obj)) {
         for k in vm.own_keys(from)? {
+            vm.lazy_proto(from, &k);
             if let Some(d) = vm.get_own_property(from, &k) {
                 vm.define_own_property(to, k, d)?;
             }
@@ -8582,6 +8619,8 @@ fn named_get<'a>(objects: &'a [Option<Object>], o: ObjId, k: &JsStr, hint: Optio
             return None;
         }
         match obj.props.find_hint(k, hint) {
+            // (`Value::Empty`: a `prototype` not made yet.)
+            Some(Prop { slot: Slot::Data(Value::Empty), .. }) => return None,
             Some(Prop { slot: Slot::Data(v), .. }) => return Some(v),
             Some(_) => return None,
             None => match obj.proto {
