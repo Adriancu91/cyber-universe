@@ -27,14 +27,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `kronos-gpu-antrenare-513-lot-marit` (nou) 8 / 8; `7b13229` [candidat]. **P6-655:** răspunsul OS la întrebarea plăcii următoare (C-210
   nota 10:38) — PREDARE → centru. T52-1 (`e25-revizie-os`, `named_set` în `js/`) = codul Navigatorului: lăsat lui (PREDARE → centru).
   **Următoarea:** Z5-2 (raportul); A5 pe placă cu primul model de 16 straturi; A6 după B2 (Kronos).
-- **2026-12-28 ~14:30 RO** — sesiune programată (pornită 09:35), fără Adrian (regula 5b). `am_treaba` = TREABA: predările noi
-  `e25-revizie-os` (P6-652 bună, P6-650 test tare, T50-1 mărunt) și `e25-revizie-motor` (PA-HEAP: planul P-A 0,15 MiB RAM): citite, **nimic
-  în cod**. **P6-654 Z4-2 partea a doua** („Primele 10”): primul punct de control #513 care nu se poate scrie (disc plin, eroare) oprește
-  rularea acolo, sigur (`NU A TERMINAT` + rândul `pe parcurs` `Z4-2: oprit la primul punct nereusit`), punctul vechi rămâne întreg și
-  același rând îl reia. Comutator de test `gpu punct513-esec-sim K`; QEMU `--lungi kronos-gpu-antrenare-513-punct-esec` (nou) TRECUT,
-  `boot` TRECUT. Atenție: o rulare oprită așa dă în lanț tot „toti pasii au trecut” (ca la K2) — rândul `NU A TERMINAT` e cel care contează.
-  **Următoarea:** Z5-2 (reîncercarea raportului; mutarea pe `/disk/raport` — de întrebat centrul); A5 pe placă cu primul model de 16
-  straturi; A6 după B2 (Kronos).
+- **2026-12-28 ~20:00 RO** — sesiune programată (pornită 18:35), fără Adrian (regula 5b). `am_treaba` = TREABA (C-216, PREDAREA `e25-drum24`).
+  **P6-662 pe `wip/P6-662`** (`a33966c` + docs): diff-urile `e25-drum24` 01–03 aplicate neschimbate — forma de 20 / 24 de straturi din rețetă
+  primită doar pe un rând-probă (≤ 26.000 de pași: `punct-proba.ck`, niciun model), lotul unei forme de probă care nu încape oprește rândul,
+  `--mareste-24` (12 / 16 → 24) doar în probă, niciodată cu `--mareste-16`. `verifica-rand.py`: cele 15 rânduri ale e25 = răspunsul lor,
+  rândurile nopții și PF-4 neschimbate față de `main`. QEMU `boot`, `-513-start` (rândul nou), `-513-lot-marit`, `-513-mareste-24` (nou) TRECUT;
+  `--lungi -513-mareste-24-proba` (nou): vezi jurnalul. **Unirea în `main`: după PF-4** (pe placă de la 18:20) și după drumul ales de centru (M / P).
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -55,6 +53,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
+- **Acum (28 dec 20:00, C-216):** (1) după PF-4 (rezultatul în hub): unirea `wip/P6-662` în `main` cu `[candidat]` + `CERERE DE PROBĂ` cu
+  rândul din `echipa-25/e25-drum24/gata/LISTA-PROBA-24-marire.txt` (drumul M) sau `…-pachet.txt` (drumul P), după cum alege centrul;
+  (2) „fără `acc`” (VITEZA nr. 5, Cyber-GPU `studiu_C-216_E_economii_24`) legat în OS, oprit implicit — centrul vrea proba lui la bit
+  înaintea probei de 24; (3) unirea `wip/P6-660` după Adrian; categoria „Kronos” în meniu.
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
