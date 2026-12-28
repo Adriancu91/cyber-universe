@@ -14781,6 +14781,17 @@ const KT_513_BATCH: &str = "kt antrenare-513 lot (secvente pe pas)";
 fn batch_fits(arena: u64, zone: u64, reserve: u64, largest: u64) -> bool {
     arena.saturating_add(zone).saturating_add(reserve) <= largest
 }
+/// C-216 (e25-drum24): the layers a growth ends at. `--mareste-16` (P6-601): 12 -> 16, the small SIMULARE model twice
+/// its layers. `--mareste-24` (`to24`, only on a probe row): 12 or 16 -> 24; any other start as `--mareste-16`.
+fn grow_to_513(from: usize, to24: bool) -> usize {
+    if to24 && (from == 12 || from == 16) {
+        24
+    } else if from == 12 {
+        16
+    } else {
+        from * 2
+    }
+}
 /// P6-198: 1 = #513's mixed step (`--mixt-513`, every product on `mm_tc`, S = 2^14), 0 = the F32 step.
 const KT_513_MIXED: &str = "kt antrenare-513 pasul mixt (1/0)";
 /// P6-198: the `mm_tc` launches of one mixed #513 step (147 expected on the board).
@@ -15529,8 +15540,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // any other shape is refused by name before anything is read, planned or mapped. A 16-layer model needs the shared
     // zones (`--zone-comune`; the only form that fits, Cyber-GPU T511). In SIMULARE the recipe's reading is checked on
     // recipes made in memory (the small model stays).
+    // C-216 (e25-drum24): 20 and 24 layers are taken only on a probe row — the one rule of the probe (P6-471: a long run of
+    // at most `TRAIN_513_PROBE_MAX` steps), the same words as where `punct-proba.ck` is picked and the end model is left
+    // out below (`probe`), so a shape above 16 x 768 can never reach `punct.ck` or a model.
+    let probe_row = long && steps_ask <= super::gpu_tur::TRAIN_513_PROBE_MAX.load(core::sync::atomic::Ordering::SeqCst);
     let a = if board && pkg_start {
-        match am::package_arch_513(&a) {
+        match am::package_arch_513(&a, probe_row) {
             Ok((a2, line)) => {
                 lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, line));
                 if a2.layers != a.layers && !shared_req {
@@ -15555,6 +15570,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 return Err(bad("antrenare-513: forma din reteta"));
             }
         }
+        match am::recipe_arch_513_probe_self_test() {
+            Ok(line) => lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, line)),
+            Err(e) => {
+                lines.push(format!("{}: kronos --gpu: {}: {}", p, tag, e));
+                return Err(bad("antrenare-513: forma din reteta pe un rand-proba"));
+            }
+        }
     }
     // P6-208 (centre note 25 Nov 14:40, point 2): the batch asked by `--lot-513 N`; before anything is sent, the arena
     // of N (the same plan options, a zero batch: the resident plan's addresses do not depend on the tokens) is checked
@@ -15569,8 +15591,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             // T51-1 (e25-revizie-os): with `--mareste-16` the run maps the grown shape (set below, P6-601), so the batch
             // is checked on it too, not on the start's 12 layers. T55-2 (e25-revizie-motor): only when the growing will
             // happen (on the board not for a recipe already grown, which the grow refuses below).
-            let grows = super::gpu_tur::TRAIN_513_GROW16.load(SeqCst) && !(board && a.layers != train::M513.layers);
-            let ag = if grows { train::Arch { layers: if a.layers == 12 { 16 } else { a.layers * 2 }, ..a } } else { a };
+            // C-216: `--mareste-24` (a probe) also grows the recipe's 16 layers; the batch is checked on its 24.
+            let g24 = super::gpu_tur::TRAIN_513_GROW24.load(SeqCst);
+            let grows = (super::gpu_tur::TRAIN_513_GROW16.load(SeqCst) || g24) && !(board && a.layers != train::M513.layers && !(g24 && a.layers == 16));
+            let ag = if grows { train::Arch { layers: grow_to_513(a.layers, g24), ..a } } else { a };
             let need = |b: usize| -> GpuResult<(u64, u64)> {
                 let x = alloc::vec![0u32; b * tl];
                 let base = nvidia_ga104::mmu::VA_BASE;
@@ -15597,8 +15621,17 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 // refuses later as "another batch", and a row without it would run at a batch nobody asked).
                 Ok((arena, zone, false)) if grows => {
                     lines.push(format!(
-                        "{}: kronos --gpu: {}: lot {} x {} (--lot-513 {}) NU INCAPE la forma marita ({} straturi, --mareste-16): arena {} MiB + zona {} KiB + rezerva {} MiB > cea mai lunga bucata libera {} MiB (VRAM liber {} MiB); NU A RULAT (T55-1), nimic trimis",
-                        p, tag, want, tl, want, ag.layers, arena >> 20, zone >> 10, ARENA_RESERVE >> 20, largest >> 20, free >> 20
+                        "{}: kronos --gpu: {}: lot {} x {} (--lot-513 {}) NU INCAPE la forma marita ({} straturi, {}): arena {} MiB + zona {} KiB + rezerva {} MiB > cea mai lunga bucata libera {} MiB (VRAM liber {} MiB); NU A RULAT (T55-1), nimic trimis",
+                        p, tag, want, tl, want, ag.layers, if g24 { "--mareste-24" } else { "--mareste-16" }, arena >> 20, zone >> 10, ARENA_RESERVE >> 20, largest >> 20, free >> 20
+                    ));
+                    return Ok(false);
+                }
+                // C-216 (e25-drum24): nor does a probe shape (20 / 24 layers, taken only on a probe row) go down to the old
+                // batch: the probe is asked at one batch (3 x 8, the only one that fits on paper), so the row stops here.
+                Ok((arena, zone, false)) if am::RECIPE_LAYERS_513_PROBE.contains(&a.layers) => {
+                    lines.push(format!(
+                        "{}: kronos --gpu: {}: lot {} x {} (--lot-513 {}) NU INCAPE la forma de proba ({} straturi, C-216): arena {} MiB + zona {} KiB + rezerva {} MiB > cea mai lunga bucata libera {} MiB (VRAM liber {} MiB); NU A RULAT, nimic trimis",
+                        p, tag, want, tl, want, a.layers, arena >> 20, zone >> 10, ARENA_RESERVE >> 20, largest >> 20, free >> 20
                     ));
                     return Ok(false);
                 }
@@ -15809,12 +15842,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // on `a` is the grown shape: the plan, the arena, the oracle, the checkpoints and the model all take it.
     // P6-641 (C-210 A3, the night's row at 16 x 768): the patch phase and the token run after it take the grown shape too
     // (`Plan::new_patches_resident_tiles3` and the token plan take any `a.layers`; a resumed checkpoint is signed `marit`).
-    let grow_on = super::gpu_tur::TRAIN_513_GROW16.load(core::sync::atomic::Ordering::SeqCst);
+    // C-216 (e25-drum24): `--mareste-24` = the same growth to 24 layers (12 -> 24 or the recipe's 16 -> 24, Spread), only
+    // on a probe row (`probe_row`: `punct-proba.ck`, no model at the end) and never together with `--mareste-16`.
+    let grow24 = super::gpu_tur::TRAIN_513_GROW24.load(core::sync::atomic::Ordering::SeqCst);
+    let grow_word = if grow24 { "--mareste-24 (C-216)" } else { "--mareste-16 (P6-601)" };
+    let grow_on = super::gpu_tur::TRAIN_513_GROW16.load(core::sync::atomic::Ordering::SeqCst) || grow24;
     let a_from = a;
     let mut grow_check: Option<(f64, f64)> = None;
     let a = if grow_on {
         use nvidia_ga104::model_mare::{self as mm, NewLayer, Placement};
-        let why = if real {
+        let why = if grow24 && super::gpu_tur::TRAIN_513_GROW16.load(core::sync::atomic::Ordering::SeqCst) {
+            Some("nu impreuna cu --mareste-16")
+        } else if grow24 && !probe_row {
+            Some("merge doar intr-o proba (--pasi-513 N, N cel mult limita probei: punctele in punct-proba.ck, niciun model); o antrenare peste 16 x 768 cere „da”-ul lui Adrian")
+        } else if real {
             Some("nu cu --date-reale")
         } else if board && !pkg_start {
             Some("pe placa cere startul din pachet (--start-pachet)")
@@ -15822,17 +15863,18 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             Some("cere o rulare lunga (--pasi-513 N)")
         } else if !super::gpu_tur::TRAIN_513_SHARED_ZONES.load(core::sync::atomic::Ordering::SeqCst) {
             Some("cere zonele comune (--zone-comune)")
-        } else if board && a_from.layers != train::M513.layers {
+        } else if board && a_from.layers != train::M513.layers && !(grow24 && a_from.layers == 16) {
             // P6-605: the recipe already gives the grown model (16 layers); growing it again would go above 16 x 768.
+            // C-216: but for `--mareste-24` on a probe, which takes the recipe's 16 layers to 24.
             Some("modelul din reteta pachetului e deja marit (16 straturi); peste 16 x 768 cere „da”-ul lui Adrian")
         } else {
             None
         };
         if let Some(why) = why {
-            lines.push(format!("{}: kronos --gpu: {}: --mareste-16 (P6-601) REFUZAT inainte de primul pas: {}; NU A RULAT, nimic trimis", p, tag, why));
+            lines.push(format!("{}: kronos --gpu: {}: {} REFUZAT inainte de primul pas: {}; NU A RULAT, nimic trimis", p, tag, grow_word, why));
             return Ok(false);
         }
-        let to = if a_from.layers == 12 { 16 } else { a_from.layers * 2 };
+        let to = grow_to_513(a_from.layers, grow24);
         let old = real_w.take().unwrap_or_else(|| am::initial(&a_from, 0));
         let map = mm::grow_map(a_from.layers, to, Placement::Spread)?;
         let grown = mm::grow(&a_from, &old, to, Placement::Spread, NewLayer::CopyBelow)?;
@@ -15854,8 +15896,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             out.iter().map(|b| format!("{:02x}", b)).collect::<String>()
         };
         lines.push(format!(
-            "{}: kronos --gpu: {}: marit (--mareste-16, P6-601; Cyber-GPU model_mare::grow, printre, T499): {} -> {} straturi x E {}, {} -> {} greutati; harta: {}; straturile noi = copia celui de dedesubt cu cele 4 iesiri la zero (aceeasi functie), m si v de la zero; SHA-256 al greutatilor marite (f32 LE, in ordinea tensorilor) {}",
-            p, tag, a_from.layers, to, a_from.n_emb, old.iter().map(|t| t.len()).sum::<usize>(), grown.iter().map(|t| t.len()).sum::<usize>(), words.join(" "), sha
+            "{}: kronos --gpu: {}: marit ({}; Cyber-GPU model_mare::grow, printre, T499): {} -> {} straturi x E {}, {} -> {} greutati; harta: {}; straturile noi = copia celui de dedesubt cu cele 4 iesiri la zero (aceeasi functie), m si v de la zero; SHA-256 al greutatilor marite (f32 LE, in ordinea tensorilor) {}",
+            p, tag, if grow24 { "--mareste-24, C-216, DOAR PROBA" } else { "--mareste-16, P6-601" }, a_from.layers, to, a_from.n_emb, old.iter().map(|t| t.len()).sum::<usize>(), grown.iter().map(|t| t.len()).sum::<usize>(), words.join(" "), sha
         ));
         // SIMULARE (the small model): the same function, checked on the processor before the board takes it (DP-1 in small).
         if !board {
@@ -16348,7 +16390,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let recipe_shape = board && pkg_start && !grow_on && a.layers != train::M513.layers;
     if grow_on || recipe_shape {
         use nvidia_ga104::model_mare as mm;
-        let to = if board { a.layers } else { 16 };
+        // C-216: with `--mareste-24` the board's shape the SIMULARE gate reports is the 24 layers.
+        let to = if board { a.layers } else if grow24 { 24 } else { 16 };
         let word = if grow_on { "marit" } else { "forma din reteta (L5, P6-605)" };
         let free_mib = free >> 20;
         let mut b = mm::budget(mm::arch(to), bsz, acc_n, true)?;
@@ -22074,7 +22117,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // against the arm's own DEDUS step (6 x 4: 356 ms, 3 x 8: 411 ms).
         let j = mm::judge_grow_probe(&none, &run, None);
         // Only 6 x 4 and 3 x 8 are arms of the probe; another accumulation (2 today) has no step of its own to compare.
+        // C-216: the two DEDUS steps are those of 16 x 768; a model grown to 24 layers has none to compare.
         let (arm, centre) = match acc_n {
+            _ if grow24 => ("- (--mareste-24: fara pas DEDUS de comparat)", f64::NAN),
             4 => ("(b) 6 x 4", mm::DP4_STEP_6X4_MS),
             8 => ("(a) 3 x 8", mm::DP4_STEP_3X8_MS),
             _ => ("- (nu e un brat al probei)", f64::NAN),

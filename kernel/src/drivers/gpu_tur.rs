@@ -854,6 +854,12 @@ pub static TRAIN_513_P_FOLDED: core::sync::atomic::AtomicBool = core::sync::atom
 /// a board row ending in `--zone-comune [--greutati-o-data] --mareste-16`, or `gpu mareste16-sim <0|1>` in the test build.
 /// Off by default.
 pub static TRAIN_513_GROW16: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// C-216 (e25-drum24, `DRUM-24.md` pasul 4): the same growth to 24 layers (`model_mare::grow`, Spread: 12 -> 24 one new
+/// layer after every old one, 16 -> 24 one after every two), ONLY on a probe row (at most `TRAIN_513_PROBE_MAX` steps:
+/// `punct-proba.ck`, no model); a board row ending in `--zone-comune [--greutati-o-data] --mareste-24`, or `gpu
+/// mareste24-sim <0|1>` in the test build (the small model grows 2 -> 4 as with `--mareste-16`). Never with
+/// `TRAIN_513_GROW16`. Off by default.
+pub static TRAIN_513_GROW24: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 /// C-210 (centre notes 24 Dec 15:49 / 16:27; PREDAREA Cyber-GPU bed4c46, `nefinit::locate`): at a #513 step whose gradient
 /// norm is not a number, before the stop, `g` (and `acc`, with the accumulation) are read back to RAM and the first tensor
 /// with a NaN / infinity in the backward pass's order is named; the run sends no step ahead (so `g` is that step's) and
