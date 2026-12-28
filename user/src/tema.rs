@@ -26,15 +26,17 @@ pub struct Palette {
     pub on_notice: u32,
 }
 
+/// P6-660 (C-215 (B), Adrian 28 Dec 15:41 "Da e OK designul"): the dark theme is the proposal's palette
+/// (`centru/design/PROPUNERE-2026-12-28.md`, the TUF panel's): navy, cyan for buttons, gold for the marks; no pink.
 pub const DARK: Palette = Palette {
-    background: 0x00_18_28_38,
-    bar: 0x00_0D_15_20,
-    surface: 0x00_24_30_3C,
-    text: 0x00_FF_FF_FF,
-    dim: 0x00_80_90_A0,
-    accent: 0x00_20_70_C0,
-    on_accent: 0x00_FF_FF_FF,
-    highlight: 0x00_40_D0_FF,
+    background: 0x00_06_0B_1A,
+    bar: 0x00_0A_13_29,
+    surface: 0x00_0D_1A_36,
+    text: 0x00_E6_F1_FF,
+    dim: 0x00_A9_B8_D4,
+    accent: 0x00_22_D3_EE,
+    on_accent: 0x00_06_0B_1A,
+    highlight: 0x00_F5_B9_42,
     on_notice: 0x00_0D_15_20,
 };
 

@@ -51,6 +51,18 @@ const MENU_H_MAX: usize = 24 * 32 + 8;
 static mut BAR_PIXELS: [u32; MAX_W * BAR_H] = [0; MAX_W * BAR_H];
 static mut MENU_PIXELS: [u32; MENU_W_MAX * MENU_H_MAX] = [0; MENU_W_MAX * MENU_H_MAX];
 static mut LOGO_PIXELS: [u32; 320 * 40] = [0; 320 * 40];
+/// P6-660 (C-215 (B) step 2): the mark bottom-right (hourglass, "CYBER UNIVERSE", the status card) and the big clock.
+const MARK_W: usize = 300;
+const MARK_H: usize = 120;
+static mut MARK_PIXELS: [u32; MARK_W * MARK_H] = [0; MARK_W * MARK_H];
+const CLOCK_SCALE: usize = 5;
+const CLOCK_W: usize = 5 * 6 * CLOCK_SCALE;
+const CLOCK_H: usize = 10 * CLOCK_SCALE;
+static mut CLOCK_PIXELS: [u32; CLOCK_W * CLOCK_H] = [0; CLOCK_W * CLOCK_H];
+/// The background grid's step (the proposal: a fine 40 px grid) and the hourglass colours.
+const GRID: usize = 40;
+const CYAN: u32 = 0x00_22_D3_EE;
+const GOLD: u32 = 0x00_F5_B9_42;
 /// P6-TUF-74: the profile's picture by the greeting.
 const AVATAR: usize = 56;
 static mut AVATAR_PIXELS: [u32; AVATAR * AVATAR] = [0; AVATAR * AVATAR];
@@ -162,7 +174,70 @@ fn refusals(buf: &mut [u8]) -> (u64, &str) {
     (count.trim().parse().unwrap_or(0), rest)
 }
 
+/// P6-660: the grid's colour on a background (a shade off it, so it stays faint in both themes).
+fn grid_colour(bg: u32) -> u32 {
+    let shade = |c: u32| -> u32 { if bg & 0xFF > 0x80 { c.saturating_sub(0x10) } else { (c + 0x0C).min(0xFF) } };
+    let (r, g, b) = ((bg >> 16) & 0xFF, (bg >> 8) & 0xFF, bg & 0xFF);
+    (shade(r) << 16) | (shade(g) << 8) | shade(b)
+}
+
+/// P6-660: the background with its grid on a canvas that sits at (`ox`, `oy`) of the screen.
+fn grid_on(c: &mut Canvas, ox: usize, oy: usize, w: usize, h: usize, bg: u32) {
+    c.fill(0, 0, w, h, bg);
+    let line = grid_colour(bg);
+    for x in (0..w).filter(|x| (ox + x) % GRID == 0) {
+        c.fill(x, 0, 1, h, line);
+    }
+    for y in (0..h).filter(|y| (oy + y) % GRID == 0) {
+        c.fill(0, y, w, 1, line);
+    }
+}
+
+/// P6-660: the hourglass mark, `w` x `h`: cyan above, gold below, a bar at each end.
+fn hourglass(c: &mut Canvas, x: usize, y: usize, w: usize, h: usize, bars: u32) {
+    let half = h / 2;
+    c.fill(x, y, w, 2, bars);
+    c.fill(x, y + h - 2, w, 2, bars);
+    for r in 2..half {
+        let width = (w * (half - r) / half).max(2);
+        c.fill(x + (w - width) / 2, y + r, width, 1, CYAN);
+    }
+    for r in half..h - 2 {
+        let width = (w * (r - half + 1) / half).max(2);
+        c.fill(x + (w - width) / 2, y + r, width, 1, GOLD);
+    }
+}
+
 impl Desktop {
+    /// P6-660: the background (with its grid) of a part of the screen above the bar.
+    fn paint_bg(&self, x: usize, y: usize, w: usize, h: usize) {
+        self.win.fill(x, y, w, h, self.pal.background);
+        let line = grid_colour(self.pal.background);
+        let bottom = (y + h).min(self.bar_y());
+        for gx in (x..x + w).filter(|gx| gx % GRID == 0) {
+            if bottom > y {
+                self.win.fill(gx, y, 1, bottom - y, line);
+            }
+        }
+        for gy in (y..bottom).filter(|gy| gy % GRID == 0) {
+            self.win.fill(x, gy, w, 1, line);
+        }
+    }
+
+    /// P6-660: the big clock, top right.
+    fn draw_clock(&self) {
+        // SAFETY: one thread; the only reference to CLOCK_PIXELS.
+        let mut c = Canvas::new(CLOCK_W, CLOCK_H, unsafe { &mut *core::ptr::addr_of_mut!(CLOCK_PIXELS) });
+        let (x, y) = (self.win.width.saturating_sub(CLOCK_W + 24), 24);
+        grid_on(&mut c, x, y, CLOCK_W, CLOCK_H, self.pal.background);
+        let mut s = [b'-', b'-', b':', b'-', b'-'];
+        if let Some((h, m)) = self.clock {
+            s = [b'0' + h / 10, b'0' + h % 10, b':', b'0' + m / 10, b'0' + m % 10];
+        }
+        c.text(0, 0, core::str::from_utf8(&s).unwrap_or("--:--"), self.pal.text, CLOCK_SCALE);
+        self.win.draw(&c, x, y);
+    }
+
     fn bar_y(&self) -> usize {
         self.win.height - BAR_H
     }
@@ -206,7 +281,7 @@ impl Desktop {
         self.look = look;
         self.pal = cyber_user::tema::palette(look.0);
         println!("desktop: tema {}, text {}", if look.0 { "luminoasa" } else { "intunecata" }, if look.1 { "mare" } else { "normal" });
-        self.win.fill(0, 0, self.win.width, self.win.height, self.pal.background);
+        self.paint_bg(0, 0, self.win.width, self.win.height);
         self.draw_logo();
         if self.menu_open {
             self.draw_menu();
@@ -217,19 +292,19 @@ impl Desktop {
     fn draw_logo(&self) {
         // SAFETY: one thread; the only reference to LOGO_PIXELS.
         let mut c = Canvas::new(320, 40, unsafe { &mut *core::ptr::addr_of_mut!(LOGO_PIXELS) });
-        c.fill(0, 0, 320, 40, self.pal.background);
-        let w = c.text(0, 0, "Cyber Universe", self.pal.highlight, 3);
-        let (x, y) = ((self.win.width.saturating_sub(w)) / 2, self.win.height / 3);
-        self.win.draw(&c, x, y);
+        let y = self.win.height / 3;
+        // P6-660 (C-215 (B)): the name moved to the mark bottom-right, with the hourglass and the status card.
+        self.draw_mark();
         // P6-TUF-34: the name given at the first start, under the logo. P6-TUF-74: with the profile's picture.
         let p = profil::Profile::read();
         let name = p.name.as_str();
         if p.greet && !name.is_empty() && name.len() <= 32 {
-            c.fill(0, 0, 320, 40, self.pal.background);
             let mut line = cyber_user::text::Line::new();
             line.push("Salut, ").push(name).push("!");
-            let w = c.text(0, 0, line.as_str(), self.pal.text, 2);
+            let w = line.as_str().chars().count() * 12;
             let x = (self.win.width.saturating_sub(w + AVATAR + 12)) / 2;
+            grid_on(&mut c, x + AVATAR + 12, y + 48 + (AVATAR - GLYPH_H * 2) / 2, 320, 40, self.pal.background);
+            c.text(0, 0, line.as_str(), self.pal.text, 2);
             self.win.draw(&c, x + AVATAR + 12, y + 48 + (AVATAR - GLYPH_H * 2) / 2);
             // SAFETY: one thread; the only reference to AVATAR_PIXELS.
             let mut a = Canvas::new(AVATAR, AVATAR, unsafe { &mut *core::ptr::addr_of_mut!(AVATAR_PIXELS) });
@@ -237,6 +312,43 @@ impl Desktop {
             profil::draw(&mut a, 0, 0, AVATAR, &p, pic.as_deref(), self.pal.background);
             self.win.draw(&a, x, y + 48);
         }
+    }
+
+    /// P6-660 (C-215 (B) step 2): bottom right, the hourglass, "CYBER UNIVERSE" spaced and a status card (Kronos's model
+    /// on the stick, the stick itself); only files looked at, nothing started.
+    fn draw_mark(&self) {
+        // SAFETY: one thread; the only reference to MARK_PIXELS.
+        let mut c = Canvas::new(MARK_W, MARK_H, unsafe { &mut *core::ptr::addr_of_mut!(MARK_PIXELS) });
+        let (x, y) = (self.win.width.saturating_sub(MARK_W + 24), self.bar_y().saturating_sub(MARK_H + 24));
+        let p = self.pal;
+        grid_on(&mut c, x, y, MARK_W, MARK_H, p.background);
+        hourglass(&mut c, 0, 0, 20, 30, p.dim);
+        let mut at = 32;
+        for ch in "CYBER UNIVERSE".chars() {
+            let mut b = [0u8; 4];
+            at += c.text(at, 8, ch.encode_utf8(&mut b), p.text, 2) + 3;
+        }
+        // The card.
+        let (cy, ch) = (44, MARK_H - 44);
+        c.fill(0, cy, MARK_W, ch, p.surface);
+        for (fx, fy, fw, fh) in [(0, cy, MARK_W, 1), (0, cy + ch - 1, MARK_W, 1), (0, cy, 1, ch), (MARK_W - 1, cy, 1, ch)] {
+            c.fill(fx, fy, fw, fh, grid_colour(p.surface));
+        }
+        c.fill(0, cy, 3, ch, GOLD);
+        let model = cyber_user::stat("/usb/kronos/kronos_513_q8_0.kgr") >= 0;
+        let stick = cyber_user::stat("/usb") >= 0;
+        let rows: [(&str, &str, bool); 3] = [
+            ("Kronos", if model { "modelul e pe stick" } else { "fara model pe stick" }, model),
+            ("Stick", if stick { "/usb citit" } else { "lipseste" }, stick),
+            ("Placa video", "doar teste si antrenare", true),
+        ];
+        for (i, (k, v, ok)) in rows.iter().enumerate() {
+            let ry = cy + 12 + i * 22;
+            c.fill(14, ry + 2, 6, 6, if *ok { CYAN } else { GOLD });
+            c.text(28, ry, k, p.text, 1);
+            c.text(28 + 80, ry, v, p.dim, 1);
+        }
+        self.win.draw(&c, x, y);
     }
 
     fn draw_bar(&mut self) {
@@ -252,6 +364,7 @@ impl Desktop {
         c.fill(l.search_x, 4, l.search_w, BAR_H - 8, p.surface);
         c.text(l.search_x + 12, ty, "Cauta", p.text, l.scale);
         self.clock = local_time();
+        self.draw_clock();
         let mut s = [b'-', b'-', b':', b'-', b'-'];
         if let Some((h, m)) = self.clock {
             s = [b'0' + h / 10, b'0' + h % 10, b':', b'0' + m / 10, b'0' + m % 10];
@@ -423,6 +536,8 @@ impl Desktop {
         for (i, (_, title, sign)) in self.apps.groups[self.group].iter().enumerate() {
             row(l.left_w + 5, w - l.left_w - 9, i, sign, title, (self.in_items && i == self.item).then_some(true));
         }
+        // P6-660: the open category has a gold bar at its left.
+        c.fill(4, 4 + self.group * l.item_h, 3, l.item_h, GOLD);
         self.win.draw(&c, x, y);
     }
 
@@ -435,7 +550,7 @@ impl Desktop {
             println!("desktop: meniu deschis ({} categorii, {} programe): {}", programe::CATEGORIES.len(), self.apps.count(), programe::CATEGORIES[self.group].1);
         } else if was {
             let (x, y, w, h) = self.menu_rect();
-            self.win.fill(x, y, w, h, self.pal.background);
+            self.paint_bg(x, y, w, h);
             self.draw_logo(); // the menu is wide enough to cover a part of it
         }
         self.draw_bar();
@@ -654,8 +769,9 @@ fn main() -> i64 {
     // P6-TUF-48: the theme of the settings, before the first drawing.
     d.look = cyber_user::tema::current();
     d.pal = cyber_user::tema::palette(d.look.0);
+    // P6-660: the background is always painted (its grid), not only for another theme.
+    d.paint_bg(0, 0, d.win.width, d.win.height);
     if d.look != (false, false) {
-        d.win.fill(0, 0, d.win.width, d.win.height, d.pal.background);
         println!("desktop: tema {}, text {}", if d.look.0 { "luminoasa" } else { "intunecata" }, if d.look.1 { "mare" } else { "normal" });
     }
     let mut ticks = 0u32;
