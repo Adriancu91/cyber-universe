@@ -467,11 +467,35 @@ pub struct Object {
     /// Private names (`#x`): (name identity, value / accessor).
     pub private: Vec<(crate::vm::PrivateName, Slot)>,
     pub mark: bool,
+    /// A closure whose own properties of its making (`length`, `name`, …) are not in `props` yet: `BARE` and
+    /// which of them it has (`Vm::unbare` puts them in, in front).
+    pub bare: u8,
+}
+
+/// `Object::bare`: the properties of its making are not in `props` yet.
+pub const BARE: u8 = 1;
+/// With `arguments` and `caller` (a sloppy plain function).
+pub const BARE_SLOPPY: u8 = 2;
+/// With `prototype` (a plain function or a generator).
+pub const BARE_PROTO: u8 = 4;
+
+/// Which own property of a closure's making the string `k` names: 1 `length`, 2 `name`, 3 `arguments`,
+/// 4 `caller`, 5 `prototype`; 0 = none.
+#[inline]
+pub fn born_key(k: &JsStr) -> u8 {
+    match k.len() {
+        4 if k.eq_str("name") => 2,
+        6 if k.eq_str("length") => 1,
+        6 if k.eq_str("caller") => 4,
+        9 if k.eq_str("arguments") => 3,
+        9 if k.eq_str("prototype") => 5,
+        _ => 0,
+    }
 }
 
 impl Object {
     pub fn new(proto: Option<ObjId>, kind: Kind) -> Object {
-        Object { proto, extensible: true, fixed: 0, props: PropMap::default(), kind, private: Vec::new(), mark: false }
+        Object { proto, extensible: true, fixed: 0, props: PropMap::default(), kind, private: Vec::new(), mark: false, bare: 0 }
     }
     pub fn is_callable(&self) -> bool {
         matches!(self.kind, Kind::Function(_) | Kind::Native { .. } | Kind::Bound { .. } | Kind::Proxy { call: true, .. } | Kind::Wrapped { .. })

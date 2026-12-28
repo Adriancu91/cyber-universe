@@ -332,6 +332,11 @@ Model de urmat: `src/arbore.rs` (arborele de probă) și `examples/pagina.rs`.
 - Locurile din `@keyframes` pot fi scrise cu `calc()` (`calc(10%)`, `entry calc(10%)`).
 - `cyber_js` **nu s-a schimbat** în sesiunea asta.
 
+### Sesiunea 81 (28 dec 2026)
+- **Schimbat doar `cyber_js`** (`src/object.rs`: câmpul `Object::bare`, `BARE`, `BARE_SLOPPY`, `BARE_PROTO`, `born_key`; `src/vm.rs`: `make_closure`, `unbare`, `bare_own`, `unbare_for` și locurile care le cheamă); `cyber_pagina` și `cyber_media` neschimbate. **De la gazdă: nimic.**
+- **Proprietățile de la naștere ale unei funcții** (`length`, `name`, la cele nestricte `arguments` / `caller`, locul lui `prototype`) **nu se mai pun în tabelul ei de proprietăți decât când e nevoie**: citirea lor răspunde din șablonul funcției; schimbarea uneia, lista cheilor, înghețarea sau citirea lui `prototype` le pun întâi la locul lor, în față. Din JavaScript totul se vede la fel (chei, atribute, valori, ordine). Pe pagina cu multe lumi: −4,6 % instrucțiuni, colectorul −13 %, pe ceas ~3–4 % mai repede.
+- **De știut pentru cine citește direct `Object::props`** (codul din `cyber_js`): la un obiect cu `bare != 0` (o funcție nouă), cheile de mai sus nu sunt încă în `props`; înainte de a le citi sau scrie direct, ori de a lua toate cheile din `props`, se cheamă `Vm::unbare(obj)`. Prin API-ul `Engine` nu se vede nimic.
+
 ### Sesiunea 80 (28 dec 2026)
 - **Schimbat doar `cyber_js`** (`src/vm.rs`: `make_closure`, `fill_proto` și `lazy_proto` noi, chemate din `get_own_prop`, `get_with_receiver`, `set`, `define_own_property`, `ordinary_define`, `delete`, `named_get` și din uneltele preludiului `enumerable` / `mix`); `cyber_pagina` și `cyber_media` neschimbate. **De la gazdă: nimic.**
 - **Obiectul `prototype` al unei funcții obișnuite (sau al unui generator) se face abia când e citit.** Locul proprietății se pune la naștere, deci ordinea cheilor, atributele și valoarea văzute din JavaScript sunt aceleași; obiectul (cu `constructor`) se face, în lumea funcției, la prima citire. Pe pagina cu multe lumi se făceau 358 000 de astfel de obiecte nefolosite: −2,7 % instrucțiuni, colectorul −20 %, un worker nou ~20 % mai repede pe ceas.

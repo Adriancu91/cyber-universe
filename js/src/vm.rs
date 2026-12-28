@@ -1203,8 +1203,12 @@ impl Vm {
         let (first, mut found) = (at, None);
         for _ in 0..1000 {
             let Some(x) = at else { break };
-            if let Some(p) = self.obj(x).props.get(k) {
-                found = Some(matches!(p.slot, Slot::Accessor { .. }));
+            let own = match self.obj(x).bare {
+                0 => self.obj(x).props.get(k).map(|p| matches!(p.slot, Slot::Accessor { .. })),
+                _ => self.get_own_property(x, k).map(|d| d.is_accessor()),
+            };
+            if let Some(accessor) = own {
+                found = Some(accessor);
                 break;
             }
             // (The elements of a list are not among its properties.)
@@ -1628,6 +1632,11 @@ impl Vm {
 
     pub fn get_own_property(&self, o: ObjId, k: &PropKey) -> Option<Desc> {
         let obj = self.obj(o);
+        if obj.bare != 0 {
+            if let Some(d) = self.bare_own(obj, k) {
+                return d;
+            }
+        }
         if let Kind::Array(e) = &obj.kind {
             if let Some(i) = k.array_index() {
                 if let Some(v) = e.get(i as usize) {
@@ -1665,6 +1674,7 @@ impl Vm {
             return crate::proxy::define_own_property(self, o, k, d);
         }
         self.lazy_proto(o, &k);
+        self.unbare_for(o, &k);
         if crate::module::is_namespace(self, o) {
             return crate::module::ns_define(self, o, k, d);
         }
@@ -2068,6 +2078,7 @@ impl Vm {
     /// OrdinaryDefineOwnProperty (10.1.6.1 / 10.1.6.3).
     pub fn ordinary_define(&mut self, o: ObjId, k: PropKey, d: Desc) -> bool {
         self.lazy_proto(o, &k);
+        self.unbare_for(o, &k);
         let extensible = self.obj(o).extensible;
         let current = self.obj(o).props.get(&k).cloned();
         let Some(cur) = current else {
@@ -2394,6 +2405,7 @@ impl Vm {
             }
         }
         self.lazy_proto(o, k);
+        self.unbare_for(o, k);
         match self.get_own_property(o, k) {
             None => Ok(true),
             Some(d) => {
@@ -2416,6 +2428,9 @@ impl Vm {
         }
         if crate::module::is_namespace(self, o) {
             return crate::module::ns_own_keys(self, o);
+        }
+        if self.obj(o).bare != 0 {
+            self.unbare(o);
         }
         let obj = self.obj(o);
         let mut keys = obj.props.keys();
@@ -2592,28 +2607,74 @@ impl Vm {
             CtorKind::Base
         };
         let sloppy = !t.strict && t.kind == crate::ast::FnKind::Normal && !t.is_generator && !t.is_async && !t.is_arrow;
-        let keys = &self.keys;
-        let (kl, kn, kp) = (self.k_length.clone(), keys.name.clone(), keys.prototype.clone());
-        let (ka, kc) = (keys.arguments.clone(), keys.caller.clone());
         let o = self.alloc(Object::new(p, Kind::Function(Box::new(Closure { template: t.clone(), env, home: None, ctor, fields: Vec::new(), is_class_ctor: false, field_key: Value::Undefined }))));
+        // Its own `length`, `name` (and, for a sloppy plain function, `arguments` / `caller` set to null, an
+        // extension 17.1 allows, so reading them never reaches the throwing accessors of %Function.prototype%;
+        // for a plain function or a generator, `prototype`) are put in `props` only when needed (`unbare`).
+        let bits = crate::object::BARE | if sloppy { crate::object::BARE_SLOPPY } else { 0 } | if t.is_generator || ctor == CtorKind::Base { crate::object::BARE_PROTO } else { 0 };
         if let Some(obj) = self.obj_mut(o) {
-            obj.props.reserve(2 + 2 * sloppy as usize + (ctor == CtorKind::Base || t.is_generator) as usize);
-            obj.props.insert_new(kl, Prop::data(Value::Num(t.length as f64), false, false, true));
-            obj.props.insert_new(kn, Prop::data(Value::Str(t.name.clone()), false, false, true));
-            // Sloppy plain functions: own `arguments` / `caller` set to null (an extension 17.1 allows), so
-            // reading them never reaches the throwing accessors of %Function.prototype%.
-            if sloppy {
-                obj.props.insert_new(ka, Prop::data(Value::Null, false, false, false));
-                obj.props.insert_new(kc, Prop::data(Value::Undefined, false, false, false));
-            }
-        }
-        // The `prototype` object itself is made when first looked at (`fill_proto`); its place, in its order, is kept now.
-        if t.is_generator || ctor == CtorKind::Base {
-            if let Some(obj) = self.obj_mut(o) {
-                obj.props.insert_new(kp, Prop::data(Value::Empty, true, false, false));
-            }
+            obj.bare = bits;
         }
         o
+    }
+
+    /// Puts in front of the own properties of the closure `f` those of its making (`make_closure`), in their order:
+    /// `length`, `name`, then `arguments` / `caller` (sloppy plain functions), then `prototype` (not made yet:
+    /// `Value::Empty`, see `fill_proto`).
+    #[cold]
+    #[inline(never)]
+    pub fn unbare(&mut self, f: ObjId) {
+        let (kl, kn, kp) = (self.k_length.clone(), self.keys.name.clone(), self.keys.prototype.clone());
+        let (ka, kc) = (self.keys.arguments.clone(), self.keys.caller.clone());
+        let Some(obj) = self.obj_mut(f) else { return };
+        let Kind::Function(c) = &obj.kind else { return };
+        let bits = obj.bare;
+        if bits == 0 {
+            return;
+        }
+        let (length, name) = (c.template.length, c.template.name.clone());
+        obj.bare = 0;
+        let rest = core::mem::take(&mut obj.props);
+        let m = &mut obj.props;
+        m.reserve(2 + 2 * (bits & crate::object::BARE_SLOPPY != 0) as usize + (bits & crate::object::BARE_PROTO != 0) as usize + rest.places());
+        m.insert_new(kl, Prop::data(Value::Num(length as f64), false, false, true));
+        m.insert_new(kn, Prop::data(Value::Str(name), false, false, true));
+        if bits & crate::object::BARE_SLOPPY != 0 {
+            m.insert_new(ka, Prop::data(Value::Null, false, false, false));
+            m.insert_new(kc, Prop::data(Value::Undefined, false, false, false));
+        }
+        if bits & crate::object::BARE_PROTO != 0 {
+            m.insert_new(kp, Prop::data(Value::Empty, true, false, false));
+        }
+        for (k, p) in rest.pairs() {
+            m.insert(k.clone(), p.clone());
+        }
+    }
+
+    /// The own property `k` of the bare closure `obj` (`Object::bare`) when `k` names one of those of a closure's
+    /// making (`Some`: what `unbare` would put, or nothing); `None` = look in `props`.
+    #[inline(never)]
+    fn bare_own(&self, obj: &Object, k: &PropKey) -> Option<Option<Desc>> {
+        let PropKey::Str(s) = k else { return None };
+        let Kind::Function(c) = &obj.kind else { return None };
+        let bits = obj.bare;
+        Some(match crate::object::born_key(s) {
+            0 => return None,
+            1 => Some(Desc::data(Value::Num(c.template.length as f64), false, false, true)),
+            2 => Some(Desc::data(Value::Str(c.template.name.clone()), false, false, true)),
+            3 if bits & crate::object::BARE_SLOPPY != 0 => Some(Desc::data(Value::Null, false, false, false)),
+            4 if bits & crate::object::BARE_SLOPPY != 0 => Some(Desc::data(Value::Undefined, false, false, false)),
+            5 if bits & crate::object::BARE_PROTO != 0 => Some(Desc::data(Value::Empty, true, false, false)),
+            _ => None,
+        })
+    }
+
+    /// Before the own property `k` of `o` is changed or removed: one of a bare closure's making is put in first.
+    #[inline]
+    pub fn unbare_for(&mut self, o: ObjId, k: &PropKey) {
+        if self.obj(o).bare != 0 && matches!(k, PropKey::Str(s) if crate::object::born_key(s) != 0) {
+            self.unbare(o);
+        }
     }
 
     /// Makes the `prototype` object of `f` if its place still holds `Value::Empty` (a plain function's or a
@@ -2652,6 +2713,9 @@ impl Vm {
     #[inline]
     pub fn lazy_proto(&mut self, o: ObjId, k: &PropKey) {
         if matches!(self.obj(o).kind, Kind::Function(_)) && *k == self.keys.prototype {
+            if self.obj(o).bare != 0 {
+                self.unbare(o);
+            }
             self.fill_proto(o);
         }
     }
@@ -5519,6 +5583,9 @@ impl Vm {
                         name = self.atoms.get("set ").concat(&name);
                     }
                     let kn = self.keys.name.clone();
+                    if self.obj(fo).bare != 0 {
+                        self.unbare(fo);
+                    }
                     if let Some(o) = self.obj_mut(fo) {
                         o.props.insert(kn, Prop::data(Value::Str(name), false, false, true));
                     }
@@ -6726,6 +6793,9 @@ impl Vm {
             other => self.to_string(other)?,
         };
         let (kn, kp, kc) = (self.keys.name.clone(), self.keys.prototype.clone(), self.keys.constructor.clone());
+        if self.obj(f).bare != 0 {
+            self.unbare(f);
+        }
         if let Some(o) = self.obj_mut(f) {
             o.proto = ctor_parent;
             if let Kind::Function(c) = &mut o.kind {
@@ -7073,6 +7143,9 @@ impl Vm {
 
     pub fn freeze(&mut self, o: ObjId) {
         self.array_spill(o);
+        if self.obj(o).bare != 0 {
+            self.unbare(o);
+        }
         if let Some(obj) = self.obj_mut(o) {
             obj.extensible = false;
             let keys = obj.props.keys();
@@ -7339,7 +7412,7 @@ impl Vm {
         let mut cur = this;
         let getter = loop {
             let obj = self.obj(cur);
-            if !plain_names(&obj.kind) && !word_on_typed(&obj.kind, k) {
+            if (!plain_names(&obj.kind) && !word_on_typed(&obj.kind, k)) || (obj.bare != 0 && crate::object::born_key(k) != 0) {
                 return Ok(false);
             }
             match obj.props.find_str(k) {
@@ -8618,6 +8691,10 @@ fn named_get<'a>(objects: &'a [Option<Object>], o: ObjId, k: &JsStr, hint: Optio
         if !plain_names(&obj.kind) && !word_on_typed(&obj.kind, k) {
             return None;
         }
+        // (A bare closure answers for the properties of its making on the long path.)
+        if obj.bare != 0 && crate::object::born_key(k) != 0 {
+            return None;
+        }
         match obj.props.find_hint(k, hint) {
             // (`Value::Empty`: a `prototype` not made yet.)
             Some(Prop { slot: Slot::Data(Value::Empty), .. }) => return None,
@@ -8672,7 +8749,7 @@ fn named_set(objects: &mut [Option<Object>], o: ObjId, k: &JsStr, v: &Value, hin
     }
     let Some(Some(obj)) = objects.get_mut(o.0 as usize) else { return false };
     // An array's length is special.
-    if !plain_names(&obj.kind) || matches!(obj.kind, Kind::Array(_)) {
+    if !plain_names(&obj.kind) || matches!(obj.kind, Kind::Array(_)) || (obj.bare != 0 && crate::object::born_key(k) != 0) {
         return false;
     }
     let mut cur = obj.proto;
