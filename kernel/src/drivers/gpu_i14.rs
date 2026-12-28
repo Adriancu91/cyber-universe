@@ -16128,14 +16128,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-318 (`--pas-v10-opt2`, cyber-gpu `4f764a4`, note C-168_V10_F3e_opt-h16-v2): F3d with `opt_step_h16_v2`
     // (`v10_opt::finish_v2`; the same lists, one byte of the `opt:pas` QMD differs).
     let v10_opt_v2_on = v10_opt_on && super::gpu_tur::TRAIN_513_V10_OPT_V2_IN_CYCLE.load(core::sync::atomic::Ordering::SeqCst);
-    let build = |base: u64| -> GpuResult<Plan> {
-        let pl = if patch_k > 0 {
-            Plan::new_patches_resident_tiles3(a, bsz, tl, patch_k, x0, base)?
-        } else if tiles3 {
-            Plan::new_tiles3(a, bsz, tl, x0, base)?
-        } else {
-            Plan::new(a, bsz, tl, x0, base)?
-        };
+    // P6-652 (C-210 P-A): the rewrites of the plan, apart from how it is first built, so the gate of the patch phase can
+    // also build (on the host, nothing mapped) the token plan of the run after the change of phase with the same options.
+    let rewrite = |pl: Plan, fold: bool| -> GpuResult<Plan> {
         let pl = if fused_tile {
             pl.with_fused_back().with_fused_gelu().with_mm_tile_gelu()
         } else if let Some(c) = choice {
@@ -16157,7 +16152,17 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // P6-613 (R-3): last, after `with_fused_gelu`; `resident()` and the batch slots keep it (the same guard).
         let pl = if dead_on { pl.with_dead_zones_out(DEAD_GUARD_513)? } else { pl };
         // P6-622 (R-8): the folded P last (the two relocations commute, T525); `resident()` and the slots keep it.
-        if fold_on { pl.with_folded_p() } else { Ok(pl) }
+        if fold { pl.with_folded_p() } else { Ok(pl) }
+    };
+    let build = |base: u64| -> GpuResult<Plan> {
+        let pl = if patch_k > 0 {
+            Plan::new_patches_resident_tiles3(a, bsz, tl, patch_k, x0, base)?
+        } else if tiles3 {
+            Plan::new_tiles3(a, bsz, tl, x0, base)?
+        } else {
+            Plan::new(a, bsz, tl, x0, base)?
+        };
+        rewrite(pl, fold_on)
     };
     journal.push(Event::Value { what: KT_513_TILES3, value: tiles3 as u32 });
     journal.push(Event::Value { what: KT_513_FUSED_BACK_FAST, value: fused_fast as u32 });
@@ -16325,7 +16330,48 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 p, tag, word, before >> 20, mib_comma(saved_r3), mib_comma(saved_r8), b.arena >> 20
             ));
         }
-        let fit = mm::preflight(&b, free_mib);
+        let fit_now = mm::preflight(&b, free_mib);
+        // P6-652 (C-210 P-A, nota-OS_C-210_poarta_pe_faze; Cyber-GPU 530, T535 PF-C1...PF-C3): on the patch phase the gate
+        // also judges the token phase that follows the change of phase, with the token plan that run will map (built
+        // here on the host at the same shape, batch and options: R-3 with `--fara-zone-moarte`, R-8 with `--p-impaturit`;
+        // nothing mapped), and takes the worse of the two — a night of patches (~2 h) that could not go on after the
+        // change of phase is refused at its start, not at the change. `may_start` and the rule "LA LIMITA only as a
+        // probe" do not change; the token run after the change passes its own gate again, as today. In SIMULARE (the
+        // board's shape) only reported, as the rest of the gate.
+        let mut tok_worse = false;
+        let fit = if patch_k > 0 {
+            let ta = if board { a } else { mm::arch(to) };
+            let zeros = alloc::vec![0u32; bsz * ta.ctx];
+            let first = if tiles3 { Plan::new_tiles3(ta, bsz, ta.ctx, &zeros, nvidia_ga104::mmu::VA_BASE) } else { Plan::new(ta, bsz, ta.ctx, &zeros, nvidia_ga104::mmu::VA_BASE) };
+            match first.and_then(|pl| rewrite(pl, fold_req)) {
+                Ok(tok) => {
+                    let (r3, r8) = (tok.dead_zones().map_or(0, |d| d.saved()), tok.folded_p_saved());
+                    drop(tok);
+                    let mut bt = mm::budget(mm::arch(to), bsz, acc_n, true)?;
+                    let before = bt.arena;
+                    bt.arena = bt.arena.saturating_sub(r3 + r8);
+                    let fit_tok = mm::preflight(&bt, free_mib);
+                    let m = |f: mm::Fit| match f { mm::Fit::Fits { margin_mib } | mm::Fit::AtLimit { margin_mib } => margin_mib, mm::Fit::NoFit { missing_mib } => -missing_mib };
+                    let says = |f: mm::Fit| match f { mm::Fit::Fits { margin_mib } | mm::Fit::AtLimit { margin_mib } => format!("{} (marja {} MiB)", f.word(), margin_mib), mm::Fit::NoFit { missing_mib } => format!("{} (lipsesc {} MiB)", f.word(), missing_mib) };
+                    tok_worse = m(fit_tok) < m(fit_now);
+                    let worst = if tok_worse { fit_tok } else { fit_now };
+                    lines.push(format!(
+                        "{}: kronos --gpu: {}: {}: poarta pe ambele faze (P-A, P6-652{}): faza pe simboluri de dupa trecere: arena {} MiB - R-3 {} MiB - R-8 {} MiB = {} MiB, cu acc si zonele {} MiB -> {}; faza pe bucati de acum: {} MiB -> {}; cea mai rea: faza pe {} -> {}",
+                        p, tag, word, if board { "" } else { ", SIMULARE: forma de placa, doar raportata" }, before >> 20, mib_comma(r3), mib_comma(r8), bt.arena >> 20, bt.total() >> 20, says(fit_tok), b.total() >> 20, says(fit_now), if tok_worse { "simboluri" } else { "bucati" }, worst.word()
+                    ));
+                    worst
+                }
+                Err(e) => {
+                    lines.push(format!("{}: kronos --gpu: {}: {}: poarta pe ambele faze (P-A, P6-652): planul fazei pe simboluri de dupa trecere nu se construieste ({:?}){}", p, tag, word, e, if board { "; NU A RULAT, nimic mapat, nimic trimis" } else { " (SIMULARE: doar raportat)" }));
+                    if board {
+                        return Ok(false);
+                    }
+                    fit_now
+                }
+            }
+        } else {
+            fit_now
+        };
         let probe_run = long && steps_ask <= super::gpu_tur::TRAIN_513_PROBE_MAX.load(core::sync::atomic::Ordering::SeqCst);
         let pick = match mm::choose(to, free_mib)? {
             Some(c) => format!("{} x {}", c.batch, c.n),
@@ -16333,12 +16379,12 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         };
         lines.push(format!(
             "{}: kronos --gpu: {}: {}: poarta (model_mare::preflight{}): {} x E 768 la {} x {} cu zonele comune = {} MiB (arena {} MiB, acc {} MiB, zonele {} MiB), liber MASURAT {} MiB, rezerva {} MiB -> {} ({}); model_mare::choose({}) ar alege {}; pasul DEDUS {:.0} ms",
-            p, tag, word, if board { "" } else { ", SIMULARE: forma de placa, doar raportata" }, to, bsz, acc_n, b.total() >> 20, b.arena >> 20, b.acc >> 20, b.zones >> 20, free_mib, mm::RESERVE_MIB, fit.word(),
-            match fit { mm::Fit::Fits { margin_mib } | mm::Fit::AtLimit { margin_mib } => format!("marja {} MiB", margin_mib), mm::Fit::NoFit { missing_mib } => format!("lipsesc {} MiB", missing_mib) },
+            p, tag, word, if board { "" } else { ", SIMULARE: forma de placa, doar raportata" }, to, bsz, acc_n, b.total() >> 20, b.arena >> 20, b.acc >> 20, b.zones >> 20, free_mib, mm::RESERVE_MIB, fit_now.word(),
+            match fit_now { mm::Fit::Fits { margin_mib } | mm::Fit::AtLimit { margin_mib } => format!("marja {} MiB", margin_mib), mm::Fit::NoFit { missing_mib } => format!("lipsesc {} MiB", missing_mib) },
             to, pick, mm::step_us(&b) / 1000.0
         ));
         if board && !mm::may_start(fit, probe_run) {
-            lines.push(format!("{}: kronos --gpu: {}: {}: NU A RULAT: poarta spune {}{}; nimic mapat, nimic trimis", p, tag, word, fit.word(), if matches!(fit, mm::Fit::AtLimit { .. }) { " si randul nu e o proba (pasii peste limita probei)" } else { "" }));
+            lines.push(format!("{}: kronos --gpu: {}: {}: NU A RULAT: poarta spune {}{}{}; nimic mapat, nimic trimis", p, tag, word, fit.word(), if tok_worse { " pentru faza pe simboluri de dupa trecere (P-A)" } else { "" }, if matches!(fit, mm::Fit::AtLimit { .. }) { " si randul nu e o proba (pasii peste limita probei)" } else { "" }));
             return Ok(false);
         }
     }
