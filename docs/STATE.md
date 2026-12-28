@@ -5,6 +5,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-28 06:13 RO** — sesiune programată, fără Adrian (regula 5b). **P6-650 T-G4** (rândul din Coada, rămas din P6-616): scenariul nou
+  `--lungi kronos-gpu-antrenare-513-garda-reluare` TRECUT 27 / 27 (~2 h 25 min fără KVM): paza coboară scara la 8192 la pasul 1 (G 250), rularea
+  tăiată după pasul 2 se reia din punctul pasului 1 (`scara 8192`) și ajunge la același punct final, bit cu bit (`03ca2100e5b273ee`). Nimic nou în
+  nucleu sau pentru placă; commit doar de teste / documente. Proba A4 (`cand-857j`) rula pe placă la centru. **Următoarea:** A6 după B2 (Kronos);
+  P-A dacă o cere centrul; „Primele 10” (Z4-2 p. 2, Z5-2).
 - **2026-12-28 02:50 RO** — sesiune programată, fără Adrian (regula 5b). **P6-649 A4** (C-210; PREDAREA `e25-revizie-os` T48-1): lista A4
   (oprire / reluare la 16 straturi, `PROBA-A4-2ea6c31.txt`, 345 B) rămâne FĂRĂ `antrenare punct-nou` — acordul într-o probă ar rămâne pe disc
   pentru primul rând care scrie `punct.ck`. Rândul A4 în CI (`verifica-rand.py` PRIMIT); QEMU `boot` TRECUT; `f3d94d4` [candidat] (cu ZERO-ACC).
