@@ -5,6 +5,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-28 03:20 RO** — sesiune programată, fără Adrian (regula 5b). **P6-649 A4** (C-210; PREDAREA `e25-revizie-os` T48-1): lista A4
+  (oprire / reluare la 16 straturi, `PROBA-A4-2ea6c31.txt`, 345 B) rămâne FĂRĂ `antrenare punct-nou` — acordul într-o probă ar rămâne pe disc
+  pentru primul rând care scrie `punct.ck`. Rândul A4 în CI (`verifica-rand.py` PRIMIT); QEMU `boot` TRECUT; `f3d94d4` [candidat] (cu ZERO-ACC).
+  CERERE DE PROBĂ A4 în hub. **Următoarea:** A6 după B2 (Kronos); P-A dacă o cere centrul; T-G4; „Primele 10” (R6-1, R5-3 …).
 - **2026-12-28 00:46 RO** — sesiune programată, fără Adrian (regula 5b). **P6-647 T47-3** (PREDAREA `e25-revizie-os`, confirmată „sigur” de
   `e25-revizie-motor`): `antrenare punct-nou` fără pas, la a doua pornire a listei nopții, dădea acordul pentru punctul nopții înseși (capătul
   fazei pe bucăți sau o tăiere `ore-max` cu modelul scris) → rândul pornea de la pasul 1 și scria peste punct. Acum: capătul fazei nu e capăt
@@ -23,14 +27,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   reprodus pe procesor (azi LA LIMITĂ marja 360; cu R45-1 ÎNCAPE marja 3 632). QEMU `--lungi -513-bucati-mareste` 20 / 20 (~3 h în cloud,
   regresie: ramura nouă cere placa). `bdca408` [candidat] în `main`; CERERE DE PROBĂ în hub (după A3, cu A4).
   **Următoarea:** unirea `wip/P6-639` după proba ZQ; A4 (după A3, cu R45-1); A6 după pachetul de 16 straturi (B2); T-G4; restul „Primele 10”.
-- **2026-12-27 17:50 RO** — sesiune programată, fără Adrian (regula 5b). **P6-642 A5** (C-210, `PLAN-5-IANUARIE.md` A5 / L-5: notele la
-  16 straturi): scenariul nou `--lungi kronos-note-mare-16` — `run kronos --note-kronos` pe un model cu forma lui #513 mărit (16 × 768,
-  482 MiB, `tools/kgr-mare.py … 16 16`), toate 16 straturile calculate, pe procesor: TRECUT din prima în 2 467 s (cod 0, cadrele înapoi,
-  `romana 4.295643`, `examen_bpb 4.402101`). Fără cod nou în `kronos` (nimic nu era legat de 12 straturi). Regresie `kronos-note-mare` 13 / 13.
-  Nimic nou pentru placă. CI programată 06:32 UTC roșie doar la „Set up job” (`teste-38`, mașina GitHub).
-  **P6-643 (C-199):** predările Navigator 70 … 75 (hub `cbafbd805`) în repo la octet; teste 55 / 252 / 28, test262 48 954 / 48 974. Nelegate (N3b).
-  **Următoarea:** unirea `wip/P6-639` după proba ZQ (candidatul `7ebab60` e la laborator); A6 după pachetul de 16 straturi al lui Kronos (B2);
-  T-G4; restul „Primele 10” (R6-1, R5-3, Z4-2 p. 2, Z5-2).
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
