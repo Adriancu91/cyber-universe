@@ -32,7 +32,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   primită doar pe un rând-probă (≤ 26.000 de pași: `punct-proba.ck`, niciun model), lotul unei forme de probă care nu încape oprește rândul,
   `--mareste-24` (12 / 16 → 24) doar în probă, niciodată cu `--mareste-16`. `verifica-rand.py`: cele 15 rânduri ale e25 = răspunsul lor,
   rândurile nopții și PF-4 neschimbate față de `main`. QEMU `boot`, `-513-start` (rândul nou), `-513-lot-marit`, `-513-mareste-24` (nou) TRECUT;
-  `--lungi -513-mareste-24-proba` (nou): vezi jurnalul. **Unirea în `main`: după PF-4** (pe placă de la 18:20) și după drumul ales de centru (M / P).
+  `--lungi -513-mareste-24-proba` (nou) TRECUT 123 / 123. **Unirea în `main`: după PF-4** (pe placă de la 18:20) și după drumul ales de centru (M / P).
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
