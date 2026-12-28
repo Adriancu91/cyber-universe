@@ -5,7 +5,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-28 03:20 RO** — sesiune programată, fără Adrian (regula 5b). **P6-649 A4** (C-210; PREDAREA `e25-revizie-os` T48-1): lista A4
+- **2026-12-28 02:50 RO** — sesiune programată, fără Adrian (regula 5b). **P6-649 A4** (C-210; PREDAREA `e25-revizie-os` T48-1): lista A4
   (oprire / reluare la 16 straturi, `PROBA-A4-2ea6c31.txt`, 345 B) rămâne FĂRĂ `antrenare punct-nou` — acordul într-o probă ar rămâne pe disc
   pentru primul rând care scrie `punct.ck`. Rândul A4 în CI (`verifica-rand.py` PRIMIT); QEMU `boot` TRECUT; `f3d94d4` [candidat] (cu ZERO-ACC).
   CERERE DE PROBĂ A4 în hub. **Următoarea:** A6 după B2 (Kronos); P-A dacă o cere centrul; T-G4; „Primele 10” (R6-1, R5-3 …).
