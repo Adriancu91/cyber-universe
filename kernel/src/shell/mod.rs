@@ -2218,6 +2218,21 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu mareste16-sim: exista doar in build-ul de test (pe stick: test-placa ... --zone-comune --mareste-16)\n");
         }
+        Some("mareste24-sim") => {
+            // C-216 (e25-drum24): test build only: the growth of `--mareste-24` (1 = on, 0 = off; SIMULARE: the small model
+            // 2 -> 4 layers, as `mareste16-sim`; only a probe takes it: `gpu proba513-sim <N>` first). On the stick:
+            // `test-placa … --pasi-513 N … --zone-comune [--greutati-o-data] --mareste-24`, N at most 26000.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "1")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_GROW24.store(v == "1", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu mareste24-sim: modelul marit la 24 (doar proba) = {}\n", if v == "1" { "DA" } else { "NU" });
+                }
+                _ => out!("folosire: gpu mareste24-sim <0|1>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu mareste24-sim: exista doar in build-ul de test (pe stick: test-placa ... --zone-comune --mareste-24, doar intr-o proba)\n");
+        }
         Some("zone-comune-sim") => {
             // P6-600 (C-210, C-205 zones): test build only: the accumulation of #513 on one set of chain zones (1 = on,
             // 0 = off); `2` = also the weights once (VITEZA nr. 4). On the stick: `test-placa … --zone-comune

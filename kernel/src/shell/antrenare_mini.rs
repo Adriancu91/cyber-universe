@@ -1187,10 +1187,17 @@ pub fn package_start_513(a: &Arch) -> Result<(Vec<Vec<f32>>, String, StartKeys),
 /// the model Kronos grows in Windows (drumul W). Above 16 x 768 a run needs Adrian's "da" (C-205), so it is refused here.
 pub const RECIPE_LAYERS_513: [usize; 2] = [12, 16];
 
+/// C-216 (e25-drum24, `DRUM-24.md` pasul 2): the layers a package run may have ONLY on a probe row (a long run of at most
+/// `gpu_tur::TRAIN_513_PROBE_MAX` steps: its checkpoints in `punct-proba.ck`, no model at its end) — 20 and 24 x 768,
+/// the shapes that fit the board on paper at lot 3 x 8 (C-215). On any other row they are refused as before, with the
+/// same words: a real training above 16 x 768 stays Adrian's "da" (C-205).
+pub const RECIPE_LAYERS_513_PROBE: [usize; 2] = [20, 24];
+
 /// P6-605 (L2): the board's model for a package run, from the recipe's `comanda_windows`: `base` (#513) with the
 /// recipe's layers, when its heads, E and context are `base`'s and its layers are in [`RECIPE_LAYERS_513`]; any other
-/// shape is refused by name (nothing is mapped or sent).
-pub fn recipe_arch_513(json: &str, base: &Arch) -> Result<Arch, String> {
+/// shape is refused by name (nothing is mapped or sent). C-216: `probe` = the row is a probe (the caller's one rule,
+/// the same that picks `punct-proba.ck`); only then the layers of [`RECIPE_LAYERS_513_PROBE`] are taken too.
+pub fn recipe_arch_513(json: &str, base: &Arch, probe: bool) -> Result<Arch, String> {
     let k = gpu_compute::run_loop::KronosArgs::from_command(super::antrenare_reteta::comanda_windows(json)?).map_err(|e| format!("reteta.json: {}", e))?;
     if (k.capete, k.n_emb, k.context) != (base.heads as u64, base.n_emb as u64, base.ctx as u64) {
         return Err(format!(
@@ -1199,10 +1206,12 @@ pub fn recipe_arch_513(json: &str, base: &Arch) -> Result<Arch, String> {
         ));
     }
     let layers = k.straturi as usize;
-    if !RECIPE_LAYERS_513.contains(&layers) {
+    if !RECIPE_LAYERS_513.contains(&layers) && !(probe && RECIPE_LAYERS_513_PROBE.contains(&layers)) {
+        // The words of a row that is not a probe are the old ones, to the letter (C-216).
         return Err(format!(
-            "modelul retetei are {} straturi; pe placa doar {} sau {} (peste 16 x {} cere „da”-ul lui Adrian, C-205)",
-            layers, RECIPE_LAYERS_513[0], RECIPE_LAYERS_513[1], base.n_emb
+            "modelul retetei are {} straturi; pe placa doar {} sau {} (peste 16 x {} cere „da”-ul lui Adrian, C-205){}",
+            layers, RECIPE_LAYERS_513[0], RECIPE_LAYERS_513[1], base.n_emb,
+            if probe { format!("; intr-o proba si {} sau {} (C-216)", RECIPE_LAYERS_513_PROBE[0], RECIPE_LAYERS_513_PROBE[1]) } else { String::new() }
         ));
     }
     Ok(Arch { layers, ..*base })
@@ -1210,7 +1219,8 @@ pub fn recipe_arch_513(json: &str, base: &Arch) -> Result<Arch, String> {
 
 /// P6-605 (L2): the board's model of the package in [`PACHET_513_DIR`]: `reteta.json` checked against `SHA256SUMS`, then
 /// [`recipe_arch_513`]. Read before anything is planned, so the arena, the start, the checkpoints and the model take it.
-pub fn package_arch_513(base: &Arch) -> Result<(Arch, String), String> {
+/// C-216: `probe` as in [`recipe_arch_513`]; a probe shape says so in its line.
+pub fn package_arch_513(base: &Arch, probe: bool) -> Result<(Arch, String), String> {
     use super::antrenare_pachet as pk;
     let d = PACHET_513_DIR;
     let read = |n: &str| -> Result<Vec<u8>, String> {
@@ -1225,10 +1235,17 @@ pub fn package_arch_513(base: &Arch) -> Result<(Arch, String), String> {
         return Err(String::from("--start-pachet: reteta.json: SHA-256 nu e cel din SHA256SUMS"));
     }
     let json = core::str::from_utf8(&r).map_err(|_| String::from("--start-pachet: reteta.json nu e text UTF-8"))?;
-    let a = recipe_arch_513(json, base).map_err(|e| format!("--start-pachet: {}", e))?;
+    let a = recipe_arch_513(json, base, probe).map_err(|e| format!("--start-pachet: {}", e))?;
     let line = format!(
         "forma din reteta pachetului (L2, P6-605): {} straturi x E {}, {} capete, context {}{}",
-        a.layers, a.n_emb, a.heads, a.ctx, if a.layers == base.layers { " = forma #513" } else { " (modelul marit de Kronos in Windows)" }
+        a.layers, a.n_emb, a.heads, a.ctx,
+        if a.layers == base.layers {
+            " = forma #513"
+        } else if RECIPE_LAYERS_513_PROBE.contains(&a.layers) {
+            " — DOAR PROBA (C-216): forma peste 16 x 768 primita doar pe un rand-proba; punctele doar in punct-proba.ck, niciun model la capat"
+        } else {
+            " (modelul marit de Kronos in Windows)"
+        }
     );
     Ok((a, line))
 }
@@ -1238,17 +1255,42 @@ pub fn package_arch_513(base: &Arch) -> Result<(Arch, String), String> {
 pub fn recipe_arch_513_self_test() -> Result<String, String> {
     let base = train::M513;
     let json = |opts: &str| format!("{{\"reteta\": 0, \"comanda_windows\": \"python laborator_date.py --reteta 0 {}\"}}", opts);
-    let l12 = recipe_arch_513(&json(""), &base).map(|a| a.layers);
-    let l16 = recipe_arch_513(&json("--straturi 16"), &base).map(|a| a.layers);
+    let l12 = recipe_arch_513(&json(""), &base, false).map(|a| a.layers);
+    let l16 = recipe_arch_513(&json("--straturi 16"), &base, false).map(|a| a.layers);
     let refused = [
-        recipe_arch_513(&json("--straturi 20"), &base).is_err(),
-        recipe_arch_513(&json("--straturi 16 --capete 8"), &base).is_err(),
-        recipe_arch_513(&json("--context 256"), &base).is_err(),
+        recipe_arch_513(&json("--straturi 20"), &base, false).is_err(),
+        recipe_arch_513(&json("--straturi 16 --capete 8"), &base, false).is_err(),
+        recipe_arch_513(&json("--context 256"), &base, false).is_err(),
     ];
     if l12 == Ok(12) && l16 == Ok(16) && refused.iter().all(|x| *x) {
         Ok(String::from("forma din reteta (L2, P6-605, SIMULARE): 12 straturi -> 12, --straturi 16 -> 16; refuzate: 20 de straturi, alte capete, alt context: MERGE"))
     } else {
         Err(format!("forma din reteta (L2, P6-605, SIMULARE): GRESIT (12 -> {:?}, 16 -> {:?}, refuzate {:?})", l12, l16, refused))
+    }
+}
+
+/// C-216 (e25-drum24), SIMULARE: the probe row's shapes — with `probe` 12, 16, 20 and 24 layers taken, 28 refused; without
+/// it 20 and 24 refused with the old words, to the letter; other heads refused on a probe too. `Ok(line)` when every answer
+/// is the expected one.
+pub fn recipe_arch_513_probe_self_test() -> Result<String, String> {
+    let base = train::M513;
+    let json = |opts: &str| format!("{{\"reteta\": 0, \"comanda_windows\": \"python laborator_date.py --reteta 0 {}\"}}", opts);
+    let l = |n: usize, probe: bool| recipe_arch_513(&json(&format!("--straturi {}", n)), &base, probe).map(|a| a.layers);
+    let old = |n: usize| format!("modelul retetei are {} straturi; pe placa doar 12 sau 16 (peste 16 x 768 cere „da”-ul lui Adrian, C-205)", n);
+    let taken = [l(12, true) == Ok(12), l(16, true) == Ok(16), l(20, true) == Ok(20), l(24, true) == Ok(24)];
+    let refused = [
+        l(20, false) == Err(old(20)),
+        l(24, false) == Err(old(24)),
+        l(28, false) == Err(old(28)),
+        l(28, true) == Err(format!("{}; intr-o proba si 20 sau 24 (C-216)", old(28))),
+        l(32, true).is_err(),
+        recipe_arch_513(&json("--straturi 24 --capete 8"), &base, true).is_err(),
+        recipe_arch_513(&json("--straturi 24 --context 256"), &base, true).is_err(),
+    ];
+    if taken.iter().all(|x| *x) && refused.iter().all(|x| *x) {
+        Ok(String::from("forma din reteta pe un rand-proba (C-216, SIMULARE): in proba 12, 16, 20, 24 straturi primite, 28 si 32 refuzate; fara proba 20, 24 si 28 refuzate cu textul vechi; alte capete, alt context refuzate si in proba: MERGE"))
+    } else {
+        Err(format!("forma din reteta pe un rand-proba (C-216, SIMULARE): GRESIT (primite {:?}, refuzate {:?})", taken, refused))
     }
 }
 
