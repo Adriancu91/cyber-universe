@@ -918,6 +918,11 @@ pub static TRAIN_513_PATCH_ROW: core::sync::atomic::AtomicBool = core::sync::ato
 /// the test build, by `gpu trecere513-sim S`.
 pub static TRAIN_513_PATCH_END_PROBE_S: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
+/// P6-663 (C-216 E, PREDAREA Cyber-GPU 540; nota V5 `nota-OS_C-210_V5_fara_acc.md`): the accumulation without the `acc` area
+/// (`--adunare-fara-acc`): `g` holds the sum, micro-batches 1 … n−1 add into it (`finish_no_g`), checked before every
+/// submission (`check_no_g`). Set by the cycle and, in the test build, by `gpu fara-acc-sim 1`.
+pub static TRAIN_513_NO_ACC: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// P6-261 (C-168 p.2): #513's step on Kronos's real data (`test-placa … --antrenare-513 … --date-reale`): #513's own start
 /// weights from the stick (`antrenare_mini::REAL_513_DIR`), the batches drawn with seed 1134 as oracle S141, AdamW lr 5e-5,
 /// judged against S141 on steps 1–10. Without the weights or the data the step does not run (the reason by name). Set

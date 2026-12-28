@@ -591,7 +591,13 @@ impl SimGpu {
             // P6-301 (C-169 S4d / S2b, cyber-gpu `7a61c9e`): the rest of the 8-bit step (`--pas-q8`): `ln_fwd_q8`, the three
             // fused tails of `mm_s8_v9n_nt_rs`, and `q8_cols_t_v2` (`--pas-q8-v2`, the same model as `q8_cols_t`).
             cp.register_program_with_needs(nvidia_ga104::ln_fwd::LN_FWD_Q8, c::ln_fwd_q8_on_cpu, c::LN_FWD_Q8_NEEDS);
-            cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::Tail::Res.program().code, c::mm_s8_v9n_nt_rs_res_on_cpu, c::MM_S8_V9N_TAIL_NEEDS);
+            // P6-663 (C-216 E, `--adunare-fara-acc`): the same program with the model that also takes `res = C` (a dW added
+            // into `g`, Cyber-GPU T506a / T510a); without the option the strict model, as before.
+            if crate::drivers::gpu_tur::TRAIN_513_NO_ACC.load(core::sync::atomic::Ordering::SeqCst) {
+                cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::Tail::Res.program().code, c::mm_s8_v9n_nt_rs_res_acc_on_cpu, c::MM_S8_V9N_TAIL_NEEDS);
+            } else {
+                cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::Tail::Res.program().code, c::mm_s8_v9n_nt_rs_res_on_cpu, c::MM_S8_V9N_TAIL_NEEDS);
+            }
             cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::Tail::GeluFwd.program().code, c::mm_s8_v9n_nt_rs_geluf_on_cpu, c::MM_S8_V9N_TAIL_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::mm_s8_v9::Tail::GeluBack.program().code, c::mm_s8_v9n_nt_rs_gelu_on_cpu, c::MM_S8_V9N_TAIL_NEEDS);
             cp.register_program_with_needs(nvidia_ga104::q8_step::COLS_T_V2.code, c::q8_cols_t_on_cpu, c::Q8_COLS_T_V2_NEEDS);
@@ -612,6 +618,8 @@ impl SimGpu {
             cp.register_program_with_needs(nvidia_ga104::q8_step::WQ.code, c::q8_wq_on_cpu, c::Q8_WQ_NEEDS);
             // P6-335 (C-173 1a step 2, cyber-gpu `c1aac27`): `colsum_tab` (`--pas-q8-cst`), as in Cyber-GPU's sim_c173_colsum_tab.
             cp.register_program(nvidia_ga104::colsum_tab::COLSUM_TAB.code, c::colsum_tab_on_cpu);
+            // P6-663 (C-216 E): `colsum_tab_add` (`--adunare-fara-acc`), as in Cyber-GPU's sim_c210_v5_colsum_tab_add.
+            cp.register_program(nvidia_ga104::colsum_tab::COLSUM_TAB_ADD.code, c::colsum_tab_add_on_cpu);
             // P6-337 (C-169 §65 / §67, cyber-gpu `1421e46` / `0ff732d`): `q8_wmax_cs` / `q8_wscale_h` (`--pas-q8-csw`) and
             // `ln_back_res_cs` (`--pas-q8-lns`), as in Cyber-GPU's sim_c169_s65_wmax_cs / sim_c169_s67_ln_cs.
             cp.register_program_with_needs(nvidia_ga104::q8_step::WMAX_CS.code, c::q8_wmax_cs_on_cpu, c::Q8_WMAX_CS_NEEDS);

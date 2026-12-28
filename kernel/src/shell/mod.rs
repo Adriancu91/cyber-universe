@@ -2284,6 +2284,20 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu p-impaturit-sim: exista doar in build-ul de test (pe stick: test-placa ... --zone-comune ... --p-impaturit)\n");
         }
+        Some("fara-acc-sim") => {
+            // P6-663 (C-216 E): test build only: the next long run with the accumulation adds into `g` without `acc`
+            // (on the stick: `test-placa … --adunare-loturi-4 … --zone-comune … --adunare-fara-acc`).
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).copied() {
+                Some(v @ ("0" | "1")) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_NO_ACC.store(v == "1", core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu fara-acc-sim: adunarea fara acc = {}\n", if v == "1" { "DA" } else { "NU" });
+                }
+                _ => out!("folosire: gpu fara-acc-sim <0|1>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu fara-acc-sim: exista doar in build-ul de test (pe stick: test-placa ... --zone-comune ... --adunare-fara-acc)\n");
+        }
         Some("trecere513-sim") => {
             // P6-657 (C-210 note 28 Dec 14:58 (1), PF-4): test build only: the end of the patch phase of the next
             // `--faza-bucati` run moved to S seconds of the recipe's clock (0 = the recipe's end). Not bounded here, so a
