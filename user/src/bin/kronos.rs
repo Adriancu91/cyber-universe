@@ -43,6 +43,20 @@
 //! at the end of the answer's first line; the exchange is appended to the history. The model only continues text (it
 //! was not trained for conversation), and the program says so.
 //!
+//! In the window the answer can be longer (hub `echipa-25/e25-chat-os`, diff 02): up to `--n` tokens (`ANSWER_N` = 128 when
+//! `--n` is not given) and `ANSWER_LINES` lines, to the first empty line or to a line that begins a new exchange; Esc stops
+//! it and keeps what was written. In the history the lines of an answer stay right under its `Raspuns:` line.
+//!
+//! Ctrl+L in the window (hub `echipa-25/e25-chat-os`, diff 03): the list of the models on the disks (`model_list`: the
+//! folder in use, `/disk/kronos`, `/usb/kronos` and the folders of the models trained in the OS, `/disk/antrenare/*/`);
+//! Up / Down and Enter open a new window with the chosen model (`--fereastra=<model>`, one argument, as the launcher can
+//! give) and close this one. A model chosen this way keeps its own history, `<dosar>/conversatie-<model>.txt`. The model
+//! taken when nothing is chosen (`default_model`) is the same as before.
+//!
+//! `--scoate` (hub `echipa-25/e25-chat-os`, diff 01): the whole conversation written to a new text file next to the
+//! history, `<istoric>-scoasa-N.txt`: `Întrebare: …` / `Răspuns: …` pairs with an empty line between (the form read by
+//! the hub's `compara_chat`). No model is loaded and the history is only read. In the window: Ctrl+S.
+//!
 //! `--conversatie` (P6-65, C-87 item 3): the same, for several questions typed at the keyboard (`Tu: `), the model loaded
 //! once; a line ending in `\` continues on the next one; an empty line or `gata` ends. Every exchange goes to the history.
 //!
@@ -119,6 +133,70 @@ fn save(path: &str, data: &[u8]) -> Result<(), String> {
     cyber_user::close(fd);
     if w != data.len() as i64 { Err(alloc::format!("{}: scriere incompleta", path)) } else { Ok(()) }
 }
+
+/// Writes `data` to the new file `path`, at its end, then asks the disk to write it out. Nothing is removed or
+/// rewritten: if the write stops half way, what was written stays and the error says so.
+fn write_new(path: &str, data: &[u8]) -> Result<(), String> {
+    let r = cyber_user::create(path, false);
+    if r < 0 {
+        return Err(alloc::format!("{}: {}", path, cyber_user::error_text(r)));
+    }
+    append(path, data)
+}
+
+/// C215-1 (hub `echipa-25/e25-revizie-os/CHAT-KRONOS.md`): adds `data` at the end of `path` (made if it is not there)
+/// and asks the disk to write it out. The bytes already in the file are never removed or rewritten, so a full disk, a
+/// failed write or a cut of power can lose the new piece, never the old ones. If the file does not end with an end of
+/// line (an earlier write that stopped half way), an empty line goes first, so the new piece starts on its own line.
+fn append(path: &str, data: &[u8]) -> Result<(), String> {
+    if cyber_user::stat(path) == cyber_user::E_NOT_FOUND {
+        let r = cyber_user::create(path, false);
+        if r < 0 {
+            return Err(alloc::format!("{}: {}", path, cyber_user::error_text(r)));
+        }
+    }
+    let fd = cyber_user::open(path);
+    if fd < 0 {
+        return Err(alloc::format!("{}: {}", path, cyber_user::error_text(fd)));
+    }
+    let mut end = cyber_user::seek(fd, 0, 2);
+    let mut cut = false;
+    if end > 0 {
+        let mut last = [0u8; 1];
+        cut = cyber_user::seek(fd, end - 1, 0) >= 0 && cyber_user::read(fd, &mut last) == 1 && last[0] != b'\n';
+        end = cyber_user::seek(fd, 0, 2);
+    }
+    if end < 0 {
+        cyber_user::close(fd);
+        return Err(alloc::format!("{}: {}", path, cyber_user::error_text(end)));
+    }
+    if cut && cyber_user::write(fd as u64, b"\n\n") != 2 {
+        cyber_user::close(fd);
+        return Err(alloc::format!("{}: scriere incompleta", path));
+    }
+    // RO56-2 (hub `echipa-25/e25-revizie-os/RUNDA-5.md`): the kernel takes at most `WRITE_MAX` bytes in one `write`
+    // (bigger = refused whole), so the data goes in pieces; a piece written short stops here.
+    let mut w = 0usize;
+    for piece in data.chunks(WRITE_MAX) {
+        let r = cyber_user::write(fd as u64, piece);
+        w += r.max(0) as usize;
+        if r != piece.len() as i64 {
+            break;
+        }
+    }
+    cyber_user::close(fd);
+    let synced = cyber_user::sync(path);
+    if w != data.len() {
+        return Err(alloc::format!("{}: scriere incompleta ({} din {} octeti)", path, w, data.len()));
+    }
+    if synced < 0 {
+        return Err(alloc::format!("{}: scris, dar nesincronizat: {}", path, cyber_user::error_text(synced)));
+    }
+    Ok(())
+}
+
+/// The most the kernel's `write` takes in one call (`kernel/src/syscall/mod.rs`, `write`).
+const WRITE_MAX: usize = 64 * 1024;
 
 fn now_ms() -> u64 {
     cyber_user::mem_info().map(|m| m.uptime_ms).unwrap_or(0)
@@ -319,6 +397,59 @@ fn default_model(dir: &str) -> Option<(String, String)> {
     Some((alloc::format!("{}/{}", dir.trim_end_matches('/'), name), why))
 }
 
+/// The names in a folder, as `list` gives them ('/' after folders); empty if it can not be read.
+fn list_names(dir: &str) -> Vec<String> {
+    let mut buf = alloc::vec![0u8; 16 * 1024];
+    let n = cyber_user::list(dir, &mut buf);
+    if n <= 0 {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&buf[..n as usize]).split(['\n', '\0']).filter(|l| !l.is_empty()).map(String::from).collect()
+}
+
+/// Where the OS keeps the models it trains: one folder per training (e.g. `punct-513/`).
+const TRAINED_DIR: &str = "/disk/antrenare";
+
+/// The models the window's list offers (whole paths): every `.kgr` in the folder in use, in `/disk/kronos`, in
+/// `/usb/kronos` and in each folder under `TRAINED_DIR`, in that order, each file once. Only the list: which model is
+/// taken when nothing is chosen stays with `default_model`.
+fn model_list(dir: &str) -> Vec<String> {
+    let mut dirs: Vec<String> = Vec::new();
+    for d in [dir, "/disk/kronos", "/usb/kronos"] {
+        let d = d.trim_end_matches('/');
+        if !dirs.iter().any(|x| x == d) {
+            dirs.push(d.into());
+        }
+    }
+    for sub in list_names(TRAINED_DIR) {
+        if let Some(name) = sub.strip_suffix('/') {
+            dirs.push(alloc::format!("{}/{}", TRAINED_DIR, name));
+        }
+    }
+    let mut models = Vec::new();
+    for d in &dirs {
+        for name in list_names(d) {
+            if name.to_ascii_lowercase().ends_with(".kgr") {
+                models.push(alloc::format!("{}/{}", d, name));
+            }
+        }
+    }
+    models
+}
+
+/// The file name of a model without its folders.
+fn model_file(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// The history of a model chosen from the list: `<dir>/conversatie-<model file without .kgr>.txt`, so the exchanges of
+/// one model are not shown, or put in the prompt, as another's (C215-9).
+fn model_history(dir: &str, model: &str) -> String {
+    let file = model_file(model);
+    let stem = if file.to_ascii_lowercase().ends_with(".kgr") { &file[..file.len() - 4] } else { file };
+    alloc::format!("{}/conversatie-{}.txt", dir.trim_end_matches('/'), stem)
+}
+
 /// `--control`: the 3 control texts with the key/value cache, greedy, against the published tokens. Also the smallest
 /// gap between the first and the second logit on the greedy steps (Kronos publishes it: below ~0.015 a tiny numeric
 /// difference could change a token).
@@ -371,6 +502,8 @@ struct Opts {
     reference: Option<String>,
     ids: Vec<u32>,
     n: usize,
+    /// `--n` was written on the command line (the window's answer has its own default, `ANSWER_N`).
+    n_given: bool,
     threads: Option<usize>,
     /// `--fire-proiectie <n>` (P6-39): threads of the projection while generating (wins over the tuning file).
     proj_threads: Option<usize>,
@@ -402,6 +535,10 @@ struct Opts {
     window: bool,
     /// `--istoric <cale>`: the conversation file (default `<dosar>/conversatie.txt`).
     history: Option<String>,
+    /// `--fereastra=<model>`: the window with a model chosen from the window's list (its own history).
+    picked: bool,
+    /// `--scoate`: write the conversation to a text file for people and leave (no model).
+    export: bool,
     /// `--gpu` / `--gpu-sim` (P6-62 step 3): Some(false) = the board, Some(true) = the simulated board.
     gpu: Option<bool>,
     /// `--verificare-nucleu` (P6-99): with `--gpu`, the check between tokens by the kernel's reference engine (as up to
@@ -467,6 +604,7 @@ fn parse_args() -> Result<Opts, String> {
         reference: None,
         ids: Vec::new(),
         n: 32,
+        n_given: false,
         threads: None,
         proj_threads: None,
         pieces: None,
@@ -486,6 +624,8 @@ fn parse_args() -> Result<Opts, String> {
         chat: false,
         window: false,
         history: None,
+        picked: false,
+        export: false,
         gpu: None,
         kernel_check: false,
         spoil: None,
@@ -515,7 +655,10 @@ fn parse_args() -> Result<Opts, String> {
                     o.ids.push(s.trim().parse().map_err(|_| alloc::format!("simbol gresit: `{}`", s))?);
                 }
             }
-            "--n" => o.n = val()?.parse().map_err(|_| String::from("--n cere un numar"))?,
+            "--n" => {
+                o.n = val()?.parse().map_err(|_| String::from("--n cere un numar"))?;
+                o.n_given = true;
+            }
             "--bucati" => o.pieces = Some(val()?.parse().map_err(|_| String::from("--bucati cere un numar"))?),
             "--fire-proiectie" => o.proj_threads = Some(val()?.parse().map_err(|_| String::from("--fire-proiectie cere un numar"))?),
             "--fire" => o.threads = Some(val()?.parse().map_err(|_| String::from("--fire cere un numar"))?),
@@ -537,6 +680,7 @@ fn parse_args() -> Result<Opts, String> {
             "--verificare-nucleu" => o.kernel_check = true,
             "--strica-verificarea" => o.spoil = Some(val()?.parse().map_err(|_| String::from("--strica-verificarea cere o pozitie"))?),
             "--istoric" => o.history = Some(val()?.into()),
+            "--scoate" => o.export = true,
             "--examen" => o.exam.push(val()?.into()),
             "--caractere" => {
                 o.exam_chars = val()?.parse().map_err(|_| String::from("--caractere cere un numar"))?;
@@ -557,6 +701,11 @@ fn parse_args() -> Result<Opts, String> {
             "--note-ec1" => o.ec1_dir = Some(val()?.into()),
             "--iesire" => o.ec1_report = Some(val()?.into()),
             "--rezuma" => o.summarize = Some(val()?.into()),
+            _ if a.starts_with("--fereastra=") => {
+                o.model = Some(a["--fereastra=".len()..].into());
+                o.window = true;
+                o.picked = true;
+            }
             _ if a.starts_with("--rezuma=") => {
                 o.summarize = Some(a["--rezuma=".len()..].into());
                 o.window = true;
@@ -606,6 +755,9 @@ fn parse_args() -> Result<Opts, String> {
     }
     if o.window && (o.chat || o.gpu.is_some() || o.ask || !o.words.is_empty()) {
         return Err("--fereastra merge singura: fara --conversatie, --gpu, --intreaba sau text".into());
+    }
+    if o.export && (o.window || o.chat || o.gpu.is_some() || o.ask || o.summarize.is_some() || o.has_exam() || o.ec1_dir.is_some() || !o.words.is_empty()) {
+        return Err("--scoate merge singura (cel mult cu --istoric sau --dosar): doar scrie conversatia intr-un fisier".into());
     }
     if o.chat && (o.gpu.is_some() || o.ask || !o.words.is_empty()) {
         return Err("--conversatie merge singura: fara --gpu, --intreaba sau text (intrebarile le scrii la tastatura)".into());
@@ -1202,35 +1354,130 @@ fn profile_report(m: &Model, passes: usize, total: u64, screen: u64, pick: u64, 
     }
 }
 
-/// The history's exchanges, oldest first: `(question, answer)` from `Intrebare: ...` / `Raspuns: ...` lines.
+/// The history's exchanges, oldest first: `(question, answer)` from `Intrebare: ...` / `Raspuns: ...` lines. The lines
+/// right under a `Raspuns:` line, up to the first empty one, are the rest of that answer (joined with `\n`).
 fn history_turns(text: &str) -> Vec<(String, String)> {
-    let mut turns = Vec::new();
+    let mut turns: Vec<(String, String)> = Vec::new();
     let mut q: Option<String> = None;
+    let mut open = false; // the newest answer can still get lines
     for line in text.lines() {
         if let Some(x) = line.strip_prefix(ASK_Q) {
             q = Some(x.trim().into());
+            open = false;
         } else if let (Some(x), Some(qq)) = (line.strip_prefix(ASK_A), q.take()) {
             turns.push((qq, String::from(x.trim())));
+            open = true;
+        } else if line.trim().is_empty() || line.starts_with(ASK_A) {
+            open = false;
+        } else if let (true, Some(last)) = (open, turns.last_mut()) {
+            last.1.push('\n');
+            last.1 += line.trim();
         }
     }
     turns
 }
 
+/// The answer inside what the model wrote after `Raspuns:`: its first line, then the lines under it up to `lines` in
+/// all, to the first empty line or to a line that begins a new exchange (the model goes on with `Intrebare:` by itself).
+/// Every line is trimmed. With `lines` = 1 this is the first line, as before.
+fn answer_text(raw: &str, lines: usize) -> String {
+    let mut kept: Vec<&str> = Vec::new();
+    for line in raw.trim_start().lines() {
+        let line = line.trim();
+        let new_exchange = is_label(line);
+        if kept.len() == lines.max(1) || (!kept.is_empty() && (line.is_empty() || new_exchange)) {
+            break;
+        }
+        kept.push(line);
+    }
+    // C215-4 (hub `echipa-25/e25-revizie-os/CHAT-KRONOS.md`): an answer cut at the budget inside a letter of two bytes
+    // ends in U+FFFD after decoding; that half letter is not shown and not saved.
+    String::from(kept.join("\n").trim_end_matches('\u{FFFD}').trim_end())
+}
+
+/// RO56-4 (hub `echipa-25/e25-revizie-os/RUNDA-5.md`): does `line` begin with a question or an answer label as the
+/// hub's `compara_chat` reads the exported file (any case, with or without diacritics, spaces before ':')? Such a line
+/// inside an answer would be read there as a new pair, so the answer ends before it.
+fn is_label(line: &str) -> bool {
+    let low: String = line.trim_start().chars().flat_map(char::to_lowercase).map(|c| match c {
+        'î' => 'i',
+        'ă' => 'a',
+        c => c,
+    }).collect();
+    ["intrebare", "raspuns"].iter().any(|w| low.strip_prefix(w).is_some_and(|r| r.trim_start().starts_with(':')))
+}
+
+/// True once nothing the model writes next would be kept by `answer_text`: `lines` lines are closed, or an empty line
+/// or the beginning of a new exchange came after the first line. With `lines` = 1: at the first end of line, as before.
+fn answer_ended(raw: &str, lines: usize) -> bool {
+    let parts: Vec<&str> = raw.trim_start().split('\n').collect();
+    if parts.len() > lines.max(1) {
+        return true;
+    }
+    parts.iter().enumerate().skip(1).any(|(i, p)| {
+        let p = p.trim();
+        (p.is_empty() && i + 1 < parts.len()) || is_label(p)
+    })
+}
+
+/// The conversation as text for people: one `Întrebare: …` / `Răspuns: …` pair per exchange, an empty line between
+/// pairs (the form the hub's `compara_chat` reads). An empty answer is written as `Răspuns:` alone.
+fn export_text(turns: &[(String, String)]) -> String {
+    let mut s = String::new();
+    for (i, (q, a)) in turns.iter().enumerate() {
+        if i > 0 {
+            s.push('\n');
+        }
+        s += &alloc::format!("{}{}\n{}\n", OUT_Q, q, alloc::format!("{}{}", OUT_A, a).trim_end());
+    }
+    s
+}
+
+/// The first free `<history without .txt>-scoasa-N.txt`. Stops at any answer of `stat` that is neither "exists" nor
+/// "not found" (the stick pulled out) and after `OUT_MAX` names, so it can not loop for ever.
+fn export_name(hist: &str) -> Result<String, String> {
+    let base = hist.strip_suffix(".txt").unwrap_or(hist);
+    for i in 1..=OUT_MAX {
+        let name = alloc::format!("{}-scoasa-{}.txt", base, i);
+        let r = cyber_user::stat(&name);
+        if r == cyber_user::E_NOT_FOUND {
+            return Ok(name);
+        }
+        if r < 0 {
+            return Err(alloc::format!("{}: {}", name, cyber_user::error_text(r)));
+        }
+    }
+    Err(alloc::format!("sunt deja {} fisiere {}-scoasa-N.txt; muta-le sau sterge din ele", OUT_MAX, base))
+}
+
+/// `--scoate` and Ctrl+S in the window: the whole conversation into a new file next to the history. The history is only
+/// read. Returns the file's name and the number of pairs.
+fn export_history(hist: &str) -> Result<(String, usize), String> {
+    let turns = history_turns(&read_text(hist));
+    if turns.is_empty() {
+        return Err(alloc::format!("nimic de scos: {} nu are nicio pereche intrebare / raspuns", hist));
+    }
+    let to = export_name(hist)?;
+    write_new(&to, export_text(&turns).as_bytes())?;
+    Ok((to, turns.len()))
+}
+
 /// The prompt: as many of the latest exchanges as fit in about 3/4 of the context, then the question.
 fn ask_prompt(tok: &Tokenizer, turns: &[(String, String)], question: &str, context: usize) -> (String, usize) {
-    let tail = alloc::format!("{}{}\n{}", ASK_Q, question, ASK_A.trim_end());
-    let mut first = 0;
-    loop {
-        let mut p = String::new();
-        for (q, a) in &turns[first..] {
-            p += &alloc::format!("{}{}\n{}{}\n\n", ASK_Q, q, ASK_A, a);
+    // C215-3 (hub `echipa-25/e25-revizie-os/CHAT-KRONOS.md`): from the newest exchange backwards, one more while the
+    // prompt still fits. Before, the search began with the whole history and dropped the oldest exchange one at a
+    // time, encoding everything left at every step: with a long history, most of the wait before each answer.
+    let mut prompt = alloc::format!("{}{}\n{}", ASK_Q, question, ASK_A.trim_end());
+    let mut used = 0;
+    for (q, a) in turns.iter().rev() {
+        let longer = alloc::format!("{}{}\n{}{}\n\n{}", ASK_Q, q, ASK_A, a, prompt);
+        if tok.encode(&longer).len() > context * 3 / 4 {
+            break;
         }
-        p += &tail;
-        if first == turns.len() || tok.encode(&p).len() <= context * 3 / 4 {
-            return (p, turns.len() - first);
-        }
-        first += 1;
+        prompt = longer;
+        used += 1;
     }
+    (prompt, used)
 }
 
 /// One question typed at the keyboard: lines ending in `\\` continue on the next one (joined with a space). `None` = the
@@ -1266,6 +1513,8 @@ struct Answer {
     tokens: usize,
     ms: u64,
     save_error: Option<String>,
+    /// `tick` asked for the end (Esc in the window): the answer is what was written until then.
+    stopped: bool,
 }
 
 /// The whole text of a file, or empty (the history: read at every question, so not through `read_all`'s mapping).
@@ -1293,8 +1542,9 @@ fn read_text(path: &str) -> String {
 }
 
 /// Asks the model one question: the prompt = the latest exchanges of the history that fit + the question; greedy until
-/// the end of the answer's first line; the exchange is appended to the history.
-fn answer_one(m: &mut Model, tok: &Tokenizer, hist: &str, q: &str, n: usize, context: usize) -> Result<Answer, String> {
+/// the end of the answer (`answer_ended`: at most `lines` lines) or `n` tokens; the exchange is appended to the history.
+/// `tick` is called after every token with their number; `true` = stop here (what was written is the answer).
+fn answer_one(m: &mut Model, tok: &Tokenizer, hist: &str, q: &str, n: usize, context: usize, lines: usize, tick: &mut dyn FnMut(usize) -> bool) -> Result<Answer, String> {
     let old = read_text(hist);
     let turns = history_turns(&old);
     let (prompt, used) = ask_prompt(tok, &turns, q, context);
@@ -1307,13 +1557,18 @@ fn answer_one(m: &mut Model, tok: &Tokenizer, hist: &str, q: &str, n: usize, con
     let t0 = now_ms();
     let mut logits = m.forward(&ids, false).map_err(|e| alloc::format!("{}", e))?;
     let mut out: Vec<u32> = Vec::new();
+    let mut stopped = false;
     while out.len() < budget {
         let next = kgr::argmax(&logits);
         if tok.is_special(next) {
             break;
         }
         out.push(next);
-        if out.len() == budget || tok.decode(&out).trim_start().contains('\n') {
+        if out.len() == budget || answer_ended(&tok.decode(&out), lines) {
+            break;
+        }
+        if tick(out.len()) {
+            stopped = true;
             break;
         }
         logits = match m.forward(&[next], false) {
@@ -1324,11 +1579,12 @@ fn answer_one(m: &mut Model, tok: &Tokenizer, hist: &str, q: &str, n: usize, con
             }
         };
     }
-    let text = String::from(tok.decode(&out).trim_start().lines().next().unwrap_or("").trim());
+    let text = answer_text(&tok.decode(&out), lines);
     let ms = now_ms() - t0;
-    let all = old + &alloc::format!("{}{}\n{}{}\n\n", ASK_Q, q, ASK_A, text);
-    let save_error = save(hist, all.as_bytes()).err();
-    Ok(Answer { text, used, tokens: out.len(), ms, save_error })
+    // C215-1: only the new exchange is written, at the end; the history read above is never written again (so a read
+    // that failed, C215-1b, or bytes that are not UTF-8, C215-1c, can not damage what is on the disk).
+    let save_error = append(hist, alloc::format!("{}{}\n{}{}\n\n", ASK_Q, q, ASK_A, text).as_bytes()).err();
+    Ok(Answer { text, used, tokens: out.len(), ms, save_error, stopped })
 }
 
 /// `--conversatie` (P6-65, C-87 item 3): questions typed one after another, the model loaded once; each answer sees the
@@ -1343,7 +1599,7 @@ fn conversation(m: &mut Model, tok: &Tokenizer, hist: &str, n: usize, context: u
         if q.is_empty() || q.eq_ignore_ascii_case("gata") {
             break;
         }
-        match answer_one(m, tok, hist, &q, n, context) {
+        match answer_one(m, tok, hist, &q, n, context, 1, &mut |_| false) {
             Ok(a) => {
                 println!("Kronos: {}", a.text);
                 println!("kronos: ({} schimburi din istoric, {} simboluri, {} ms)", a.used, a.tokens, a.ms);
@@ -1393,6 +1649,9 @@ mod chat_win {
     pub const CLEAR: (usize, usize) = (W - 250, 234);
     const CHARS: usize = 46; // characters per bubble line at scale 2 (12 px each)
     const MAX_INPUT: usize = 400;
+    /// Rows of the list of models (16 px each, under its title).
+    const PICK_ROWS: usize = 18;
+    const HELP: &str = "Enter: intreaba  Ctrl+S: scoate discutia  Ctrl+L: alt model  Esc: inchide";
 
     const BG: u32 = 0x00_EE_F1_F5;
     const TEXT: u32 = 0x00_10_18_20;
@@ -1436,6 +1695,20 @@ mod chat_win {
         lines
     }
 
+    /// C215-2 (hub `echipa-25/e25-revizie-os/CHAT-KRONOS.md`): how many of the first lines of a bubble of `len` lines are
+    /// left out when `drawn` rows of the `fit` that the window holds are taken. `Some(0)` = the whole bubble fits;
+    /// `None` = it does not, stop here (the older bubbles stay out). The newest bubble (`drawn` = 0), taller than the
+    /// window by itself, is drawn with its last `fit - 1` lines: before, nothing was drawn and the window looked empty.
+    pub fn bubble_skip(len: usize, drawn: usize, fit: usize) -> Option<usize> {
+        if drawn + len <= fit {
+            Some(0)
+        } else if drawn == 0 && fit > 1 {
+            Some(len - (fit - 1))
+        } else {
+            None
+        }
+    }
+
     /// The first free `<dir>/conversatie-vechi-N.txt` next to the history.
     pub fn aside_name(hist: &str) -> String {
         let base = hist.strip_suffix(".txt").unwrap_or(hist);
@@ -1456,6 +1729,10 @@ mod chat_win {
         pub status: String,
         pub asking: bool,
         pub busy: bool,
+        /// The path of the model in use.
+        pub model: &'a str,
+        /// Ctrl+L: the list of models on the screen and the row chosen in it.
+        pub picking: Option<(Vec<String>, usize)>,
     }
 
     impl Chat<'_> {
@@ -1473,8 +1750,11 @@ mod chat_win {
                     rows.push((true, l));
                 }
                 rows.push((true, String::new())); // marks the end of a bubble
-                for l in wrap(if a.is_empty() { "(fara raspuns)" } else { a }, CHARS) {
-                    rows.push((false, l));
+                let shown: &str = if a.is_empty() { "(fara raspuns)" } else { a };
+                for part in shown.lines() {
+                    for l in wrap(part, CHARS) {
+                        rows.push((false, l));
+                    }
                 }
                 rows.push((false, String::new()));
             }
@@ -1491,9 +1771,8 @@ mod chat_win {
                     j -= 1;
                 }
                 let lines = &rows[j..i - 1];
-                if drawn + lines.len() > fit {
-                    break;
-                }
+                let Some(skip) = bubble_skip(lines.len(), drawn, fit) else { break };
+                let lines = &lines[skip..];
                 let h = lines.len() * LINE + 6;
                 y -= h + 6;
                 let wid = lines.iter().map(|(_, l)| l.chars().count()).max().unwrap_or(0) * 12 + 16;
@@ -1507,6 +1786,22 @@ mod chat_win {
             }
             if turns.is_empty() {
                 c.text(16, TOP + 10, "Scrie o intrebare si apasa Enter.", DIM, 2);
+            }
+            if let Some((models, at)) = &self.picking {
+                // The list of models, over the bubbles: PICK_ROWS rows at a time, the chosen one always among them.
+                c.fill(12, TOP, W - 24, INPUT_Y - 12 - TOP, WHITE);
+                c.text(20, TOP + 6, "Alege modelul", TEXT, 2);
+                let first = (at + 1).saturating_sub(PICK_ROWS);
+                for (row, path) in models.iter().enumerate().skip(first).take(PICK_ROWS) {
+                    let y = TOP + 34 + (row - first) * 16;
+                    if row == *at {
+                        c.fill(16, y - 3, W - 32, 16, MINE);
+                    }
+                    let chars: Vec<char> = path.chars().collect();
+                    let tail: String = chars[chars.len().saturating_sub(96)..].iter().collect();
+                    let label = if path == self.model { alloc::format!("{}  (in folosinta)", tail) } else { tail };
+                    c.text(22, y, &label, TEXT, 1);
+                }
             }
             // The input line: the end of what was typed, and a cursor.
             c.fill(12, INPUT_Y, W - 24, 32, WHITE);
@@ -1522,6 +1817,13 @@ mod chat_win {
             c.fill(bx, BTN_Y, bw, BTN_H, if self.asking { ASK } else { BUTTON });
             let label = if self.asking { "Sigur? Apasa iar" } else { "Sterge conversatia" };
             c.text(bx + (bw.saturating_sub(label.chars().count() * 12)) / 2, BTN_Y + 6, label, WHITE, 2);
+            win.present_all(c);
+        }
+
+        /// Only the status row: while an answer is being written (`draw` reads the whole history from the disk).
+        pub fn draw_status(&self, c: &mut Canvas, win: &Window) {
+            c.fill(0, BTN_Y, CLEAR.0, BTN_H, BG);
+            c.text(16, BTN_Y + 4, &self.status, DIM, 1);
             win.present_all(c);
         }
 
@@ -1577,12 +1879,53 @@ mod chat_win {
         }
     }
 
-    pub fn run(win: Window, mut c: Canvas, m: &mut Model, tok: &Tokenizer, hist: &str, n: usize, context: usize, name: &str) -> i64 {
-        let mut chat = Chat { hist, name, input: String::new(), status: String::from("Enter: intreaba   Esc: inchide"), asking: false, busy: false };
+    /// `dir` = the folder of the models (for the list), `model` = the path of the one in use.
+    pub fn run(win: Window, mut c: Canvas, m: &mut Model, tok: &Tokenizer, hist: &str, n: usize, context: usize, name: &str, dir: &str, model: &str) -> i64 {
+        let mut chat = Chat { hist, name, input: String::new(), status: String::from(HELP), asking: false, busy: false, model, picking: None };
         println!("kronos: fereastra de conversatie cu {} (istoric {})", name, hist);
         chat.draw(&mut c, &win);
         while let Some(e) = win.wait_event() {
+            if let Some((models, mut at)) = chat.picking.take() {
+                // The list of models is on the screen: the keys are its own until Enter or Esc.
+                match e {
+                    Event::Key('\u{1b}') => chat.status = String::from(HELP),
+                    Event::Key('\n') if models[at] == model => chat.status = String::from("acelasi model: ramane fereastra aceasta"),
+                    Event::Key('\n') => {
+                        // The model taken when nothing is chosen opens the usual way (the usual history).
+                        let usual = default_model(dir).is_some_and(|(p, _)| p == models[at]);
+                        let arg = if usual { String::from("--fereastra") } else { alloc::format!("--fereastra={}", models[at]) };
+                        let r = cyber_user::spawn_with("/bin/kronos", &arg);
+                        if r >= 0 {
+                            println!("kronos: fereastra: model ales din lista: {} (fereastra noua; aceasta se inchide)", models[at]);
+                            return 0;
+                        }
+                        chat.status = alloc::format!("nu pot porni Kronos cu {}: {}", model_file(&models[at]), cyber_user::error_text(r));
+                    }
+                    other => {
+                        match other {
+                            Event::Key(cyber_user::gfx::KEY_UP) => at = at.saturating_sub(1),
+                            Event::Key(cyber_user::gfx::KEY_DOWN) => at = (at + 1).min(models.len() - 1),
+                            _ => {}
+                        }
+                        chat.picking = Some((models, at));
+                    }
+                }
+                chat.draw(&mut c, &win);
+                continue;
+            }
             match e {
+                Event::Ctrl('l') => {
+                    chat.asking = false;
+                    let models = model_list(dir);
+                    if models.is_empty() {
+                        chat.status = String::from("niciun model (.kgr) gasit pe disc sau pe stick");
+                    } else {
+                        let at = models.iter().position(|p| p == model).unwrap_or(0);
+                        println!("kronos: fereastra: lista de modele: {} gasite", models.len());
+                        chat.status = String::from("Sus / Jos: alege   Enter: deschide cu modelul ales   Esc: inapoi");
+                        chat.picking = Some((models, at));
+                    }
+                }
                 Event::Key('\u{1b}') => break,
                 Event::Key('\n') => {
                     let q = String::from(chat.input.trim());
@@ -1593,13 +1936,43 @@ mod chat_win {
                     chat.busy = true;
                     chat.status = String::from("Kronos se gandeste...");
                     chat.draw(&mut c, &win);
-                    match answer_one(m, tok, hist, &q, n, context) {
+                    // Between tokens: Esc (or the window closed) stops the answer; anything else typed meanwhile is
+                    // dropped, so an impatient Enter does not start a second question. The status row counts the tokens.
+                    // RO56-3 (hub `echipa-25/e25-revizie-os/RUNDA-5.md`): a look costs up to one tick of the clock (10 ms;
+                    // `wait_event_for(1)` waits for the next one), so at most one look every `LOOK_MS`.
+                    let mut looked = now_ms();
+                    let mut tick = |count: usize| {
+                        let now = now_ms();
+                        if now.saturating_sub(looked) < LOOK_MS {
+                            return false;
+                        }
+                        looked = now;
+                        let mut stop = false;
+                        loop {
+                            match win.wait_event_for(1) {
+                                Ok(Some(Event::Key('\u{1b}'))) | Err(()) => stop = true,
+                                Ok(Some(_)) => {}
+                                Ok(None) => break,
+                            }
+                            if stop {
+                                break;
+                            }
+                        }
+                        if !stop {
+                            chat.status = alloc::format!("Kronos scrie... {} simboluri (Esc: opreste)", count);
+                            chat.draw_status(&mut c, &win);
+                        }
+                        stop
+                    };
+                    let answer = answer_one(m, tok, hist, &q, n, context, ANSWER_LINES, &mut tick);
+                    match answer {
                         Ok(a) => {
-                            println!("kronos: fereastra: Kronos: {}", a.text);
+                            println!("kronos: fereastra: Kronos: {}", a.text.replace('\n', " / "));
                             chat.input.clear();
-                            chat.status = match a.save_error {
-                                Some(e) => alloc::format!("istoricul NU s-a salvat: {}", e),
-                                None => alloc::format!("{} simboluri in {} ms ({} schimburi vechi in prompt)", a.tokens, a.ms, a.used),
+                            chat.status = match (a.save_error, a.stopped) {
+                                (Some(e), _) => alloc::format!("istoricul NU s-a salvat: {}", e),
+                                (None, true) => alloc::format!("oprit din Esc dupa {} simboluri; ce a scris ramane", a.tokens),
+                                (None, false) => alloc::format!("{} simboluri in {} ms ({} schimburi vechi in prompt)", a.tokens, a.ms, a.used),
                             };
                         }
                         Err(e) => chat.status = e,
@@ -1608,6 +1981,14 @@ mod chat_win {
                 }
                 Event::Key('\u{8}') => {
                     chat.input.pop();
+                }
+                Event::Ctrl('s') => {
+                    chat.asking = false;
+                    chat.status = match export_history(hist) {
+                        Ok((to, pairs)) => alloc::format!("discutia scoasa: {} ({} perechi)", to, pairs),
+                        Err(e) => alloc::format!("discutia NU a fost scoasa: {}", e),
+                    };
+                    println!("kronos: fereastra: {}", chat.status);
                 }
                 Event::Key(ch) if !ch.is_control() && (ch as u32) < 0xF700 && chat.input.chars().count() < MAX_INPUT => {
                     chat.input.push(ch);
@@ -1637,6 +2018,19 @@ mod chat_win {
 
 const ASK_Q: &str = "Intrebare: ";
 const ASK_A: &str = "Raspuns: ";
+/// The labels of the exported conversation (`--scoate`): for people and for the hub's `compara_chat`, with diacritics.
+/// The history and the prompt keep `ASK_Q` / `ASK_A`.
+const OUT_Q: &str = "Întrebare: ";
+const OUT_A: &str = "Răspuns: ";
+const OUT_MAX: usize = 10_000;
+/// The window's answer when `--n` is not given: 128 tokens = four times the old 32. Why 128: about 2 s on the
+/// processor at the ~73 tokens/s of the hub's measurement for #513 (a CALCULATION, not measured in the window), and
+/// about 450 characters = ~10 bubble lines of 46, under the 15 that fit in the window.
+const ANSWER_N: usize = 128;
+/// The window's answer: at most this many lines of the model's text (each can wrap into several bubble lines).
+const ANSWER_LINES: usize = 8;
+/// RO56-3: the most time between two looks at the keys while an answer is written (Esc answers within it).
+const LOOK_MS: u64 = 100;
 
 // ---- P6-148 (C-158 point 10, C-161 point 5): Kronos's exam in the OS, on the CPU --------------------------------
 //
@@ -2425,6 +2819,19 @@ fn run(held: &mut Held) -> i64 {
             String::from("/usb/kronos")
         }
     });
+    if o.export {
+        let hist = o.history.clone().unwrap_or_else(|| alloc::format!("{}/conversatie.txt", dir));
+        return match export_history(&hist) {
+            Ok((to, pairs)) => {
+                println!("kronos: discutia scoasa in {} ({} perechi; istoricul {} neatins)", to, pairs, hist);
+                0
+            }
+            Err(e) => {
+                println!("kronos: discutia NU a fost scoasa: {}", e);
+                1
+            }
+        };
+    }
     let path = match o.model.clone() {
         Some(p) => p,
         None => match default_model(&dir) {
@@ -2591,8 +2998,10 @@ fn run(held: &mut Held) -> i64 {
         return code;
     }
     if let (Some((win, canvas)), Some(tok)) = (held.chat.take(), &tok) {
-        let hist = o.history.clone().unwrap_or_else(|| alloc::format!("{}/conversatie.txt", dir));
-        let code = chat_win::run(win, canvas, &mut m, tok, &hist, o.n, c.context, known.map(|k| k.name).unwrap_or("model necunoscut"));
+        // A model chosen from the window's list has its own history; C215-9: a model without a published sum (trained
+        // in the OS) is shown by its file name, not as "model necunoscut".
+        let hist = o.history.clone().unwrap_or_else(|| if o.picked { model_history(&dir, &path) } else { alloc::format!("{}/conversatie.txt", dir) });
+        let code = chat_win::run(win, canvas, &mut m, tok, &hist, if o.n_given { o.n } else { ANSWER_N }, c.context, known.map(|k| k.name).unwrap_or(model_file(&path)), &dir, &path);
         kgr::stop_pool();
         return code;
     }
@@ -2748,8 +3157,10 @@ fn run(held: &mut Held) -> i64 {
             let answer = String::from(t.decode(&out).trim_start().lines().next().unwrap_or("").trim());
             println!("kronos: raspuns: {}", answer);
             let mut all = read_all(hist).ok().map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
-            all += &alloc::format!("{}{}\n{}{}\n\n", ASK_Q, text_of(&o.words).rsplit(ASK_Q).next().unwrap_or("").split('\n').next().unwrap_or(""), ASK_A, answer);
-            match save(hist, all.as_bytes()) {
+            // C215-1: the new exchange is appended; `all` is only for the count in the line below.
+            let one = alloc::format!("{}{}\n{}{}\n\n", ASK_Q, text_of(&o.words).rsplit(ASK_Q).next().unwrap_or("").split('\n').next().unwrap_or(""), ASK_A, answer);
+            all += &one;
+            match append(hist, one.as_bytes()) {
                 Ok(()) => println!("kronos: istoric salvat in {} ({} schimburi; {} folosite acum)", hist, history_turns(&all).len(), ask_turns),
                 Err(e) => println!("kronos: istoricul NU s-a salvat: {}", e),
             }
