@@ -4258,6 +4258,7 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     // P6-426: the checkpoints every M steps only when the list asked for them (after `--pasi-513 N`); never a cut.
     crate::drivers::gpu_tur::TRAIN_513_CKPT_EVERY.store(if train_mini && train_vram && train_513 && steps_513.is_some() { ckpt_513.unwrap_or(0) } else { 0 }, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_CKPT_CUT.store(0, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_CKPT_FAIL.store(0, core::sync::atomic::Ordering::SeqCst);
     // P6-435: the recipe's clock for the rate only when the list asked for it (after `--pasi-513 N`).
     crate::drivers::gpu_tur::TRAIN_513_LR_KRONOS.store(train_mini && train_vram && train_513 && steps_513.is_some() && lr_kronos, core::sync::atomic::Ordering::SeqCst);
     // P6-435 b: the package's start only when the list asked for it (after `--pasi-513 N`).

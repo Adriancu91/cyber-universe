@@ -1898,6 +1898,20 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu punct513-sim: exista doar in build-ul de test (pe stick: test-placa ... --pasi-513 N --punct-513 M)\n");
         }
+        Some("punct513-esec-sim") => {
+            // Z4-2 part 2 (e25-revizie-os): test build only: the checkpoint after step K is not written (as on a full
+            // disk), so the run stops there; 0 = none.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).and_then(|n| n.parse::<usize>().ok()) {
+                Some(k) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_CKPT_FAIL.store(k, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu punct513-esec-sim: punctul de control dupa pasul {} nu se scrie (0 = niciunul)\n", k);
+                }
+                _ => out!("folosire: gpu punct513-esec-sim <K>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu punct513-esec-sim: exista doar in build-ul de test\n");
+        }
         Some("loc513-sim") => {
             // Z4-2 (e25-revizie-os): test build only: the free room (MiB) of the checkpoint disk for the next #513 runs
             // (0 = the real one). On the board the check uses the disk's own free room.

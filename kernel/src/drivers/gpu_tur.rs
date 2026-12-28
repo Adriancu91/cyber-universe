@@ -742,6 +742,11 @@ pub static TRAIN_513_CKPT_EVERY: core::sync::atomic::AtomicUsize = core::sync::a
 /// checkpoint of the last multiple of M before it stays on the disk). 0 = no cut. Never set by the cycle.
 pub static TRAIN_513_CKPT_CUT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
+/// Z4-2 part 2 (e25-revizie-os `CONSTATARI.md`): test build only (`gpu punct513-esec-sim <K>`): the checkpoint after step K
+/// is not written (its save returns an error, as a full disk would), so the run's stop at its first failed checkpoint can
+/// be seen in QEMU. 0 = none. Never set by the cycle; ignored on the board.
+pub static TRAIN_513_CKPT_FAIL: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
 /// P6-471 (C-201 p.1 b): a long #513 run of at most this many steps is a probe: its checkpoints go to
 /// `gpu_i14::CKPT_513_PROBE_PATH` (`punct-proba.ck`), never to `punct.ck`, and it writes no model at its end. On the
 /// board the most steps a row may ask without `--punct-513 M` (`ciclu::TRAIN_513_STEPS_NO_CKPT_MAX`, 30 min); in the

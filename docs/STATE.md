@@ -5,6 +5,14 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-28 ~14:30 RO** — sesiune programată (pornită 09:35), fără Adrian (regula 5b). `am_treaba` = TREABA: predările noi
+  `e25-revizie-os` (P6-652 bună, P6-650 test tare, T50-1 mărunt) și `e25-revizie-motor` (PA-HEAP: planul P-A 0,15 MiB RAM): citite, **nimic
+  în cod**. **P6-654 Z4-2 partea a doua** („Primele 10”): primul punct de control #513 care nu se poate scrie (disc plin, eroare) oprește
+  rularea acolo, sigur (`NU A TERMINAT` + rândul `pe parcurs` `Z4-2: oprit la primul punct nereusit`), punctul vechi rămâne întreg și
+  același rând îl reia. Comutator de test `gpu punct513-esec-sim K`; QEMU `--lungi kronos-gpu-antrenare-513-punct-esec` (nou) TRECUT,
+  `boot` TRECUT. Atenție: o rulare oprită așa dă în lanț tot „toti pasii au trecut” (ca la K2) — rândul `NU A TERMINAT` e cel care contează.
+  **Următoarea:** Z5-2 (reîncercarea raportului; mutarea pe `/disk/raport` — de întrebat centrul); A5 pe placă cu primul model de 16
+  straturi; A6 după B2 (Kronos).
 - **2026-12-28 09:05 RO** — sesiune programată, fără Adrian (regula 5b). **P6-652 P-A** (C-210, nota centrului 04:37): pe rularea fazei pe
   bucăți a modelului mărit, poarta `model_mare` judecă acum și faza pe simboluri de după trecere (planul ei, construit doar pe gazdă, cu R-3 /
   R-8) și ia pe cea mai rea → un refuz vine la pornire, nu după ~2 h. CALCUL 16 × 768 lot 6 × 4, liber 7 474: simboluri INCAPE marja 1 035,
@@ -27,12 +35,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   (oprire / reluare la 16 straturi, `PROBA-A4-2ea6c31.txt`, 345 B) rămâne FĂRĂ `antrenare punct-nou` — acordul într-o probă ar rămâne pe disc
   pentru primul rând care scrie `punct.ck`. Rândul A4 în CI (`verifica-rand.py` PRIMIT); QEMU `boot` TRECUT; `f3d94d4` [candidat] (cu ZERO-ACC).
   CERERE DE PROBĂ A4 în hub. **Următoarea:** A6 după B2 (Kronos); P-A dacă o cere centrul; T-G4; „Primele 10” (R6-1, R5-3 …).
-- **2026-12-28 00:46 RO** — sesiune programată, fără Adrian (regula 5b). **P6-647 T47-3** (PREDAREA `e25-revizie-os`, confirmată „sigur” de
-  `e25-revizie-motor`): `antrenare punct-nou` fără pas, la a doua pornire a listei nopții, dădea acordul pentru punctul nopții înseși (capătul
-  fazei pe bucăți sau o tăiere `ore-max` cu modelul scris) → rândul pornea de la pasul 1 și scria peste punct. Acum: capătul fazei nu e capăt
-  de rulare, iar un punct neterminat cere pasul și cu modelul scos. Reparația reviziei aplicată neschimbată. QEMU `boot` + `-punct-pazit` TRECUT.
-  **P6-648:** proba ZQ a TRECUT (`cand-857i`, nota centrului 00:06) → `wip/P6-639` (ZERO-ACC) unit în `main`; QEMU `boot` + `-513-q8-adunare` TRECUT.
-  **Următoarea:** A4 (cererea cu lista, acordul cu pas); P-A dacă o cere centrul; A6 după B2; T-G4; „Primele 10”.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
