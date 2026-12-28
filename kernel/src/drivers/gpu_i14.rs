@@ -15626,7 +15626,33 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             return Ok(false);
         }
         match lr_clock_513(board) {
-            Ok(c) => {
+            Ok(mut c) => {
+                // P6-657 (C-210 note 28 Dec 14:58 (1), PF-4; Cyber-GPU 535 conditions 1-4): `--trecere-proba S` only on a
+                // probe (at most `TRAIN_513_PROBE_MAX` steps: its checkpoints in `punct-proba.ck`, no model) of the
+                // `--faza-bucati` row, and only to an S earlier than the recipe's end; anything else is refused here,
+                // before anything is mapped or sent.
+                let probe_end = super::gpu_tur::TRAIN_513_PATCH_END_PROBE_S.load(core::sync::atomic::Ordering::SeqCst);
+                if probe_end > 0 {
+                    let probe_max = super::gpu_tur::TRAIN_513_PROBE_MAX.load(core::sync::atomic::Ordering::SeqCst);
+                    let why = if !patch_row {
+                        Some(String::from("merge doar pe randul --faza-bucati"))
+                    } else if !(long && steps_ask <= probe_max) {
+                        Some(format!("merge doar intr-o proba (--pasi-513 N, N cel mult {}; punctele ei in punct-proba.ck, niciun model), randul cere {} pasi", probe_max, steps_ask))
+                    } else if !(f64::from(probe_end) < c.patch_s) {
+                        Some(format!("S = {} s nu e inaintea capatului retetei ({} s)", probe_end, c.patch_s))
+                    } else {
+                        None
+                    };
+                    if let Some(why) = why {
+                        lines.push(format!("{}: kronos --gpu: {}: --trecere-proba {} (P6-657) REFUZAT inainte de primul pas: {}; NU A RULAT, nimic trimis", p, tag, probe_end, why));
+                        return Ok(false);
+                    }
+                    c.probe_end_s = Some(f64::from(probe_end));
+                    lines.push(format!(
+                        "{}: kronos --gpu: {}: trecerea mutata, DOAR PROBA (--trecere-proba {}, P6-657, C-210 nota 14:58 (1), PF-4): capatul fazei pe bucati la {} s din ceasul retetei (reteta: {} s); bugetul ({} s) si curba ratei raman ale retetei; punctele doar in punct-proba.ck, semnate `trecere proba {}`; punct.ck, modelul si copia 88000 neatinse",
+                        p, tag, probe_end, probe_end, c.patch_s, c.budget_s, probe_end
+                    ));
+                }
                 lines.push(format!(
                     "{}: kronos --gpu: {}: rata dupa ceasul retetei Kronos (--rata-kronos, P6-435, C-197 nota 08:20): {} ({}): varf {:e}, incalzire {} s, racire {} s, buget {} s; rata fiecarui pas = ClockLr::at(secundele de la pasul 1, bugetul), aritmetica lui Kronos (rata_dupa_ceas); in locul ratei constante {:e}; restul retetei (startul, ferestrele, lotul, faza pe bucati) NU e inca al lui Kronos (P6-435 b-e)",
                     p, tag, c.name, c.source, c.lr.peak, c.lr.warmup_s, c.lr.cooldown_s, c.budget_s, lr
@@ -15641,10 +15667,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         return Ok(false);
                     }
                 }
-                if patch_k > 0 {
+                if patch_k > 0 && c.probe_end_s.is_none() {
                     lines.push(format!(
                         "{}: kronos --gpu: {}: faza pe bucati (P6-519 pasul 3): tine cat reteta: {} s din {} s; ultimul pas pe bucati e cel inceput inainte de {} s",
                         p, tag, c.patch_s, c.budget_s, c.patch_s
+                    ));
+                } else if patch_k > 0 {
+                    lines.push(format!(
+                        "{}: kronos --gpu: {}: faza pe bucati (P6-519 pasul 3): tine pana la {} s (proba, P6-657; reteta: {} s din {} s); ultimul pas pe bucati e cel inceput inainte de {} s",
+                        p, tag, c.patch_end_s(), c.patch_s, c.budget_s, c.patch_end_s()
                     ));
                 }
                 Some(c)
@@ -21828,7 +21859,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             let run_secs = || if lr_per_step { losses.len() as f64 * LR_STEP_S_513 } else { run_secs() };
             if patch_k > 0 {
                 let next = budget_last.get().and_then(|b| data.first_window(b));
-                lines.push(phase_513_line(p, tag, budget_last.get(), steps, losses.len(), c.patch_s, run_secs(), budget_sim, next));
+                lines.push(phase_513_line(p, tag, budget_last.get(), steps, losses.len(), c.patch_end_s(), run_secs(), budget_sim, next));
             } else {
                 lines.push(budget_513_line(p, tag, budget_last.get(), steps, losses.len(), c.budget_s, run_secs(), budget_sim));
             }
@@ -23538,6 +23569,9 @@ struct LrClock513 {
     patch_k: u64,
     name: String,
     source: &'static str,
+    /// P6-657 (C-210 note 28 Dec 14:58 (1), PF-4): `--trecere-proba S` on a probe of the `--faza-bucati` row: the patch
+    /// phase ends at S s of the same clock (when earlier than `patch_s`); `None` = the recipe's end, as every row before.
+    probe_end_s: Option<f64>,
 }
 
 impl LrClock513 {
@@ -23549,7 +23583,13 @@ impl LrClock513 {
     /// P6-519 step 3: the clock at which this run starts no new step: the end of the patch phase for a patch run
     /// (Kronos: a step is on patches if it starts while `now < bucati_secunde`, at most the budget), else the budget.
     fn end_s(&self, patches: bool) -> f64 {
-        if patches { self.patch_s } else { self.budget_s }
+        if patches { self.patch_end_s() } else { self.budget_s }
+    }
+
+    /// P6-657: the end of the patch phase this run keeps: the recipe's, or the probe's S when it is earlier (condition 2
+    /// of Cyber-GPU 535: only that end moves; the budget and the rate's curve `at` stay the recipe's).
+    fn patch_end_s(&self) -> f64 {
+        self.probe_end_s.map_or(self.patch_s, |s| s.min(self.patch_s))
     }
 }
 
@@ -23569,7 +23609,7 @@ fn lr_clock_513(board: bool) -> Result<LrClock513, String> {
     if !(c.lr.peak > 0.0 && c.lr.peak.is_finite() && c.budget_s > 0.0) {
         return Err(format!("reteta.json: rata {} / bugetul {} s nu sunt bune", c.lr.peak, c.budget_s));
     }
-    Ok(LrClock513 { lr: c.lr, budget_s: c.budget_s, patch_s: c.patch_s, patch_k: a.k_bucata(), name: format!("reteta {}", a.reteta), source })
+    Ok(LrClock513 { lr: c.lr, budget_s: c.budget_s, patch_s: c.patch_s, patch_k: a.k_bucata(), name: format!("reteta {}", a.reteta), source, probe_end_s: None })
 }
 
 /// P6-484: where a run of `steps` steps on the board keeps its checkpoint: the rule the run itself uses (P6-471), for the
@@ -23793,6 +23833,11 @@ fn micro_plan_513(plan: &nvidia_ga104::train_step::Plan, b: &nvidia_ga104::train
 fn ckpt_513_signature(a: &gpu_compute::train::Arch, steps: usize, bsz: usize, tl: usize, real: bool, mixed: bool, fa: bool, lr: Option<&LrClock513>, pkg_start: bool) -> String {
     // P6-435: a run with the recipe's clock takes only a checkpoint of the same clock (and the old rows keep their text).
     let mut rate = lr.map_or(String::new(), |c| format!("; rata kronos {:e} {} {} {}", c.lr.peak, c.lr.warmup_s, c.lr.cooldown_s, c.budget_s));
+    // P6-657 (condition 3 of Cyber-GPU 535): a checkpoint of a probe with the moved change of phase is taken only by the
+    // same probe (both its phases carry the words: they sit before `; lot`'s tail, which `ckpt_513_after_patches` keeps).
+    if let Some(s) = lr.and_then(|c| c.probe_end_s) {
+        rate.push_str(&format!("; trecere proba {}", s));
+    }
     // P6-435 b: a run from the package's start takes only a checkpoint of a run from the same kind of start.
     if pkg_start {
         rate.push_str("; start pachet");
@@ -23913,6 +23958,25 @@ fn ckpt_513_find(path: &str, sig: &str, start: Option<&str>, steps: usize, n_par
 #[cfg(feature = "qemu-test")]
 pub fn ckpt_513_start_self_test() {
     const DIR: &str = "/punct-start-proba"; // not under /tmp: the boot test makes /tmp itself later
+    // P6-657 (C-210 note 28 Dec 14:58 (1), PF-4): `--trecere-proba S` moves only the end of the patch phase (to the earlier
+    // of S and the recipe's), not the budget or the rate; both phases' signatures carry it, and the token phase's signature
+    // is still the patch phase's mapped by `ckpt_513_after_patches` (so pornirea 2 finds pornirea 1's checkpoint).
+    {
+        let mut c = lr_clock_513(false).expect("trecere proba: ceasul retetei (fixtura)");
+        c.patch_s = 7296.0;
+        let (budget, rate) = (c.budget_s, c.at(300.0));
+        assert_eq!(c.end_s(true), 7296.0, "trecere proba: fara S, capatul retetei");
+        let a = gpu_compute::train::M513;
+        let plain = ckpt_513_signature(&a, 8000, 6, 128, false, false, false, Some(&c), true);
+        c.probe_end_s = Some(600.0);
+        assert!(c.end_s(true) == 600.0 && c.end_s(false) == budget && c.at(300.0) == rate, "trecere proba: doar capatul fazei pe bucati se muta");
+        let sig = ckpt_513_signature(&a, 8000, 6, 128, false, false, false, Some(&c), true);
+        assert!(sig != plain && sig.contains("; trecere proba 600"), "trecere proba: semnatura: {}", sig);
+        let tokens = ckpt_513_after_patches(&format!("{}; bucati 4", sig)).expect("trecere proba: semnatura fazei pe simboluri");
+        assert!(tokens.contains("; trecere proba 600") && tokens.ends_with("; dupa bucati 4") && tokens.contains("; lot 6 x 512;"), "trecere proba: {}", tokens);
+        c.probe_end_s = Some(9000.0);
+        assert_eq!(c.end_s(true), 7296.0, "trecere proba: S dupa capatul retetei nu il muta mai tarziu");
+    }
     let path = format!("{}/punct.ck", DIR);
     crate::fs::create_dirs(DIR).expect("punct start: dosarul");
     for (theirs, ours, taken) in [(Some("aa"), Some("aa"), true), (Some("aa"), Some("bb"), false), (None, Some("bb"), true), (None, None, true)] {

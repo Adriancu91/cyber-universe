@@ -2269,6 +2269,25 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu p-impaturit-sim: exista doar in build-ul de test (pe stick: test-placa ... --zone-comune ... --p-impaturit)\n");
         }
+        Some("trecere513-sim") => {
+            // P6-657 (C-210 note 28 Dec 14:58 (1), PF-4): test build only: the end of the patch phase of the next
+            // `--faza-bucati` run moved to S seconds of the recipe's clock (0 = the recipe's end). Not bounded here, so a
+            // scenario sees the change in a few steps; on the stick: `test-placa … --faza-bucati … --trecere-proba S`.
+            #[cfg(feature = "test-gpu-sim")]
+            match args.get(1).and_then(|v| v.parse::<u32>().ok()) {
+                Some(n) if args.len() == 2 => {
+                    crate::drivers::gpu_tur::TRAIN_513_PATCH_END_PROBE_S.store(n, core::sync::atomic::Ordering::SeqCst);
+                    if n == 0 {
+                        out!("gpu trecere513-sim: --trecere-proba = NU (capatul retetei, ca azi)\n");
+                    } else {
+                        out!("gpu trecere513-sim: --trecere-proba = {} s (SIMULARE)\n", n);
+                    }
+                }
+                _ => out!("folosire: gpu trecere513-sim <0|S>\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu trecere513-sim: exista doar in build-ul de test (pe stick: test-placa ... --faza-bucati ... --trecere-proba S)\n");
+        }
         Some("bucati513-sim") => {
             // P6-519 step 2: test build only: #513's long run on Kronos's patch phase (K = 4; 0 = off). No row of the
             // stick sets it: on the board the phase needs Adrian's separate "da" (4 new programs).

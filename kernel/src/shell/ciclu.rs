@@ -306,6 +306,16 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
     // in a row with `--rata-kronos` and without `--punct-513` / `--nefinit-unde`: the recipe's rate taken at a clock that
     // counts steps (step k at (k - 1) x 0,275 s), not the wall clock, so two probes (M / Z / O) get the same rates, bit
     // for bit. Off by default; a probe word only (no checkpoint, nothing new for the board).
+    // P6-657 (C-210 note 28 Dec 14:58 (1), PF-4): `--trecere-proba S` = the very last two words of all, once, only on a
+    // probe of the `--faza-bucati` row: the patch phase ends at S seconds of the recipe's clock instead of the recipe's
+    // ~7 296 s, so the change to tokens is seen inside a probe (`punct-proba.ck` only). Off by default.
+    let (flags, patch_end_probe) = match flags {
+        [rest @ .., "--trecere-proba", v] => match v.parse::<u32>() {
+            Ok(x) if PATCH_END_PROBE_RANGE.contains(&x) && *v == alloc::format!("{}", x) => (rest, Some(x)),
+            _ => return Some(Err(FORM)),
+        },
+        f => (f, None),
+    };
     let (flags, lr_per_step) = match flags {
         [rest @ .., "--rata-pe-pas"] => (rest, true),
         f => (f, false),
@@ -1269,6 +1279,15 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         }
         out.push_str(TRAIN_513_LR_PER_STEP);
     }
+    // P6-657: the moved end of the patch phase, the very last two words of all: only on a probe (N at most
+    // `TRAIN_513_STEPS_NO_CKPT_MAX`) of the `--faza-bucati` row, never with `--nefinit-unde` / `--rata-pe-pas`.
+    if let Some(x) = patch_end_probe {
+        if !patch_phase || nf_where || lr_per_step || !steps_513.is_some_and(|n| n <= TRAIN_513_STEPS_NO_CKPT_MAX) {
+            return Some(Err(FORM));
+        }
+        out.push_str(TRAIN_513_PATCH_END_PROBE);
+        out.push_str(&alloc::format!("{}", x));
+    }
     Some(Ok(out))
 }
 
@@ -1312,6 +1331,15 @@ pub fn board_refusal_hint(command: &str) -> Option<String> {
     // C-210 (18:01): `--scara-513 S` = the very last two words, right after `--nefinit-unde`, once; S a power of two
     // between 1 024 and 16 384.
     // P6-612: `--rata-pe-pas` = the very last word of all, once, with `--rata-kronos`, without `--punct-513` / `--nefinit-unde`.
+    // P6-657: `--trecere-proba S` = the very last two words of all, once, on a probe of the `--faza-bucati` row.
+    const TP: &str = "`--trecere-proba S` sta doar la sfarsitul randului (ultimele doua cuvinte ale tuturor), o singura data, intr-o proba (`--pasi-513 N`, N cel mult 26000) a randului `--faza-bucati`, fara `--nefinit-unde` si `--rata-pe-pas`; S = secundele ceasului retetei la care se termina faza pe bucati (60 ... 7200)";
+    let tp_n = words[start.min(words.len())..].iter().filter(|w| **w == "--trecere-proba").count();
+    let tp = tp_n == 1 && words.len() > start + 3 && words[words.len() - 2] == "--trecere-proba";
+    let tp_ok = tp && words[words.len() - 1].parse::<u32>().is_ok_and(|x| PATCH_END_PROBE_RANGE.contains(&x) && words[words.len() - 1] == alloc::format!("{}", x));
+    if (tp_n > 0 && !tp_ok) || (tp_ok && matches!(board_command(&words[..words.len() - 2].join(" ")), Some(Ok(_)))) {
+        return Some(String::from(TP));
+    }
+    let words: Vec<&str> = if tp { words[..words.len() - 2].to_vec() } else { words.clone() };
     const RP: &str = "`--rata-pe-pas` sta doar la sfarsitul randului (ultimul cuvant al tuturor), o singura data, intr-o rulare lunga cu `--rata-kronos`, fara `--punct-513` si fara `--nefinit-unde` (o proba de comparat cu alta proba)";
     let rp_n = words[start.min(words.len())..].iter().filter(|w| **w == "--rata-pe-pas").count();
     let rp = rp_n == 1 && words.len() > start + 1 && words[words.len() - 1] == "--rata-pe-pas";
@@ -2596,6 +2624,13 @@ pub const FROM_ASIDE_RANGE: core::ops::RangeInclusive<usize> = 1..=600_000;
 /// P6-612 (C-210, centre notes 24 Dec 22:05 (a) / 22:39 (1)): the very last word of all, with ` --rata-kronos` and without
 /// ` --punct-513` / ` --nefinit-unde`: the recipe's rate on a clock of steps (`LR_STEP_S_513` per step), not the wall clock.
 pub const TRAIN_513_LR_PER_STEP: &str = " --rata-pe-pas";
+/// P6-657 (C-210 note 28 Dec 14:58 (1), PF-4; PREDAREA Cyber-GPU 535 `a0abccf`): followed by S, the very last two words of
+/// all, only on a probe (`--pasi-513 N`, N at most `TRAIN_513_STEPS_NO_CKPT_MAX`) of the `--faza-bucati` row: the end of
+/// the patch phase moved to S seconds of the recipe's clock (the recipe's own end stays when it is earlier); the budget and
+/// the rate's curve stay the recipe's. Probe word only: its checkpoints stay in `punct-proba.ck`, signed with S.
+pub const TRAIN_513_PATCH_END_PROBE: &str = " --trecere-proba ";
+/// P6-657: the S `--trecere-proba` takes (seconds of the recipe's clock: 60 ... 7 200, under the recipe's ~7 296).
+pub const PATCH_END_PROBE_RANGE: core::ops::RangeInclusive<u32> = 60..=7200;
 
 /// P6-426: splits ` --punct-513 M` off the end of an I9 text -> (the rest, M).
 pub fn split_ckpt_513(i9: &str) -> (&str, Option<usize>) {
@@ -3299,6 +3334,14 @@ pub fn board_runs() -> usize {
 /// `nth` (P6-139) = which board test of this power-on this is (1 = the first: `gpu recupereaza`; 2.. = the reset from
 /// inside at the start of the chain instead).
 pub fn board_test(i9: &str, nth: usize) -> (String, String) {
+    // P6-657: `--trecere-proba S` is the very last two words of all, so it is stripped before everything.
+    let (i9, patch_end_probe) = match i9.rsplit_once(TRAIN_513_PATCH_END_PROBE) {
+        Some((head, v)) => match v.parse::<u32>() {
+            Ok(x) if PATCH_END_PROBE_RANGE.contains(&x) => (head, x),
+            _ => (i9, 0),
+        },
+        None => (i9, 0),
+    };
     // P6-612: `--rata-pe-pas` is the very last word of all, so it is stripped before everything.
     let (i9, lr_per_step) = match i9.strip_suffix(TRAIN_513_LR_PER_STEP) {
         Some(x) => (x, true),
@@ -4273,6 +4316,8 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_WINDOWS_PACKAGE.store(train_mini && train_vram && train_513 && steps_513.is_some() && !date_reale && pkg_windows, core::sync::atomic::Ordering::SeqCst);
     // P6-519 step 5: the patch phase only when the list asked for it (right after `--ferestre-pachet`).
     crate::drivers::gpu_tur::TRAIN_513_PATCH_ROW.store(train_mini && train_vram && train_513 && steps_513.is_some() && !date_reale && pkg_windows && patch_phase, core::sync::atomic::Ordering::SeqCst);
+    // P6-657: the moved end of the patch phase, only on the `--faza-bucati` row (0 = the recipe's end, as today).
+    crate::drivers::gpu_tur::TRAIN_513_PATCH_END_PROBE_S.store(if train_mini && train_vram && train_513 && steps_513.is_some() && !date_reale && pkg_windows && patch_phase { patch_end_probe } else { 0 }, core::sync::atomic::Ordering::SeqCst);
     // P6-587: the windows' losses only when the list asked for them (right after the package's windows).
     crate::drivers::gpu_tur::TRAIN_513_WINDOW_LOSSES.store(train_mini && train_vram && train_513 && steps_513.is_some() && !date_reale && pkg_windows && window_losses, core::sync::atomic::Ordering::SeqCst);
     // P6-600: the shared zones / the weights once only when the list asked for them (with the accumulation).
@@ -5101,6 +5146,7 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_SCREEN_AB.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_WINDOWS_PACKAGE.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_PATCH_ROW.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_PATCH_END_PROBE_S.store(0, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_WINDOW_LOSSES.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_SHARED_ZONES.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_WEIGHTS_ONCE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -6923,6 +6969,35 @@ pub fn self_test() {
             let bad = format!("test-placa {}", bad);
             assert!(board_command(&bad).is_some_and(|x| x.is_err()), "ciclu: `{}` trebuia refuzat (P6-616 --garda-scara)", bad);
             assert!(board_refusal_hint(&bad).is_some_and(|h| h.contains("--garda-scara") || h.contains("--nefinit-unde")), "ciclu: `{}`: motivul (P6-616 --garda-scara)", bad);
+        }
+    }
+    // P6-657 (C-210 note 28 Dec 14:58 (1), PF-4): `--trecere-proba S` = the very last two words of all, only on a probe
+    // (N at most 26 000) of the `--faza-bucati` row, S 60 ... 7 200; without them the I9 text is byte for byte today's.
+    {
+        let p = "test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 8000 --punct-513 1000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250";
+        for s in [60u32, 600, 7200] {
+            let row = format!("{} --trecere-proba {}", p, s);
+            let got = board_command(&row);
+            assert!(got.as_ref().is_some_and(|x| x.as_ref().is_ok_and(|t| t.ends_with(&format!(" --garda-creste 250{}{}", TRAIN_513_PATCH_END_PROBE, s)))), "ciclu: `{}` trebuia primit (P6-657 --trecere-proba)", row);
+            assert!(matches!((&got, &board_command(p)), (Some(Ok(x)), Some(Ok(y))) if x.strip_suffix(&format!("{}{}", TRAIN_513_PATCH_END_PROBE, s)) == Some(y.as_str())), "ciclu: --trecere-proba schimba doar cuvintele lui");
+            assert!(board_refusal_hint(&row).is_none(), "ciclu: `{}`: fara motiv de refuz (P6-657)", row);
+        }
+        let night = p.replace("--pasi-513 8000 --punct-513 1000", "--pasi-513 170000 --punct-513 4000");
+        let no_patch = p.replace(" --faza-bucati", "");
+        for bad in [
+            format!("{} --trecere-proba 59", p),
+            format!("{} --trecere-proba 7201", p),
+            format!("{} --trecere-proba 0600", p),
+            format!("{} --trecere-proba x", p),
+            format!("{} --trecere-proba", p),
+            format!("{} --trecere-proba 600 --trecere-proba 600", p),
+            format!("{} --trecere-proba 600 --garda-scara", p.replace(" --garda-scara --garda-creste 250", "")),
+            format!("{} --trecere-proba 600", night),
+            format!("{} --trecere-proba 600", no_patch),
+            format!("{} --nefinit-unde --trecere-proba 600", p),
+        ] {
+            assert!(board_command(&bad).is_some_and(|x| x.is_err()), "ciclu: `{}` trebuia refuzat (P6-657 --trecere-proba)", bad);
+            assert!(board_refusal_hint(&bad).is_some_and(|h| h.contains("--trecere-proba") || h.contains("--garda-scara") || h.contains("--nefinit-unde")), "ciclu: `{}`: motivul (P6-657 --trecere-proba)", bad);
         }
     }
     // P6-633 (C-210, PREDAREA Cyber-GPU 521, GU-1 ... GU-3): `--garda-creste N` = the two words right after `--garda-scara`,
