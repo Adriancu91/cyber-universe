@@ -5,6 +5,17 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-29 ~00:10 RO** — sesiune programată (pornită 21:35), fără Adrian (regula 5b). `am_treaba` = TREABA (notele C-210 / C-205 / C-215,
+  predările Cyber-GPU 540, `e25-chat-os`, `e25-revizie-os` T56). **P6-662 unit în `main`: `76e9279` [candidat]** (nota centrului 21:51:
+  drumul M `--mareste-24`; ramura neschimbată) + CERERE DE PROBĂ 24 × 768 în hub, rândul
+  `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 3 --pasi-513 4000 --punct-513 2000 --rata-kronos --start-pachet --adunare-loturi-8 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --mareste-24 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250 --trecere-proba 300`.
+  **P6-664** (C-215 A): lanțul `e25-chat-os` 01–07 + `T56/reparatie.diff` aplicate neschimbate (istoria chatului nu se mai pierde peste
+  64 KiB); `cargo build --bin kronos` fără avertismente, QEMU `kronos-fereastra` TRECUT (captura refăcută). **P6-663 („fără `acc`”) NU e în
+  `main`:** codul e pe `wip/P6-663-b` (peste P6-662; `wip/P6-663` = aceeași versiune peste `e34476c`); `boot` TRECUT, `verifica-rand.py` PRIMIT
+  pe M16 / V16; dar `--lungi kronos-gpu-antrenare-513-fara-acc`: martorul cu `acc` trece, rândul fără `acc` se oprește înainte de pasul 1 cu
+  `SIM: program necunoscut la adresa din QMD`. **Următoarea:** găsit programul (diagnosticul `-513-fara-acc-diag` tipărește adresele, dar
+  rândul `pe parcurs` e tăiat: de scris în raport, nu în `progress`), apoi proba din nou și CEREREA „fără acc”; unirea `wip/P6-660` peste P6-664
+  (05 și 04 în desenul nou, RO55-3) + categoria „Kronos” în meniu.
 - **2026-12-28 ~18:45 RO** — sesiune programată (pornită 17:35), fără Adrian (regula 5b). `am_treaba` = TREABA (predările `e25-revizie-os`
   T54-1 / T54-2, `e25-revizie-motor` PF4-73e5bd8 / R58-1). **P6-661** `b5bc6f0` [candidat]: după un `NU` al lui `antrenare punct-deoparte`,
   `antrenare punct-nou` din aceeași listă e REFUZAT (T54-1: varianta A nu mai devine B pe tăcute; rândul nopții refuzat de T46-2, punctul
@@ -19,14 +30,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   **P6-660** pe `wip/P6-660` (C-215 (B), „da” 15:41): chatul cu Kronos + desktopul în înfățișarea nouă; QEMU `kronos-fereastra`, `desktop`,
   `teme`, `terminal`, `lansator`, `prima-pornire` TRECUT; capturile în hub `rezultate/2026-12-28-infatisare/`. **Următoarea:** unirea
   `wip/P6-660` după ce o vede Adrian (prin centru) + categoria „Kronos” în meniu; finisajele chatului (TASKS, C-215 (A)); A5 / A6.
-- **2026-12-28 15:20 RO** — sesiune programată (pornită 13:36, semnul de la 09:42 părea părăsit), fără Adrian (regula 5b). **Două sesiuni
-  OS au lucrat în paralel** (cea de la 09:35 trăia; a pus P6-654 la 14:13): Z4-2 p. 2 făcut de mine a doua oară, aruncat local (nimic împins).
-  **P6-653:** predarea Navigator 78 (hub `84a6bc7bf`) la octet — `js/` proprietățile de la naștere ale funcțiilor puse la nevoie; teste
-  55 / 252 / 28, test262 48 954 / 48 974; nelegată (N3b). **P6-656:** T51-1 + T55-1 + T55-2 (predările e25 de azi) — verificarea lotului cu
-  `--mareste-16` socotește forma mărită (doar când mărirea are loc); forma mărită care nu încape = `NU A RULAT (T55-1)`; QEMU
-  `kronos-gpu-antrenare-513-lot-marit` (nou) 8 / 8; `7b13229` [candidat]. **P6-655:** răspunsul OS la întrebarea plăcii următoare (C-210
-  nota 10:38) — PREDARE → centru. T52-1 (`e25-revizie-os`, `named_set` în `js/`) = codul Navigatorului: lăsat lui (PREDARE → centru).
-  **Următoarea:** Z5-2 (raportul); A5 pe placă cu primul model de 16 straturi; A6 după B2 (Kronos).
 - **2026-12-28 ~20:00 RO** — sesiune programată (pornită 18:35), fără Adrian (regula 5b). `am_treaba` = TREABA (C-216, PREDAREA `e25-drum24`).
   **P6-662 pe `wip/P6-662`** (`a33966c` + docs): diff-urile `e25-drum24` 01–03 aplicate neschimbate — forma de 20 / 24 de straturi din rețetă
   primită doar pe un rând-probă (≤ 26.000 de pași: `punct-proba.ck`, niciun model), lotul unei forme de probă care nu încape oprește rândul,
@@ -145,4 +148,3 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - Detaliile tehnice despre scenarii, servere de test, porturi, discul de test: `docs/NOTITE-TESTE.md`.
 - Nu edita `tools/test.sh` cât rulează un test; nu rula două `tools/test.sh` deodată (porturi fixe).
 - Hub-ul se clonează direct: `https://github.com/Adriancu91/Cyber-hub` (C mare).
-
