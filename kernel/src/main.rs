@@ -9691,7 +9691,26 @@ fn test_kronos_window() {
     wait_for("fereastra nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == app));
     sched::sleep_ms(1500); // the model is read after the window opens
     typed("Ce faci?\n");
-    wait_for("primul raspuns nu ajunge in istoric", 60, &|| text().contains("Raspuns: "));
+    // RO65-1 (P6-679): while Kronos writes (its three gold squares at x 280, y 502 of the window), the question is only its
+    // "TU" bubble: no text-coloured pixel on the input line (x 314.., y 528..560).
+    let pixel = |x: usize, y: usize| gfx::console::with_console(|c| c.as_mut().and_then(|c| c.framebuffer().pixel(x, y)));
+    let mut busy_frames = 0;
+    let deadline = arch::x86_64::apic::ticks() + 60 * arch::x86_64::apic::HZ;
+    while !text().contains("Raspuns: ") {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test kronos fereastra: primul raspuns nu ajunge in istoric");
+        let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+        if pixel(wx + 282, wy + 504) == Some(0xF5B942) {
+            for y in (wy + 528..wy + 560).step_by(2) {
+                for x in (wx + 314..wx + 760).step_by(2) {
+                    assert!(pixel(x, y) != Some(0xE6F1FF), "test kronos fereastra: cat Kronos scrie, intrebarea e si in randul de scris ({}, {})", x - wx, y - wy);
+                }
+            }
+            busy_frames += 1;
+        }
+        sched::sleep_ms(30);
+    }
+    assert!(busy_frames > 0, "test kronos fereastra: n-am prins fereastra cat Kronos scrie");
+    serial_println!("test: kronos fereastra: cat Kronos scrie, randul de scris e gol (RO65-1) OK");
     typed("Spune ceva despre mere\n");
     wait_for("al doilea raspuns nu ajunge in istoric", 60, &|| text().matches("Raspuns: ").count() == 2);
     let h = text();
@@ -11702,6 +11721,27 @@ fn test_usb_hotplug() {
     info!("test: usb conectare/deconectare OK");
 }
 
+/// RO65-3 (P6-679): a new window stays whole on the screen however many are open; a small one is still centred and
+/// moved 30 px for each open window; one bigger than the screen starts at its corner.
+#[cfg(feature = "test-windows")]
+fn test_window_place() {
+    use ui::server::{BORDER, TITLE_H};
+    for (sw, sh) in [(1024usize, 768usize), (1280, 800), (960, 600)] {
+        for open in 0..10 {
+            let (x, y) = ui::place(sw, sh, 960, 600, open);
+            assert!(x + 960 + 2 * BORDER <= sw.max(960 + 2 * BORDER), "test: {}x{}, {} deschise: x = {} iese din ecran", sw, sh, open, x);
+            assert!(y + 600 + TITLE_H + BORDER <= sh.max(600 + TITLE_H + BORDER), "test: {}x{}, {} deschise: y = {} iese din ecran", sw, sh, open, y);
+        }
+    }
+    let (rx, ry) = (1024 - 302, 768 - 223);
+    assert_eq!(ui::place(1024, 768, 300, 200, 0), (rx / 2, ry / 2), "test: fereastra mica, centrata");
+    assert_eq!(ui::place(1024, 768, 300, 200, 3), (rx / 2 + 90, ry / 2 + 90), "test: fereastra mica, mutata 3 x 30 px");
+    assert_eq!(ui::place(800, 600, 960, 600, 2), (0, 0), "test: fereastra mai mare decat ecranul");
+    assert_eq!(ui::place(1024, 768, 960, 600, 0), (31, 72), "test: Kronos pe 1024 x 768, prima fereastra");
+    assert_eq!(ui::place(1024, 768, 960, 600, 3), (62, 145), "test: Kronos pe 1024 x 768, a patra fereastra");
+    info!("test: ferestre noi intregi pe ecran (RO65-3: 1024 x 768, 1280 x 800, 960 x 600, 0-9 deschise) OK");
+}
+
 /// Two windows; the harness types two keys (they must reach the focused window) and drags the top window by
 /// its title bar with the mouse. The screen is read back to check where each window ended up; then the
 /// first window is closed with its close button (synthetic mouse events).
@@ -11773,6 +11813,7 @@ fn test_windows() {
     assert!(s.window(a).is_none() && s.focused() == Some(b), "butonul de inchidere nu a inchis fereastra 1");
     assert!(screen(cx - 100, cy - 100) == Some(DESKTOP) && screen(cx + 100, cy + 100) == Some(ORANGE), "dupa inchidere");
     info!("test: ferestre OK (mutare cu mouse-ul, focus, taste, inchidere; pixeli verificati)");
+    test_window_place();
 }
 
 /// `/bin/demo` opens a window through system calls; the screen must show its picture. The harness clicks

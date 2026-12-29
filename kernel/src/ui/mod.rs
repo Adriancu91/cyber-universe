@@ -39,12 +39,21 @@ pub fn create_window(owner: u64, title: &str, w: usize, h: usize) -> Result<Wind
     let mut guard = SERVER.lock();
     let s = started(&mut guard)?;
     let (sw, sh) = s.size();
-    let shift = 30 * (s.windows().count() % 8);
-    let x = (sw.saturating_sub(w + 2 * server::BORDER) / 2 + shift).min(sw.saturating_sub(40));
-    let y = (sh.saturating_sub(h + server::TITLE_H + server::BORDER) / 2 + shift).min(sh.saturating_sub(server::TITLE_H));
+    let (x, y) = place(sw, sh, w, h, s.windows().count());
     let id = s.create_for(owner, title, x, y, w, h);
     s.present();
     Ok(id)
+}
+
+/// Where a new window of `w` x `h` (contents) goes on a `sw` x `sh` screen when `open` windows are already there: centred,
+/// 30 px lower and to the right for each open one (up to 7), but never past the right or bottom edge while the whole
+/// window fits on the screen (RO65-3, P6-679: Kronos's 960 px window lost "Trimite" on a 1024 px screen with three open).
+/// A window bigger than the screen starts at its left / top edge.
+pub fn place(sw: usize, sh: usize, w: usize, h: usize, open: usize) -> (usize, usize) {
+    let shift = 30 * (open % 8);
+    let room_x = sw.saturating_sub(w + 2 * server::BORDER);
+    let room_y = sh.saturating_sub(h + server::TITLE_H + server::BORDER);
+    ((room_x / 2 + shift).min(room_x), (room_y / 2 + shift).min(room_y))
 }
 
 /// P6-451: opens a window above every other one that never takes the focus (keys and clicks keep going to the window in

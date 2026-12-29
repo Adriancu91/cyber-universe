@@ -1953,9 +1953,14 @@ mod chat_win {
                         c.fill(left, y - 3, right - left, 16, PICK);
                         c.fill(left, y - 3, 3, 16, GOLD);
                     }
+                    // RO65-2 (P6-679): the end of the path, so that it and "  (in folosinta)" (16 characters) stay
+                    // inside the panel, 6 px a character from left + 10.
+                    let used = path == self.model;
+                    let fits = (right - left - 10) / 6;
+                    let keep = if used { fits - 16 } else { fits.min(96) };
                     let chars: Vec<char> = path.chars().collect();
-                    let tail: String = chars[chars.len().saturating_sub(96)..].iter().collect();
-                    let label = if path == self.model { alloc::format!("{}  (in folosinta)", tail) } else { tail };
+                    let tail: String = chars[chars.len().saturating_sub(keep)..].iter().collect();
+                    let label = if used { alloc::format!("{}  (in folosinta)", tail) } else { tail };
                     c.text(left + 10, y, &label, if row == *at { TEXT } else { DIM }, 1);
                 }
             }
@@ -1965,7 +1970,8 @@ mod chat_win {
             outline(c, left, INPUT_Y, iw, INPUT_H, CYAN);
             c.text(left + 10, INPUT_Y + 8, ">", CYAN, 2);
             let room = (iw - 48) / 12;
-            let shown: Vec<char> = self.input.chars().collect();
+            // RO65-1 (P6-679): while Kronos answers, the question is already its "TU" bubble; the input line shows empty.
+            let shown: Vec<char> = if self.busy { Vec::new() } else { self.input.chars().collect() };
             let from = shown.len().saturating_sub(room);
             let tail: String = shown[from..].iter().collect();
             let w = c.text(left + 34, INPUT_Y + 8, &tail, TEXT, 2);
