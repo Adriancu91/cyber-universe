@@ -13848,7 +13848,14 @@ fn train_mini_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 if !mini.pass {
                     lines.push(format!("{}: kronos --gpu: antrenare #513 pe placa: NU A RULAT: antrenarea mini cu arena in VRAM nu a trecut; nimic trimis", p));
                 } else {
-                    train_513_resident(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx)?;
+                    let from = lines.len();
+                    let ran = train_513_resident(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx)?;
+                    // RO60-1 (e25-revizie-os): a row refused before step 1 (`... REFUZAT(A) ... nimic trimis`, Ok(false)) had
+                    // no verdict row, so the summary said only the mini run's TRECE and the list ended GATA with 0 steps.
+                    const ENDS: [&str; 4] = [": TRECE (", ": NU TRECE (", ": NU A RULAT", ": NU A TERMINAT"];
+                    if !ran && !lines[from..].iter().any(|x| x.contains("kronos --gpu: antrenare #513") && ENDS.iter().any(|e| x.contains(e))) {
+                        lines.push(format!("{}: kronos --gpu: antrenare #513 pe placa: NU A RULAT: refuzat inainte de primul pas (vezi randul de mai sus); nimic trimis", p));
+                    }
                     // P6-506: the row after `eliberez memoria pasilor`: a silence after this one is not the release.
                     if super::gpu_tur::TRAIN_513_STEPS.load(core::sync::atomic::Ordering::SeqCst) != 0 {
                         let (used, mapped) = crate::mem::heap::stats();

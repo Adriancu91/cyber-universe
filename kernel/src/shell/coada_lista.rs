@@ -376,6 +376,9 @@ pub fn self_test() {
     // P6-666: the proba-24 summary (29 Dec) with the stop now in it = ESUAT, the stop named.
     let p24 = results_of("REZULTAT TEST PLACA: kronos: lant: gpu0: rezultat lant: toti pasii au trecut (4649 scrieri); antrenare mini pe placa (arena in VRAM): TRECE (antrenarea cu arena in VRAM = oracolul); antrenare mini pe placa: oprita: argument invalid: antrenare-513: comenzile unui pas nu incap\n");
     assert!(matches!(verdict("r", 0, &p24), ("ESUAT", ref n) if n.contains("oprita: argument invalid")), "coada lista: {:?}", verdict("r", 0, &p24));
+    // P6-669 (RO60-1): a #513 row refused before step 1 (T46-2, Z4-2 ...) = ESUAT, no longer GATA after the mini run's TRECE.
+    let refused = results_of("REZULTAT TEST PLACA: kronos: lant: gpu0: rezultat lant: toti pasii au trecut (4649 scrieri); antrenare mini pe placa (arena in VRAM): TRECE (antrenarea cu arena in VRAM = oracolul); antrenare #513 pe placa: NU A RULAT: refuzat inainte de primul pas (vezi randul de mai sus); nimic trimis\n");
+    assert!(matches!(verdict("r", 0, &refused), ("ESUAT", ref n) if n.contains("refuzat inainte de primul pas")), "coada lista: {:?}", verdict("r", 0, &refused));
     let stop = results_of("REZULTAT TEST PLACA: kronos: lant: gpu0: rezultat lant: oprit la i7-booter-gsp (722 scrieri); #513 NU a rulat pe placa");
     assert_eq!(verdict("r", 0, &stop).0, "ESUAT");
     let exam = results_of("kronos: examen /usb/1: bpb 1.0789\nkronos: EXAMEN: bpb 1.2678 pe grupul de 3 texte (suma)\n");

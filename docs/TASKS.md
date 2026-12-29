@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-669**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-670**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -160,6 +160,7 @@ Reguli:
 - [x] **P6-662** (C-216, PREDAREA `e25-drum24` 28 dec 18:30) forma de 20 / 24 de straturi doar pe o probă: diff-urile 01–03 (forma din rețetă pe un rând-probă, lotul probei nu coboară, `--mareste-24` doar în probă) pe `wip/P6-662`, cu scenariile noi. Unirea în `main`: după PF-4 și după ce centrul alege drumul (M / P). Plan: `docs/plans/P6-662.md`.
 - [ ] **„fără `acc`” (C-216 E a, VITEZA nr. 5)** legat în OS, oprit implicit, după regula Cyber-GPU (`integrare/cyber-gpu/C-216/studiu_C-216_E_economii_24_cyber-gpu.md` §2): proba lui la bit vine după PF-4 și înaintea probei de 24 × 768.
 - [x] **P6-666** (C-216, nota centrului 29 dec 04:11: proba-24 pe placă, 0 pași — comenzile unui pas 367.376 o. față de zona de 128 KiB) zona de comenzi 1 MiB doar pe rândul cu `--mareste-24` (lista probei neschimbată; celelalte rânduri 128 KiB, ca înainte); SIMULAREA socotește comenzile pe forma de placă (CALCUL de sus) față de 1 MiB și 128 KiB; oprirea scrie `NU A RULAT` și intră în rezumat / `ESUAT`. Plan: `docs/plans/P6-666.md`.
+- [x] **P6-669** (PREDAREA `e25-revizie-os` RO60-1 / T60) un rând #513 refuzat înainte de primul pas (T46-2, Z4-2 disc plin, `--din-deoparte` …) scrie acum `antrenare #513 pe placa: NU A RULAT: refuzat inainte de primul pas` → lista se încheie ESUAT, nu GATA; diff-ul reviziei aplicat neschimbat + teste de pornire (QEMU `boot` 16 / 16, `ghpush` 166 / 166, `-513-loc` 13 / 13). Plan: `docs/plans/P6-669.md`.
 - [x] **P6-668** (PREDAREA Cyber-GPU 545 p. 2–3, C-216) biblioteca Cyber-GPU `367721c` → `e9c4ba4` (fereastra BAR0 nu mai scrie peste o citire 0xffffffff; `StepCut`) + rândul bibliotecii `StepCut::fit_line` lângă rândul OS al comenzilor unui pas, pe aceeași listă (QEMU `boot`, `-513-doua-locuri` 46 / 46: 4976 = 4976 octeți, fără nepotrivire). Plan: `docs/plans/P6-668.md`.
 - [x] **P6-667** (PREDAREA Navigator 79–81, hub `840374fbc` / `ea459f0ce`) `js/` (tabelele de proprietăți, B6 276–281) și documentele `pagina/` la octet; teste 58 / 252, test262 (vezi jurnalul).
 - [x] **P6-665** (PREDAREA `e25-revizie-os` RO57-1 / T57; ordinea `e25-revizie-motor` P662-76e9279) punctul de control scris într-un fișier recitit pe SHA-256 câte 4 MiB, generația veche din primii 96 de octeți: 2 copii în heap în loc de 3 (−2.095 MiB la 24 × 768); diff-ul aplicat neschimbat pe `main` (`01e3b0b` [candidat]) și pe `wip/P6-663-b`; QEMU `antrenare-punct-bucati`, `-513-punct` TRECUT. Plan: `docs/plans/P6-665.md`.

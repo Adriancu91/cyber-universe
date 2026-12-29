@@ -5824,6 +5824,10 @@ pub fn self_test() {
     let v24 = train_verdicts(p24);
     assert!(v24.ends_with("antrenare mini pe placa: oprita: argument invalid: antrenare-513: NU A RULAT: comenzile unui pas nu incap in zona de comenzi (P6-307); nimic trimis") && v24.starts_with("antrenare mini pe placa (arena in VRAM): TRECE"), "test: verdictele antrenarii (P6-666): {}", v24);
     assert!(train_verdicts("x antrenare mini pe placa: pasul 1\n").contains("niciun rezultat"));
+    // P6-669 (RO60-1, e25-revizie-os T60): a #513 row refused before step 1 now has its verdict row after the refusal.
+    let refused = "kronos: lant: gpu0: kronos --gpu: antrenare mini pe placa (arena in VRAM): TRECE (antrenarea cu arena in VRAM = oracolul)\nkronos: lant: gpu0: kronos --gpu: antrenare #513 pe placa (arena in VRAM): punctele de control (Z4-2): REFUZAT inainte de primul pas: pe disc sunt 1 MiB liberi; nimic trimis la placa\nkronos: lant: gpu0: kronos --gpu: antrenare #513 pe placa: NU A RULAT: refuzat inainte de primul pas (vezi randul de mai sus); nimic trimis\n";
+    let vr = train_verdicts(refused);
+    assert!(vr.ends_with("; antrenare #513 pe placa: NU A RULAT: refuzat inainte de primul pas (vezi randul de mai sus); nimic trimis"), "test: verdictele antrenarii (RO60-1): {}", vr);
     // P6-101: the FLR trial form.
     assert!(board_command("test-placa --flr-proba") == Some(Ok(String::from("c135 --flr-proba"))));
     assert!(board_command("test-placa --i9 c133 --flr-proba") == Some(Ok(String::from("c133 --flr-proba"))));
