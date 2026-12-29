@@ -310,9 +310,9 @@ pub struct RealmState {
     pub global: ObjId,
     pub outer: ObjId,
     pub global_env: EnvId,
-    pub global_lex: GlobalLex,
+    pub global_lex: Box<GlobalLex>,
     pub template_cache: Vec<(usize, ObjId)>,
-    pub regexp_statics: crate::regexp_builtins::Statics,
+    pub regexp_statics: Box<crate::regexp_builtins::Statics>,
 }
 
 pub struct WellKnown {
@@ -350,7 +350,7 @@ pub struct Vm {
     /// left to ask (the realm was released): the answer is no.
     pub guards: BTreeMap<ObjId, Option<ObjId>>,
     pub global_env: EnvId,
-    pub global_lex: GlobalLex,
+    pub global_lex: Box<GlobalLex>,
     pub intr: alloc::boxed::Box<Intrinsics>,
     pub wk: WellKnown,
     pub frames: Vec<Frame>,
@@ -446,7 +446,7 @@ pub struct Vm {
     type_names: [JsStr; 8],
     /// The legacy RegExp static values (input, lastMatch, lastParen, leftContext, rightContext, $1-$9);
     /// `Empty` = invalidated by a match of a subclass instance.
-    pub regexp_statics: crate::regexp_builtins::Statics,
+    pub regexp_statics: Box<crate::regexp_builtins::Statics>,
     /// The running realm (0 = the first one).
     pub cur_realm: u32,
     /// Every realm's state when more than one exists (the running one's entry is a placeholder).
@@ -525,7 +525,7 @@ impl Vm {
             sites: BTreeMap::new(),
             guards: BTreeMap::new(),
             global_env: EnvId(0),
-            global_lex: GlobalLex::default(),
+            global_lex: Box::default(),
             intr: Default::default(),
             wk,
             frames: Vec::new(),
@@ -739,10 +739,10 @@ impl Vm {
     /// A new realm (the last of `realms`); `test262` adds the `$262` object to its global.
     pub fn create_realm_inner(&mut self, test262: bool) -> ObjId {
         if self.realms.is_empty() {
-            self.realms.push(RealmState { intr: Default::default(), global: self.global, outer: self.outer, global_env: self.global_env, global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() });
+            self.realms.push(RealmState { intr: Default::default(), global: self.global, outer: self.outer, global_env: self.global_env, global_lex: Box::default(), template_cache: Vec::new(), regexp_statics: Default::default() });
         }
         let genv = self.alloc_env(None, 0, NO_SCOPE);
-        let st = RealmState { intr: Default::default(), global: self.global, outer: self.outer, global_env: genv, global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() };
+        let st = RealmState { intr: Default::default(), global: self.global, outer: self.outer, global_env: genv, global_lex: Box::default(), template_cache: Vec::new(), regexp_statics: Default::default() };
         let id = match self.free_realms.pop() {
             Some(k) => {
                 self.realms[k as usize] = st;
@@ -7796,7 +7796,7 @@ impl Vm {
             if let Some(st) = self.realms.get_mut(r as usize) {
                 self.sites.remove(&st.global);
                 self.guards.remove(&st.global);
-                *st = RealmState { intr: Default::default(), global: ObjId(u32::MAX), outer: ObjId(u32::MAX), global_env: EnvId(u32::MAX), global_lex: GlobalLex::default(), template_cache: Vec::new(), regexp_statics: Default::default() };
+                *st = RealmState { intr: Default::default(), global: ObjId(u32::MAX), outer: ObjId(u32::MAX), global_env: EnvId(u32::MAX), global_lex: Box::default(), template_cache: Vec::new(), regexp_statics: Default::default() };
                 self.free_realms.push(r);
                 for m in self.modules.iter_mut().filter(|m| m.realm == r) {
                     m.clear();

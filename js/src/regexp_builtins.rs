@@ -342,9 +342,9 @@ fn builtin_exec(vm: &mut Vm, r: ObjId, s: &JsStr) -> Res<Value> {
     if legacy {
         let last_paren = if indices.len() > 1 { indices.last().copied().flatten() } else { None };
         let spans = indices.iter().take(10).copied().collect();
-        vm.regexp_statics = Statics { subject: Some(s.clone()), input: None, spans, last_paren, invalid: false };
+        *vm.regexp_statics = Statics { subject: Some(s.clone()), input: None, spans, last_paren, invalid: false };
     } else {
-        vm.regexp_statics = Statics { invalid: true, ..Statics::default() };
+        *vm.regexp_statics = Statics { invalid: true, ..Statics::default() };
     }
     if has_indices {
         let ia = vm.new_array(Vec::new());
@@ -736,6 +736,12 @@ pub fn sym_split(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Re
         vm.create_data(a, PropKey::index(0), Value::Str(s))?;
         return Ok(Value::Obj(a));
     }
+    // A splitter made by the engine's own RegExp, with the engine's own `exec`, is never seen by any code: setting and
+    // reading its `lastIndex` and calling `exec` at each place can be left out, matching directly (the same results).
+    let own = matches!(c, Value::Obj(co) if Some(co) == vm.intr.regexp_ctor) && untouched(vm, sp, "exec", proto_exec, false);
+    if let (true, Some(prog)) = (own, data(vm, sp).map(|d| d.prog.clone())) {
+        return split_direct(vm, &prog, &s, a, lim, unicode);
+    }
     let mut p = 0usize;
     let mut q = 0usize;
     while q < size {
@@ -769,6 +775,47 @@ pub fn sym_split(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Re
         q = p;
     }
     vm.create_data(a, PropKey::index(n), substr(&s, p, size))?;
+    Ok(Value::Obj(a))
+}
+
+/// The loop of @@split (22.2.6.14, steps 19-21) for a splitter no code can see: at each place q the matcher is tried
+/// directly, as the sticky `exec` would, and the pieces and captures are put into `a` as the steps do.
+fn split_direct(vm: &mut Vm, prog: &regex_exec::Prog, s: &JsStr, a: ObjId, lim: u32, unicode: bool) -> Res<Value> {
+    let size = s.len();
+    let none = regex_exec::none();
+    let mut n = 0u32;
+    let (mut p, mut q) = (0usize, 0usize);
+    while q < size {
+        let found = if regex_exec::may_start(prog, s.units(), q) { regex_exec::match_at(vm, prog, s.units(), q)? } else { None };
+        let Some(caps) = found else {
+            q = advance(s.units(), q as f64, unicode) as usize;
+            continue;
+        };
+        let e = caps.get(1).copied().unwrap_or(q).min(size);
+        if e == p {
+            q = advance(s.units(), q as f64, unicode) as usize;
+            continue;
+        }
+        vm.create_data(a, PropKey::index(n), substr(s, p, q))?;
+        n += 1;
+        if n == lim {
+            return Ok(Value::Obj(a));
+        }
+        p = e;
+        for i in 1..=prog.ncap as usize {
+            let cap = match (caps.get(2 * i), caps.get(2 * i + 1)) {
+                (Some(&cs), Some(&ce)) if cs != none && ce != none => substr(s, cs, ce),
+                _ => Value::Undefined,
+            };
+            vm.create_data(a, PropKey::index(n), cap)?;
+            n += 1;
+            if n == lim {
+                return Ok(Value::Obj(a));
+            }
+        }
+        q = p;
+    }
+    vm.create_data(a, PropKey::index(n), substr(s, p, size))?;
     Ok(Value::Obj(a))
 }
 
@@ -917,7 +964,7 @@ fn legacy_set_input(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) ->
 }
 
 fn setup_legacy(vm: &mut Vm, rc: ObjId) {
-    vm.regexp_statics = Statics::default();
+    *vm.regexp_statics = Statics::default();
     let mut list: Vec<(String, usize, bool)> = alloc::vec![
         ("input".into(), 0, true),
         ("$_".into(), 0, true),

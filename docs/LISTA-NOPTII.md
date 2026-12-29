@@ -59,3 +59,17 @@ Bucățile listei sunt probate fiecare în QEMU, în SIMULARE pe modelul mic: `-
 ambele faze), `antrenare-513-punct-pazit` (acordul, T46-2 / T47-3), `-513-punct-esec` (Z4-2), `-513-lot-marit` (T51-1), `-513-bucati-garda`
 (cheile pazei), `kronos-note-mare-16` (A5). **Nu e rulată încă lista întreagă de mai sus într-o singură pornire QEMU** (cu A și B):
 în SIMULARE ar ține ~5–8 h fără KVM. Rămâne în coadă (`docs/TASKS.md`), de pus pe bancul TUF.
+
+## 7. Rândul cu economia „fără `acc`” (C-216, nota centrului 29 dec 12:10) — PREGĂTIT, NU intră fără hotărârea lui Adrian (~3 ian)
+Proba la bit a trecut (reluarea cu rata pe pas, `cand-886c`: M16 = V16 la bit, +434 MiB liberi). Adăugat la rândul din §1:
+```
+test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250 --adunare-fara-acc
+```
+**`verifica-rand.py` → REFUZAT** (P6-671, codul din `579ea67`): `--adunare-fara-acc` stă „fără `--faza-bucati`” (P6-663, regula Cyber-GPU C-2:
+adunarea fără `acc` doar pe faza pe simboluri). Mai e o piedică: semnătura punctului primește `; fara acc`, deci rândul 2 cu cuvântul nu ar
+lua punctul fazei pe bucăți scris fără el. **Azi rândul nu se poate pune în listă.** Variantele (alege centrul cu Cyber-GPU; codul abia după):
+- **(a)** cuvântul primit și lângă `--faza-bucati`, dar lucrează **doar pe faza pe simboluri** (pe bucăți rămâne `acc`); la trecere,
+  semnătura fazei pe bucăți fără `; fara acc` e primită de rândul cu cuvântul (`acc` nu duce nimic de la un pas la altul: micro-lotul 0 îl
+  scrie întreg la fiecare pas, comentariul P6-435 g). Cere cod (`ciclu.rs` + verificarea semnăturii la trecere) + scenariu QEMU nou.
+- **(b)** fără schimbare de cod: lanțul nopții rămâne ca în §1, iar economia intră abia la o linie nouă pornită direct pe simboluri.
+Economia se vede doar pe placa de 8 GB ca loc liber (+434 MiB); numerele învățării sunt aceleași la bit.

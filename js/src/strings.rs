@@ -46,7 +46,18 @@ fn index_of(h: &[u16], n: &[u16], from: usize) -> Option<usize> {
     if n.len() > h.len() {
         return None;
     }
-    (from..=h.len() - n.len()).find(|&i| &h[i..i + n.len()] == n)
+    // The first unit is looked for along the text; the rest is compared only where it is found.
+    let (first, rest) = (n[0], &n[1..]);
+    let last = h.len() - n.len();
+    let mut i = from;
+    while i <= last {
+        i += h.get(i..=last)?.iter().position(|&c| c == first)?;
+        if h.get(i + 1..i + n.len()) == Some(rest) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 /// IsRegExp (7.2.6).

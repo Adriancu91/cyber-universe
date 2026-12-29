@@ -5,6 +5,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-29 ~13:15 RO** — sesiune programată (pornită 12:36), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Navigator 82;
+  nota C-216 12:10 „pregătiți doar rândul”; `e25-revizie-os` trecerea 61: P6-668 / 669 / 670 „sigur”, nimic în cod; C-205: doar OCUPAT / LIBER).
+  **P6-671:** Navigator 82 (hub `6ba49f58e`) la octet — `js/` (9 fișiere, fără `js/README.md`) și documentele `pagina/`; construire pentru
+  nucleu în ambele, teste 62 / 252, test262 48 954 / 48 974 (453 s). **Rândul nopții cu `--adunare-fara-acc`:** `verifica-rand.py` REFUZAT
+  (cuvântul nu stă lângă `--faza-bucati`; și semnătura `; fara acc` n-ar lua punctul fazei pe bucăți) → variantele (a) / (b) în
+  `docs/LISTA-NOPTII.md` §7, întrebare la centru și Cyber-GPU. Nimic schimbat în nucleu.
 - **2026-12-29 ~12:10 RO** — sesiune programată (pornită 09:35), fără Adrian (regula 5b). `am_treaba` = TREABA (pasul „Cyber-GPU R-4
   legat în OS”; notele C-205 / C-216 nu cer nimic OS-ului). **P6-670 `579ea67` [candidat]:** R-4 „refac în loc să țin” (PREDAREA Cyber-GPU
   R-4 pașii 2 + 3): `--act-comun` (o zonă `act`, refăcută cu `gelu_tr`) și `--ln-comun` (`h1` / `h2` comune, refăcute cu `ln_fwd`), oprite
@@ -30,13 +36,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   oprirea scrie `NU A RULAT` și intră în rezumat (`ESUAT`, nu „toti pasii au trecut”). QEMU `boot`, `ghpush` 166 / 166, `-513-mareste-24` 9 / 9,
   `--lungi -513-mareste-24-proba` 127 / 127 TRECUT. Noaptea de 16 × 768 stă la 94,5 % din 128 KiB (atenție la liste mai lungi).
   **P6-667:** predarea Navigator 81 la octet (`js/`, documentele `pagina/`); teste 58 / 252, test262 48 954 / 48 974.
-- **2026-12-29 ~04:15 RO** — sesiune programată (pornită 02:35), fără Adrian (regula 5b). `am_treaba` = TREABA (predările `e25-revizie-os`
-  RO58-1 / T58, `e25-revizie-motor` LN3B §4). **P6-663 unit în `main` (`0a6c36f` [candidat]):** „fără `acc`” (`--adunare-fara-acc`, oprit
-  implicit) + T58 aplicat neschimbat: `colsum_tab_add` și tabelul lui lipseau din lista `maps` a trimiterilor (cauza opririi „program
-  necunoscut”). QEMU `--lungi -513-fara-acc` TRECUT 10 / 10 (FA-1 `ACELEASI NUMERE` la bit; ~70 min fără KVM), `boot` TRECUT (ramură și
-  `main`). CERERE DE PROBĂ în hub (lista 540 §2). Rândurile probei (PRIMIT la `verifica-rand.py`): martorul
-  `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250`
-  și rândul fără `acc` `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250 --adunare-fara-acc`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -57,7 +56,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
-- **Acum (29 dec 12:10):** (0) P6-670 `579ea67` (R-4) gata, CERERE DE PROBĂ în hub (V-R4 și V-LN, rânduri separate); (1) proba-24 pe `951105d`
+- **Acum (29 dec 13:15):** (00) P6-671 gata (Navigator 82; rândul „fără `acc`” al nopții: REFUZAT azi, aștept alegerea (a) / (b) din `docs/LISTA-NOPTII.md` §7); (0) P6-670 `579ea67` (R-4) gata, CERERE DE PROBĂ în hub (V-R4 și V-LN, rânduri separate); (1) proba-24 pe `951105d`
   și reluarea „fără `acc`” cu `--rata-pe-pas` așteaptă reviziile și centrul; (2) unirea `wip/P6-660` peste P6-664 + categoria „Kronos” în meniu;
   (3) C-217 (C) după „fără acc” și unirea designului; A5 cu primul model de 16 straturi.
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în

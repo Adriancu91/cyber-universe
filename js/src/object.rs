@@ -123,7 +123,8 @@ impl PropMap {
     fn place_hint(&self, k: &JsStr, hint: Option<&Cell<u32>>) -> Option<usize> {
         if let Some(h) = hint {
             let i = h.get() as usize;
-            if matches!(self.entries.get(i), Some(Some((PropKey::Str(x), _))) if x.ptr_eq(k)) {
+            // By the letters, not only the same copy: the keys of objects seldom share the copy of the name in the code.
+            if matches!(self.entries.get(i), Some(Some((PropKey::Str(x), _))) if x == k) {
                 return Some(i);
             }
         }
@@ -208,7 +209,8 @@ impl PropMap {
     /// Makes every configurable property enumerable, except those in `but`.
     pub fn make_enumerable(&mut self, but: &[&str]) {
         for (k, p) in self.entries.iter_mut().flatten() {
-            if p.configurable && !matches!(k, PropKey::Str(s) if but.iter().any(|b| s.eq_str(b))) {
+            // (The names in `but` are ASCII: a key of another length is none of them.)
+            if p.configurable && !matches!(k, PropKey::Str(s) if but.iter().any(|b| s.len() == b.len() && s.eq_str(b))) {
                 p.enumerable = matches!(k, PropKey::Str(_)) || p.enumerable;
             }
         }
@@ -270,6 +272,13 @@ impl PropMap {
     /// Keys in OrdinaryOwnPropertyKeys order: array indices ascending, then strings, then symbols, each in
     /// insertion order.
     pub fn keys(&self) -> Vec<PropKey> {
+        // No array index among the keys (`indices` counts them): strings, then symbols, in one list of the right size.
+        if self.indices == 0 {
+            let mut out = Vec::with_capacity(self.live as usize);
+            out.extend(self.entries.iter().flatten().filter(|(k, _)| matches!(k, PropKey::Str(_))).map(|(k, _)| k.clone()));
+            out.extend(self.entries.iter().flatten().filter(|(k, _)| matches!(k, PropKey::Sym(_))).map(|(k, _)| k.clone()));
+            return out;
+        }
         let mut idx: Vec<(u32, PropKey)> = Vec::new();
         let mut strs = Vec::new();
         let mut syms = Vec::new();

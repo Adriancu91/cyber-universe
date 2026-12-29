@@ -490,3 +490,79 @@ fn defining_changes_a_found_key_in_its_place() {
          k0k2k3k4k5k6k7k8k9k10k11k1|k2k3k4k5k6k7k8k9k10k11k1|g|again|v|v|{\"value\":\"again\",\"writable\":false,\"enumerable\":true,\"configurable\":true}|false|true|last"
     );
 }
+
+#[test]
+fn a_remembered_place_is_checked_by_its_letters() {
+    // Part 282: the place remembered at `o.ab` is used only when the key there is `ab` (keys made elsewhere, of the same length).
+    let src = r#"
+        var k = (s) => s.split('').join('');
+        var objs = [{}, {}, {}, {}, {}];
+        objs[0][k('ab')] = 1;
+        objs[1][k('ba')] = 'x'; objs[1][k('ab')] = 2;
+        objs[2][k('ba')] = 'x';
+        objs[3][k('ab')] = 4; delete objs[3][k('ab')]; objs[3][k('cd')] = 'y'; objs[3][k('ab')] = 5;
+        objs[4] = Object.create(objs[1]); objs[4][k('ba')] = 'z';
+        var out = [];
+        for (var r = 0; r < 3; r++) for (var o of objs) out.push(o.ab);
+        for (var o of objs) o.ab = 'w' + out.length;
+        print(out.join(',') + '|' + objs.map((o) => o.ab + Object.keys(o).join('')).join(','));
+    "#;
+    assert_eq!(run(src), "1,2,,5,2,1,2,,5,2,1,2,,5,2|w15ab,w15baab,w15baab,w15cdab,w15baab");
+}
+
+#[test]
+fn split_finds_every_separator() {
+    // Part 283: the separator is looked for by its first unit, then compared whole.
+    let src = r#"
+        var out = [
+            'a,b,,c'.split(','), 'aaa'.split('aa'), 'abab'.split('ab'), 'xabyabz'.split('ab'), 'ab'.split('abc'),
+            'a\u00e9b\u00e9'.split('\u00e9'), 'one  two'.split('  '), 'aab'.split('ab'), 'abc'.split('c'), 'cab'.split('c'),
+            'a-b-c'.split('-', 2), 'x'.split('x'), ''.split('a'),
+        ];
+        print(out.map((a) => a.length + ':' + a.join('/')).join(' '));
+    "#;
+    assert_eq!(run(src), "4:a/b//c 2:/a 3:// 3:x/y/z 1:ab 3:a/b/ 2:one/two 2:a/ 2:ab/ 2:/ab 2:a/b 2:/ 1:");
+}
+
+#[test]
+fn split_by_a_regexp_directly() {
+    // Part 284: with the engine's own RegExp and exec, @@split matches at each place directly; with a subclass, the steps as written.
+    let src = r#"
+        var show = (a) => a.length + ':' + a.map((x) => x === undefined ? 'U' : x).join('/');
+        var out = [
+            'a1b2c3'.split(/\d/), 'a1b2c3'.split(/(\d)/), 'abc'.split(/(?:)/), ''.split(/x/), ''.split(/(?:)/),
+            'a,b;c'.split(/[,;]/, 2), '\ud83d\ude00x'.split(/(?:)/u), '\ud83d\ude00x'.split(/(?:)/).map((x) => x.length), 'test'.split(/(t)?e/),
+            'xaybz'.split(/(a)|(b)/), 'AbAB'.split(/a/i), 'a b  c'.split(/ */), 'x\ny'.split(/^/m), 'aXbxc'.split(/x/iy),
+        ].map(show);
+        var calls = 0;
+        class R extends RegExp { exec(s) { calls++; return super.exec(s); } }
+        out.push(show('a-b-c'.split(new R('-'))), calls);
+        var re = /-/g; re.lastIndex = 7;
+        out.push(show('p-q'.split(re)), re.lastIndex);
+        print(out.join(' '));
+    "#;
+    assert_eq!(
+        run(src),
+        "4:a/b/c/ 7:a/1/b/2/c/3/ 3:a/b/c 1: 0: 2:a/b 2:\u{1F600}/x 3:1/1/1 3:/t/st 7:x/a/U/y/U/b/z 3:/b/B 3:a/b/c 2:x\n/y 3:a/b/c 3:a/b/c 5 2:p/q 7"
+    );
+}
+
+#[test]
+fn own_keys_in_their_order() {
+    // Part 287: without index keys the list is made at once; strings, then symbols, as they were put; with them, indices first.
+    let src = r#"
+        var s1 = Symbol('a'), s2 = Symbol('b'), out = [];
+        var show = (o) => Reflect.ownKeys(o).map((k) => typeof k === 'symbol' ? k.description : k).join('');
+        var o = { x: 1, [s1]: 1, y: 1 }; o[s2] = 1; o.z = 1; delete o.y;
+        out.push(show(o), Object.keys(o).join(''));
+        o[2] = 1; o[0] = 1; o['01'] = 1;
+        out.push(show(o));
+        delete o[2]; delete o[0];
+        out.push(show(o));
+        var big = {}; for (var i = 0; i < 12; i++) { big['k' + i] = i; if (i == 5) big[s1] = 1; }
+        delete big.k3;
+        out.push(show(big), JSON.stringify(Object.getOwnPropertyNames(big)).length);
+        print(out.join('|'));
+    "#;
+    assert_eq!(run(src), "xzab|xz|02xz01ab|xz01ab|k0k1k2k4k5k6k7k8k9k10k11a|58");
+}
