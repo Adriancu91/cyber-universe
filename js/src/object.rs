@@ -176,6 +176,19 @@ impl PropMap {
             _ => self.get(k),
         }
     }
+    /// `get`, looking first at the place in `hint` (and noting there the place found).
+    #[inline]
+    pub fn get_hinted(&self, k: &PropKey, hint: &Cell<u32>) -> Option<&Prop> {
+        let i = hint.get() as usize;
+        if let Some(Some((x, p))) = self.entries.get(i) {
+            if x == k {
+                return Some(p);
+            }
+        }
+        let i = self.find(k)?;
+        hint.set(i as u32);
+        self.prop_at(i)
+    }
     #[inline]
     pub fn get_at_mut(&mut self, i: usize, k: &PropKey) -> Option<&mut Prop> {
         let i = if matches!(self.entries.get(i), Some(Some((x, _))) if x == k) { i } else { self.find(k)? };

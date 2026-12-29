@@ -566,3 +566,71 @@ fn own_keys_in_their_order() {
     "#;
     assert_eq!(run(src), "xzab|xz|02xz01ab|xz01ab|k0k1k2k4k5k6k7k8k9k10k11a|58");
 }
+
+#[test]
+fn array_iteration_sees_changes() {
+    // Part 288: the direct start of `for … of` over an array must still see every change of `Symbol.iterator` and `next`.
+    let src = r#"
+        var out = [], a = [1, 2, 3];
+        var sum = (x) => { var s = 0; for (var v of x) s += v; return s; };
+        out.push(sum(a), [...a].length);
+        a[Symbol.iterator] = function* () { yield 10; };
+        out.push(sum(a));
+        delete a[Symbol.iterator];
+        out.push(sum(a));
+        (function () { out.push(sum(arguments)); })(4, 5);
+        var api = Object.getPrototypeOf([][Symbol.iterator]()), next = api.next;
+        api.next = function () { return { done: true }; };
+        out.push(sum(a));
+        api.next = next;
+        var values = Array.prototype[Symbol.iterator];
+        Array.prototype[Symbol.iterator] = function () { return values.call([7]); };
+        out.push(sum(a));
+        Array.prototype[Symbol.iterator] = values;
+        var b = [1, 2]; Object.setPrototypeOf(b, { [Symbol.iterator]: values, __proto__: Array.prototype });
+        out.push(sum(b), sum(a));
+        print(out.join('|'));
+    "#;
+    assert_eq!(run(src), "6|3|10|6|9|0|7|3|6");
+}
+
+#[test]
+fn many_regexps_stay_right() {
+    // Part 291: the table of translated expressions keeps two places for each; whichever is kept, each gives its own matches.
+    let src = r#"
+        var ok = 0, n = 3000;
+        for (var round = 0; round < 2; round++)
+            for (var i = 0; i < n; i++) {
+                var r = new RegExp('^a' + i + '(b*)$', i % 2 ? 'i' : '');
+                var m = r.exec('a' + i + 'bb'), m2 = r.exec('A' + i + 'b');
+                if (m && m[1] === 'bb' && (i % 2 ? m2 && m2[1] === 'b' : m2 === null) && !r.test('a' + (i + 1) + 'x')) ok++;
+            }
+        print(ok);
+    "#;
+    assert_eq!(run(src), "6000");
+}
+
+#[test]
+fn collections_from_lists_see_changed_adders() {
+    // Part 292: the engine's own `add` / `set` is done directly; any other one is still called, for each entry.
+    let src = r#"
+        var out = [];
+        var s = new Set([1, 2, 2, 'a', NaN, NaN, -0]);
+        out.push(s.size, s.has(0), [...s].join());
+        var m = new Map([[1, 'x'], [1, 'y'], ['k', 2]]);
+        out.push(m.size, m.get(1), m.get('k'));
+        var add = Set.prototype.add, seen = [];
+        Set.prototype.add = function (v) { seen.push(v); return add.call(this, v * 10); };
+        out.push([...new Set([1, 2])].join(), seen.join());
+        Set.prototype.add = add;
+        class S extends Set { add(v) { return super.add('s' + v); } }
+        out.push([...new S([1, 2])].join());
+        var set = Map.prototype.set;
+        Map.prototype.set = function (k, v) { return set.call(this, k, v + '!'); };
+        out.push(new Map([[1, 'a']]).get(1));
+        Map.prototype.set = set;
+        try { new Map([1]); } catch (e) { out.push(e.constructor.name); }
+        print(out.join('|'));
+    "#;
+    assert_eq!(run(src), "5|true|1,2,a,NaN,0|2|y|2|10,20|1,2|s1,s2|a!|TypeError");
+}

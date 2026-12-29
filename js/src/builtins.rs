@@ -2573,8 +2573,9 @@ fn array_iter_next(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Re
 pub fn iter_direct(vm: &mut Vm, it: &Value, next: &Value) -> Option<Res<Option<Value>>> {
     let (Value::Obj(io), Value::Obj(no)) = (it, next) else { return None };
     let Kind::Native { f, .. } = vm.obj(*no).kind else { return None };
-    // (One of another window makes its errors there.)
-    if !vm.realms.is_empty() && vm.fn_realm(*no) != vm.cur_realm {
+    // (One of another window makes its errors there.) The realm of one of the engine's own functions is read
+    // straight from the table, as `Vm::fn_realm` would for it (part 294).
+    if !vm.realms.is_empty() && vm.fn_realms.get(no.0 as usize).copied().unwrap_or(0) as u32 != vm.cur_realm {
         return None;
     }
     let is = |g: NativeFn| core::ptr::fn_addr_eq(f, g);
@@ -2588,7 +2589,31 @@ pub fn iter_direct(vm: &mut Vm, it: &Value, next: &Value) -> Option<Res<Option<V
     }
 }
 
+/// A step of a values iterator over a plain array, when the element is there below the length: one look at the array
+/// (part 289). None = take the general path (23.1.5.1 %ArrayIteratorPrototype%.next, the same result).
+fn array_iter_quick(vm: &mut Vm, it: ObjId) -> Option<Value> {
+    let Kind::ArrayIter { obj: Value::Obj(src), next: idx, kind: 1, done: false } = &vm.obj(it).kind else { return None };
+    let (src, idx) = (*src, *idx);
+    let a = vm.obj(src);
+    let Kind::Array(e) = &a.kind else { return None };
+    let Some(Prop { slot: Slot::Data(Value::Num(len)), .. }) = a.props.get_at(0, &vm.k_length) else { return None };
+    if idx as f64 >= *len {
+        return None;
+    }
+    let v = match e.get(idx as usize) {
+        None | Some(Value::Empty) => return None,
+        Some(v) => v.clone(),
+    };
+    if let Some(Object { kind: Kind::ArrayIter { next, .. }, .. }) = vm.obj_mut(it) {
+        *next = idx + 1;
+    }
+    Some(v)
+}
+
 fn array_iter_step(vm: &mut Vm, it: ObjId) -> Res<Option<Value>> {
+    if let Some(v) = array_iter_quick(vm, it) {
+        return Ok(Some(v));
+    }
     let (obj, idx, kind, done) = match &vm.obj(it).kind {
         Kind::ArrayIter { obj, next, kind, done } => (obj.clone(), *next, *kind, *done),
         _ => return vm.type_error("not an Array Iterator"),

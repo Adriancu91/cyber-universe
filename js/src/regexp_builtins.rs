@@ -77,18 +77,22 @@ fn pattern_units(p: &JsStr, unicode: bool) -> Vec<u32> {
 
 /// Parses and compiles; a SyntaxError (or an unsupported feature) as the error.
 fn build(vm: &mut Vm, p: &JsStr, f: &JsStr) -> Res<ReData> {
-    // Each expression has its place in a table: the one that comes to the same place later takes it.
+    // Each expression has two neighbouring places in a table (part 291): it goes in a free one, else in the first,
+    // taking it from the one that was there.
     let at = (p.hash() ^ f.hash().rotate_left(9)) as usize & (KEPT - 1);
-    if let Some(Some(d)) = vm.regexps.get(at) {
-        if d.source == *p && d.flags == *f {
-            return Ok(ReData { realm: vm.cur_realm, ..d.clone() });
+    for i in [at, at ^ 1] {
+        if let Some(Some(d)) = vm.regexps.get(i) {
+            if d.source == *p && d.flags == *f {
+                return Ok(ReData { realm: vm.cur_realm, ..d.clone() });
+            }
         }
     }
     let d = build_new(vm, p, f)?;
     if vm.regexps.is_empty() {
         vm.regexps.resize_with(KEPT, || None);
     }
-    vm.regexps[at] = Some(d.clone());
+    let place = if vm.regexps[at].is_some() && vm.regexps[at ^ 1].is_none() { at ^ 1 } else { at };
+    vm.regexps[place] = Some(d.clone());
     Ok(d)
 }
 /// How many compiled expressions are kept (a power of two).

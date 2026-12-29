@@ -204,17 +204,22 @@ fn fill(vm: &mut Vm, o: ObjId, iterable: Value, pairs: bool) -> Res<()> {
         return vm.type_error("adder is not a function");
     }
     let (it, next) = vm.get_iterator(&iterable)?;
+    // The engine's own `add` / `set` on the new collection only puts the entry in: it is done here, without the call
+    // (part 292), when the call would not fail for depth.
+    let own = |f: NativeFn| matches!(&adder, Value::Obj(a) if matches!(vm.obj(*a).kind, Kind::Native { f: g, .. } if core::ptr::fn_addr_eq(f, g)));
+    let direct = if pairs { own(map_set_m) && matches!(vm.obj(o).kind, Kind::Map(_)) } else { own(set_add_m) && matches!(vm.obj(o).kind, Kind::Set(_)) };
+    let direct = direct && vm.native_depth <= 400 && (vm.frames.len() as u32) < vm.limits.max_call_depth;
     let base = vm.roots.len();
     vm.roots.push(Value::Obj(o));
     vm.roots.push(it.clone());
     vm.roots.push(next.clone());
     vm.roots.push(adder.clone());
-    let r = fill_loop(vm, o, &it, &next, &adder, pairs);
+    let r = fill_loop(vm, o, &it, &next, &adder, pairs, direct);
     vm.roots.truncate(base);
     r
 }
 
-fn fill_loop(vm: &mut Vm, o: ObjId, it: &Value, next: &Value, adder: &Value, pairs: bool) -> Res<()> {
+fn fill_loop(vm: &mut Vm, o: ObjId, it: &Value, next: &Value, adder: &Value, pairs: bool, direct: bool) -> Res<()> {
     loop {
         let Some(item) = vm.iter_step(it, next)? else { return Ok(()) };
         let r: Res<()> = (|| {
@@ -222,7 +227,13 @@ fn fill_loop(vm: &mut Vm, o: ObjId, it: &Value, next: &Value, adder: &Value, pai
                 let Value::Obj(io) = item else { return vm.type_error("Iterator value is not an entry object") };
                 let k = vm.get(io, &vm.key("0"))?;
                 let v = vm.get(io, &vm.key("1"))?;
-                vm.call(adder, Value::Obj(o), &[k, v])?;
+                if direct {
+                    map_set(vm, o, k, v);
+                } else {
+                    vm.call(adder, Value::Obj(o), &[k, v])?;
+                }
+            } else if direct {
+                set_add(vm, o, item);
             } else {
                 vm.call(adder, Value::Obj(o), &[item])?;
             }
