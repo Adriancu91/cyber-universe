@@ -376,6 +376,9 @@ pub fn self_test() {
     // P6-666: the proba-24 summary (29 Dec) with the stop now in it = ESUAT, the stop named.
     let p24 = results_of("REZULTAT TEST PLACA: kronos: lant: gpu0: rezultat lant: toti pasii au trecut (4649 scrieri); antrenare mini pe placa (arena in VRAM): TRECE (antrenarea cu arena in VRAM = oracolul); antrenare mini pe placa: oprita: argument invalid: antrenare-513: comenzile unui pas nu incap\n");
     assert!(matches!(verdict("r", 0, &p24), ("ESUAT", ref n) if n.contains("oprita: argument invalid")), "coada lista: {:?}", verdict("r", 0, &p24));
+    // P6-673 (§3a): #513's stop under its own label still ends the list ESUAT.
+    let s3a = results_of("REZULTAT TEST PLACA: kronos: lant: gpu0: rezultat lant: toti pasii au trecut (4649 scrieri); antrenare mini pe placa (arena in VRAM): TRECE (antrenarea cu arena in VRAM = oracolul); antrenare #513 pe placa: oprita: timeout dupa 2000000 us (eroarea antrenarii #513; antrenarea mini a trecut mai sus)\n");
+    assert!(matches!(verdict("r", 0, &s3a), ("ESUAT", ref n) if n.contains("antrenare #513 pe placa: oprita: timeout")), "coada lista: {:?}", verdict("r", 0, &s3a));
     // P6-669 (RO60-1): a #513 row refused before step 1 (T46-2, Z4-2 ...) = ESUAT, no longer GATA after the mini run's TRECE.
     let refused = results_of("REZULTAT TEST PLACA: kronos: lant: gpu0: rezultat lant: toti pasii au trecut (4649 scrieri); antrenare mini pe placa (arena in VRAM): TRECE (antrenarea cu arena in VRAM = oracolul); antrenare #513 pe placa: NU A RULAT: refuzat inainte de primul pas (vezi randul de mai sus); nimic trimis\n");
     assert!(matches!(verdict("r", 0, &refused), ("ESUAT", ref n) if n.contains("refuzat inainte de primul pas")), "coada lista: {:?}", verdict("r", 0, &refused));

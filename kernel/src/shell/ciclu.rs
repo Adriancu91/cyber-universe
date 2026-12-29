@@ -5883,6 +5883,10 @@ pub fn self_test() {
     let v24 = train_verdicts(p24);
     assert!(v24.ends_with("antrenare mini pe placa: oprita: argument invalid: antrenare-513: NU A RULAT: comenzile unui pas nu incap in zona de comenzi (P6-307); nimic trimis") && v24.starts_with("antrenare mini pe placa (arena in VRAM): TRECE"), "test: verdictele antrenarii (P6-666): {}", v24);
     assert!(train_verdicts("x antrenare mini pe placa: pasul 1\n").contains("niciun rezultat"));
+    // P6-673 (§3a e25-revizie-motor): #513's own stop under #513's label is a verdict row too, after the mini run's TRECE.
+    let s3a = "kronos: lant: gpu0: kronos --gpu: antrenare mini pe placa (arena in VRAM): TRECE (antrenarea cu arena in VRAM = oracolul)\nkronos: lant: gpu0: kronos --gpu: antrenare #513 pe placa: oprita: timeout dupa 2000000 us (eroarea antrenarii #513; antrenarea mini a trecut mai sus)\n";
+    let v3a = train_verdicts(s3a);
+    assert!(v3a.starts_with("antrenare mini pe placa (arena in VRAM): TRECE") && v3a.ends_with("; antrenare #513 pe placa: oprita: timeout dupa 2000000 us (eroarea antrenarii #513; antrenarea mini a trecut mai sus)"), "test: verdictele antrenarii (P6-673): {}", v3a);
     // P6-669 (RO60-1, e25-revizie-os T60): a #513 row refused before step 1 now has its verdict row after the refusal.
     let refused = "kronos: lant: gpu0: kronos --gpu: antrenare mini pe placa (arena in VRAM): TRECE (antrenarea cu arena in VRAM = oracolul)\nkronos: lant: gpu0: kronos --gpu: antrenare #513 pe placa (arena in VRAM): punctele de control (Z4-2): REFUZAT inainte de primul pas: pe disc sunt 1 MiB liberi; nimic trimis la placa\nkronos: lant: gpu0: kronos --gpu: antrenare #513 pe placa: NU A RULAT: refuzat inainte de primul pas (vezi randul de mai sus); nimic trimis\n";
     let vr = train_verdicts(refused);

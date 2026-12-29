@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-673**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-674**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -160,6 +160,7 @@ Reguli:
 - [x] **P6-662** (C-216, PREDAREA `e25-drum24` 28 dec 18:30) forma de 20 / 24 de straturi doar pe o probă: diff-urile 01–03 (forma din rețetă pe un rând-probă, lotul probei nu coboară, `--mareste-24` doar în probă) pe `wip/P6-662`, cu scenariile noi. Unirea în `main`: după PF-4 și după ce centrul alege drumul (M / P). Plan: `docs/plans/P6-662.md`.
 - [ ] **„fără `acc`” (C-216 E a, VITEZA nr. 5)** legat în OS, oprit implicit, după regula Cyber-GPU (`integrare/cyber-gpu/C-216/studiu_C-216_E_economii_24_cyber-gpu.md` §2): proba lui la bit vine după PF-4 și înaintea probei de 24 × 768.
 - [x] **P6-666** (C-216, nota centrului 29 dec 04:11: proba-24 pe placă, 0 pași — comenzile unui pas 367.376 o. față de zona de 128 KiB) zona de comenzi 1 MiB doar pe rândul cu `--mareste-24` (lista probei neschimbată; celelalte rânduri 128 KiB, ca înainte); SIMULAREA socotește comenzile pe forma de placă (CALCUL de sus) față de 1 MiB și 128 KiB; oprirea scrie `NU A RULAT` și intră în rezumat / `ESUAT`. Plan: `docs/plans/P6-666.md`.
+- [x] **P6-673** (PREDĂRILE `e25-revizie-os` RO62-1 și `e25-revizie-motor` §3a, 29 dec) pe paza cu două locuri rândurile pasului și cel de la capăt scriu numărul adevărat de părți (`p1.len() + p2.len()`, nu `n_parts`); eroarea lui #513 are eticheta lui #513, nu a antrenării mini. Gata: QEMU `boot` 16 / 16, `-513-oprire-unde` 14 / 14 (rândul nou `antrenare #513 pe placa: oprita: timeout … (eroarea antrenarii #513; …)`).
 - [x] **P6-672** (C-216, nota centrului 29 dec 13:15: proba-24 oprită la partea 12 a pasului 11) zona de comenzi exclusă (CALCUL: fiecare pas pe aceleași locuri; `simulate_guard_steps` pe toți pașii rulării, rând nou în raport) + rândul `unde s-a oprit placa` (înregistrările părții citite după oprire → lansarea oprită și programul); SIMULARE `gpu oprire513-sim`, scenariul `-513-oprire-unde` 14 / 14.
 - [x] **P6-671** (PREDAREA Navigator 82, hub `6ba49f58e`; C-216 nota 12:10) `js/` și documentele `pagina/` la octet (teste 62 / 252, test262 48 954 / 48 974); rândul nopții cu `--adunare-fara-acc` pregătit pe hârtie: azi REFUZAT (`--faza-bucati`), variantele în `docs/LISTA-NOPTII.md` §7. Plan: `docs/plans/P6-671.md`.
 - [ ] **„Fără `acc`” pe faza pe simboluri a rândului nopții** (după P6-671 §7): cod doar după alegerea variantei de centru / Cyber-GPU; oprit implicit; hotărârea de intrare în noapte: Adrian (~3 ian).

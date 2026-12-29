@@ -13849,7 +13849,16 @@ fn train_mini_probe<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     lines.push(format!("{}: kronos --gpu: antrenare #513 pe placa: NU A RULAT: antrenarea mini cu arena in VRAM nu a trecut; nimic trimis", p));
                 } else {
                     let from = lines.len();
-                    let ran = train_513_resident(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx)?;
+                    // §3a (e25-revizie-motor, RAPOARTE-1229-AMIAZA): #513's own error went up through `?` and was written under
+                    // the mini run's label (`antrenare mini pe placa: oprita: timeout …`) although the mini run had passed
+                    // above; it now has #513's label. Same text after the label, same verdict (`pe placa: oprita: `).
+                    let ran = match train_513_resident(p, vbar, clock, journal, st, l, permit, lines, doorbell, subs, ctx) {
+                        Ok(r) => r,
+                        Err(e) => {
+                            lines.push(format!("{}: kronos --gpu: antrenare #513 pe placa: oprita: {} (eroarea antrenarii #513; antrenarea mini a trecut mai sus)", p, e));
+                            return Ok(());
+                        }
+                    };
                     // RO60-1 (e25-revizie-os): a row refused before step 1 (`... REFUZAT(A) ... nimic trimis`, Ok(false)) had
                     // no verdict row, so the summary said only the mini run's TRECE and the list ended GATA with 0 steps.
                     const ENDS: [&str; 4] = [": TRECE (", ": NU TRECE (", ": NU A RULAT", ": NU A TERMINAT"];
@@ -20951,6 +20960,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // followed by its vadd and its loss copy).
     let chain_513 = if acc2.is_some() { n_launch_step + 2 } else { n_launch_step };
     let (mut sent_ahead, mut held_back, mut timed_out) = (0usize, 0usize, false);
+    // RO62-1 (e25-revizie-os, pass 62): the parts a step really sends. `n_parts` counts the cut of the whole list; on the
+    // guard's two slots the step is sent as its first piece + its second piece (`p1.len() + p2.len()`, e.g. 30 + 1).
+    let mut parts_per_step = n_parts;
     // P6-250 (C-157 P2zzl: "the lot-6 step with many flags may pass 600 s too"): the steps against the max-speed window.
     let steps_t0 = clock.now_us();
     // P6-288 (centrul de comanda, 30 nov 04:35): when each step ended (the OS clock of the window), to count the steps
@@ -21278,6 +21290,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 if p1.len() + p2.len() > recs[slot].len() {
                     return Err(bad("antrenare-513: mai multe parti decat zone de inregistrari (paza pe doua locuri)"));
                 }
+                parts_per_step = p1.len() + p2.len();
                 if k == start {
                     let need: u64 = p1.iter().chain(p2.iter()).map(|q| 4 * transfer::sequence_words_fresh(q.len()) as u64).sum();
                     lines.push(format!(
@@ -22194,7 +22207,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 let rate = if lr_clock.is_some() { format!(", rata {:.6e}", step_lr.borrow().get(step as usize - 1).copied().unwrap_or(lr)) } else { String::new() };
                 lines.push(format!(
                     "{}: kronos --gpu: {}: pasul {}: pierderea {:.4}, norma gradientului {:.4}{}{}; placa {} us ({} trimiteri), pasul intreg {} us",
-                    p, tag, step, loss, norm, rate, oracle_part, busy / 1000, n_parts, host_us.last().copied().unwrap_or(0)
+                    p, tag, step, loss, norm, rate, oracle_part, busy / 1000, parts_per_step, host_us.last().copied().unwrap_or(0)
                 ));
             }
             if let Some(a3) = t_subs {
@@ -22458,7 +22471,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         journal.push(Event::Value { what: KT_513_AHEAD, value: sent_ahead as u32 });
         lines.push(format!(
             "{}: kronos --gpu: {}: doua locuri: {} parti ale pasilor 2..{} trimise cat placa lucra pasul dinainte ({} parti pe pas), {} amanate (fara loc in bufferul de comenzi; trimise dupa pasul dinainte)",
-            p, tag, sent_ahead, data.len(), n_parts, held_back
+            p, tag, sent_ahead, data.len(), parts_per_step, held_back
         ));
     }
     // 2. At the end: the weights region back VRAM → RAM in pieces — every weight finite; in SIMULARE against the oracle.
