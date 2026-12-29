@@ -5,6 +5,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-29 ~15:04 RO** — sesiune programată (pornită 14:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDĂRILE `e25-revizie-os`
+  RO62-1 și `e25-revizie-motor` §3a, ambele mărunte). **P6-673 `1446555` [candidat]:** pe paza cu două locuri rândul pasului `(N trimiteri)` și
+  rândul `doua locuri: … (N parti pe pas)` iau numărul adevărat (`p1.len() + p2.len()`, de ex. 31), nu `n_parts`; eroarea lui #513 (de ex.
+  `timeout dupa 2000000 us`) se scrie acum `antrenare #513 pe placa: oprita: … (eroarea antrenarii #513; antrenarea mini a trecut mai sus)`,
+  nu sub eticheta antrenării mini; verdictul listei tot ESUAT. QEMU `boot` 16 / 16, `-513-oprire-unde` 14 / 14 (rândul nou văzut). Nimic pentru placă.
 - **2026-12-29 ~14:30 RO** — sesiune programată (pornită 13:35), fără Adrian (regula 5b). `am_treaba` = TREABA (nota centrului 13:15 la C-216:
   proba-24 oprită la partea 12 a pasului 11). **P6-672 `0d3c0ef` [candidat]:** zona de comenzi EXCLUSĂ (CALCUL: pe drumul pazei fiecare
   pas stă pe aceleași locuri din zonă; rândul nou `zona de comenzi pe toti cei N pasi ai rularii` = `simulate_guard_steps` pe tăietura
@@ -31,10 +36,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   refuzat înainte de primul pas (T46-2, Z4-2 disc plin, `--din-deoparte`, `--nefinit-unde` …) scrie `antrenare #513 pe placa: NU A RULAT:
   refuzat inainte de primul pas …` → lista ESUAT, nu GATA. QEMU `boot` 16 / 16, `ghpush` 166 / 166, `-513-loc` 13 / 13 TRECUT. Nimic pe placă.
   Avertisment mediu: nu porni două construcții în paralel într-o sesiune nouă (descărcarea compilatorului se încurcă).
-- **2026-12-29 ~08:25 RO** — sesiune programată (pornită 07:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Cyber-GPU 545 p. 2–3).
-  **P6-668 `951105d` [candidat]:** biblioteca Cyber-GPU `e9c4ba4` (fereastra BAR0 nu mai scrie peste o citire 0xffffffff; `StepCut`) + rândul
-  `comenzile unui pas: … -> INCAPE / NU INCAPE (biblioteca StepCut, Cyber-GPU 545)` lângă rândul OS, pe aceeași listă. QEMU `boot`,
-  `-513-doua-locuri` 46 / 46 TRECUT. Rândul nu e în poartă „înainte de mapare” (lista întreagă nu există acolo) — întrebare la Cyber-GPU în hub.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
