@@ -5,7 +5,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-29 ~14:40 RO** — sesiune programată (pornită 13:35), fără Adrian (regula 5b). `am_treaba` = TREABA (nota centrului 13:15 la C-216:
+- **2026-12-29 ~14:30 RO** — sesiune programată (pornită 13:35), fără Adrian (regula 5b). `am_treaba` = TREABA (nota centrului 13:15 la C-216:
   proba-24 oprită la partea 12 a pasului 11). **P6-672 `0d3c0ef` [candidat]:** zona de comenzi EXCLUSĂ (CALCUL: pe drumul pazei fiecare
   pas stă pe aceleași locuri din zonă; rândul nou `zona de comenzi pe toti cei N pasi ai rularii` = `simulate_guard_steps` pe tăietura
   reală) + rândul nou `unde s-a oprit placa (P6-672 …)` la orice oprire a unei părți pe două locuri: înregistrările părții citite după
@@ -55,7 +55,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
-- **Acum (29 dec 14:40):** (000) P6-672 `0d3c0ef` gata: CERERE DE PROBĂ în hub (aceeași listă a probei-24, pe candidatul lui; cere „sigur” × 2); (00) P6-671 gata (Navigator 82; rândul „fără `acc`” al nopții: REFUZAT azi, aștept alegerea (a) / (b) din `docs/LISTA-NOPTII.md` §7); (0) P6-670 `579ea67` (R-4) gata, CERERE DE PROBĂ în hub (V-R4 și V-LN, rânduri separate); (1) proba-24 pe `951105d`
+- **Acum (29 dec 14:30):** (000) P6-672 `0d3c0ef` gata: CERERE DE PROBĂ în hub (aceeași listă a probei-24, pe candidatul lui; cere „sigur” × 2); (00) P6-671 gata (Navigator 82; rândul „fără `acc`” al nopții: REFUZAT azi, aștept alegerea (a) / (b) din `docs/LISTA-NOPTII.md` §7); (0) P6-670 `579ea67` (R-4) gata, CERERE DE PROBĂ în hub (V-R4 și V-LN, rânduri separate); (1) proba-24 pe `951105d`
   și reluarea „fără `acc`” cu `--rata-pe-pas` așteaptă reviziile și centrul; (2) unirea `wip/P6-660` peste P6-664 + categoria „Kronos” în meniu;
   (3) C-217 (C) după „fără acc” și unirea designului; A5 cu primul model de 16 straturi.
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
