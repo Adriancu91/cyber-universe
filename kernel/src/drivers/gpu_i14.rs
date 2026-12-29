@@ -14943,6 +14943,17 @@ const KT_513_DEAD_ZONES_KIB: &str = "kt antrenare-513 zone moarte scoase KiB";
 const KT_513_P_FOLDED_KIB: &str = "kt antrenare-513 P impaturit KiB dati inapoi";
 /// P6-622: 1 when the step's attention ran on the three folded programs.
 const KT_513_P_FOLDED_ON: &str = "kt antrenare-513 atentia pe programele impaturite (1/0)";
+/// P6-670 (C-216 E b R-4): the arena bytes the shared `act` / `h1` `h2` gave back (`--act-comun` / `--ln-comun`, 0 = not asked).
+const KT_513_R4_KIB: &str = "kt antrenare-513 R-4 act / ln comune KiB dati inapoi";
+
+/// P6-670 (R-4): the words of the row, for the report.
+fn r4_words(act: bool, ln: bool) -> &'static str {
+    match (act, ln) {
+        (true, true) => "--act-comun --ln-comun",
+        (true, false) => "--act-comun",
+        _ => "--ln-comun",
+    }
+}
 /// P6-613 (C-210 R-3, PREDAREA Cyber-GPU d52979c): the start of the guard window `dlogits` / `dwide` point into: the first
 /// address past the range the GPU address allocator hands out (`mmu::VA_BASE` + `mmu::VA_SIZE`, 2 MiB aligned), so nothing
 /// the OS maps can ever land there and the window has no page behind it (checked again before step 1).
@@ -16198,6 +16209,32 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         }
     }
     let fold_on = fold_req && patch_k == 0;
+    // P6-670 (C-216 E b, PREDAREA Cyber-GPU R-4 pasii 2 + 3; studiu_C-216_R4_pasul2 §5, pasul3 §7): `--act-comun` = one `act`
+    // zone for all layers (`Plan::with_act_recompute`, every layer but the last rebuilds its own on the way back with
+    // `gelu_tr` mode 0), `--ln-comun` = one `h1` and one `h2` zone (`Plan::with_ln_recompute`, rebuilt with `ln_fwd`);
+    // either or both, last on the token plan (the relocations commute: the same arena in any order, T542a / R4-10).
+    // A-2: never with F7 (the library refuses the recompute / FlashAttention plans); the patch plan is refused by the
+    // library, so the patch phase is refused here, by name, before anything is mapped.
+    let r4_act_req = super::gpu_tur::TRAIN_513_ACT_SHARED.load(core::sync::atomic::Ordering::SeqCst);
+    let r4_ln_req = super::gpu_tur::TRAIN_513_LN_SHARED.load(core::sync::atomic::Ordering::SeqCst);
+    if r4_act_req || r4_ln_req {
+        let why = if !shared_on {
+            Some("cere zonele comune (--zone-comune)")
+        } else if fa_on {
+            Some("nu merge cu --pas-atentie-fa (A-2: biblioteca refuza FlashAttention peste act / h comune)")
+        } else if patch_k > 0 || after_k > 0 {
+            Some("merge doar pe faza pe simboluri de la inceput (planul pe bucati e refuzat de biblioteca)")
+        } else if a.layers < 2 {
+            Some("un singur strat, nimic de castigat")
+        } else {
+            None
+        };
+        if let Some(w) = why {
+            lines.push(format!("{}: kronos --gpu: {}: {} (P6-670, R-4) {}; NU A RULAT, nimic mapat, nimic trimis", p, tag, r4_words(r4_act_req, r4_ln_req), w));
+            return Ok(false);
+        }
+    }
+    let (r4_act_on, r4_ln_on) = (r4_act_req, r4_ln_req);
     if fold_req && !fold_on {
         lines.push(format!("{}: kronos --gpu: {}: --p-impaturit (P6-622, R-8): pe faza pe bucati P ramane intreg (biblioteca nu-l impatureste acolo); rularea pe simboluri de dupa trecere il impatureste", p, tag));
     }
@@ -16324,7 +16361,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // P6-613 (R-3): last, after `with_fused_gelu`; `resident()` and the batch slots keep it (the same guard).
         let pl = if dead_on { pl.with_dead_zones_out(DEAD_GUARD_513)? } else { pl };
         // P6-622 (R-8): the folded P last (the two relocations commute, T525); `resident()` and the slots keep it.
-        if fold { pl.with_folded_p() } else { Ok(pl) }
+        let pl = if fold { pl.with_folded_p()? } else { pl };
+        // P6-670 (R-4): the shared `act`, then the shared `h1` / `h2` (any order gives the same plan, R4-10); `resident()`
+        // applies both again.
+        let pl = if r4_act_on { pl.with_act_recompute()? } else { pl };
+        if r4_ln_on { pl.with_ln_recompute() } else { Ok(pl) }
     };
     let build = |base: u64| -> GpuResult<Plan> {
         let pl = if patch_k > 0 {
@@ -16489,6 +16530,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // built above at this shape and batch). The reserve stays the same; only the arena of the gate is the real one.
         let saved_r3 = probe0.dead_zones().map_or(0, |d| d.saved());
         let saved_r8 = probe0.folded_p_saved();
+        // P6-670 (R-4, A-4): the arena given back by the shared `act` / `h1` `h2` (CALCUL from the plan, as R-3 / R-8).
+        let saved_r4 = probe0.act_shared().unwrap_or(0) + probe0.ln_shared().unwrap_or(0);
         // R45-1 (e25-revizie-os): on the patch phase the arena that will be mapped is the patch plan's (T = 128, its R-3
         // already out), not the token plan's at T = 512 that `model_mare::budget` counts (16 x 768: 2 656 MiB, not 5 928;
         // at the measured 7 474 MiB it says LA LIMITA, which refuses any night on patches). The token run after the change of phase passes this
@@ -16500,13 +16543,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 "{}: kronos --gpu: {}: {}: poarta pe faza pe bucati (R45-1): arena planului pe bucati {} MiB (R-3 {} MiB scos deja) in locul celei pe simboluri {} MiB; trecerea la simboluri trece din nou prin poarta",
                 p, tag, word, b.arena >> 20, mib_comma(saved_r3), before >> 20
             ));
-        } else if board && saved_r3 + saved_r8 > 0 {
+        } else if board && saved_r3 + saved_r8 + saved_r4 > 0 {
             // In SIMULARE the gate reads the board's shape while the plan is the small model's: nothing subtracted there.
             let before = b.arena;
-            b.arena = b.arena.saturating_sub(saved_r3 + saved_r8);
+            b.arena = b.arena.saturating_sub(saved_r3 + saved_r8 + saved_r4);
+            let r4 = if saved_r4 > 0 { format!(" - R-4 {} MiB (P6-670, A-4)", mib_comma(saved_r4)) } else { String::new() };
             lines.push(format!(
-                "{}: kronos --gpu: {}: {}: poarta cu economiile (P6-632): arena model_mare::budget {} MiB - R-3 {} MiB - R-8 {} MiB = {} MiB (din planul acestei forme; rezerva neschimbata)",
-                p, tag, word, before >> 20, mib_comma(saved_r3), mib_comma(saved_r8), b.arena >> 20
+                "{}: kronos --gpu: {}: {}: poarta cu economiile (P6-632): arena model_mare::budget {} MiB - R-3 {} MiB - R-8 {} MiB{} = {} MiB (din planul acestei forme; rezerva neschimbata)",
+                p, tag, word, before >> 20, mib_comma(saved_r3), mib_comma(saved_r8), r4, b.arena >> 20
             ));
         }
         // P6-663 (C-216 E, C-5): without `acc` the gate counts `tab` (4 x vocab x E of the gate's shape) in its place.
@@ -16624,6 +16668,26 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         _ => {}
     }
     journal.push(Event::Value { what: KT_513_P_FOLDED_KIB, value: (plan0.folded_p_saved() >> 10) as u32 });
+    // P6-670 (R-4, A-3): the lines of the hand-over, from the plan (CALCUL; MASURAT = the free VRAM after the arena).
+    if r4_act_on {
+        match plan0.act_shared() {
+            Some(b) => lines.push(format!(
+                "{}: kronos --gpu: {}: act comun: DA, -{} MiB, refaceri {} (--act-comun, P6-670; Cyber-GPU R-4 pasul 2, Plan::with_act_recompute: o zona act pentru toate cele {} straturi, refacuta inapoi cu gelu_tr mod 0; {} octeti)",
+                p, tag, mib_comma(b), plan0.act_recompute_launches(), plan0.layers.len(), b
+            )),
+            None => return Err(bad("antrenare-513: R-4: planul nu are act comun")),
+        }
+    }
+    if r4_ln_on {
+        match plan0.ln_shared() {
+            Some(b) => lines.push(format!(
+                "{}: kronos --gpu: {}: ln comun: DA, -{} MiB, refaceri {} (--ln-comun, P6-670; Cyber-GPU R-4 pasul 3, Plan::with_ln_recompute: o zona h1 si una h2 pentru toate cele {} straturi, refacute inapoi cu ln_fwd; {} octeti)",
+                p, tag, mib_comma(b), plan0.ln_recompute_launches(), plan0.layers.len(), b
+            )),
+            None => return Err(bad("antrenare-513: R-4: planul nu are h1 / h2 comune")),
+        }
+    }
+    journal.push(Event::Value { what: KT_513_R4_KIB, value: ((plan0.act_shared().unwrap_or(0) + plan0.ln_shared().unwrap_or(0)) >> 10) as u32 });
     // P6-366 pasul 3: `acc` must end inside the arena mapped above (never past it).
     // P6-663 (C-216 E): with `--adunare-fara-acc` the accumulation's area is `tab` (`NoG`: the token table only); every
     // placement after it (the batch areas of micro-batches 0 ... n-2) follows from its end, as with `acc`.
@@ -18739,6 +18803,14 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // witness's step 200 of 200 in `punct-proba.ck` and run 0 steps).
     if no_g0.is_some() {
         ckpt_sig.push_str("; fara acc");
+    }
+    // P6-670 (R-4, A-1): a run with the shared `act` / `h1` `h2` takes only a checkpoint of a run with the same (otherwise
+    // V-R4 would find the witness's step 200 of 200 in `punct-proba.ck` and run 0 steps).
+    if plan0.act_shared().is_some() {
+        ckpt_sig.push_str("; act comun");
+    }
+    if plan0.ln_shared().is_some() {
+        ckpt_sig.push_str("; ln comun");
     }
     // P6-601: a grown run's checkpoint is not one of the start's shape (the layers are in the text already; the words say how).
     if grow_on {
@@ -22347,12 +22419,20 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             // P6-663 (C-216 E, FA-1 in SIMULARE): the run without `acc` compared with the last run with `acc` (the witness,
             // run right before it in the same boot): the same 64 bits of the SHA-256 = the same numbers bit for bit.
             let h = u64::from_str_radix(&sha[..16], 16).unwrap_or(0);
-            if no_g0.is_some() {
+            // P6-670 (R-4, R4P-1 / LP-1 in SIMULARE): the same with the shared `act` / `h1` `h2`.
+            let r4_on = plan0.act_shared().is_some() || plan0.ln_shared().is_some();
+            if no_g0.is_some() || r4_on {
                 let w = SIM_ACC_SHA_513.load(core::sync::atomic::Ordering::SeqCst);
-                lines.push(format!(
-                    "{}: kronos --gpu: {}: fara acc fata de martorul cu acc (SIMULARE, P6-663, FA-1): {}",
-                    p, tag, if w == 0 { String::from("NEDECIS (niciun martor rulat inainte)") } else if w == h { String::from("ACELEASI NUMERE (pierderile, normele si greutatile, la bit)") } else { format!("ALTE NUMERE (martorul {:016x})", w) }
-                ));
+                let said = if w == 0 { String::from("NEDECIS (niciun martor rulat inainte)") } else if w == h { String::from("ACELEASI NUMERE (pierderile, normele si greutatile, la bit)") } else { format!("ALTE NUMERE (martorul {:016x})", w) };
+                if no_g0.is_some() {
+                    lines.push(format!("{}: kronos --gpu: {}: fara acc fata de martorul cu acc (SIMULARE, P6-663, FA-1): {}", p, tag, said));
+                }
+                if r4_on {
+                    lines.push(format!(
+                        "{}: kronos --gpu: {}: R-4 ({}) fata de martorul fara ele (SIMULARE, P6-670, R4P-1 / LP-1): {}",
+                        p, tag, r4_words(plan0.act_shared().is_some(), plan0.ln_shared().is_some()), said
+                    ));
+                }
             } else {
                 SIM_ACC_SHA_513.store(h, core::sync::atomic::Ordering::SeqCst);
             }

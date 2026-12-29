@@ -317,6 +317,19 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
         [rest @ .., "--adunare-fara-acc"] => (rest, true),
         f => (f, false),
     };
+    // P6-670 (C-216 E b, PREDAREA Cyber-GPU R-4 pasii 2 + 3): `--act-comun` and / or `--ln-comun` (in this order) = the
+    // last words, right before `--adunare-fara-acc` (or the very last of all), each once, only in a long row on the shared
+    // zones (`--zone-comune`) without `--faza-bucati`: one `act` zone (`Plan::with_act_recompute`) and / or one `h1` / `h2`
+    // pair (`Plan::with_ln_recompute`) for all layers, rebuilt on the way back by `gelu_tr` / `ln_fwd` (programs the board
+    // knows). Off by default; nothing new for the board but launches of known programs.
+    let (flags, ln_shared) = match flags {
+        [rest @ .., "--ln-comun"] => (rest, true),
+        f => (f, false),
+    };
+    let (flags, act_shared) = match flags {
+        [rest @ .., "--act-comun"] => (rest, true),
+        f => (f, false),
+    };
     let (flags, patch_end_probe) = match flags {
         [rest @ .., "--trecere-proba", v] => match v.parse::<u32>() {
             Ok(x) if PATCH_END_PROBE_RANGE.contains(&x) && *v == alloc::format!("{}", x) => (rest, Some(x)),
@@ -1306,6 +1319,18 @@ fn board_command_form(command: &str) -> Option<Result<String, &'static str>> {
     // P6-663: "no acc", the very last word of all: only with several batches per step on the shared zones, on the token
     // phase (never with `--faza-bucati`: there `EmbBackK` names `g` without a role, VA-3) and never with `--nefinit-unde`
     // (it reads `acc` back whole).
+    // P6-670 (R-4): the shared `act` / `h1` `h2`, only on the token phase of a long row over the shared zones.
+    if act_shared || ln_shared {
+        if !shared_zones || patch_phase || steps_513.is_none() {
+            return Some(Err(FORM));
+        }
+        if act_shared {
+            out.push_str(TRAIN_513_ACT_SHARED);
+        }
+        if ln_shared {
+            out.push_str(TRAIN_513_LN_SHARED);
+        }
+    }
     if no_acc {
         if !micro_distinct || !shared_zones || patch_phase || nf_where || steps_513.is_none() {
             return Some(Err(FORM));
@@ -1363,6 +1388,19 @@ pub fn board_refusal_hint(command: &str) -> Option<String> {
         return Some(String::from(FA));
     }
     let words: Vec<&str> = if fa { words[..words.len() - 1].to_vec() } else { words.clone() };
+    // P6-670 (R-4): `--act-comun` then `--ln-comun`, each once, the last words (before `--adunare-fara-acc`).
+    const R4: &str = "`--act-comun` si `--ln-comun` (in aceasta ordine, oricare sau amandoua) stau la sfarsitul randului, inaintea lui `--adunare-fara-acc`, cate o singura data, intr-o rulare lunga (`--pasi-513 N`) cu `--zone-comune`, fara `--faza-bucati` (pe bucati biblioteca le refuza)";
+    let mut words = words;
+    for w4 in ["--ln-comun", "--act-comun"] {
+        let n4 = words[start.min(words.len())..].iter().filter(|w| **w == w4).count();
+        let at_end = n4 == 1 && words.len() > start + 1 && words[words.len() - 1] == w4;
+        if (n4 > 0 && !at_end) || (at_end && matches!(board_command(&words[..words.len() - 1].join(" ")), Some(Ok(_)))) {
+            return Some(String::from(R4));
+        }
+        if at_end {
+            words.pop();
+        }
+    }
     // P6-657: `--trecere-proba S` = the very last two words of all, once, on a probe of the `--faza-bucati` row.
     const TP: &str = "`--trecere-proba S` sta doar la sfarsitul randului (ultimele doua cuvinte ale tuturor), o singura data, intr-o proba (`--pasi-513 N`, N cel mult 26000) a randului `--faza-bucati`, fara `--nefinit-unde` si `--rata-pe-pas`; S = secundele ceasului retetei la care se termina faza pe bucati (60 ... 7200)";
     let tp_n = words[start.min(words.len())..].iter().filter(|w| **w == "--trecere-proba").count();
@@ -2680,6 +2718,13 @@ pub const TRAIN_513_PATCH_END_PROBE: &str = " --trecere-proba ";
 /// `--zone-comune`, without `--faza-bucati` / `--nefinit-unde`: the accumulation without the `acc` area (`g` holds the sum,
 /// `grad_accum::NoG` + `q8_train::finish_no_g` / `check_no_g`); signed in the checkpoint (`; fara acc`).
 pub const TRAIN_513_NO_ACC: &str = " --adunare-fara-acc";
+/// P6-670 (C-216 E b, PREDAREA Cyber-GPU R-4 pasul 2): right before ` --adunare-fara-acc` (or the very last word), only on
+/// the token phase of a long row over the shared zones: one `act` zone for all layers (`Plan::with_act_recompute`), every
+/// layer but the last rebuilding its own on the way back with `gelu_tr` mode 0; signed in the checkpoint (`; act comun`).
+pub const TRAIN_513_ACT_SHARED: &str = " --act-comun";
+/// P6-670 (R-4 pasul 3): after ` --act-comun` (or in its place): one `h1` and one `h2` zone for all layers
+/// (`Plan::with_ln_recompute`), rebuilt on the way back with `ln_fwd`; signed in the checkpoint (`; ln comun`).
+pub const TRAIN_513_LN_SHARED: &str = " --ln-comun";
 /// P6-657: the S `--trecere-proba` takes (seconds of the recipe's clock: 60 ... 7 200, under the recipe's ~7 296).
 pub const PATCH_END_PROBE_RANGE: core::ops::RangeInclusive<u32> = 60..=7200;
 
@@ -3387,6 +3432,15 @@ pub fn board_runs() -> usize {
 pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     // P6-663: `--adunare-fara-acc` is the very last word of all, so it is stripped before everything.
     let (i9, no_acc) = match i9.strip_suffix(TRAIN_513_NO_ACC) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
+    // P6-670 (R-4): `--ln-comun` / `--act-comun` come right before it, so they are stripped next.
+    let (i9, ln_shared) = match i9.strip_suffix(TRAIN_513_LN_SHARED) {
+        Some(x) => (x, true),
+        None => (i9, false),
+    };
+    let (i9, act_shared) = match i9.strip_suffix(TRAIN_513_ACT_SHARED) {
         Some(x) => (x, true),
         None => (i9, false),
     };
@@ -4377,6 +4431,9 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     // P6-657: the moved end of the patch phase, only on the `--faza-bucati` row (0 = the recipe's end, as today).
     // P6-663: "no acc" only on a long #513 row (the run checks the rest: accumulation, shared zones, token phase).
     crate::drivers::gpu_tur::TRAIN_513_NO_ACC.store(train_mini && train_vram && train_513 && steps_513.is_some() && !date_reale && no_acc, core::sync::atomic::Ordering::SeqCst);
+    // P6-670 (R-4): the shared `act` / `h1` `h2` only on a long #513 row (the run checks the rest: shared zones, token phase).
+    crate::drivers::gpu_tur::TRAIN_513_ACT_SHARED.store(train_mini && train_vram && train_513 && steps_513.is_some() && !date_reale && act_shared, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_LN_SHARED.store(train_mini && train_vram && train_513 && steps_513.is_some() && !date_reale && ln_shared, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_PATCH_END_PROBE_S.store(if train_mini && train_vram && train_513 && steps_513.is_some() && !date_reale && pkg_windows && patch_phase { patch_end_probe } else { 0 }, core::sync::atomic::Ordering::SeqCst);
     // P6-587: the windows' losses only when the list asked for them (right after the package's windows).
     crate::drivers::gpu_tur::TRAIN_513_WINDOW_LOSSES.store(train_mini && train_vram && train_513 && steps_513.is_some() && !date_reale && pkg_windows && window_losses, core::sync::atomic::Ordering::SeqCst);
@@ -5210,6 +5267,8 @@ pub fn board_test(i9: &str, nth: usize) -> (String, String) {
     crate::drivers::gpu_tur::TRAIN_513_PATCH_ROW.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_PATCH_END_PROBE_S.store(0, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_NO_ACC.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_ACT_SHARED.store(false, core::sync::atomic::Ordering::SeqCst);
+    crate::drivers::gpu_tur::TRAIN_513_LN_SHARED.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_WINDOW_LOSSES.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_SHARED_ZONES.store(false, core::sync::atomic::Ordering::SeqCst);
     crate::drivers::gpu_tur::TRAIN_513_WEIGHTS_ONCE.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -7110,6 +7169,41 @@ pub fn self_test() {
         ] {
             assert!(board_command(&bad).is_some_and(|x| x.is_err()), "ciclu: `{}` trebuia refuzat (P6-663 --adunare-fara-acc)", bad);
             assert!(board_refusal_hint(&bad).is_some(), "ciclu: `{}`: motivul (P6-663)", bad);
+        }
+    }
+    // P6-670 (C-216 E b, PREDAREA Cyber-GPU R-4): `--act-comun` / `--ln-comun` (this order) right before
+    // `--adunare-fara-acc` or at the very end, each once, in a long row over `--zone-comune`, never with `--faza-bucati`;
+    // without them the I9 text is byte for byte today's.
+    {
+        let m16 = "test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250";
+        for (tail, words) in [(" --act-comun", TRAIN_513_ACT_SHARED), (" --ln-comun", TRAIN_513_LN_SHARED), (" --act-comun --ln-comun", " --act-comun --ln-comun")] {
+            for after in ["", " --adunare-fara-acc"] {
+                let row = format!("{}{}{}", m16, tail, after);
+                let got = board_command(&row);
+                let base = board_command(&format!("{}{}", m16, after));
+                assert!(
+                    matches!((&got, &base), (Some(Ok(x)), Some(Ok(y))) if x.replacen(words, "", 1) == *y && x.contains(words)),
+                    "ciclu: `{}` trebuia primit, doar cu cuvintele lui (P6-670)",
+                    row
+                );
+                assert!(board_refusal_hint(&row).is_none(), "ciclu: `{}`: fara motiv de refuz (P6-670)", row);
+            }
+        }
+        assert!(board_command(m16).is_some_and(|r| r.is_ok_and(|t| !t.contains("--act-comun") && !t.contains("--ln-comun"))));
+        let patch = "test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 8000 --punct-513 1000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250";
+        assert!(board_command(patch).is_some_and(|r| r.is_ok()), "ciclu: randul pe bucati de baza (P6-670)");
+        for bad in [
+            format!("{} --ln-comun --act-comun", m16),
+            format!("{} --act-comun --act-comun", m16),
+            format!("{} --ln-comun --ln-comun", m16),
+            format!("{} --adunare-fara-acc --act-comun", m16),
+            format!("{} --act-comun --garda-scara", m16.replace(" --garda-scara --garda-creste 250", "")),
+            format!("{} --act-comun", m16.replace(" --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250", "")),
+            format!("{} --act-comun", patch),
+            format!("{} --ln-comun", patch),
+        ] {
+            assert!(board_command(&bad).is_some_and(|x| x.is_err()), "ciclu: `{}` trebuia refuzat (P6-670 R-4)", bad);
+            assert!(board_refusal_hint(&bad).is_some(), "ciclu: `{}`: motivul (P6-670)", bad);
         }
     }
     // P6-633 (C-210, PREDAREA Cyber-GPU 521, GU-1 ... GU-3): `--garda-creste N` = the two words right after `--garda-scara`,

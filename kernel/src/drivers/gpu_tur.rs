@@ -922,6 +922,13 @@ pub static TRAIN_513_PATCH_END_PROBE_S: core::sync::atomic::AtomicU32 = core::sy
 /// (`--adunare-fara-acc`): `g` holds the sum, micro-batches 1 … n−1 add into it (`finish_no_g`), checked before every
 /// submission (`check_no_g`). Set by the cycle and, in the test build, by `gpu fara-acc-sim 1`.
 pub static TRAIN_513_NO_ACC: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// P6-670 (C-216 E b, PREDAREA Cyber-GPU R-4 pasul 2): one `act` zone for all layers (`Plan::with_act_recompute`; every
+/// layer but the last rebuilds its own on the way back with `gelu_tr` mode 0). Only on the token plan over the shared
+/// zones. Set by the cycle (`--act-comun`) and, in the test build, by `gpu act-comun-sim 1`. Off by default.
+pub static TRAIN_513_ACT_SHARED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// P6-670 (R-4 pasul 3): one `h1` and one `h2` zone for all layers (`Plan::with_ln_recompute`; rebuilt with `ln_fwd`).
+/// Set by the cycle (`--ln-comun`) and, in the test build, by `gpu ln-comun-sim 1`. Off by default.
+pub static TRAIN_513_LN_SHARED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// P6-261 (C-168 p.2): #513's step on Kronos's real data (`test-placa … --antrenare-513 … --date-reale`): #513's own start
 /// weights from the stick (`antrenare_mini::REAL_513_DIR`), the batches drawn with seed 1134 as oracle S141, AdamW lr 5e-5,
