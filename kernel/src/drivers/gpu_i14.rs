@@ -18536,6 +18536,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     // P6-335: `colsum_tab` and its area.
     maps.extend(cst_map);
     maps.extend(cst_zone);
+    // P6-663 (T58, e25-revizie-os): `colsum_tab_add` and the all-"add" table it reads (`--adunare-fara-acc`), in the
+    // submissions' map list too (else SIMULARE: "program necunoscut la adresa din QMD"; on the board a page fault).
+    maps.extend(tab_add_map);
+    maps.extend(nog_zone);
     // P6-337: `q8_wmax_cs` / `q8_wscale_h` and their area, `ln_back_res_cs`.
     maps.extend(csw_maps.iter().flatten().copied());
     maps.extend(csw_zone);
