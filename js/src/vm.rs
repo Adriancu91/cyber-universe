@@ -397,6 +397,12 @@ pub struct Vm {
     names: core::cell::RefCell<Vec<Option<((usize, usize), PropKey)>>>,
     /// Operand stacks and argument lists of finished frames, to be used again.
     spare: Vec<Vec<Value>>,
+    /// Short texts made by `piece` lately, two places for each hash (part 301).
+    pieces: Vec<Option<JsStr>>,
+    /// The engine's own scripts (`eval_own`), translated once per machine (part 303).
+    own_code: Vec<(&'static str, Rc<Code>)>,
+    /// Names written in the engine's code, by their address (`static_atom`, part 305).
+    static_atoms: Vec<Option<((usize, usize), JsStr)>>,
     /// Annex B.3.6: the objects with an [[IsHTMLDDA]] slot (falsy, typeof "undefined", == null): `document.all` of every
     /// page, and the one of the test262 host.
     pub htmldda: Vec<ObjId>,
@@ -570,6 +576,9 @@ impl Vm {
             local_zone: None,
             regexps: Vec::new(),
             spare: Vec::new(),
+            pieces: Vec::new(),
+            own_code: Vec::new(),
+            static_atoms: Vec::new(),
             htmldda: Vec::new(),
             host_objects: BTreeMap::new(),
             jobs: alloc::collections::VecDeque::new(),
@@ -870,6 +879,34 @@ impl Vm {
         }
         names[slot] = Some((at, k.clone()));
         k
+    }
+
+    /// The text `u`, the same one as made lately when it is short and was made by `piece` (part 301): the pieces
+    /// of `split`, often the same words in every realm.
+    pub fn piece(&mut self, u: &[u16]) -> JsStr {
+        const PIECES: usize = 4096;
+        if u.is_empty() || u.len() > 19 {
+            return JsStr::from_slice(u);
+        }
+        let h = JsStr::hash_of(u);
+        if self.pieces.is_empty() {
+            self.pieces.resize(PIECES, None);
+        }
+        let i = (h as usize & (PIECES / 2 - 1)) * 2;
+        let Some(two) = self.pieces.get_mut(i..i + 2) else { return JsStr::from_slice_hashed(u, h) };
+        for j in 0..2 {
+            if let Some(s) = &two[j] {
+                if s.hash() == h && s.units() == u {
+                    let s = s.clone();
+                    two.swap(0, j);
+                    return s;
+                }
+            }
+        }
+        let s = JsStr::from_slice_hashed(u, h);
+        two[1] = two[0].take();
+        two[0] = Some(s.clone());
+        s
     }
 
     /// The one-unit string `u`.
@@ -2602,9 +2639,35 @@ impl Vm {
     // ------------------------------------------------------------------ functions
 
     pub fn make_native(&mut self, name: &str, length: u32, f: NativeFn, ctor: bool) -> ObjId {
+        let name = self.atoms.get(name);
+        self.make_native_named(name, length, f, ctor)
+    }
+
+    /// The text of the name `s`, written in the engine's code: found by its address first (part 305).
+    pub fn static_atom(&mut self, s: &'static str) -> JsStr {
+        const SLOTS: usize = 4096;
+        let at = (s.as_ptr() as usize, s.len());
+        let i = (at.0 >> 3 ^ at.0 >> 12 ^ at.1.wrapping_mul(0x9E37)) & (SLOTS - 1);
+        if let Some(Some((a, j))) = self.static_atoms.get(i) {
+            if *a == at {
+                return j.clone();
+            }
+        }
+        let j = self.atoms.get(s);
+        if self.static_atoms.is_empty() {
+            self.static_atoms.resize(SLOTS, None);
+        }
+        if let Some(slot) = self.static_atoms.get_mut(i) {
+            *slot = Some((at, j.clone()));
+        }
+        j
+    }
+
+    /// `make_native` with its name already made.
+    pub fn make_native_named(&mut self, name: JsStr, length: u32, f: NativeFn, ctor: bool) -> ObjId {
         let p = self.intr.function_proto;
         let o = self.alloc(Object::new(p, Kind::Native { f, ctor, data: Value::Undefined }));
-        let (kl, kn, name) = (self.k_length.clone(), self.keys.name.clone(), self.atoms.get(name));
+        let (kl, kn) = (self.k_length.clone(), self.keys.name.clone());
         if let Some(obj) = self.obj_mut(o) {
             obj.props.reserve(2);
             obj.props.insert_new(kl, Prop::data(Value::Num(length as f64), false, false, true));
@@ -5649,10 +5712,18 @@ impl Vm {
                         },
                         other => self.to_string(other)?,
                     };
-                    if prefix == 1 {
-                        name = self.atoms.get("get ").concat(&name);
-                    } else if prefix == 2 {
-                        name = self.atoms.get("set ").concat(&name);
+                    if prefix == 1 || prefix == 2 {
+                        // "get " / "set " and the key, found again when short (part 302).
+                        let p: &[u16; 4] = if prefix == 1 { &[103, 101, 116, 32] } else { &[115, 101, 116, 32] };
+                        let k = name.units();
+                        name = if k.len() <= 15 {
+                            let mut buf = [0u16; 19];
+                            buf[..4].copy_from_slice(p);
+                            buf[4..4 + k.len()].copy_from_slice(k);
+                            self.piece(&buf[..4 + k.len()])
+                        } else {
+                            JsStr::from_slice(p).concat(&name)
+                        };
                     }
                     let kn = self.keys.name.clone();
                     if self.obj(fo).bare != 0 {
@@ -6588,6 +6659,39 @@ impl Vm {
         let code = match crate::compiler::Compiler::new().compile_eval(&prog, global, false) {
             Ok(c) => c,
             Err(e) => return self.fatal(JsError::Unsupported(e.0)),
+        };
+        let info = code.scopes.first().cloned();
+        let n = info.as_ref().map(|i| i.nslots).unwrap_or(0);
+        let genv = self.global_env;
+        let env = self.alloc_env(Some(genv), n, info);
+        let depth = self.frames.len();
+        self.frames.push(Frame { code, pc: 0, stack: Vec::new(), env, func: None, args: Vec::new(), argc: 0, handlers: Vec::new(), construct_this: None, is_construct: false, fn_env: env, generator: None, realm: self.cur_realm });
+        self.native_depth += 1;
+        let r = self.run(depth);
+        self.native_depth -= 1;
+        r
+    }
+
+    /// `eval_global(text, true)` of one of the engine's own scripts, read and translated only the first time
+    /// (part 303); each realm runs the same code in its own global environment.
+    pub fn eval_own(&mut self, text: &'static str) -> Res<Value> {
+        let code = match self.own_code.iter().find(|(t, _)| core::ptr::eq(*t, text)) {
+            Some((_, c)) => c.clone(),
+            None => {
+                let ctx = crate::parser::EvalCtx { strict: true, ..Default::default() };
+                let prog = match crate::parser::parse_eval(text, ctx, self.limits.max_nesting) {
+                    Ok(p) => p,
+                    Err(e) if e.unsupported => return self.fatal(JsError::Unsupported(e.msg)),
+                    Err(e) => return self.throw("SyntaxError", &e.msg),
+                };
+                prog.text.evaluated.set(true);
+                let code = match crate::compiler::Compiler::new().compile_eval(&prog, false, false) {
+                    Ok(c) => c,
+                    Err(e) => return self.fatal(JsError::Unsupported(e.0)),
+                };
+                self.own_code.push((text, code.clone()));
+                code
+            }
         };
         let info = code.scopes.first().cloned();
         let n = info.as_ref().map(|i| i.nslots).unwrap_or(0);

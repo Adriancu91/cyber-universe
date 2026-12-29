@@ -160,7 +160,7 @@ fn array_from_async(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) ->
 }
 
 pub fn setup(vm: &mut Vm) {
-    let Ok(factory) = vm.eval_global(FROM_ASYNC, true) else { return };
+    let Ok(factory) = vm.eval_own(FROM_ASYNC) else { return };
     let op = vm.intr.object_proto;
     let h = vm.new_object(op);
     let natives: [(&str, u32, NativeFn); 9] = [

@@ -541,13 +541,13 @@ pub fn split(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Va
     let mut start = 0;
     while let Some(i) = index_of(u, r.units(), start) {
         vm.charge()?;
-        out.push(sl(&u[start..i]));
+        out.push(Value::Str(vm.piece(&u[start..i])));
         if out.len() as u32 >= lim {
             return Ok(Value::Obj(vm.new_array(out)));
         }
         start = i + r.len();
     }
-    out.push(sl(&u[start..]));
+    out.push(Value::Str(vm.piece(&u[start..])));
     Ok(Value::Obj(vm.new_array(out)))
 }
 

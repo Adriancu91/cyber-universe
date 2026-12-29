@@ -179,6 +179,20 @@ impl JsStr {
         JsStr::heap(v.into_boxed_slice())
     }
     /// A string with a copy of these units.
+    /// The hash `JsStr::hash` gives the text `u`.
+    pub fn hash_of(u: &[u16]) -> u32 {
+        let mut h: u32 = 0x811C_9DC5;
+        for &c in u {
+            h = (h ^ c as u32).wrapping_mul(0x0100_0193);
+        }
+        crate::hashindex::mix(h as u64).max(1)
+    }
+    /// `from_slice`, with its hash (`hash_of(u)`) already known.
+    pub fn from_slice_hashed(u: &[u16], h: u32) -> JsStr {
+        let s = JsStr::from_slice(u);
+        s.0.hash.set(h);
+        s
+    }
     pub fn from_slice(u: &[u16]) -> JsStr {
         if u.len() <= INLINE {
             let mut buf = [0u16; INLINE];

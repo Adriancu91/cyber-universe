@@ -13,7 +13,19 @@ fn arg(args: &[Value], i: usize) -> Value {
     args.get(i).cloned().unwrap_or(Value::Undefined)
 }
 
-pub fn method(vm: &mut Vm, o: ObjId, name: &str, len: u32, f: NativeFn) -> ObjId {
+pub fn method(vm: &mut Vm, o: ObjId, name: &'static str, len: u32, f: NativeFn) -> ObjId {
+    // The name found by its address, once for the function and its key (part 305).
+    let s = vm.static_atom(name);
+    let m = vm.make_native_named(s.clone(), len, f, false);
+    let k = PropKey::Str(s);
+    if let Some(obj) = vm.obj_mut(o) {
+        obj.props.insert(k, Prop::data(Value::Obj(m), true, false, true));
+    }
+    m
+}
+
+/// `method`, for a name made at run time.
+pub fn method_dyn(vm: &mut Vm, o: ObjId, name: &str, len: u32, f: NativeFn) -> ObjId {
     let m = vm.make_native(name, len, f, false);
     let k = vm.atom_key(name);
     if let Some(obj) = vm.obj_mut(o) {
@@ -30,8 +42,8 @@ fn sym_method(vm: &mut Vm, o: ObjId, sym: SymId, name: &str, len: u32, f: Native
     m
 }
 
-fn value_prop(vm: &mut Vm, o: ObjId, name: &str, v: Value, w: bool, e: bool, c: bool) {
-    let k = vm.atom_key(name);
+fn value_prop(vm: &mut Vm, o: ObjId, name: &'static str, v: Value, w: bool, e: bool, c: bool) {
+    let k = PropKey::Str(vm.static_atom(name));
     if let Some(obj) = vm.obj_mut(o) {
         obj.props.insert(k, Prop::data(v, w, e, c));
     }
@@ -51,7 +63,7 @@ fn getter(vm: &mut Vm, o: ObjId, key: PropKey, name: &str, f: NativeFn) {
 }
 
 /// A constructor function with its prototype object linked both ways.
-fn ctor(vm: &mut Vm, name: &str, len: u32, f: NativeFn, proto: ObjId) -> ObjId {
+fn ctor(vm: &mut Vm, name: &'static str, len: u32, f: NativeFn, proto: ObjId) -> ObjId {
     let c = vm.make_native(name, len, f, true);
     value_prop(vm, c, "prototype", Value::Obj(proto), false, false, false);
     value_prop(vm, proto, "constructor", Value::Obj(c), true, false, true);
@@ -1642,7 +1654,7 @@ fn error_construct(vm: &mut Vm, _t: Value, args: &[Value], nt: Option<ObjId>) ->
 }
 
 /// The errors of a namespace (`WebAssembly.CompileError`): like the NativeErrors, but not on the global object.
-pub fn error_classes(vm: &mut Vm, ns: ObjId, names: &[&str]) {
+pub fn error_classes(vm: &mut Vm, ns: ObjId, names: &[&'static str]) {
     let (error_proto, error_ctor) = (vm.intr.error_proto, vm.intr.errors.first().map(|e| e.1));
     for name in names {
         let p = vm.new_object(error_proto);
@@ -3404,7 +3416,7 @@ fn setup_binary_data(vm: &mut Vm) {
         }
         for (get, f) in [(true, ty::dv_get as NativeFn), (false, ty::dv_set)] {
             let name = alloc::format!("{}{}", if get { "get" } else { "set" }, ty::dv_stem(*t));
-            let m = method(vm, dvp, &name, if get { 1 } else { 2 }, f);
+            let m = method_dyn(vm, dvp, &name, if get { 1 } else { 2 }, f);
             if let Some(o) = vm.obj_mut(m) {
                 if let Kind::Native { data, .. } = &mut o.kind {
                     *data = Value::Num(i as f64);

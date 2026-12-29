@@ -1373,7 +1373,7 @@ fn getter(vm: &mut Vm, proto: ObjId, name: &str, f: NativeFn, data: usize) {
     define(vm, proto, k, Prop { slot: crate::object::Slot::Accessor { get: Some(g), set: None }, writable: false, enumerable: false, configurable: true });
 }
 
-type Methods<'a> = &'a [(&'a str, u32, NativeFn)];
+type Methods<'a> = &'a [(&'static str, u32, NativeFn)];
 
 /// One Temporal class: constructor, prototype, statics, methods (the getters come from GETTERS).
 fn class(vm: &mut Vm, ns: ObjId, k: usize, len: u32, f: NativeFn, statics: Methods, methods: Methods, getters: &[usize]) {
