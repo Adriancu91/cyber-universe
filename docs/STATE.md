@@ -5,6 +5,15 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-29 ~12:10 RO** — sesiune programată (pornită 09:35), fără Adrian (regula 5b). `am_treaba` = TREABA (pasul „Cyber-GPU R-4
+  legat în OS”; notele C-205 / C-216 nu cer nimic OS-ului). **P6-670 `579ea67` [candidat]:** R-4 „refac în loc să țin” (PREDAREA Cyber-GPU
+  R-4 pașii 2 + 3): `--act-comun` (o zonă `act`, refăcută cu `gelu_tr`) și `--ln-comun` (`h1` / `h2` comune, refăcute cu `ln_fwd`), oprite
+  implicit, ultimele cuvinte (înaintea lui `--adunare-fara-acc`); A-1 semnătura (`; act comun` / `; ln comun`), A-2 fără F7, A-3 rândurile
+  `act comun: DA, -… MiB, refaceri …`, A-4 poarta; pe bucăți refuzat. QEMU `boot` 16 / 16, `-513-refac-refuz` 7 / 7 TRECUT;
+  `--lungi -513-refac` (nou) 11 / 11 TRECUT: `ACELEASI NUMERE` la bit cu martorul (~95 min fără KVM). Rândurile probei (PRIMIT la `verifica-rand.py`): V-R4
+  `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250 --act-comun`
+  și V-LN `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250 --ln-comun`.
+  **Atenție:** amândouă într-un rând ≈ 101 % din zona de comenzi de 128 KiB (CALCUL) → oprire sigură P6-307; de aceea două rânduri.
 - **2026-12-29 ~09:30 RO** — sesiune programată (pornită 08:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA `e25-revizie-os`
   RO60-1; `e25-revizie-motor` P666-951105d: corect, nimic în cod). **P6-669 `05258bd` [candidat]:** T60 aplicat neschimbat — un rând #513
   refuzat înainte de primul pas (T46-2, Z4-2 disc plin, `--din-deoparte`, `--nefinit-unde` …) scrie `antrenare #513 pe placa: NU A RULAT:
@@ -28,13 +37,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `main`). CERERE DE PROBĂ în hub (lista 540 §2). Rândurile probei (PRIMIT la `verifica-rand.py`): martorul
   `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250`
   și rândul fără `acc` `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250 --adunare-fara-acc`.
-  LN3B §4 (`01e3b0b` = `76e9279` + T57): legat, nimic în cod.
-- **2026-12-29 ~01:55 RO** — sesiune programată (pornită 00:35), fără Adrian (regula 5b). `am_treaba` = TREABA (predările `e25-revizie-os`
-  RO57-1 / T57, `e25-revizie-motor` P662-76e9279, Cyber-GPU R-4 / 24 × 768, Navigator 80). **P6-665 `01e3b0b` [candidat]:** T57 aplicat
-  neschimbat (punctul scris într-un fișier se recitește pe SHA-256 câte 4 MiB, generația veche din primii 96 de octeți: 2 copii în heap, nu 3;
-  −2.095 MiB la 24 × 768 — ordinea reviziei motorului: T57 → candidat nou → proba de 24 cu lista neschimbată). QEMU `antrenare-punct-bucati`
-  16 / 16, `kronos-gpu-antrenare-513-punct` 25 / 25 TRECUT (~65 min fără KVM). Același diff și pe `wip/P6-663-b` (`0f48d03`, nerulat).
-  Lungile (`-513-trecere-proba`, `--lungi -513-mareste-24-proba`): bancul TUF.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -55,9 +57,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
-- **Acum (29 dec 09:30):** (0) P6-669 `05258bd` (RO60-1) gata, CERERE DE PROBĂ în hub (nimic nou pentru placă); (1) proba-24 din nou pe `951105d` (= `fc01039` + P6-668; CEREREA în hub; cere „sigur” × 2 de la revizii, apoi centrul); „fără `acc`”
-  (`0a6c36f`) tot în așteptarea centrului; (2) Cyber-GPU R-4 (`--act-comun` / `--ln-comun`) legat în OS, oprit implicit; (3) unirea `wip/P6-660`
-  peste P6-664 + categoria „Kronos” în meniu; (4) C-217 (C) după „fără acc” și unirea designului.
+- **Acum (29 dec 12:10):** (0) P6-670 `579ea67` (R-4) gata, CERERE DE PROBĂ în hub (V-R4 și V-LN, rânduri separate); (1) proba-24 pe `951105d`
+  și reluarea „fără `acc`” cu `--rata-pe-pas` așteaptă reviziile și centrul; (2) unirea `wip/P6-660` peste P6-664 + categoria „Kronos” în meniu;
+  (3) C-217 (C) după „fără acc” și unirea designului; A5 cu primul model de 16 straturi.
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
