@@ -13,10 +13,10 @@ pub const TITLE_H: usize = 22;
 pub const BORDER: usize = 1;
 const CLOSE: usize = 16;
 
-pub const DESKTOP: u32 = 0x0018_2838;
-const FRAME: u32 = 0x0060_7080;
-pub const TITLE_FOCUSED: u32 = 0x0020_70C0;
-pub const TITLE_IDLE: u32 = 0x0048_5868;
+pub const DESKTOP: u32 = 0x0006_0B1A; // P6-660: the proposal's navy
+const FRAME: u32 = 0x001B_2B52;
+pub const TITLE_FOCUSED: u32 = 0x0014_264D;
+pub const TITLE_IDLE: u32 = 0x000A_1329;
 const TITLE_TEXT: u32 = 0x00FF_FFFF;
 const CLOSE_BG: u32 = 0x00C0_3838;
 /// P6-451: the title bar of an overlay (a notice of the kernel), whatever the theme.

@@ -4617,7 +4617,7 @@ fn test_terminal() {
     sched::spawn(|| {
         let screen = |x: usize, y: usize| gfx::console::with_console(|c| c.as_mut().and_then(|c| c.framebuffer().pixel(x, y)));
         let h = ui::screen_size().map_or(0, |s| s.1);
-        while screen(2, h - 2) != Some(0x0D1520) {
+        while screen(2, h - 2) != Some(0x0A1329) { // P6-660: the dark bar (tema DARK)
             sched::sleep_ms(20);
         }
         drivers::keyboard::push_key(drivers::keyboard::Key::Escape);
@@ -9700,11 +9700,11 @@ fn test_kronos_window() {
     sched::sleep_ms(500);
     serial_println!("KRONOS-FEREASTRA: captura");
     sched::sleep_ms(1500); // the harness saves the screen now
-    // "Sterge conversatia" (W-250..W-16, H-40..H-10 of the 720 x 480 window).
+    // "Sterge conversatia" (P6-660: x 16..248, y H-52..H-22 of the 960 x 600 window, at the bottom of the left column).
     let click = || {
         let (_, (sx, sy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
         let (cx, cy) = ui::cursor().expect("test kronos fereastra: serverul grafic nu merge");
-        let (x, y) = (sx + 720 - 133, sy + 480 - 25);
+        let (x, y) = (sx + 132, sy + 600 - 37);
         push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
         push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
         push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
@@ -11793,9 +11793,10 @@ fn test_appwindow() {
 fn test_desktop() {
     use drivers::keyboard::{Key, push_key};
     use input::{MouseEvent, push_mouse};
-    const BAR: u32 = 0x0D1520;
-    const START: u32 = 0x2070C0;
-    const MENU: u32 = 0x24303C;
+    // P6-660 (C-215 (B)): the dark theme's bar, Start button and menu in the proposal's palette (`user/src/tema.rs` DARK).
+    const BAR: u32 = 0x0A1329;
+    const START: u32 = 0x22D3EE;
+    const MENU: u32 = 0x0D1A36;
     let screen = |x: usize, y: usize| gfx::console::with_console(|c| c.as_mut().and_then(|c| c.framebuffer().pixel(x, y)));
     let wait_for = |what: &str, ok: &dyn Fn() -> bool| {
         let deadline = arch::x86_64::apic::ticks() + 10 * arch::x86_64::apic::HZ;
