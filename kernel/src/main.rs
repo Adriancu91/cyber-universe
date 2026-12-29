@@ -9728,6 +9728,26 @@ fn test_kronos_window() {
         proc::kill(id);
         proc::wait(id);
     }
+    // P6-678: the menu's "Modele Kronos" (kronos-modele) = `kronos --fereastra-modele`: the window opens with the list of the
+    // models; Esc goes back to the chat, a second Esc closes it.
+    let list = proc::spawn_path("/bin/kronos", &["kronos", "--dosar", "/disk/kronos", "--istoric", hist, "--fereastra-modele"]).expect("test kronos fereastra: /bin/kronos");
+    wait_for("fereastra cu lista de modele nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == list));
+    sched::sleep_ms(2500); // the model is read after the window opens, then the list is drawn
+    serial_println!("KRONOS-FEREASTRA: lista de modele");
+    sched::sleep_ms(1500);
+    push_key(Key::Escape);
+    sched::sleep_ms(300);
+    assert!(ui::top_window().is_some_and(|(o, _)| o == list), "test kronos fereastra: Esc pe lista a inchis fereastra");
+    push_key(Key::Escape);
+    assert!(proc::wait(list) == 0, "test kronos fereastra: fereastra cu lista nu iese cu 0");
+    let modele = proc::spawn_path("/bin/kronos-modele", &["kronos-modele"]).expect("test kronos fereastra: /bin/kronos-modele");
+    assert!(proc::wait(modele) == 0, "test kronos fereastra: kronos-modele nu porneste kronos");
+    sched::sleep_ms(2000);
+    if let Some(id) = started() {
+        proc::kill(id);
+        proc::wait(id);
+    }
+    serial_println!("test: kronos fereastra: Modele Kronos deschide lista, Esc inapoi la chat OK");
     // P6-566: without a model the window stays, says why, and Esc closes it.
     let none = proc::spawn_path("/bin/kronos", &["kronos", "--dosar", "/disk/fara-model", "--fereastra"]).expect("test kronos fereastra: /bin/kronos");
     wait_for("fereastra fara model nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == none));
@@ -11832,10 +11852,10 @@ fn test_desktop() {
     };
     let row = |i: usize| top + 4 + i * 24 + 12;
     let start = proc::list().len();
-    click(120, row(4)); // Sistem
+    click(120, row(5)); // Sistem (P6-678: after the new category "Kronos", the fourth)
     serial_println!("MENIU: captura");
     sched::sleep_ms(1500); // the harness saves the screen now
-    assert!(screen(230, row(4)) == Some(START), "test: categoria aleasa nu e marcata");
+    assert!(screen(230, row(5)) == Some(START), "test: categoria aleasa nu e marcata");
     click(120, row(12)); // under the categories: nothing
     assert!(proc::list().len() == start && screen(150, h - 32 - 6) == Some(MENU), "test: un clic pe gol");
     // By keys: Escape closes only the menu, Up opens it on the same category, Down goes to Jocuri, then Consola si probe.
@@ -11843,10 +11863,10 @@ fn test_desktop() {
     wait_for("Esc nu inchide meniul", &|| screen(150, h - 32 - 6) != Some(MENU));
     assert!(proc::list().iter().any(|(p, _)| *p == id), "test: Esc a inchis desktopul cu meniul deschis");
     push_key(Key::Up);
-    wait_for("sageata sus nu deschide meniul", &|| screen(230, row(4)) == Some(START));
+    wait_for("sageata sus nu deschide meniul", &|| screen(230, row(5)) == Some(START));
     push_key(Key::Down);
     push_key(Key::Down);
-    wait_for("sagetile nu merg prin categorii", &|| screen(230, row(6)) == Some(START));
+    wait_for("sagetile nu merg prin categorii", &|| screen(230, row(7)) == Some(START));
     push_key(Key::Right);
     push_key(Key::Down);
     wait_for("sagetile nu merg prin programe", &|| screen(590, row(1)) == Some(START));

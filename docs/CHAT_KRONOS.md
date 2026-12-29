@@ -21,7 +21,7 @@ Toate merg **doar pe procesor** (fără `--gpu`): placa video nu e atinsă de ch
 ## 2. Modelul
 
 - Implicit e `kronos_513_q8_0.kgr` (vechi: 12 straturi, 8 biți, de la Windows). **Modelul nopții 2** (`model_513_pas_117064.kgr`) nu e
-  ales singur: trebuie numit cu `--model`, iar lansatorul (`kronos-chat`) nu primește argumente → din desktop se deschide mereu cel implicit.
+  ales singur: trebuie numit cu `--model`, iar lansatorul (`kronos-chat`) nu primește argumente → din desktop se deschide mereu cel implicit. **(29 dec, P6-664 + P6-678: în fereastră Ctrl+L alege alt model; în meniu, categoria Kronos → „Modele Kronos” deschide fereastra cu lista.)**
 - **Un model de 16 straturi** (după A6): motorul citește numărul de straturi din fișier, iar P6-642 (`--lungi kronos-note-mare-16`) a trecut
   notele pe un fișier de 16 × 768 (482 MiB) prin același motor. Fereastra folosește același motor și același tokenizer (e în fișierul
   modelului) → **ar trebui să meargă**, dar nu e probat în fereastră. Fișierul se citește întreg în memorie (482 MiB la f32; pe

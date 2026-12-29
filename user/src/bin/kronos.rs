@@ -52,6 +52,8 @@
 //! Up / Down and Enter open a new window with the chosen model (`--fereastra=<model>`, one argument, as the launcher can
 //! give) and close this one. A model chosen this way keeps its own history, `<dosar>/conversatie-<model>.txt`. The model
 //! taken when nothing is chosen (`default_model`) is the same as before.
+//! `--fereastra-modele` (P6-678, the menu's "Modele Kronos" through `kronos-modele`): the same window, opened with that list
+//! already on the screen.
 //!
 //! `--scoate` (hub `echipa-25/e25-chat-os`, diff 01): the whole conversation written to a new text file next to the
 //! history, `<istoric>-scoasa-N.txt`: `Întrebare: …` / `Răspuns: …` pairs with an empty line between (the form read by
@@ -537,6 +539,8 @@ struct Opts {
     history: Option<String>,
     /// `--fereastra=<model>`: the window with a model chosen from the window's list (its own history).
     picked: bool,
+    /// `--fereastra-modele` (P6-678, the menu's "Modele Kronos"): the window opens with the list of models on the screen.
+    list_first: bool,
     /// `--scoate`: write the conversation to a text file for people and leave (no model).
     export: bool,
     /// `--gpu` / `--gpu-sim` (P6-62 step 3): Some(false) = the board, Some(true) = the simulated board.
@@ -625,6 +629,7 @@ fn parse_args() -> Result<Opts, String> {
         window: false,
         history: None,
         picked: false,
+        list_first: false,
         export: false,
         gpu: None,
         kernel_check: false,
@@ -675,6 +680,10 @@ fn parse_args() -> Result<Opts, String> {
             "--intreaba" => o.ask = true,
             "--conversatie" => o.chat = true,
             "--fereastra" => o.window = true,
+            "--fereastra-modele" => {
+                o.window = true;
+                o.list_first = true;
+            }
             "--gpu" => o.gpu = Some(false),
             "--gpu-sim" => o.gpu = Some(true),
             "--verificare-nucleu" => o.kernel_check = true,
@@ -2032,10 +2041,28 @@ mod chat_win {
         }
     }
 
-    /// `dir` = the folder of the models (for the list), `model` = the path of the one in use.
-    pub fn run(win: Window, mut c: Canvas, m: &mut Model, tok: &Tokenizer, hist: &str, n: usize, context: usize, info: &ModelInfo, dir: &str, model: &str) -> i64 {
+    /// Ctrl+L (and `--fereastra-modele`, P6-678): the list of the models on the screen, the one in use chosen.
+    fn open_list(chat: &mut Chat, dir: &str) {
+        chat.asking = false;
+        let models = model_list(dir);
+        if models.is_empty() {
+            chat.status = String::from("niciun model (.kgr) gasit pe disc sau pe stick");
+        } else {
+            let at = models.iter().position(|p| p == chat.model).unwrap_or(0);
+            println!("kronos: fereastra: lista de modele: {} gasite", models.len());
+            chat.status = String::from("Sus / Jos: alege   Enter: deschide cu modelul ales   Esc: inapoi");
+            chat.picking = Some((models, at));
+        }
+    }
+
+    /// `dir` = the folder of the models (for the list), `model` = the path of the one in use; `list` = open with the list
+    /// of models on the screen (`--fereastra-modele`, the menu's "Modele Kronos").
+    pub fn run(win: Window, mut c: Canvas, m: &mut Model, tok: &Tokenizer, hist: &str, n: usize, context: usize, info: &ModelInfo, dir: &str, model: &str, list: bool) -> i64 {
         let mut chat = Chat { hist, info, input: String::new(), status: String::from(HELP), asking: false, busy: false, model, picking: None, last: None };
         println!("kronos: fereastra de conversatie cu {} (istoric {})", info.name, hist);
+        if list {
+            open_list(&mut chat, dir);
+        }
         chat.draw(&mut c, &win);
         while let Some(e) = win.wait_event() {
             if let Some((models, mut at)) = chat.picking.take() {
@@ -2128,18 +2155,7 @@ mod chat_win {
                 continue;
             }
             match e {
-                Event::Ctrl('l') => {
-                    chat.asking = false;
-                    let models = model_list(dir);
-                    if models.is_empty() {
-                        chat.status = String::from("niciun model (.kgr) gasit pe disc sau pe stick");
-                    } else {
-                        let at = models.iter().position(|p| p == model).unwrap_or(0);
-                        println!("kronos: fereastra: lista de modele: {} gasite", models.len());
-                        chat.status = String::from("Sus / Jos: alege   Enter: deschide cu modelul ales   Esc: inapoi");
-                        chat.picking = Some((models, at));
-                    }
-                }
+                Event::Ctrl('l') => open_list(&mut chat, dir),
                 Event::Key('\u{1b}') => break,
                 Event::Key('\u{8}') => {
                     chat.input.pop();
@@ -3171,7 +3187,7 @@ fn run(held: &mut Held) -> i64 {
             context: c.context,
             vocab: c.vocab,
         };
-        let code = chat_win::run(win, canvas, &mut m, tok, &hist, if o.n_given { o.n } else { ANSWER_N }, c.context, &info, &dir, &path);
+        let code = chat_win::run(win, canvas, &mut m, tok, &hist, if o.n_given { o.n } else { ANSWER_N }, c.context, &info, &dir, &path, o.list_first);
         kgr::stop_pool();
         return code;
     }
