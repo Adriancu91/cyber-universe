@@ -416,3 +416,77 @@ fn regexp_search_skips_and_shortcuts() {
     assert_eq!(run("var r = /a/g; print(r.flags, 'aXa'.replace(r, 'b')); Object.defineProperty(RegExp.prototype, 'global', { get() { return false; } }); print('aXa'.replace(/a/g, 'b'))"), "g bXb\nbXa");
     assert_eq!(run("var r = /a/; r.exec = function () { return null; }; print(r.test('a'), /a/.test('a')); RegExp.prototype.exec = function () { return { 0: 'z' }; }; print(/q/.test('a'))"), "false true\ntrue");
 }
+
+#[test]
+fn texts_at_the_inline_edge() {
+    // Texts kept in the header (up to 19 units) and the longer ones must compare, hash and join the same way.
+    let src = r#"
+        var out = [];
+        for (var n = 15; n <= 26; n++) {
+            var a = 'x'.repeat(n), b = '', c = 'x'.repeat(n - 1) + 'x', d = ('x'.repeat(n) + 'yz').slice(0, n);
+            for (var i = 0; i < n; i++) b += 'x';
+            var o = {}; o[a] = n; var m = new Map([[b, n]]);
+            out.push(a === b && b === c && c === d && o[b] === n && o[c] === n && m.get(d) === n && a !== c + 'x' && (a + 'q').length === n + 1);
+        }
+        var u = 'ăîșțâ€😀'.repeat(3), v = 'ăîșțâ€😀' + 'ăîșțâ€😀' + 'ăîșțâ€😀';
+        out.push(u === v, u.length, v.slice(0, 2) === 'ăî', { [u]: 1 }[v]);
+        var big = 'ab'; for (var k = 0; k < 18; k++) big = big + big;
+        out.push(big.length, big.slice(-3), big === 'ab'.repeat(1 << 18), '12' + '3' in { 123: 1 }, [9, 8][('1')]);
+        print(out.join());
+    "#;
+    let yes = vec!["true"; 12].join(",");
+    assert_eq!(run(src), format!("{yes},true,24,true,1,524288,bab,true,true,8"));
+}
+
+#[test]
+fn descriptors_see_keys_added_to_object_prototype() {
+    // `Object.defineProperty` remembers that `Object.prototype` has no descriptor keys; a key added later must count.
+    let src = r#"
+        var out = [], o = {};
+        for (var i = 0; i < 3; i++) Object.defineProperty(o, 'a' + i, { value: i, enumerable: true });
+        out.push(Object.keys(o).join(''));
+        Object.prototype.enumerable = true;
+        Object.defineProperty(o, 'b', { value: 1 });
+        out.push(Object.keys(o).join(''));
+        delete Object.prototype.enumerable;
+        Object.defineProperty(o, 'c', { value: 2 });
+        out.push(Object.keys(o).join(''));
+        Object.prototype.get = function () { return 7; };
+        try { Object.defineProperty(o, 'd', { value: 3 }); } catch (e) { out.push(e.name); }
+        Object.defineProperty(o, 'e', {});
+        out.push(o.e);
+        delete Object.prototype.get;
+        Object.defineProperty(o, 'f', { get: function () { return 8; } });
+        out.push(o.f, Object.getOwnPropertyDescriptor(o, 'e').get !== undefined);
+        print(out.join());
+    "#;
+    assert_eq!(run(src), "a0a1a2,a0a1a2b,a0a1a2b,TypeError,7,8,true");
+}
+
+#[test]
+fn defining_changes_a_found_key_in_its_place() {
+    // Part 278: a found key is changed where it is, a new one is put in once; small and big tables, with holes.
+    let src = r#"
+        var out = [];
+        for (var n of [3, 12]) {
+            var o = {};
+            for (var i = 0; i < n; i++) o['k' + i] = i;
+            delete o.k1;
+            Object.defineProperty(o, 'k0', { get: function () { return 'g'; }, enumerable: false });
+            Object.defineProperty(o, 'k2', { value: 'v', writable: false });
+            Object.defineProperty(o, 'k1', { value: 'new', enumerable: true, configurable: true });
+            Object.defineProperty(o, 'k1', { value: 'again' });
+            out.push(Object.getOwnPropertyNames(o).join(''), Object.keys(o).join(''), o.k0, o.k1, o.k2);
+            o.k2 = 'no';
+            out.push(o.k2, JSON.stringify(Object.getOwnPropertyDescriptor(o, 'k1')));
+            Object.preventExtensions(o);
+            out.push(Reflect.defineProperty(o, 'z', { value: 1 }), Reflect.defineProperty(o, 'k1', { value: 'last' }), o.k1);
+        }
+        print(out.join('|'));
+    "#;
+    assert_eq!(
+        run(src),
+        "k0k2k1|k2k1|g|again|v|v|{\"value\":\"again\",\"writable\":false,\"enumerable\":true,\"configurable\":true}|false|true|last|\
+         k0k2k3k4k5k6k7k8k9k10k11k1|k2k3k4k5k6k7k8k9k10k11k1|g|again|v|v|{\"value\":\"again\",\"writable\":false,\"enumerable\":true,\"configurable\":true}|false|true|last"
+    );
+}

@@ -32,6 +32,10 @@ fn s(units: Vec<u16>) -> Value {
     Value::Str(JsStr::from_units(units))
 }
 
+fn sl(units: &[u16]) -> Value {
+    Value::Str(JsStr::from_slice(units))
+}
+
 fn index_of(h: &[u16], n: &[u16], from: usize) -> Option<usize> {
     if from > h.len() {
         return None;
@@ -152,7 +156,7 @@ pub fn at(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value
     if k < 0.0 || k >= len {
         return Ok(Value::Undefined);
     }
-    Ok(s(vec![x.units()[k as usize]]))
+    Ok(sl(&[x.units()[k as usize]]))
 }
 
 pub fn code_point_at_m(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
@@ -370,7 +374,7 @@ pub fn get_substitution(vm: &mut Vm, matched: &[u16], st: &[u16], position: usiz
             let gt = template[i..].iter().position(|&c| c == b'>' as u16);
             match (gt, named.is_undefined()) {
                 (Some(g), false) => {
-                    let name = JsStr::from_units(template[i + 2..i + g].to_vec());
+                    let name = JsStr::from_slice(&template[i + 2..i + g]);
                     let cap = vm.get_v(named, &PropKey::Str(name))?;
                     if !cap.is_undefined() {
                         let cs = vm.to_string(&cap)?;
@@ -519,20 +523,20 @@ pub fn split(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Va
     }
     if r.is_empty() {
         for &c in u.iter().take(lim as usize) {
-            out.push(s(vec![c]));
+            out.push(sl(&[c]));
         }
         return Ok(Value::Obj(vm.new_array(out)));
     }
     let mut start = 0;
     while let Some(i) = index_of(u, r.units(), start) {
         vm.charge()?;
-        out.push(s(u[start..i].to_vec()));
+        out.push(sl(&u[start..i]));
         if out.len() as u32 >= lim {
             return Ok(Value::Obj(vm.new_array(out)));
         }
         start = i + r.len();
     }
-    out.push(s(u[start..].to_vec()));
+    out.push(sl(&u[start..]));
     Ok(Value::Obj(vm.new_array(out)))
 }
 
@@ -599,7 +603,7 @@ pub fn substr(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<V
     if st >= end {
         return Ok(Value::str(""));
     }
-    Ok(s(x.units()[st as usize..end as usize].to_vec()))
+    Ok(sl(&x.units()[st as usize..end as usize]))
 }
 
 /// B.2.2.2.1 CreateHTML; the tag and attribute name come from the native function's data.

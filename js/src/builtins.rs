@@ -1036,30 +1036,63 @@ fn plain_desc(vm: &Vm, o: ObjId) -> Option<Desc> {
     if !matches!(obj.kind, Kind::Ordinary) || obj.proto != Some(top) || obj.props.places() > 6 {
         return None;
     }
+    // `Object.prototype` has none of the six keys: known from its stamp when no key was added since (part 277).
     let base = &vm.obj(top).props;
-    if vm.keys.desc.iter().any(|k| base.find(k).is_some()) {
-        return None;
+    let stamp = base.stamp();
+    if !matches!(stamp, Some(s) if vm.desc_base.get() == (top.0, s)) {
+        if vm.keys.desc.iter().any(|k| base.find(k).is_some()) {
+            return None;
+        }
+        if let Some(s) = stamp {
+            vm.desc_base.set((top.0, s));
+        }
     }
     let mut d = Desc::default();
     for (k, p) in obj.props.pairs() {
-        let at = vm.keys.desc.iter().position(|x| x == k)?;
+        let PropKey::Str(k) = k else { return None };
         let Slot::Data(v) = &p.slot else { return None };
-        match at {
+        match desc_key(k.units())? {
             0 => d.enumerable = Some(vm.to_boolean(v)),
             1 => d.configurable = Some(vm.to_boolean(v)),
             2 => d.value = Some(v.clone()),
             3 => d.writable = Some(vm.to_boolean(v)),
-            4 | 5 => {
+            at => {
                 if !v.is_undefined() && !vm.is_callable(v) {
                     return None;
                 }
                 let f = Some(v.as_obj());
                 if at == 4 { d.get = f } else { d.set = f }
             }
-            _ => return None,
         }
     }
     (!(d.is_accessor() && d.is_data())).then_some(d)
+}
+
+/// Which key of a property descriptor this is, in the order of `Keys::desc`.
+fn desc_key(u: &[u16]) -> Option<usize> {
+    const fn units<const N: usize>(s: &str) -> [u16; N] {
+        let (b, mut out, mut i) = (s.as_bytes(), [0u16; N], 0);
+        while i < N {
+            out[i] = b[i] as u16;
+            i += 1;
+        }
+        out
+    }
+    const ENUMERABLE: [u16; 10] = units("enumerable");
+    const CONFIGURABLE: [u16; 12] = units("configurable");
+    const VALUE: [u16; 5] = units("value");
+    const WRITABLE: [u16; 8] = units("writable");
+    const GET: [u16; 3] = units("get");
+    const SET: [u16; 3] = units("set");
+    match u.len() {
+        10 if u == ENUMERABLE => Some(0),
+        12 if u == CONFIGURABLE => Some(1),
+        5 if u == VALUE => Some(2),
+        8 if u == WRITABLE => Some(3),
+        3 if u == GET => Some(4),
+        3 if u == SET => Some(5),
+        _ => None,
+    }
 }
 
 pub fn to_desc(vm: &mut Vm, v: &Value) -> Res<Desc> {
@@ -1107,29 +1140,33 @@ pub fn to_desc(vm: &mut Vm, v: &Value) -> Res<Desc> {
 
 pub fn from_desc(vm: &mut Vm, d: &Desc) -> Value {
     let o = vm.plain_object();
-    let add = |vm: &mut Vm, n: &str, v: Value| {
-        let k = vm.atom_key(n);
+    if let Some(obj) = vm.obj_mut(o) {
+        obj.props.reserve(4);
+    }
+    // A fresh object: each of its keys is new; the keys are the machine's own (`Keys::desc`, part 281).
+    let add = |vm: &mut Vm, n: usize, v: Value| {
+        let Some(k) = vm.keys.desc.get(n).cloned() else { return };
         if let Some(obj) = vm.obj_mut(o) {
-            obj.props.insert(k, Prop::data(v, true, true, true));
+            obj.props.insert_new(k, Prop::data(v, true, true, true));
         }
     };
     if let Some(v) = &d.value {
-        add(vm, "value", v.clone());
+        add(vm, 2, v.clone());
     }
     if let Some(w) = d.writable {
-        add(vm, "writable", Value::Bool(w));
+        add(vm, 3, Value::Bool(w));
     }
     if let Some(g) = d.get {
-        add(vm, "get", g.map(Value::Obj).unwrap_or(Value::Undefined));
+        add(vm, 4, g.map(Value::Obj).unwrap_or(Value::Undefined));
     }
     if let Some(s) = d.set {
-        add(vm, "set", s.map(Value::Obj).unwrap_or(Value::Undefined));
+        add(vm, 5, s.map(Value::Obj).unwrap_or(Value::Undefined));
     }
     if let Some(e) = d.enumerable {
-        add(vm, "enumerable", Value::Bool(e));
+        add(vm, 0, Value::Bool(e));
     }
     if let Some(c) = d.configurable {
-        add(vm, "configurable", Value::Bool(c));
+        add(vm, 1, Value::Bool(c));
     }
     Value::Obj(o)
 }
@@ -1530,7 +1567,7 @@ fn fn_bind(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Valu
     let this = arg(args, 0);
     let bargs: Vec<Value> = args.iter().skip(1).cloned().collect();
     let proto = vm.obj(target).proto;
-    let b = vm.alloc(Object::new(proto, Kind::Bound { target, this, args: bargs.clone() }));
+    let b = vm.alloc(Object::new(proto, Kind::Bound { target, this, args: keep_bound_args(bargs.clone()) }));
     let mut len = 0.0;
     if vm.get_own_prop(target, &vm.key("length"))?.is_some() {
         if let Value::Num(n) = vm.get(target, &vm.key("length"))? {
@@ -1897,7 +1934,7 @@ fn cdp_n(vm: &mut Vm, o: ObjId, i: f64, v: Value) -> Res<()> {
 fn set_len(vm: &mut Vm, o: ObjId, n: f64) -> Res<()> {
     // The length is usually right already.
     if let Object { kind: Kind::Array(_), props, .. } = vm.obj(o) {
-        if matches!(props.get(&vm.k_length), Some(Prop { slot: Slot::Data(Value::Num(x)), writable: true, .. }) if *x == n) {
+        if matches!(props.get_at(0, &vm.k_length), Some(Prop { slot: Slot::Data(Value::Num(x)), writable: true, .. }) if *x == n) {
             return Ok(());
         }
     }
@@ -2603,7 +2640,7 @@ fn array_iter_step(vm: &mut Vm, it: ObjId) -> Res<Option<Value>> {
         }
         let piece = match units.get(i) {
             Some(&u) if n == 1 => vm.unit_str(u),
-            _ => JsStr::from_units(units[i..(i + n).min(units.len())].to_vec()),
+            _ => JsStr::from_slice(&units[i..(i + n).min(units.len())]),
         };
         if let Some(o) = vm.obj_mut(it) {
             if let Kind::ArrayIter { next, .. } = &mut o.kind {
@@ -2691,7 +2728,7 @@ fn string_char_at(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> R
     if p < 0.0 || p >= s.len() as f64 {
         return Ok(Value::str(""));
     }
-    Ok(Value::Str(JsStr::from_units(vec![s.units()[p as usize]])))
+    Ok(Value::Str(JsStr::from_slice(&[s.units()[p as usize]])))
 }
 
 fn string_char_code_at(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
@@ -2749,7 +2786,7 @@ fn string_slice(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res
     if a >= b {
         return Ok(Value::str(""));
     }
-    Ok(Value::Str(JsStr::from_units(s.units()[a..b].to_vec())))
+    Ok(Value::Str(JsStr::from_slice(&s.units()[a..b])))
 }
 
 fn string_substring(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
@@ -2758,7 +2795,7 @@ fn string_substring(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) ->
     let a = vm.to_integer_or_infinity(&arg(args, 0))?.max(0.0).min(len);
     let b = if arg(args, 1).is_undefined() { len } else { vm.to_integer_or_infinity(&arg(args, 1))?.max(0.0).min(len) };
     let (x, y) = if a < b { (a, b) } else { (b, a) };
-    Ok(Value::Str(JsStr::from_units(s.units()[x as usize..y as usize].to_vec())))
+    Ok(Value::Str(JsStr::from_slice(&s.units()[x as usize..y as usize])))
 }
 
 fn string_to_upper(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Value> {
@@ -2784,7 +2821,7 @@ fn string_trim(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Res<Va
         vm.charge()?;
         b -= 1;
     }
-    Ok(Value::Str(JsStr::from_units(u[a..b].to_vec())))
+    Ok(Value::Str(JsStr::from_slice(&u[a..b])))
 }
 
 fn string_split(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
@@ -2803,20 +2840,20 @@ fn string_split(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res
     let u = s.units();
     if sep.is_empty() {
         for &c in u.iter().take(lim as usize) {
-            out.push(Value::Str(JsStr::from_units(vec![c])));
+            out.push(Value::Str(JsStr::from_slice(&[c])));
         }
         return Ok(Value::Obj(vm.new_array(out)));
     }
     let mut start = 0;
     while let Some(i) = find_units(u, sep.units(), start) {
         vm.charge()?;
-        out.push(Value::Str(JsStr::from_units(u[start..i].to_vec())));
+        out.push(Value::Str(JsStr::from_slice(&u[start..i])));
         if out.len() as u32 >= lim {
             return Ok(Value::Obj(vm.new_array(out)));
         }
         start = i + sep.len();
     }
-    out.push(Value::Str(JsStr::from_units(u[start..].to_vec())));
+    out.push(Value::Str(JsStr::from_slice(&u[start..])));
     Ok(Value::Obj(vm.new_array(out)))
 }
 

@@ -63,7 +63,7 @@ pub fn adopt(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Va
     }
     // The closure of the standard: onDispose(value), with this undefined.
     let p = vm.intr.function_proto;
-    let bound = vm.alloc(Object::new(p, Kind::Bound { target: fo, this: Value::Undefined, args: vec![value.clone()] }));
+    let bound = vm.alloc(Object::new(p, Kind::Bound { target: fo, this: Value::Undefined, args: keep_bound_args(vec![value.clone()]) }));
     push(vm, st, Value::Undefined, Value::Obj(bound));
     Ok(value)
 }
@@ -210,7 +210,7 @@ pub fn aadopt(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<V
         return vm.type_error("onDisposeAsync is not a function");
     }
     let p = vm.intr.function_proto;
-    let bound = vm.alloc(Object::new(p, Kind::Bound { target: fo, this: Value::Undefined, args: vec![value.clone()] }));
+    let bound = vm.alloc(Object::new(p, Kind::Bound { target: fo, this: Value::Undefined, args: keep_bound_args(vec![value.clone()]) }));
     push_async(vm, st, Value::Undefined, Value::Obj(bound));
     Ok(value)
 }

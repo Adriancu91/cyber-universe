@@ -5,22 +5,38 @@ use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::cell::{Cell, OnceCell, RefCell};
+use core::cell::{Cell, OnceCell};
 use core::cmp::Ordering;
 
 /// An immutable UTF-16 string. Long concatenations stay as a tree of their parts until the text is read, so
-/// building a string piece by piece does not copy it every time.
+/// building a string piece by piece does not copy it every time. Short texts keep their units in the header, so
+/// most strings are one allocation (part 276).
 #[derive(Clone)]
 pub struct JsStr(Rc<StrData>);
 
+/// Texts up to this many units live inside the header (`Body::Inline`), and only those: every longer text is
+/// `Body::Heap` (equality relies on it). The header stays 48 bytes.
+const INLINE: usize = 19;
+
 struct StrData {
-    len: usize,
+    /// The length, or `u32::MAX` for a flat text at least that long (then the length is the one of `flat`).
+    len: u32,
     /// The hash of the text, once computed (0 = not yet).
     hash: Cell<u32>,
-    flat: OnceCell<Box<[u16]>>,
-    /// The two halves, while `flat` is empty.
-    parts: RefCell<Option<(JsStr, JsStr)>>,
+    body: Body,
 }
+
+enum Body {
+    /// The units, then zeros.
+    Inline([u16; INLINE]),
+    Heap {
+        flat: OnceCell<Box<[u16]>>,
+        /// The two halves, while `flat` is empty. Taken out and put back while read (never held across calls).
+        parts: Cell<Option<(JsStr, JsStr)>>,
+    },
+}
+
+const _: () = assert!(core::mem::size_of::<StrData>() <= 48);
 
 /// Concatenations at least this long are kept as a tree.
 const ROPE_MIN: usize = 24;
@@ -28,13 +44,16 @@ const ROPE_MIN: usize = 24;
 impl Drop for StrData {
     fn drop(&mut self) {
         // Without recursion, however deep the tree is.
-        let Some((a, b)) = self.parts.get_mut().take() else { return };
+        let Body::Heap { parts, .. } = &mut self.body else { return };
+        let Some((a, b)) = parts.get_mut().take() else { return };
         let mut todo = alloc::vec![a, b];
         while let Some(s) = todo.pop() {
             if let Ok(mut d) = Rc::try_unwrap(s.0) {
-                if let Some((a, b)) = d.parts.get_mut().take() {
-                    todo.push(a);
-                    todo.push(b);
+                if let Body::Heap { parts, .. } = &mut d.body {
+                    if let Some((a, b)) = parts.get_mut().take() {
+                        todo.push(a);
+                        todo.push(b);
+                    }
                 }
             }
         }
@@ -69,7 +88,7 @@ impl Atoms {
         let mask = self.slots.len() - 1;
         let mut i = h as usize & mask;
         while let Some(Some(j)) = self.slots.get(i) {
-            if j.0.hash.get() == h && j.0.len == s.len() && j.units().iter().zip(s.bytes()).all(|(a, b)| *a == b as u16) {
+            if j.0.hash.get() == h && j.len() == s.len() && j.units().iter().zip(s.bytes()).all(|(a, b)| *a == b as u16) {
                 return j.clone();
             }
             i = (i + 1) & mask;
@@ -107,41 +126,109 @@ impl PartialEq for JsStr {
         if Rc::ptr_eq(&self.0, &o.0) {
             return true;
         }
-        if self.0.len != o.0.len {
+        let (x, y) = (&*self.0, &*o.0);
+        if x.len != y.len {
             return false;
         }
-        let (a, b) = (self.0.hash.get(), o.0.hash.get());
-        (a == 0 || b == 0 || a == b) && self.units() == o.units()
+        let (a, b) = (x.hash.get(), y.hash.get());
+        if a != b && a != 0 && b != 0 {
+            return false;
+        }
+        x.same_units(y)
+    }
+}
+impl StrData {
+    /// The rest of `eq`, once the cheap checks have passed (kept out of the many places `eq` is inlined into).
+    #[inline(never)]
+    fn same_units(&self, o: &StrData) -> bool {
+        match (&self.body, &o.body) {
+            // The unused tail is always zero, so the whole arrays can be compared.
+            (Body::Inline(p), Body::Inline(q)) => p == q,
+            _ => JsStr::units_of(self) == JsStr::units_of(o),
+        }
     }
 }
 impl Eq for JsStr {}
 
 impl JsStr {
     pub fn from_str(s: &str) -> JsStr {
+        // UTF-16 never has more units than UTF-8 has bytes.
+        if s.len() <= INLINE {
+            let mut buf = [0u16; INLINE];
+            let mut n = 0;
+            if s.is_ascii() {
+                for (d, u) in buf.iter_mut().zip(s.bytes()) {
+                    *d = u as u16;
+                }
+                n = s.len();
+            } else {
+                for (d, u) in buf.iter_mut().zip(s.encode_utf16()) {
+                    *d = u;
+                    n += 1;
+                }
+            }
+            return JsStr::inline(n, buf);
+        }
         let v: Vec<u16> = if s.is_ascii() { s.bytes().map(u16::from).collect() } else { s.encode_utf16().collect() };
         JsStr::from_units(v)
     }
     pub fn from_units(v: Vec<u16>) -> JsStr {
-        JsStr(Rc::new(StrData { len: v.len(), hash: Cell::new(0), flat: OnceCell::from(v.into_boxed_slice()), parts: RefCell::new(None) }))
+        if v.len() <= INLINE {
+            return JsStr::from_slice(&v);
+        }
+        JsStr::heap(v.into_boxed_slice())
+    }
+    /// A string with a copy of these units.
+    pub fn from_slice(u: &[u16]) -> JsStr {
+        if u.len() <= INLINE {
+            let mut buf = [0u16; INLINE];
+            if let Some(d) = buf.get_mut(..u.len()) {
+                d.copy_from_slice(u);
+            }
+            return JsStr::inline(u.len(), buf);
+        }
+        JsStr::heap(u.into())
+    }
+    #[inline]
+    fn inline(len: usize, buf: [u16; INLINE]) -> JsStr {
+        JsStr(Rc::new(StrData { len: len as u32, hash: Cell::new(0), body: Body::Inline(buf) }))
+    }
+    fn heap(b: Box<[u16]>) -> JsStr {
+        let len = u32::try_from(b.len()).unwrap_or(u32::MAX);
+        JsStr(Rc::new(StrData { len, hash: Cell::new(0), body: Body::Heap { flat: OnceCell::from(b), parts: Cell::new(None) } }))
     }
     #[inline]
     pub fn units(&self) -> &[u16] {
-        match self.0.flat.get() {
-            Some(f) => f,
-            None => self.0.flat.get_or_init(|| self.flatten()),
+        JsStr::units_of(&self.0)
+    }
+    #[inline]
+    fn units_of(d: &StrData) -> &[u16] {
+        match &d.body {
+            Body::Inline(b) => b.get(..d.len as usize).unwrap_or(&[]),
+            Body::Heap { flat, .. } => match flat.get() {
+                Some(f) => f,
+                None => flat.get_or_init(|| JsStr::flatten(d)),
+            },
         }
     }
     /// Joins the parts (and lets go of them).
-    fn flatten(&self) -> Box<[u16]> {
-        let mut out = Vec::with_capacity(self.0.len);
-        let Some((a, b)) = self.0.parts.borrow_mut().take() else { return out.into_boxed_slice() };
+    fn flatten(d: &StrData) -> Box<[u16]> {
+        let mut out = Vec::with_capacity(if d.len == u32::MAX { 0 } else { d.len as usize });
+        let Body::Heap { parts, .. } = &d.body else { return out.into_boxed_slice() };
+        let Some((a, b)) = parts.take() else { return out.into_boxed_slice() };
         let mut todo = alloc::vec![b, a];
         while let Some(s) = todo.pop() {
-            if let Some(f) = s.0.flat.get() {
-                out.extend_from_slice(f);
-            } else if let Some((a, b)) = &*s.0.parts.borrow() {
-                todo.push(b.clone());
-                todo.push(a.clone());
+            match &s.0.body {
+                Body::Inline(_) => out.extend_from_slice(s.units()),
+                Body::Heap { flat, parts } => {
+                    if let Some(f) = flat.get() {
+                        out.extend_from_slice(f);
+                    } else if let Some((a, b)) = parts.take() {
+                        todo.push(b.clone());
+                        todo.push(a.clone());
+                        parts.set(Some((a, b)));
+                    }
+                }
             }
         }
         out.into_boxed_slice()
@@ -167,10 +254,13 @@ impl JsStr {
     }
     #[inline]
     pub fn len(&self) -> usize {
-        self.0.len
+        match self.0.len {
+            u32::MAX => self.units().len(),
+            n => n as usize,
+        }
     }
     pub fn is_empty(&self) -> bool {
-        self.0.len == 0
+        self.len() == 0
     }
     pub fn to_rust(&self) -> String {
         let u = self.units();
@@ -182,6 +272,14 @@ impl JsStr {
         String::from_utf16_lossy(u)
     }
     pub fn eq_str(&self, s: &str) -> bool {
+        // UTF-16 never has more units than UTF-8 has bytes, and as many only for ASCII.
+        let n = self.len();
+        if n > s.len() {
+            return false;
+        }
+        if n == s.len() {
+            return self.units().iter().zip(s.bytes()).all(|(a, b)| b < 0x80 && *a == b as u16);
+        }
         self.units().iter().copied().eq(s.encode_utf16())
     }
     pub fn concat(&self, other: &JsStr) -> JsStr {
@@ -192,8 +290,20 @@ impl JsStr {
             return self.clone();
         }
         let len = self.len() + other.len();
-        if len >= ROPE_MIN {
-            return JsStr(Rc::new(StrData { len, hash: Cell::new(0), flat: OnceCell::new(), parts: RefCell::new(Some((self.clone(), other.clone()))) }));
+        if len >= ROPE_MIN && len < u32::MAX as usize {
+            let parts = Cell::new(Some((self.clone(), other.clone())));
+            return JsStr(Rc::new(StrData { len: len as u32, hash: Cell::new(0), body: Body::Heap { flat: OnceCell::new(), parts } }));
+        }
+        if len <= INLINE {
+            let (a, b) = (self.units(), other.units());
+            let mut buf = [0u16; INLINE];
+            if let Some(x) = buf.get_mut(..a.len()) {
+                x.copy_from_slice(a);
+            }
+            if let Some(y) = buf.get_mut(a.len()..len) {
+                y.copy_from_slice(b);
+            }
+            return JsStr::inline(len, buf);
         }
         let mut v = Vec::with_capacity(len);
         v.extend_from_slice(self.units());
@@ -201,11 +311,12 @@ impl JsStr {
         JsStr::from_units(v)
     }
     /// CanonicalNumericIndexString-like check: is this an array index ("0".."4294967294")?
+    #[inline]
     pub fn array_index(&self) -> Option<u32> {
-        if self.0.len == 0 || self.0.len > 10 {
-            return None;
-        }
-        let u = self.units();
+        let n = self.0.len as usize;
+        // Up to 10 units is always inline.
+        let (1..=10, Body::Inline(b)) = (n, &self.0.body) else { return None };
+        let u = b.get(..n)?;
         if u[0] == b'0' as u16 && u.len() > 1 {
             return None;
         }
@@ -317,7 +428,7 @@ impl PropKey {
                 break;
             }
         }
-        PropKey::Str(JsStr::from_units(buf[at..].to_vec()))
+        PropKey::Str(JsStr::from_slice(buf.get(at..).unwrap_or(&[])))
     }
     pub fn array_index(&self) -> Option<u32> {
         match self {

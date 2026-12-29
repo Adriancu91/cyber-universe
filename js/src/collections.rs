@@ -8,6 +8,7 @@
 use crate::object::*;
 use crate::value::*;
 use crate::vm::{Res, Vm};
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 fn arg(args: &[Value], i: usize) -> Value {
@@ -185,10 +186,10 @@ fn create(vm: &mut Vm, nt: Option<ObjId>, which: C, name: &str) -> Res<ObjId> {
     };
     let proto = vm.proto_from_ctor(nt, default)?;
     let kind = match which {
-        C::Map => Kind::Map(Coll::default()),
-        C::Set => Kind::Set(Coll::default()),
-        C::WeakMap => Kind::WeakMap(Coll::default()),
-        C::WeakSet => Kind::WeakSet(Coll::default()),
+        C::Map => Kind::Map(Box::default()),
+        C::Set => Kind::Set(Box::default()),
+        C::WeakMap => Kind::WeakMap(Box::default()),
+        C::WeakSet => Kind::WeakSet(Box::default()),
     };
     Ok(vm.alloc(Object::new(proto, kind)))
 }
@@ -394,7 +395,7 @@ pub fn map_group_by(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -
         return vm.type_error("callback is not a function");
     }
     let mp = vm.intr.map_proto;
-    let m = vm.alloc(Object::new(mp, Kind::Map(Coll::default())));
+    let m = vm.alloc(Object::new(mp, Kind::Map(Box::default())));
     let (it, next) = vm.get_iterator(&items)?;
     let base = vm.roots.len();
     vm.roots.push(Value::Obj(m));
@@ -538,7 +539,7 @@ fn step(vm: &mut Vm, it: &Value, next: &Value) -> Res<Option<Value>> {
 
 fn new_set_from(vm: &mut Vm, items: Coll<Value>) -> Value {
     let sp = vm.intr.set_proto;
-    Value::Obj(vm.alloc(Object::new(sp, Kind::Set(items))))
+    Value::Obj(vm.alloc(Object::new(sp, Kind::Set(Box::new(items)))))
 }
 
 /// A copy of a Set's values, without holes.
@@ -647,7 +648,7 @@ pub fn set_difference(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) 
 fn compact(vm: &mut Vm, o: ObjId) {
     let items = set_items(vm, o);
     if let Some(Object { kind: Kind::Set(s), .. }) = vm.obj_mut(o) {
-        *s = items;
+        **s = items;
     }
 }
 
@@ -835,7 +836,7 @@ pub fn finreg_construct(vm: &mut Vm, _t: Value, args: &[Value], nt: Option<ObjId
     }
     let d = vm.intr.finreg_proto;
     let proto = vm.proto_from_ctor(nt, d)?;
-    Ok(Value::Obj(vm.alloc(Object::new(proto, Kind::FinReg { cleanup, cells: Vec::new() }))))
+    Ok(Value::Obj(vm.alloc(Object::new(proto, Kind::FinReg { cleanup, cells: Box::default() }))))
 }
 
 fn this_finreg(vm: &mut Vm, t: &Value, name: &str) -> Res<ObjId> {
@@ -875,13 +876,13 @@ pub fn finreg_unregister(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId
         return vm.type_error("FinalizationRegistry.prototype.unregister: invalid unregister token");
     }
     let cells = match &vm.obj(o).kind {
-        Kind::FinReg { cells, .. } => cells.clone(),
+        Kind::FinReg { cells, .. } => cells.to_vec(),
         _ => Vec::new(),
     };
     let keep: Vec<(Value, Value, Value)> = cells.iter().filter(|c| !vm.same_value(&c.2, &token)).cloned().collect();
     let removed = keep.len() != cells.len();
     if let Some(Object { kind: Kind::FinReg { cells, .. }, .. }) = vm.obj_mut(o) {
-        *cells = keep;
+        **cells = keep;
     }
     Ok(Value::Bool(removed))
 }

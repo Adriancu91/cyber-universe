@@ -3523,7 +3523,7 @@ impl Compiler {
                 self.emit(Op::Num(*n));
             }
             Expr::Str(s) => {
-                let k = self.konst(Value::Str(JsStr::from_units(s.clone())));
+                let k = self.konst(Value::Str(JsStr::from_slice(s)));
                 self.emit(Op::Const(k));
             }
             Expr::BigInt(s) => {
@@ -3572,7 +3572,7 @@ impl Compiler {
                 self.emit(Op::Call(1 + lit.exprs.len() as u32));
             }
             Expr::Regex { body, flags } => {
-                let kb = self.konst(Value::Str(JsStr::from_units(body.clone())));
+                let kb = self.konst(Value::Str(JsStr::from_slice(body)));
                 let kf = self.konst(Value::str(flags));
                 self.emit(Op::RegExpLit(kb, kf));
             }
@@ -5097,7 +5097,7 @@ fn pattern_name(p: &Pattern) -> Option<&str> {
 pub fn prop_key_name(k: &PropKey) -> JsStr {
     match k {
         PropKey::Ident(s) => JsStr::from_str(s),
-        PropKey::Str(s) => JsStr::from_units(s.clone()),
+        PropKey::Str(s) => JsStr::from_slice(s),
         PropKey::Num(n) => JsStr::from_str(&crate::value::number_to_string(*n)),
         PropKey::BigInt(s) => JsStr::from_str(s),
         PropKey::Computed(_) | PropKey::Private(_) => JsStr::from_str(""),

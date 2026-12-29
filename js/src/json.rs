@@ -99,7 +99,7 @@ fn syntax<T>(vm: &mut Vm, p: &P) -> Res<T> {
         0x2D | 0x30..=0x39 => return wrong(vm, p, "Unexpected number"),
         _ => {}
     }
-    let text = |a: usize, b: usize| JsStr::from_units(p.s[a..b].to_vec()).to_rust();
+    let text = |a: usize, b: usize| JsStr::from_slice(&p.s[a..b]).to_rust();
     let n = p.s.len();
     let m = if matches!(text(0, n.min(16)).as_str(), "undefined" | "[object Object]" | "NaN" | "Infinity") {
         alloc::format!("\"{}\" is not valid JSON", text(0, n))

@@ -69,7 +69,7 @@ impl Desc {
 #[derive(Clone, Debug, Default)]
 pub struct PropMap {
     entries: Vec<Option<(PropKey, Prop)>>,
-    index: Option<Box<HashIndex>>,
+    index: Option<Box<PropIndex>>,
     live: u32,
     /// How many keys are array indices (lets array writes skip prototypes without index properties).
     indices: u32,
@@ -77,12 +77,26 @@ pub struct PropMap {
 
 const SMALL: usize = 8;
 
+/// The index of a big property table, with a stamp that changes whenever a key is added (part 277): one stamp is
+/// never given twice, so a table whose stamp is the one seen before has no key added since.
+#[derive(Clone, Debug)]
+struct PropIndex {
+    ix: HashIndex,
+    stamp: u64,
+}
+
+static STAMPS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(1);
+
+fn new_stamp() -> u64 {
+    STAMPS.fetch_add(1, core::sync::atomic::Ordering::Relaxed)
+}
+
 impl PropMap {
     /// The place of a key; it stays the same until a property is removed.
     #[inline]
     pub fn find(&self, k: &PropKey) -> Option<usize> {
         match &self.index {
-            Some(ix) => ix.find(k.hash(), |i| matches!(self.entries.get(i), Some(Some((x, _))) if x == k)),
+            Some(ix) => ix.ix.find(k.hash(), |i| matches!(self.entries.get(i), Some(Some((x, _))) if x == k)),
             None => self.entries.iter().position(|e| matches!(e, Some((x, _)) if x == k)),
         }
     }
@@ -114,7 +128,7 @@ impl PropMap {
             }
         }
         let i = match &self.index {
-            Some(ix) => ix.find(k.hash(), |i| matches!(self.entries.get(i), Some(Some((PropKey::Str(x), _))) if x == k))?,
+            Some(ix) => ix.ix.find(k.hash(), |i| matches!(self.entries.get(i), Some(Some((PropKey::Str(x), _))) if x == k))?,
             None => self.entries.iter().position(|e| matches!(e, Some((PropKey::Str(x), _)) if x == k))?,
         };
         if let Some(h) = hint {
@@ -127,6 +141,11 @@ impl PropMap {
         self.entries.iter().flatten()
     }
     /// How many places there are (the place of the next new property).
+    /// The stamp of a big table (see `PropIndex`); `None` for a small one.
+    #[inline]
+    pub fn stamp(&self) -> Option<u64> {
+        self.index.as_ref().map(|ix| ix.stamp)
+    }
     pub fn places(&self) -> usize {
         self.entries.len()
     }
@@ -147,6 +166,28 @@ impl PropMap {
             Some(Some((PropKey::Str(x), p))) if x == k => Some(p),
             _ => None,
         }
+    }
+    /// The property with key `k`, looked for first at place `i` (where it usually is), then everywhere.
+    #[inline]
+    pub fn get_at(&self, i: usize, k: &PropKey) -> Option<&Prop> {
+        match self.entries.get(i) {
+            Some(Some((x, p))) if x == k => Some(p),
+            _ => self.get(k),
+        }
+    }
+    #[inline]
+    pub fn get_at_mut(&mut self, i: usize, k: &PropKey) -> Option<&mut Prop> {
+        let i = if matches!(self.entries.get(i), Some(Some((x, _))) if x == k) { i } else { self.find(k)? };
+        self.prop_at_mut(i)
+    }
+    /// The property at place `i` (a place from `find`).
+    #[inline]
+    pub fn prop_at(&self, i: usize) -> Option<&Prop> {
+        self.entries.get(i)?.as_ref().map(|(_, p)| p)
+    }
+    #[inline]
+    pub fn prop_at_mut(&mut self, i: usize) -> Option<&mut Prop> {
+        self.entries.get_mut(i)?.as_mut().map(|(_, p)| p)
     }
     pub fn get(&self, k: &PropKey) -> Option<&Prop> {
         self.entries.get(self.find(k)?)?.as_ref().map(|(_, p)| p)
@@ -178,7 +219,8 @@ impl PropMap {
             self.indices += 1;
         }
         if let Some(ix) = &mut self.index {
-            ix.insert(k.hash(), self.entries.len());
+            ix.ix.insert(k.hash(), self.entries.len());
+            ix.stamp = new_stamp();
         }
         self.entries.push(Some((k, p)));
         self.live += 1;
@@ -194,7 +236,7 @@ impl PropMap {
                     ix.insert(k.hash(), i);
                 }
             }
-            Box::new(ix)
+            Box::new(PropIndex { ix, stamp: new_stamp() })
         });
     }
     pub fn index_count(&self) -> u32 {
@@ -203,7 +245,7 @@ impl PropMap {
     pub fn remove(&mut self, k: &PropKey) -> bool {
         let Some(i) = self.find(k) else { return false };
         if let Some(ix) = &mut self.index {
-            ix.remove(k.hash(), i);
+            ix.ix.remove(k.hash(), i);
         }
         if k.array_index().is_some() {
             self.indices -= 1;
@@ -271,11 +313,38 @@ pub struct Closure {
     pub env: crate::vm::EnvId,
     pub home: Option<ObjId>,
     pub ctor: CtorKind,
+    pub is_class_ctor: bool,
+    /// The rare parts (class fields, the key of a field initializer), apart so that a closure stays small.
+    pub extra: Option<Box<ClosureExtra>>,
+}
+
+/// The parts of a closure only some have.
+pub struct ClosureExtra {
     /// Class constructors: the instance fields and private methods to install (as closures over the class env).
     pub fields: Vec<crate::vm::FieldDef>,
-    pub is_class_ctor: bool,
     /// Field initializers: the field's property key (NamedEvaluation with computed keys).
     pub field_key: Value,
+}
+
+impl Default for ClosureExtra {
+    fn default() -> Self {
+        ClosureExtra { fields: Vec::new(), field_key: Value::Undefined }
+    }
+}
+
+impl Closure {
+    pub fn fields(&self) -> &[crate::vm::FieldDef] {
+        self.extra.as_ref().map_or(&[], |x| &x.fields)
+    }
+    pub fn fields_mut(&mut self) -> &mut Vec<crate::vm::FieldDef> {
+        &mut self.extra.get_or_insert_with(Default::default).fields
+    }
+    pub fn field_key(&self) -> Value {
+        self.extra.as_ref().map_or(Value::Undefined, |x| x.field_key.clone())
+    }
+    pub fn set_field_key(&mut self, k: Value) {
+        self.extra.get_or_insert_with(Default::default).field_key = k;
+    }
 }
 
 /// One step of the way to the place where an error was made.
@@ -294,9 +363,10 @@ pub enum Kind {
     /// An Array exotic object; its dense elements [0, len) live here (Value::Empty = not here: absent, or kept
     /// in `props` with other attributes). Every element here is { writable, enumerable, configurable }.
     Array(Vec<Value>),
-    Function(Box<Closure>),
+    Function(Closure),
     Native { f: NativeFn, ctor: bool, data: Value },
-    Bound { target: ObjId, this: Value, args: Vec<Value> },
+    /// `args`: the bound arguments (None = none; apart, so that the object stays small).
+    Bound { target: ObjId, this: Value, args: Option<Box<Vec<Value>>> },
     /// Where it was made, the innermost function first.
     Error(Trace),
     Boolean(bool),
@@ -309,7 +379,7 @@ pub enum Kind {
     MappedArguments { env: crate::vm::EnvId, map: Vec<Option<u32>> },
     /// Iterators over arrays / strings / keys made by the engine: (iterated object, next index, kind).
     ArrayIter { obj: Value, next: u32, kind: u8, done: bool },
-    ForIn { keys: Vec<PropKey>, obj: ObjId, next: usize },
+    ForIn { keys: Vec<PropKey>, obj: ObjId, next: u32 },
     Generator(Box<crate::vm::GenState>),
     Promise(Box<crate::vm::PromiseState>),
     Date(f64),
@@ -328,15 +398,15 @@ pub enum Kind {
     IterWrap { it: Value, next: Value },
     /// %RegExpStringIteratorPrototype% instances (22.2.9).
     RegExpStringIter { r: ObjId, s: JsStr, global: bool, full: bool, done: bool },
-    Map(Coll<(Value, Value)>),
-    Set(Coll<Value>),
-    WeakMap(Coll<(Value, Value)>),
-    WeakSet(Coll<Value>),
+    Map(Box<Coll<(Value, Value)>>),
+    Set(Box<Coll<Value>>),
+    WeakMap(Box<Coll<(Value, Value)>>),
+    WeakSet(Box<Coll<Value>>),
     /// Map / Set iterators: (collection, cursor (see `Coll`), 0 keys / 1 values / 2 entries, Set iterator?).
     CollIter { obj: Option<ObjId>, next: u64, kind: u8, set: bool },
     WeakRef(Value),
     /// FinalizationRegistry: the cleanup callback and the (target, held value, unregister token) cells.
-    FinReg { cleanup: Value, cells: Vec<(Value, Value, Value)> },
+    FinReg { cleanup: Value, cells: Box<Vec<(Value, Value, Value)>> },
     /// Host-defined object: reads / writes of its properties go to the host (N3b, DOM nodes).
     Host(u64),
     /// ArrayBuffer / SharedArrayBuffer data (25.1, 25.2).
@@ -456,6 +526,58 @@ impl<T> Coll<T> {
     }
 }
 
+/// The private names (`#x`) of an object with their values; apart, since most objects have none.
+#[derive(Default)]
+pub struct Privates(Option<Box<Vec<(crate::vm::PrivateName, Slot)>>>);
+
+impl core::ops::Deref for Privates {
+    type Target = [(crate::vm::PrivateName, Slot)];
+    fn deref(&self) -> &Self::Target {
+        self.0.as_deref().map_or(&[], |v| v.as_slice())
+    }
+}
+
+impl core::ops::DerefMut for Privates {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match &mut self.0 {
+            Some(v) => v.as_mut_slice(),
+            None => &mut [],
+        }
+    }
+}
+
+impl Privates {
+    fn list(&mut self) -> &mut Vec<(crate::vm::PrivateName, Slot)> {
+        self.0.get_or_insert_with(|| Box::new(Vec::with_capacity(1)))
+    }
+    pub fn push(&mut self, e: (crate::vm::PrivateName, Slot)) {
+        self.list().push(e);
+    }
+    pub fn insert(&mut self, i: usize, e: (crate::vm::PrivateName, Slot)) {
+        let l = self.list();
+        let i = i.min(l.len());
+        l.insert(i, e);
+    }
+    pub fn retain(&mut self, f: impl FnMut(&(crate::vm::PrivateName, Slot)) -> bool) {
+        if let Some(v) = &mut self.0 {
+            v.retain(f);
+            if v.is_empty() {
+                self.0 = None;
+            }
+        }
+    }
+}
+
+/// The bound arguments of a bound function, as kept in `Kind::Bound`.
+pub fn bound_args(a: &Option<Box<Vec<Value>>>) -> &[Value] {
+    a.as_deref().map_or(&[], |v| v.as_slice())
+}
+
+/// `Kind::Bound`'s `args` from a list.
+pub fn keep_bound_args(v: Vec<Value>) -> Option<Box<Vec<Value>>> {
+    (!v.is_empty()).then(|| Box::new(v))
+}
+
 pub struct Object {
     pub proto: Option<ObjId>,
     pub extensible: bool,
@@ -465,7 +587,7 @@ pub struct Object {
     pub props: PropMap,
     pub kind: Kind,
     /// Private names (`#x`): (name identity, value / accessor).
-    pub private: Vec<(crate::vm::PrivateName, Slot)>,
+    pub private: Privates,
     pub mark: bool,
     /// A closure whose own properties of its making (`length`, `name`, …) are not in `props` yet: `BARE` and
     /// which of them it has (`Vm::unbare` puts them in, in front).
@@ -495,7 +617,7 @@ pub fn born_key(k: &JsStr) -> u8 {
 
 impl Object {
     pub fn new(proto: Option<ObjId>, kind: Kind) -> Object {
-        Object { proto, extensible: true, fixed: 0, props: PropMap::default(), kind, private: Vec::new(), mark: false, bare: 0 }
+        Object { proto, extensible: true, fixed: 0, props: PropMap::default(), kind, private: Privates::default(), mark: false, bare: 0 }
     }
     pub fn is_callable(&self) -> bool {
         matches!(self.kind, Kind::Function(_) | Kind::Native { .. } | Kind::Bound { .. } | Kind::Proxy { call: true, .. } | Kind::Wrapped { .. })
@@ -510,7 +632,7 @@ pub fn trace_object(o: &Object, out: &mut Vec<Value>, envs: &mut Vec<crate::vm::
     for p in o.props.values() {
         trace_slot(&p.slot, out);
     }
-    for (_, s) in &o.private {
+    for (_, s) in o.private.iter() {
         trace_slot(s, out);
     }
     match &o.kind {
@@ -519,16 +641,18 @@ pub fn trace_object(o: &Object, out: &mut Vec<Value>, envs: &mut Vec<crate::vm::
             if let Some(h) = c.home {
                 out.push(Value::Obj(h));
             }
-            for f in &c.fields {
-                f.trace(out);
+            if let Some(x) = &c.extra {
+                for f in &x.fields {
+                    f.trace(out);
+                }
+                out.push(x.field_key.clone());
             }
-            out.push(c.field_key.clone());
         }
         Kind::Native { data, .. } => out.push(data.clone()),
         Kind::Bound { target, this, args } => {
             out.push(Value::Obj(*target));
             out.push(this.clone());
-            out.extend(args.iter().cloned());
+            out.extend(bound_args(args).iter().cloned());
         }
         Kind::BigInt(v) => out.push(v.clone()),
         Kind::Wasm(w) => w.trace(out),

@@ -252,7 +252,7 @@ pub fn advance(s: &[u16], i: f64, unicode: bool) -> f64 {
 }
 
 fn substr(s: &JsStr, a: usize, b: usize) -> Value {
-    Value::Str(JsStr::from_units(s.units()[a.min(s.len())..b.min(s.len())].to_vec()))
+    Value::Str(JsStr::from_slice(&s.units()[a.min(s.len())..b.min(s.len())]))
 }
 
 /// RegExpBuiltinExec.
