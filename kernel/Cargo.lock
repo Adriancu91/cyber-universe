@@ -81,7 +81,7 @@ dependencies = [
 [[package]]
 name = "gpu-command"
 version = "0.1.0"
-source = "git+https://github.com/Adriancu91/cyber-gpu?rev=367721c#367721c6e79a2db15f0968ddaf44725b02be84c2"
+source = "git+https://github.com/Adriancu91/cyber-gpu?rev=e9c4ba4#e9c4ba4448b337f9a420caecece3e434af69ea06"
 dependencies = [
  "gpu-core",
 ]
@@ -89,7 +89,7 @@ dependencies = [
 [[package]]
 name = "gpu-compute"
 version = "0.1.0"
-source = "git+https://github.com/Adriancu91/cyber-gpu?rev=367721c#367721c6e79a2db15f0968ddaf44725b02be84c2"
+source = "git+https://github.com/Adriancu91/cyber-gpu?rev=e9c4ba4#e9c4ba4448b337f9a420caecece3e434af69ea06"
 dependencies = [
  "gpu-command",
  "gpu-core",
@@ -99,12 +99,12 @@ dependencies = [
 [[package]]
 name = "gpu-core"
 version = "0.1.0"
-source = "git+https://github.com/Adriancu91/cyber-gpu?rev=367721c#367721c6e79a2db15f0968ddaf44725b02be84c2"
+source = "git+https://github.com/Adriancu91/cyber-gpu?rev=e9c4ba4#e9c4ba4448b337f9a420caecece3e434af69ea06"
 
 [[package]]
 name = "gpu-memory"
 version = "0.1.0"
-source = "git+https://github.com/Adriancu91/cyber-gpu?rev=367721c#367721c6e79a2db15f0968ddaf44725b02be84c2"
+source = "git+https://github.com/Adriancu91/cyber-gpu?rev=e9c4ba4#e9c4ba4448b337f9a420caecece3e434af69ea06"
 dependencies = [
  "gpu-core",
 ]
@@ -112,7 +112,7 @@ dependencies = [
 [[package]]
 name = "gpu-pci"
 version = "0.1.0"
-source = "git+https://github.com/Adriancu91/cyber-gpu?rev=367721c#367721c6e79a2db15f0968ddaf44725b02be84c2"
+source = "git+https://github.com/Adriancu91/cyber-gpu?rev=e9c4ba4#e9c4ba4448b337f9a420caecece3e434af69ea06"
 dependencies = [
  "gpu-core",
 ]
@@ -120,7 +120,7 @@ dependencies = [
 [[package]]
 name = "gpu-sim"
 version = "0.1.0"
-source = "git+https://github.com/Adriancu91/cyber-gpu?rev=367721c#367721c6e79a2db15f0968ddaf44725b02be84c2"
+source = "git+https://github.com/Adriancu91/cyber-gpu?rev=e9c4ba4#e9c4ba4448b337f9a420caecece3e434af69ea06"
 dependencies = [
  "gpu-compute",
  "gpu-core",
@@ -139,7 +139,7 @@ dependencies = [
 [[package]]
 name = "nvidia-ga104"
 version = "0.1.0"
-source = "git+https://github.com/Adriancu91/cyber-gpu?rev=367721c#367721c6e79a2db15f0968ddaf44725b02be84c2"
+source = "git+https://github.com/Adriancu91/cyber-gpu?rev=e9c4ba4#e9c4ba4448b337f9a420caecece3e434af69ea06"
 dependencies = [
  "gpu-command",
  "gpu-compute",
@@ -152,7 +152,7 @@ dependencies = [
 [[package]]
 name = "nvidia-rm570"
 version = "0.1.0"
-source = "git+https://github.com/Adriancu91/cyber-gpu?rev=367721c#367721c6e79a2db15f0968ddaf44725b02be84c2"
+source = "git+https://github.com/Adriancu91/cyber-gpu?rev=e9c4ba4#e9c4ba4448b337f9a420caecece3e434af69ea06"
 
 [[package]]
 name = "pachet_kronos"

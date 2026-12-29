@@ -15425,6 +15425,20 @@ fn push_bound_line(p: &str, tag: &str, need: u64, layers_sim: usize, micro_sim: 
     )
 }
 
+/// P6-668 (PREDAREA Cyber-GPU 545 p. 2, C-216): the library's row for one step's commands (`work_queue::StepCut`, the
+/// step cut as this file cuts it), said beside this file's own count; a different byte count is said, never hidden. Only
+/// reported: the refusal stays this file's own check of P6-307, on the same list, before anything is sent.
+fn step_cut_line(p: &str, tag: &str, cut: GpuResult<nvidia_ga104::gsp::work_queue::StepCut>, need: u64, area: u64) -> String {
+    match cut {
+        Ok(c) => format!(
+            "{}: kronos --gpu: {}: {} (biblioteca StepCut, Cyber-GPU 545){}",
+            p, tag, c.fit_line(area),
+            if c.bytes() == need { String::new() } else { format!("; NEPOTRIVIRE cu socoteala OS: {} octeti", need) }
+        ),
+        Err(e) => format!("{}: kronos --gpu: {}: comenzile unui pas (biblioteca StepCut, Cyber-GPU 545): nu se poate socoti ({:?})", p, tag, e),
+    }
+}
+
 fn ranges_disjoint(r: &[(u64, u64)]) -> bool {
     let mut v: Vec<(u64, u64)> = r.iter().copied().filter(|&(_, n)| n > 0).collect();
     v.sort_unstable();
@@ -21100,6 +21114,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         if 2 * need <= l.push.size { "" } else { " (bucata pasului urmator asteapta locul)" }
                     ));
                     journal.push(Event::Value { what: KT_513_PUSH_STEP_BYTES, value: need as u32 });
+                    lines.push(step_cut_line(p, tag, nvidia_ga104::gsp::work_queue::StepCut::guard(qmds.len(), cut, split), need, l.push.size));
                     if !board && grow24 {
                         lines.push(push_bound_line(p, tag, need, a.layers, acc_n, l.push.size));
                     }
@@ -21316,6 +21331,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         if 2 * need <= l.push.size { "" } else { " (al doilea pas asteapta locul)" }
                     ));
                     journal.push(Event::Value { what: KT_513_PUSH_STEP_BYTES, value: need as u32 });
+                    lines.push(step_cut_line(p, tag, nvidia_ga104::gsp::work_queue::StepCut::one_piece(qmds.len(), split), need, l.push.size));
                     if !board && grow24 {
                         lines.push(push_bound_line(p, tag, need, a.layers, acc_n, l.push.size));
                     }
