@@ -15590,16 +15590,27 @@ pub(super) fn rc_after_stop_lines(p: &str, journal: &Journal, st: Option<&GpuSta
             _ => {}
         }
     }
+    // P6-676 (e25-revizie-motor R67-1): the OS journal is a ring; events pushed after the mark but already dropped
+    // are counted, so an empty answer says whether the ring could have lost the RC rows (then: the whole journal file).
+    let lost = journal.pushed().saturating_sub(mark).saturating_sub(seen as u64);
     let at = lines.iter().rposition(|x| x.contains("unde s-a oprit placa (P6-672")).map_or(lines.len(), |i| i + 1);
     let mut out: Vec<String> = Vec::new();
     out.push(format!(
-        "{}: mesajele GSP-RM sarite dupa oprirea \"{}\": {} ({} evenimente cautate)",
-        head, stop, if names.is_empty() { String::from("niciunul") } else { names.join(", ") }, seen
+        "{}: mesajele GSP-RM sarite dupa oprirea \"{}\": {} ({} evenimente cautate, {} pierdute din inelul jurnalului)",
+        head, stop, if names.is_empty() { String::from("niciunul") } else { names.join(", ") }, seen, lost
     ));
-    if rows.is_empty() {
-        out.push(format!("{}: niciun rand RC_TRIGGERED in jurnal dupa oprire (fara apel RM dupa ea in acest rand, sau RM nu l-a trimis)", head));
+    if rows.is_empty() && lost > 0 {
+        out.push(format!(
+            "{}: niciun rand RC_TRIGGERED in inel dupa oprire, DAR inelul a pierdut {} evenimente de dupa ea: cauta-le in /usb/raport/gpu-jurnal-NNN.txt (jurnalul intreg) inainte de orice concluzie (P6-676, R67-1)",
+            head, lost
+        ));
+    } else if rows.is_empty() {
+        out.push(format!("{}: niciun rand RC_TRIGGERED in jurnal dupa oprire (inelul nu a pierdut nimic; fara apel RM dupa ea in acest rand, sau RM nu l-a trimis)", head));
     } else {
         out.push(format!("{}: {}", head, rows.join("; ")));
+        if lost > 0 {
+            out.push(format!("{}: atentie: inelul a pierdut {} evenimente de dupa oprire; randurile de mai sus pot fi incomplete: vezi /usb/raport/gpu-jurnal-NNN.txt (P6-676, R67-1)", head, lost));
+        }
     }
     if let (Some(h), Some(l)) = (hi, lo) {
         let va = (u64::from(h) << 32) | u64::from(l);
