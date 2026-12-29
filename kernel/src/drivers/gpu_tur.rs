@@ -2256,6 +2256,9 @@ pub fn chain(variant: Option<u8>, i9: super::gpu_golden::I9Choice) -> Vec<String
     if let Some(snap) = e10_snap.as_ref().filter(|s| s.len() > 0) {
         gpu_i7::libos_dump(p, snap, "luate la i7-citit, scrise la finalul randului", &mut j, &mut lines);
     }
+    // P6-674 (C-216, Cyber-GPU 547 p. 3 c): after the row's last RM call, the RC_TRIGGERED rows beside a #513 stop.
+    #[cfg(feature = "gpu-scrie")]
+    gpu_i14::rc_after_stop_lines(p, &j, gs.as_ref(), &mut lines);
     report_lines(p, &report, &mut lines);
     if refused > 0 {
         lines.push(format!("{}: adaptoarele OS au REFUZAT {} scrieri cerute in afara gardului", p, refused));
@@ -3097,6 +3100,8 @@ pub fn chain_sim(fault: bool, writes_allowed: bool, variant: Option<u8>, i9: sup
         gpu_i7::libos_dump(p, snap, "luate la i7-citit, scrise la finalul randului", &mut j, &mut lines);
     }
     sim_e10_dump_check(p, &mut j, &mut lines);
+    // P6-674: as on the board (SIMULARE: `gpu oprire513-sim` plants the stop; `gpu rc513-sim` an RC_TRIGGERED after it).
+    gpu_i14::rc_after_stop_lines(p, &j, gs.as_ref(), &mut lines);
     report_lines(p, &report, &mut lines);
     // P6-101 (C-152 point 1, SIMULARE): the FLR trial — WPR2 is up after the chain; the reset from inside must lower
     // it, then I6 runs a second time on the same model (as Cyber-GPU's T138).

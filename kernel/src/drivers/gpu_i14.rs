@@ -15486,6 +15486,136 @@ fn zone_run_line(p: &str, tag: &str, cut: GpuResult<nvidia_ga104::gsp::work_queu
     }
 }
 
+/// P6-674 (C-216, Cyber-GPU 547 p. 3 b): the step's zones with their GPU VAs, written once at step 1 of a #513 run on two
+/// slots and kept here for the rest of the boot's row, so the faulting VA of an `RC_TRIGGERED` (Cyber-GPU `76a804e`,
+/// `golden::journal_skipped`) can be named after a stop. `(label, va, bytes)`; `bytes = 0` = a start inside the arena.
+static ZONE_MAP_513: crate::sched::Mutex<Vec<(String, u64, u64)>> = crate::sched::Mutex::new(Vec::new());
+/// P6-674 (p. 3 c): a part of a #513 step stopped: the journal's mark at that moment and the stop's own row, so the
+/// `RC_TRIGGERED` rows journaled at the next RM call (after the step) are copied beside it in the report.
+static STOP_MARK_513: crate::sched::Mutex<Option<(u64, String)>> = crate::sched::Mutex::new(None);
+
+/// P6-674: a batch area as one span `(lowest address, bytes up to the end of its 64-byte res block)`.
+fn batch_span_513(b: &nvidia_ga104::train_step::BatchVas) -> (u64, u64) {
+    let lo = [b.tok, b.tgt, b.seg_tok.off, b.seg_tok.dst, b.seg_tok.rows, b.loss_rows, b.res].into_iter().min().unwrap_or(b.tok);
+    (lo, (b.res + 64).saturating_sub(lo))
+}
+
+/// P6-674 (C-216, Cyber-GPU 547 p. 3 b): the map of the step's zones, kept for [`rc_after_stop_lines`], and its line.
+/// Nothing is sent or read on the board: only the addresses the OS already chose. `others` = every other mapping of the
+/// submissions' list (programs, tables, chain copies), named only as such.
+fn zone_map_line_513(p: &str, tag: &str, named: Vec<(String, u64, u64)>, others: &[(u64, u64)]) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut recs: Vec<(u64, u64)> = Vec::new();
+    for (l, va, n) in named.iter() {
+        if l.starts_with("inregistrari ") {
+            recs.push((*va, *n));
+        } else if *n == 0 {
+            parts.push(format!("{} @ {:#x}", l, va));
+        } else {
+            parts.push(format!("{} {:#x} ... {:#x} ({} KiB)", l, va, va + n, n.div_ceil(1024)));
+        }
+    }
+    if let (Some(lo), Some(hi)) = (recs.iter().map(|r| r.0).min(), recs.iter().map(|r| r.0 + r.1).max()) {
+        parts.push(format!("paginile de inregistrari: {} zone intre {:#x} si {:#x}", recs.len(), lo, hi));
+    }
+    if let (Some(lo), Some(hi)) = (others.iter().map(|r| r.0).min(), others.iter().map(|r| r.0 + r.1).max()) {
+        parts.push(format!("alte {} zone din lista trimiterilor (programe, tabele, copii ale lantului) intre {:#x} si {:#x}", others.len(), lo, hi));
+    }
+    let mut all = named;
+    all.extend(others.iter().enumerate().map(|(i, &(va, n))| (format!("zona {} din lista trimiterilor (program / tabel / copie)", i + 1), va, n)));
+    *ZONE_MAP_513.lock() = all;
+    format!("{}: kronos --gpu: {}: harta zonelor pasului cu adresele GPU (P6-674, C-216; pentru adresa unui defect MMU; nimic trimis): {}", p, tag, parts.join("; "))
+}
+
+/// P6-674: where `va` falls on the map of step 1: the zone (and, inside the arena, the nearest named start below it).
+fn zone_of_va_513(va: u64) -> String {
+    let map = ZONE_MAP_513.lock();
+    if map.is_empty() {
+        return String::from("harta zonelor lipseste (rularea nu a ajuns la pasul 1 pe doua locuri)");
+    }
+    let inside: Vec<&(String, u64, u64)> = map.iter().filter(|(_, a, n)| *n > 0 && va >= *a && va < a + n).collect();
+    if inside.is_empty() {
+        let below = map.iter().filter(|(_, a, n)| *n > 0 && a + n <= va).max_by_key(|(_, a, n)| a + n);
+        let above = map.iter().filter(|(_, a, n)| *n > 0 && *a > va).min_by_key(|(_, a, _)| *a);
+        return format!(
+            "in AFARA oricarei zone a hartii{}{}",
+            below.map_or(String::new(), |(l, a, n)| format!("; sub ea: {} (se termina la {:#x}, cu {:#x} mai jos)", l, a + n, va - (a + n))),
+            above.map_or(String::new(), |(l, a, _)| format!("; deasupra: {} (de la {:#x}, cu {:#x} mai sus)", l, a, a - va))
+        );
+    }
+    inside
+        .iter()
+        .map(|(l, a, _)| {
+            let sub = if l == "arena" {
+                map.iter().filter(|(_, s, n)| *n == 0 && *s <= va).max_by_key(|(_, s, _)| *s).map_or(String::new(), |(sl, s, _)| format!(", dupa {} +{:#x}", sl, va - s))
+            } else {
+                String::new()
+            };
+            format!("in {} (+{:#x}{})", l, va - a, sub)
+        })
+        .collect::<Vec<_>>()
+        .join(" si ")
+}
+
+/// P6-674 (C-216, Cyber-GPU 547 p. 3 c): after the row's last RM call, the `RC_TRIGGERED` rows (and the names of the
+/// GSP-RM messages skipped) journaled since a #513 part stopped, copied into the report right after the stop's row,
+/// with the faulting VA placed on the map of step 1 and looked up in the OS's own page tables. Nothing sent or read.
+pub(super) fn rc_after_stop_lines(p: &str, journal: &Journal, st: Option<&GpuState>, lines: &mut Vec<String>) {
+    let taken = STOP_MARK_513.lock().take();
+    let Some((mark, stop)) = taken else {
+        ZONE_MAP_513.lock().clear();
+        return;
+    };
+    let head = format!("{}: kronos --gpu: antrenare #513 pe placa: dupa oprire, din jurnal (P6-674, C-216; Cyber-GPU 76a804e)", p);
+    let (mut rows, mut names, mut hi, mut lo, mut seen) = (Vec::<String>::new(), Vec::<String>::new(), None::<u32>, None::<u32>, 0usize);
+    for e in journal.events_since(mark) {
+        seen += 1;
+        match e {
+            Event::Value { what, value } if what.starts_with("RC_TRIGGERED") || what.starts_with("mesaj sarit: RC_TRIGGERED") => {
+                if *what == nvidia_ga104::gsp::nocat::RC_FAULT_VA_HI {
+                    hi = Some(*value);
+                } else if *what == nvidia_ga104::gsp::nocat::RC_FAULT_VA_LO {
+                    lo = Some(*value);
+                }
+                rows.push(format!("{} = {:#010x}", what, value));
+            }
+            Event::Text { what, len, bytes } if what.starts_with("RC_TRIGGERED") || *what == "mesaj GSP-RM sarit (numele)" => {
+                let t: String = bytes[..*len as usize].iter().map(|&b| if (0x20..0x7f).contains(&b) { b as char } else { '.' }).collect();
+                if what.starts_with("RC_TRIGGERED") {
+                    rows.push(format!("{} = \"{}\"", what, t));
+                } else {
+                    names.push(t);
+                }
+            }
+            _ => {}
+        }
+    }
+    let at = lines.iter().rposition(|x| x.contains("unde s-a oprit placa (P6-672")).map_or(lines.len(), |i| i + 1);
+    let mut out: Vec<String> = Vec::new();
+    out.push(format!(
+        "{}: mesajele GSP-RM sarite dupa oprirea \"{}\": {} ({} evenimente cautate)",
+        head, stop, if names.is_empty() { String::from("niciunul") } else { names.join(", ") }, seen
+    ));
+    if rows.is_empty() {
+        out.push(format!("{}: niciun rand RC_TRIGGERED in jurnal dupa oprire (fara apel RM dupa ea in acest rand, sau RM nu l-a trimis)", head));
+    } else {
+        out.push(format!("{}: {}", head, rows.join("; ")));
+    }
+    if let (Some(h), Some(l)) = (hi, lo) {
+        let va = (u64::from(h) << 32) | u64::from(l);
+        let os = st.map_or(String::from("nestiut (fara starea memoriei)"), |s| match (s.mem.lookup(va), s.mem.lookup_sys(va)) {
+            (Some(pa), _) => format!("MAPATA in VRAM (PA {:#x})", pa),
+            (None, Some(b)) => format!("MAPATA in RAM (adresa de magistrala {:#x})", b),
+            (None, None) => String::from("NEMAPATA"),
+        });
+        out.push(format!("{}: adresa defectului MMU {:#x}: {}; in tabelele de pagini ale OS: {}", head, va, zone_of_va_513(va), os));
+    }
+    for (i, x) in out.into_iter().enumerate() {
+        lines.insert(at + i, x);
+    }
+    ZONE_MAP_513.lock().clear();
+}
+
 /// P6-672 (C-216, note 13:15: "de lamurit de ce placa nu termina partea 12 a pasului 11"): after a part of a #513 step
 /// did not finish, every record of that part is read back (one word each, through the VRAM window; nothing is sent):
 /// the first one missing names the launch the board stopped on (or says that the part never started). `at` = the part's
@@ -15508,6 +15638,8 @@ fn stop_where_line<V: Mmio + ?Sized>(
     tags: Option<&[&'static str]>,
 ) -> String {
     let head = format!("{}: kronos --gpu: {}: unde s-a oprit placa (P6-672; inregistrarile partii citite dupa oprire, nimic trimis)", p, tag);
+    // P6-674 (p. 3 c): the journal's mark, so the RC_TRIGGERED rows of the next RM call are copied beside this row.
+    *STOP_MARK_513.lock() = Some((journal.pushed(), format!("partea care incepe la lansarea {} din {}", at + 1, total)));
     let words: GpuResult<Vec<u32>> = (|| {
         let mut vw = nvidia_ga104::vram_window::VramWindow::new(&mut *vbar, &mut *journal, permit, st.zone.vram_size, &st.zone.protected)?;
         let r = (0..=n as u64).map(|k| vw.read_u32(sent.rec.pa + 16 * k)).collect::<GpuResult<Vec<u32>>>();
@@ -15516,16 +15648,17 @@ fn stop_where_line<V: Mmio + ?Sized>(
     })();
     let words = match words {
         Ok(w) => w,
-        Err(e) => return format!("{}: citirea inregistrarilor a refuzat ({:?}); nu se stie", head, e),
+        Err(e) => return format!("{}: citirea inregistrarilor a refuzat ({:?}); nu se stie; {}", head, e, part_launches_513(at, n, tags)),
     };
+    let launches = part_launches_513(at, n, tags);
     let seen = words.iter().enumerate().take_while(|&(k, &w)| w == first.wrapping_add(k as u32)).count();
     let later = words.iter().enumerate().skip(seen).filter(|&(k, &w)| w == first.wrapping_add(k as u32)).count();
     let odd = words.get(seen).copied().unwrap_or(0);
     let odd = if odd == 0 { String::from("0 (nescrisa)") } else { format!("{:#x} (alta valoare)", odd) };
     if seen == 0 {
         return format!(
-            "{}: partea nu a pornit deloc (inregistrarea ei de inceput = {}; {} din {} scrise mai tarziu): placa s-a oprit INAINTE de ea, la citirea comenzilor sau dupa partea dinainte",
-            head, odd, later, n + 1
+            "{}: partea nu a pornit deloc (inregistrarea ei de inceput = {}; {} din {} scrise mai tarziu): placa s-a oprit INAINTE de ea, la citirea comenzilor sau dupa partea dinainte; {}",
+            head, odd, later, n + 1, launches
         );
     }
     if seen > n {
@@ -15536,9 +15669,51 @@ fn stop_where_line<V: Mmio + ?Sized>(
     let prev = tags.and_then(|t| i.checked_sub(1).and_then(|h| t.get(h))).map_or(String::new(), |s| format!(" (cea dinainte, terminata: `{}`)", s));
     let micro = if chain > 0 { format!("; in lantul micro-lotului ~{} (CALCUL: lansarea {} din {} pe lant)", i / chain + 1, i % chain + 1, chain) } else { String::new() };
     format!(
-        "{}: lansarea {}{} din {} a pasului (a {}-a din cele {} ale partii) NU s-a terminat{}; {} din {} inregistrari scrise la rand, urmatoarea = {}, {} scrise dupa ea{}",
-        head, i + 1, name, total, seen, n, prev, seen, n + 1, odd, later, micro
+        "{}: lansarea {}{} din {} a pasului (a {}-a din cele {} ale partii) NU s-a terminat{}; {} din {} inregistrari scrise la rand, urmatoarea = {}, {} scrise dupa ea{}; {}",
+        head, i + 1, name, total, seen, n, prev, seen, n + 1, odd, later, micro, launches
     )
+}
+
+/// P6-674 (C-216, Cyber-GPU 547 p. 3 a): the launches of the stopped part (`at + 1 … at + n` of the step's list) with their
+/// names from the step profile, consecutive equal names as one run (`2806-2810 `name` x5`).
+fn part_launches_513(at: usize, n: usize, tags: Option<&[&'static str]>) -> String {
+    let Some(t) = tags else {
+        return format!("lansarile partii: {} ... {} (profilul pasului nu are cate un nume pe lansare)", at + 1, at + n);
+    };
+    let mut runs: Vec<String> = Vec::new();
+    let mut i = at;
+    while i < at + n {
+        let name = t.get(i).copied().unwrap_or("?");
+        let mut j = i + 1;
+        while j < at + n && t.get(j).copied().unwrap_or("?") == name {
+            j += 1;
+        }
+        runs.push(if j - i == 1 { format!("{} `{}`", i + 1, name) } else { format!("{}-{} `{}` x{}", i + 1, j, name, j - i) });
+        i = j;
+    }
+    format!("lansarile partii (P6-674, {} ... {}, din profilul pasului): {}", at + 1, at + n, runs.join(", "))
+}
+
+/// P6-674, SIMULARE only (after the planted stop of `gpu oprire513-sim`): what GSP-RM sent on the board of 29 Dec
+/// (`MMU_FAULT_QUEUED`, then `RC_TRIGGERED`), now with the fields Cyber-GPU 547 decodes: Xid 31, channel 7, level 2 and a
+/// faulting VA 0x40 into the R-3 guard window (without R-3: 0x1010_0000_0040, where the board's window starts). Put through the library's own
+/// `golden::journal_skipped`, exactly as a skipped message of the next RM call would be.
+fn sim_rc_after_stop_513(journal: &mut Journal) {
+    use nvidia_ga104::gsp::rpc::{self, event};
+    let va = {
+        let map = ZONE_MAP_513.lock();
+        map.iter()
+            .find(|(l, _, _)| l.starts_with("fereastra de paza R-3"))
+            .map(|&(_, a, _)| a + 0x40)
+            .unwrap_or(0x1010_0000_0040)
+    };
+    let mut pl = alloc::vec![0u8; nvidia_ga104::gsp::nocat::RC_TRIGGERED_SIZE + 8];
+    for (o, v) in [(0usize, 1u32), (4, 7), (12, 2), (16, 31), (28, va as u32), (32, (va >> 32) as u32), (36, 2), (44, 8)] {
+        pl[o..o + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    pl[40] = 1;
+    let msg = |function: u32, payload: Vec<u8>| rpc::Message { function, rpc_result: 0, rpc_result_private: 0, sequence: 0, queue_seq: 0, elem_count: 1, payload };
+    nvidia_ga104::gsp::golden::journal_skipped(journal, "apel RM (SIMULARE P6-674)", &[msg(event::MMU_FAULT_QUEUED, Vec::new()), msg(event::RC_TRIGGERED, pl)]);
 }
 
 /// P6-672, SIMULARE only (`gpu oprire513-sim <pas> <parte> <lansare>`): the planted stop of a part. The simulated board
@@ -20956,6 +21131,49 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     };
     // P6-217: the next step's parts already submitted (in order), and how many went while the step before still ran.
     let mut ahead: Vec<(Sent, u32, usize)> = Vec::new();
+    // P6-674 (C-216, Cyber-GPU 547 p. 3 b): the map of the step's zones with their VAs (written once, at step 1, on both
+    // two-slot paths), for the address of an MMU fault after a stop.
+    macro_rules! zone_map_513 {
+        () => {{
+            let mut named: Vec<(String, u64, u64)> = alloc::vec![(String::from("arena"), varena.va, varena.size)];
+            for (l2, va) in [("w", plan0.w), ("g", plan0.g), ("m", plan0.m), ("v", plan0.v), ("logits", plan0.logits), ("dlogits", plan0.dlogits), ("dwide", plan0.dwide), ("res", plan0.res)] {
+                named.push((format!("arena: {}", l2), va, 0));
+            }
+            if let Some(d) = plan0.dead_zones() {
+                let (g0, gl) = d.window();
+                named.push((String::from("fereastra de paza R-3 (fara pagini)"), g0, gl));
+            }
+            for s2 in 0..plan0.batch_slots() {
+                if let Ok(ps) = plan0.slot(s2) {
+                    let (lo, n) = batch_span_513(&ps.batch_area());
+                    named.push((format!("lotul locului {} (ultimul micro-lot)", s2), lo, n));
+                }
+            }
+            for (i, b) in areas_a.iter().flatten().enumerate() {
+                let (lo, n) = batch_span_513(b);
+                named.push((format!("lotul micro-lotului {} al locului {}", i / n_slots as usize + 1, i % n_slots as usize), lo, n));
+            }
+            named.push((String::from("zona de comenzi"), l.push.va, l.push.size));
+            for (s2, rs) in recs.iter().enumerate() {
+                for (j2, r) in rs.iter().enumerate() {
+                    named.push((format!("inregistrari loc {} parte {}", s2, j2 + 1), r.va, r.size));
+                }
+            }
+            named.push((String::from("RAM: etapa loturilor"), stage.va, stage.size));
+            for (i, c) in ctls.iter().enumerate() {
+                named.push((format!("RAM: zona de lansari a locului {}", i), c.va, c.size));
+            }
+            for (i, c) in ctls_a.iter().enumerate() {
+                named.push((format!("RAM: zona de lansari a lantului {} al locului {}", i / n_slots as usize + 1, i % n_slots as usize), c.va, c.size));
+            }
+            let others: Vec<(u64, u64)> = maps
+                .iter()
+                .map(|m| (m.va, m.size))
+                .filter(|&(va, n)| !named.iter().any(|(_, a, z)| *z > 0 && va >= *a && va + n <= a + z))
+                .collect();
+            zone_map_line_513(p, tag, named, &others)
+        }};
+    }
     // P6-672: launches per micro-batch chain, for the line of a stop (with the accumulation each chain but the last is
     // followed by its vadd and its loss copy).
     let chain_513 = if acc2.is_some() { n_launch_step + 2 } else { n_launch_step };
@@ -21301,6 +21519,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     journal.push(Event::Value { what: KT_513_PUSH_STEP_BYTES, value: need as u32 });
                     lines.push(step_cut_line(p, tag, nvidia_ga104::gsp::work_queue::StepCut::guard(qmds.len(), cut, split), need, l.push.size));
                     lines.push(zone_run_line(p, tag, nvidia_ga104::gsp::work_queue::StepCut::guard(qmds.len(), cut, split), l.push.size, last_step().saturating_sub(start), st.space.as_ref().map_or(0, |(_, w)| w.entries)));
+                    // P6-674 (C-216, Cyber-GPU 547 p. 3 b): the zones with their VAs, once, for the address of a fault.
+                    lines.push(zone_map_513!());
                     if !board && grow24 {
                         lines.push(push_bound_line(p, tag, need, a.layers, acc_n, l.push.size));
                     }
@@ -21360,6 +21580,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                             timed_out = true;
                             let tags = prof.as_ref().filter(|pr| pr.launches() == qmds.len()).map(|pr| pr.tags());
                             lines.push(stop_where_line(p, tag, vbar, journal, permit, st, &sn, first, n, j * split, qmds.len(), chain_513, tags.as_deref()));
+                            if !board {
+                                sim_rc_after_stop_513(journal);
+                            }
                             stopped = Some(format!("placa nu a terminat partea {} a pasului {} (ultima inregistrare {:#x}, asteptat {:#x}; doua locuri, paza)", j + 1, step, got, first + n as u32));
                             return Ok(());
                         }
@@ -21498,6 +21721,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                             timed_out = true;
                             let tags = prof.as_ref().filter(|pr| pr.launches() == qmds.len()).map(|pr| pr.tags());
                             lines.push(stop_where_line(p, tag, vbar, journal, permit, st, &sn, first, n, cut + j * split, qmds.len(), chain_513, tags.as_deref()));
+                            if !board {
+                                sim_rc_after_stop_513(journal);
+                            }
                             stopped = Some(format!("placa nu a terminat partea {} a pasului {} dupa taietura (ultima inregistrare {:#x}, asteptat {:#x}; doua locuri, paza)", p1.len() + j + 1, step, got, first + n as u32));
                             return Ok(());
                         }
@@ -21529,6 +21755,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     journal.push(Event::Value { what: KT_513_PUSH_STEP_BYTES, value: need as u32 });
                     lines.push(step_cut_line(p, tag, nvidia_ga104::gsp::work_queue::StepCut::one_piece(qmds.len(), split), need, l.push.size));
                     lines.push(zone_run_line(p, tag, nvidia_ga104::gsp::work_queue::StepCut::one_piece(qmds.len(), split), l.push.size, last_step().saturating_sub(start), st.space.as_ref().map_or(0, |(_, w)| w.entries)));
+                    lines.push(zone_map_513!());
                     if !board && grow24 {
                         lines.push(push_bound_line(p, tag, need, a.layers, acc_n, l.push.size));
                     }
@@ -21593,6 +21820,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                             timed_out = true;
                             let tags = prof.as_ref().filter(|pr| pr.launches() == qmds.len()).map(|pr| pr.tags());
                             lines.push(stop_where_line(p, tag, vbar, journal, permit, st, &sn, first, n, j * split, qmds.len(), chain_513, tags.as_deref()));
+                            if !board {
+                                sim_rc_after_stop_513(journal);
+                            }
                             stopped = Some(format!("placa nu a terminat partea {} a pasului {} (ultima inregistrare {:#x}, asteptat {:#x}; doua locuri)", j + 1, step, got, first + n as u32));
                             return Ok(());
                         }
