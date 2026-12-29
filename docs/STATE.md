@@ -5,7 +5,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-29 ~21:05 RO** — sesiune programată (pornită 20:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA `e25-revizie-os`, trecerea 65: 0 căderi,
+- **2026-12-29 ~20:55 RO** — sesiune programată (pornită 20:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA `e25-revizie-os`, trecerea 65: 0 căderi,
   trei mărunte de afișare). **P6-679 `6f49adb`, în `main`:** RO65-1 cât Kronos răspunde rândul de scris e gol (întrebarea doar ca bulă „TU”); RO65-2 „(in folosinta)”
   încape în panou la orice cale (coada căii ≤ 93 de caractere la modelul în folosință); RO65-3 `ui::place`: fereastra nouă tot mutată 30 px pe fereastră deschisă,
   dar oprită la marginea din dreapta / de jos cât încape întreagă (Kronos 960 px pe 1024 × 768: „Trimite” rămâne pe ecran). QEMU `windows` 5 / 5 (test nou al locului),
