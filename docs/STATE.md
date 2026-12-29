@@ -5,6 +5,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-29 ~09:30 RO** — sesiune programată (pornită 08:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA `e25-revizie-os`
+  RO60-1; `e25-revizie-motor` P666-951105d: corect, nimic în cod). **P6-669 `05258bd` [candidat]:** T60 aplicat neschimbat — un rând #513
+  refuzat înainte de primul pas (T46-2, Z4-2 disc plin, `--din-deoparte`, `--nefinit-unde` …) scrie `antrenare #513 pe placa: NU A RULAT:
+  refuzat inainte de primul pas …` → lista ESUAT, nu GATA. QEMU `boot` 16 / 16, `ghpush` 166 / 166, `-513-loc` 13 / 13 TRECUT. Nimic pe placă.
+  Avertisment mediu: nu porni două construcții în paralel într-o sesiune nouă (descărcarea compilatorului se încurcă).
 - **2026-12-29 ~08:25 RO** — sesiune programată (pornită 07:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Cyber-GPU 545 p. 2–3).
   **P6-668 `951105d` [candidat]:** biblioteca Cyber-GPU `e9c4ba4` (fereastra BAR0 nu mai scrie peste o citire 0xffffffff; `StepCut`) + rândul
   `comenzile unui pas: … -> INCAPE / NU INCAPE (biblioteca StepCut, Cyber-GPU 545)` lângă rândul OS, pe aceeași listă. QEMU `boot`,
@@ -50,7 +55,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
-- **Acum (29 dec 08:25):** (1) proba-24 din nou pe `951105d` (= `fc01039` + P6-668; CEREREA în hub; cere „sigur” × 2 de la revizii, apoi centrul); „fără `acc`”
+- **Acum (29 dec 09:30):** (0) P6-669 `05258bd` (RO60-1) gata, CERERE DE PROBĂ în hub (nimic nou pentru placă); (1) proba-24 din nou pe `951105d` (= `fc01039` + P6-668; CEREREA în hub; cere „sigur” × 2 de la revizii, apoi centrul); „fără `acc`”
   (`0a6c36f`) tot în așteptarea centrului; (2) Cyber-GPU R-4 (`--act-comun` / `--ln-comun`) legat în OS, oprit implicit; (3) unirea `wip/P6-660`
   peste P6-664 + categoria „Kronos” în meniu; (4) C-217 (C) după „fără acc” și unirea designului.
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
