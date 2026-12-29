@@ -5,6 +5,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-29 ~17:00 RO** — sesiune programată (pornită 16:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Navigator 83).
+  **P6-675 `3b3300a`, în `main`:** hub `d7eb9c37c` la octet — `js/` (doar `cyber_js` la cod: `vm.rs`, `object.rs`, `builtins.rs`, `regexp_builtins.rs`,
+  `collections.rs`, `tests/eval.rs`) și documentele `pagina/`; construire pentru nucleu în ambele, teste 65 / 252, test262 48 954 / 48 974 (321 s). Nimic pentru placă.
 - **2026-12-29 ~16:30 RO** — sesiune programată (pornită 15:36), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Cyber-GPU 547,
   C-216: oprirea probei-24 la pasul 11 = defect MMU în jurnale, MĂSURAT). **P6-674 `032deed` [candidat]:** biblioteca `76a804e` (câmpurile lui
   `RC_TRIGGERED`: Xid, canal, VA-ul defectului); (a) la rândul `unde s-a oprit placa` lansările părții cu numele lor; (b) la pasul 1 rândul
@@ -28,15 +31,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   nucleu în ambele, teste 62 / 252, test262 48 954 / 48 974 (453 s). **Rândul nopții cu `--adunare-fara-acc`:** `verifica-rand.py` REFUZAT
   (cuvântul nu stă lângă `--faza-bucati`; și semnătura `; fara acc` n-ar lua punctul fazei pe bucăți) → variantele (a) / (b) în
   `docs/LISTA-NOPTII.md` §7, întrebare la centru și Cyber-GPU. Nimic schimbat în nucleu.
-- **2026-12-29 ~12:10 RO** — sesiune programată (pornită 09:35), fără Adrian (regula 5b). `am_treaba` = TREABA (pasul „Cyber-GPU R-4
-  legat în OS”; notele C-205 / C-216 nu cer nimic OS-ului). **P6-670 `579ea67` [candidat]:** R-4 „refac în loc să țin” (PREDAREA Cyber-GPU
-  R-4 pașii 2 + 3): `--act-comun` (o zonă `act`, refăcută cu `gelu_tr`) și `--ln-comun` (`h1` / `h2` comune, refăcute cu `ln_fwd`), oprite
-  implicit, ultimele cuvinte (înaintea lui `--adunare-fara-acc`); A-1 semnătura (`; act comun` / `; ln comun`), A-2 fără F7, A-3 rândurile
-  `act comun: DA, -… MiB, refaceri …`, A-4 poarta; pe bucăți refuzat. QEMU `boot` 16 / 16, `-513-refac-refuz` 7 / 7 TRECUT;
-  `--lungi -513-refac` (nou) 11 / 11 TRECUT: `ACELEASI NUMERE` la bit cu martorul (~95 min fără KVM). Rândurile probei (PRIMIT la `verifica-rand.py`): V-R4
-  `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250 --act-comun`
-  și V-LN `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250 --ln-comun`.
-  **Atenție:** amândouă într-un rând ≈ 101 % din zona de comenzi de 128 KiB (CALCUL) → oprire sigură P6-307; de aceea două rânduri.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
