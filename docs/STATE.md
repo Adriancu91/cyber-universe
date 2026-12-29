@@ -5,6 +5,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-29 ~08:25 RO** — sesiune programată (pornită 07:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Cyber-GPU 545 p. 2–3).
+  **P6-668 `951105d` [candidat]:** biblioteca Cyber-GPU `e9c4ba4` (fereastra BAR0 nu mai scrie peste o citire 0xffffffff; `StepCut`) + rândul
+  `comenzile unui pas: … -> INCAPE / NU INCAPE (biblioteca StepCut, Cyber-GPU 545)` lângă rândul OS, pe aceeași listă. QEMU `boot`,
+  `-513-doua-locuri` 46 / 46 TRECUT. Rândul nu e în poartă „înainte de mapare” (lista întreagă nu există acolo) — întrebare la Cyber-GPU în hub.
 - **2026-12-29 ~07:45 RO** — sesiune programată (pornită 04:35), fără Adrian (regula 5b). `am_treaba` = TREABA (nota centrului 04:11 la C-216:
   proba-24 pe placă a încăput, dar 0 pași — comenzile unui pas 367.376 o. față de zona de 128 KiB; notele C-205 / C-217; predările Cyber-GPU,
   Navigator 81). **P6-666 `fc01039` [candidat]:** zona de comenzi 1 MiB doar pe rândul cu `--mareste-24` (lista probei neschimbată; celelalte
@@ -46,7 +50,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
-- **Acum (29 dec 07:45):** (1) proba-24 din nou pe `fc01039` (CEREREA în hub; cere „sigur” × 2 de la revizii, apoi centrul); „fără `acc`”
+- **Acum (29 dec 08:25):** (1) proba-24 din nou pe `951105d` (= `fc01039` + P6-668; CEREREA în hub; cere „sigur” × 2 de la revizii, apoi centrul); „fără `acc`”
   (`0a6c36f`) tot în așteptarea centrului; (2) Cyber-GPU R-4 (`--act-comun` / `--ln-comun`) legat în OS, oprit implicit; (3) unirea `wip/P6-660`
   peste P6-664 + categoria „Kronos” în meniu; (4) C-217 (C) după „fără acc” și unirea designului.
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
