@@ -19549,10 +19549,65 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     }
     // P6-435 d: micro-batch 0's staging, right after micro-batch 1's in the slot's half of the RAM piece.
     // P6-447: micro-batch j (0 … n-2) at (j + 1) · a_stage.
-    let a_stage = stage_need.next_multiple_of(4096);
-    if areas_a.is_some() && via_ram_on && (acc_n as u64 - 1) * a_stage + stage_need > stage_cap {
-        lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: zona de tranzit a celor {} loturi ({} B) nu incape in bucata RAM a locului ({} KiB); nimic trimis", p, tag, acc_n, (acc_n as u64 - 1) * a_stage + stage_need, stage_cap >> 10));
+    // P6-680 (PREDAREA Cyber-GPU 549, C-216 proba-24 a treia, `nota-OS_C-216_proba24_lansarea2868.md`): a batch's staging
+    // grows with its distinct ids (the `off` / `dst` lists), so the micro-batches are spaced by the largest staging this
+    // plan's shape can need (`batch_ram::staging_len_max`), not by the first batch's: a micro-batch with more distinct ids
+    // put its loss area over the next one's ids (the board then read a float as a token: the MMU fault at launch 2868).
+    let shared_stage = areas_a.is_some() && via_ram_on;
+    let stage_max = if shared_stage { nvidia_ga104::batch_ram::staging_len_max(&plan0)?.max(stage_need) } else { stage_need };
+    let a_stage_old = stage_need.next_multiple_of(4096);
+    let a_stage = stage_max.next_multiple_of(4096);
+    if shared_stage && (acc_n as u64 - 1) * a_stage + stage_max > stage_cap {
+        lines.push(format!("{}: kronos --gpu: {}: NU A RULAT: zona de tranzit a celor {} loturi ({} B) nu incape in bucata RAM a locului ({} KiB); nimic trimis", p, tag, acc_n, (acc_n as u64 - 1) * a_stage + stage_max, stage_cap >> 10));
         return Err(bad("antrenare-513: zona de tranzit prea mare"));
+    }
+    if shared_stage {
+        lines.push(format!(
+            "{}: kronos --gpu: {}: tranzitul micro-loturilor (P6-680, C-216): spatiul fiecaruia {} B = cel mai mare tranzit al formei ({} B, staging_len_max; primul lot {} B, spatiul vechi {} B); verificarea pe pas: DA (un micro-lot mai mare = oprit, nimic trimis pentru el)",
+            p, tag, a_stage, stage_max, stage_need, a_stage_old
+        ));
+        // P6-680 (A, on the CPU, nothing sent): steps 1-12 of this run, each micro-batch: its distinct ids, its staging and
+        // the end of its loss area against the old spacing (PRE-1 … PRE-3 of the note).
+        let last_k = (start + 12).min(steps);
+        let mut first_over: Option<(usize, usize, usize)> = None;
+        let mut silent: Option<(usize, usize)> = None;
+        for k in start..last_k {
+            let mut cs = Vec::new();
+            let mut lens = Vec::new();
+            let mut ends = Vec::new();
+            for j in 0..acc_n {
+                let got = if j + 1 < acc_n { data.micro(k, j) } else { data.get(k) };
+                let Ok((xj, yj)) = got else {
+                    cs.push(String::from("?"));
+                    continue;
+                };
+                let mut ids = xj.clone();
+                ids.sort_unstable();
+                ids.dedup();
+                let v = via_ram_513(&rebatch_513(&plan0, &xj)?, &xj, &yj, 0)?;
+                let end = (v.loss_at.0 + v.loss_at.1) as u64;
+                cs.push(format!("{}", ids.len()));
+                lens.push(format!("{}", v.staging.len()));
+                ends.push(format!("{}", end));
+                if j + 1 < acc_n {
+                    if end > a_stage_old && first_over.is_none() {
+                        first_over = Some((k + 1, j, ids.len()));
+                    }
+                } else if v.staging.len() as u64 > a_stage_old && silent.is_none() {
+                    silent = Some((k + 1, ids.len()));
+                }
+            }
+            lines.push(format!(
+                "{}: kronos --gpu: {}: tranzitul pe procesor (P6-680, A), pasul {}: distincte {}; tranzit {} B; capatul pierderilor {} B (fata de {})",
+                p, tag, k + 1, cs.join(" / "), lens.join(" / "), ends.join(" / "), a_stage_old
+            ));
+        }
+        lines.push(format!(
+            "{}: kronos --gpu: {}: tranzitul pe procesor (P6-680, A), pasii {}-{}: primul micro-lot 0-{} peste spatiul vechi de {} B: {}; ultimul micro-lot peste el (coada listei sub micro-lotul 0): {}",
+            p, tag, start + 1, last_k, acc_n.saturating_sub(2), a_stage_old,
+            first_over.map_or(String::from("niciunul"), |(k, j, c)| format!("pasul {}, micro-lotul {} ({} distincte)", k, j, c)),
+            silent.map_or(String::from("niciunul"), |(k, c)| format!("pasul {} ({} distincte)", k, c))
+        ));
     }
     if via_ram_on {
         lines.push(format!(
@@ -19892,6 +19947,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             if v.staging.len() as u64 > stage_cap {
                 return Err(bad("antrenare-513: zona de tranzit prea mare"));
             }
+            // P6-680: the last micro-batch's staging ends before micro-batch 0's starts.
+            if shared_stage && v.staging.len() as u64 > a_stage {
+                return Err(bad("antrenare-513: NU A RULAT: tranzitul ultimului micro-lot trece de spatiul lui (P6-680); nimic trimis pentru pas"));
+            }
             // P6-217: only this slot's half of the piece; the board reads the other half (the other slot) meanwhile.
             ram_vram_bytes(host + stage_off(slot), v.staging.len() as u64).copy_from_slice(&v.staging);
         } else if k > 0 {
@@ -19918,6 +19977,10 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     Some(v) => {
                         if at + v.staging.len() as u64 > stage_cap {
                             return Err(bad("antrenare-513: zona de tranzit a lotului A prea mare"));
+                        }
+                        // P6-680: a micro-batch's staging (its loss area included) ends before the next one's starts.
+                        if v.staging.len() as u64 > a_stage {
+                            return Err(bad("antrenare-513: NU A RULAT: tranzitul unui micro-lot trece de spatiul lui (P6-680); nimic trimis pentru pas"));
                         }
                         ram_vram_bytes(host + stage_off(slot) + at, v.staging.len() as u64).copy_from_slice(&v.staging);
                     }
