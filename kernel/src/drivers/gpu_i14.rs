@@ -16972,6 +16972,15 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             None => return Err(bad("antrenare-513: R-4: planul nu are h1 / h2 comune")),
         }
     }
+    // P6-677 (C-216, Cyber-GPU 548: the pair on one row): both recomputes add 60 + 120 launches to the night's 2 577 at
+    // 16 x 768 (the board's counts of cand-886f), 132 720 B > 128 KiB, so this row's pushbuffer area is the 1 MiB of
+    // P6-666 (`gpu_i10::push_bytes`). Said here; the byte count of the step and P6-307's check follow on this same area.
+    if r4_act_on && r4_ln_on {
+        lines.push(format!(
+            "{}: kronos --gpu: {}: act + ln comun pe acelasi rand (P6-677, Cyber-GPU 548): zona de comenzi {} KiB (la 16 x 768 pasul are ~132720 octeti = 2577 + 60 + 120 lansari, peste 128 KiB; aceleasi programe, registre si comenzi, doar zona e mai mare, ca la --mareste-24)",
+            p, tag, l.push.size >> 10
+        ));
+    }
     journal.push(Event::Value { what: KT_513_R4_KIB, value: ((plan0.act_shared().unwrap_or(0) + plan0.ln_shared().unwrap_or(0)) >> 10) as u32 });
     // P6-366 pasul 3: `acc` must end inside the arena mapped above (never past it).
     // P6-663 (C-216 E): with `--adunare-fara-acc` the accumulation's area is `tab` (`NoG`: the token table only); every

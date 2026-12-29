@@ -98,13 +98,21 @@ pub(super) const PUSH_BYTES: u64 = 0x20000;
 /// the cut + 1 after), 2.8 x the 128 KiB above, so the run stopped before step 1. The pushbuffer area is 1 MiB, ONLY on a
 /// row with `--mareste-24` (a probe: `punct-proba.ck`, no model): one step + the next step's first piece = 734 752 B fit,
 /// and 28 layers (`model_mare`'s top, ~429 KiB a step by the same count) too. The same programs, registers and commands;
-/// only the area they are written in is larger. Every other row keeps 128 KiB, byte for byte as before.
+/// only the area they are written in is larger. Every other row keeps 128 KiB, byte for byte as before (P6-677: and the R-4 pair row, below).
 pub(super) const PUSH_BYTES_24: u64 = 0x10_0000;
 
 /// P6-666: the pushbuffer area of this chain: [`PUSH_BYTES_24`] with `--mareste-24` (the probe row or the SIMULARE switch
 /// `gpu mareste24-sim 1`), [`PUSH_BYTES`] otherwise.
+/// P6-677 (C-216, PREDAREA Cyber-GPU 548: the pair row `--act-comun --ln-comun` at 16 x 768): the board's own counts of
+/// cand-886f were 124 080 B (2 577 launches) for the night's row, 126 960 B (+60 launches) with `--act-comun` and
+/// 129 840 B (+120) with `--ln-comun`, so the pair is 132 720 B (2 757 launches) > 131 072 B: with 128 KiB P6-307 would
+/// stop it before step 1 (`NU A RULAT`). [`PUSH_BYTES_24`] also on a row with BOTH words (or both SIMULARE switches
+/// `gpu act-comun-sim 1` + `gpu ln-comun-sim 1`); the same programs, registers and commands as the probe of P6-666 that
+/// ran on the board (proba-24c, 29 Dec); a row with one word or none keeps 128 KiB, byte for byte as before.
 pub(super) fn push_bytes() -> u64 {
-    if super::gpu_tur::TRAIN_513_GROW24.load(core::sync::atomic::Ordering::SeqCst) {
+    use core::sync::atomic::Ordering::SeqCst;
+    let r4_pair = super::gpu_tur::TRAIN_513_ACT_SHARED.load(SeqCst) && super::gpu_tur::TRAIN_513_LN_SHARED.load(SeqCst);
+    if super::gpu_tur::TRAIN_513_GROW24.load(SeqCst) || r4_pair {
         PUSH_BYTES_24
     } else {
         PUSH_BYTES

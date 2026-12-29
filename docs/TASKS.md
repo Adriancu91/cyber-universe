@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-676**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-678**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -160,6 +160,7 @@ Reguli:
 - [x] **P6-662** (C-216, PREDAREA `e25-drum24` 28 dec 18:30) forma de 20 / 24 de straturi doar pe o probă: diff-urile 01–03 (forma din rețetă pe un rând-probă, lotul probei nu coboară, `--mareste-24` doar în probă) pe `wip/P6-662`, cu scenariile noi. Unirea în `main`: după PF-4 și după ce centrul alege drumul (M / P). Plan: `docs/plans/P6-662.md`.
 - [ ] **„fără `acc`” (C-216 E a, VITEZA nr. 5)** legat în OS, oprit implicit, după regula Cyber-GPU (`integrare/cyber-gpu/C-216/studiu_C-216_E_economii_24_cyber-gpu.md` §2): proba lui la bit vine după PF-4 și înaintea probei de 24 × 768.
 - [x] **P6-666** (C-216, nota centrului 29 dec 04:11: proba-24 pe placă, 0 pași — comenzile unui pas 367.376 o. față de zona de 128 KiB) zona de comenzi 1 MiB doar pe rândul cu `--mareste-24` (lista probei neschimbată; celelalte rânduri 128 KiB, ca înainte); SIMULAREA socotește comenzile pe forma de placă (CALCUL de sus) față de 1 MiB și 128 KiB; oprirea scrie `NU A RULAT` și intră în rezumat / `ESUAT`. Plan: `docs/plans/P6-666.md`.
+- [x] **P6-677** (PREDAREA Cyber-GPU 548, C-216 R-4 împreună) lista `LISTA-PROPUSA-R4-impreuna.txt` e PRIMITĂ (3 / 3), dar rândul V-R4LN (`--act-comun --ln-comun`) ar fi avut 132.720 o. de comenzi pe pas > 128 KiB → oprit de P6-307; acum rândul cu ambele cuvinte ia zona de 1 MiB a lui P6-666 (ca `--mareste-24`), restul rămân la 128 KiB. QEMU `boot` 16 / 16, `-513-refac-refuz` 8 / 8. Plan: `docs/plans/P6-677.md`.
 - [x] **P6-676** (PREDAREA `e25-revizie-motor` R67-1) rândul `dupa oprire, din jurnal` spune câte evenimente de după oprire a pierdut inelul jurnalului și, dacă n-a găsit `RC_TRIGGERED` dar inelul a pierdut, trimite la `gpu-jurnal-NNN.txt`. QEMU `boot` 16 / 16, `-513-oprire-unde` 27 / 27. Nimic pentru placă.
 - [x] **P6-675** (PREDAREA Navigator 83, hub `d7eb9c37c`) `js/` (doar `cyber_js` la cod) și documentele `pagina/` la octet; teste 65 / 252, test262 48 954 / 48 974. Nimic pentru placă.
 - [x] **P6-674** (PREDAREA Cyber-GPU 547, C-216: proba-24 oprită la pasul 11 = defect MMU în jurnale) biblioteca `76a804e` (câmpurile lui `RC_TRIGGERED`: Xid, canal, VA-ul defectului) + (a) lansările părții oprite cu numele lor, (b) harta zonelor pasului cu VA la pasul 1, (c) rândurile `RC_TRIGGERED` copiate lângă oprire, cu adresa pusă pe hartă și căutată în tabelele OS. Nimic nou pentru placă. Gata: QEMU `boot`, `-513-oprire-unde` (SIMULARE: Xid 31, canalul 7, `NEMAPATA`).
