@@ -5,6 +5,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-29 ~18:10 RO** — sesiune programată (pornită 17:36), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA `e25-revizie-motor` R67-1).
+  **P6-676 `3b7bb4e`, în `main`:** rândul `dupa oprire, din jurnal (P6-674 …)` spune `(N evenimente cautate, M pierdute din inelul jurnalului)`; fără `RC_TRIGGERED` și M > 0 →
+  `cauta-le in /usb/raport/gpu-jurnal-NNN.txt`. QEMU `boot` 16 / 16, `-513-oprire-unde` 27 / 27. Nimic pentru placă (vine singur cu orice candidat). Plan: `docs/plans/P6-676.md`.
 - **2026-12-29 ~17:00 RO** — sesiune programată (pornită 16:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Navigator 83).
   **P6-675 `3b3300a`, în `main`:** hub `d7eb9c37c` la octet — `js/` (doar `cyber_js` la cod: `vm.rs`, `object.rs`, `builtins.rs`, `regexp_builtins.rs`,
   `collections.rs`, `tests/eval.rs`) și documentele `pagina/`; construire pentru nucleu în ambele, teste 65 / 252, test262 48 954 / 48 974 (321 s). Nimic pentru placă.
@@ -25,12 +28,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   reală) + rândul nou `unde s-a oprit placa (P6-672 …)` la orice oprire a unei părți pe două locuri: înregistrările părții citite după
   oprire → lansarea la care s-a oprit placa, programul (profilul), micro-lotul ~. SIMULARE `gpu oprire513-sim <pas> <parte> <lansare>`;
   QEMU `boot` 16 / 16, `-513-oprire-unde` (nou) 14 / 14. Detalii și ipoteze: `docs/plans/P6-672.md`.
-- **2026-12-29 ~13:15 RO** — sesiune programată (pornită 12:36), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Navigator 82;
-  nota C-216 12:10 „pregătiți doar rândul”; `e25-revizie-os` trecerea 61: P6-668 / 669 / 670 „sigur”, nimic în cod; C-205: doar OCUPAT / LIBER).
-  **P6-671:** Navigator 82 (hub `6ba49f58e`) la octet — `js/` (9 fișiere, fără `js/README.md`) și documentele `pagina/`; construire pentru
-  nucleu în ambele, teste 62 / 252, test262 48 954 / 48 974 (453 s). **Rândul nopții cu `--adunare-fara-acc`:** `verifica-rand.py` REFUZAT
-  (cuvântul nu stă lângă `--faza-bucati`; și semnătura `; fara acc` n-ar lua punctul fazei pe bucăți) → variantele (a) / (b) în
-  `docs/LISTA-NOPTII.md` §7, întrebare la centru și Cyber-GPU. Nimic schimbat în nucleu.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
