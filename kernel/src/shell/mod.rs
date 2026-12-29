@@ -1882,6 +1882,24 @@ fn gpu(args: &[&str]) {
             #[cfg(not(feature = "test-gpu-sim"))]
             out!("gpu pasi513-sim: exista doar in build-ul de test (pe stick: test-placa ... --antrenare-513 ... --pasi-513 N)\n");
         }
+        Some("oprire513-sim") => {
+            // P6-672: test build only: the planted stop of one part of a #513 step (`gpu oprire513-sim <pas> <parte>
+            // <lansare>`, all from 1; `gpu oprire513-sim 0 0 0` = off). Never on the board.
+            #[cfg(feature = "test-gpu-sim")]
+            match (args.get(1).and_then(|n| n.parse::<u64>().ok()), args.get(2).and_then(|n| n.parse::<u64>().ok()), args.get(3).and_then(|n| n.parse::<u64>().ok())) {
+                (Some(0), Some(0), Some(0)) if args.len() == 4 => {
+                    crate::drivers::gpu_tur::TRAIN_513_STOP_PLANT_SIM.store(0, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu oprire513-sim: oprit\n");
+                }
+                (Some(s), Some(pp), Some(l)) if args.len() == 4 && (1..=100_000).contains(&s) && (1..=0xffff).contains(&pp) && (1..=0xffff).contains(&l) => {
+                    crate::drivers::gpu_tur::TRAIN_513_STOP_PLANT_SIM.store((s << 32) | (pp << 16) | l, core::sync::atomic::Ordering::SeqCst);
+                    out!("gpu oprire513-sim: partea {} a pasului {} se opreste la lansarea {} (SIMULARE)\n", pp, s, l);
+                }
+                _ => out!("folosire: gpu oprire513-sim <pas> <parte> <lansare> (0 0 0 = oprit)\n"),
+            }
+            #[cfg(not(feature = "test-gpu-sim"))]
+            out!("gpu oprire513-sim: exista doar in build-ul de test\n");
+        }
         Some("punct513-sim") => {
             // P6-426: test build only: #513's checkpoints every M steps for the next `antrenare-mini-sim vram-513…` run, and
             // the simulated power cut after step K (0 = none); `gpu punct513-sim 0 0` = off. On the stick it is

@@ -15457,6 +15457,96 @@ fn step_cut_line(p: &str, tag: &str, cut: GpuResult<nvidia_ga104::gsp::work_queu
     }
 }
 
+/// P6-672 (C-216, centre's note of 29 Dec 13:15: the proba-24 of `951105d` stopped at part 12 of step 11, identically on
+/// both rows; "the 1 MiB zone wraps around step 3?"): the pushbuffer area through ALL the run's steps, with the library's
+/// own placement and ring (`work_queue::simulate_guard_steps`, Cyber-GPU 545) on this run's real cut. CALCUL on the
+/// processor; nothing is sent. The guard's loop is the model (its first piece of the next step sent behind the second);
+/// the path without the guard sends at most one step ahead, which the same count bounds.
+fn zone_run_line(p: &str, tag: &str, cut: GpuResult<nvidia_ga104::gsp::work_queue::StepCut>, area: u64, steps: usize, entries: u32) -> String {
+    let head = format!("{}: kronos --gpu: {}: zona de comenzi pe toti cei {} pasi ai rularii (CALCUL pe taietura acestei rulari, biblioteca simulate_guard_steps, Cyber-GPU 545; P6-672)", p, tag, steps);
+    let run = cut.and_then(|c| nvidia_ga104::gsp::work_queue::simulate_guard_steps(area, &c, steps, entries, &|_| false));
+    match run {
+        Ok(r) => match r.stopped {
+            None => format!(
+                "{}: {} / {} pasi, cel mult {} octeti si {} intrari GPFIFO (din {}) in zbor, {} amanari -> zona de {} KiB NU opreste rularea la niciun pas",
+                head, r.steps, steps, r.max_in_flight_bytes, r.max_in_flight_entries, entries, r.held_back, area >> 10
+            ),
+            Some((k, what)) => format!("{}: {} / {} pasi -> zona de {} KiB se umple la pasul {} ({})", head, r.steps, steps, area >> 10, k + 1, what),
+        },
+        Err(e) => format!("{}: nu se poate socoti ({:?})", head, e),
+    }
+}
+
+/// P6-672 (C-216, note 13:15: "de lamurit de ce placa nu termina partea 12 a pasului 11"): after a part of a #513 step
+/// did not finish, every record of that part is read back (one word each, through the VRAM window; nothing is sent):
+/// the first one missing names the launch the board stopped on (or says that the part never started). `at` = the part's
+/// first launch in the step's list, `chain` = launches per micro-batch chain (with the accumulation +2: its vadd and loss
+/// copy), `tags` = the step profile's names when it has one per QMD.
+#[allow(clippy::too_many_arguments)]
+fn stop_where_line<V: Mmio + ?Sized>(
+    p: &str,
+    tag: &str,
+    vbar: &mut V,
+    journal: &mut Journal,
+    permit: Option<&HardwareWritePermit>,
+    st: &GpuState,
+    sent: &Sent,
+    first: u32,
+    n: usize,
+    at: usize,
+    total: usize,
+    chain: usize,
+    tags: Option<&[&'static str]>,
+) -> String {
+    let head = format!("{}: kronos --gpu: {}: unde s-a oprit placa (P6-672; inregistrarile partii citite dupa oprire, nimic trimis)", p, tag);
+    let words: GpuResult<Vec<u32>> = (|| {
+        let mut vw = nvidia_ga104::vram_window::VramWindow::new(&mut *vbar, &mut *journal, permit, st.zone.vram_size, &st.zone.protected)?;
+        let r = (0..=n as u64).map(|k| vw.read_u32(sent.rec.pa + 16 * k)).collect::<GpuResult<Vec<u32>>>();
+        let back = vw.restore();
+        r.and_then(|v| back.map(|_| v))
+    })();
+    let words = match words {
+        Ok(w) => w,
+        Err(e) => return format!("{}: citirea inregistrarilor a refuzat ({:?}); nu se stie", head, e),
+    };
+    let seen = words.iter().enumerate().take_while(|&(k, &w)| w == first.wrapping_add(k as u32)).count();
+    let later = words.iter().enumerate().skip(seen).filter(|&(k, &w)| w == first.wrapping_add(k as u32)).count();
+    let odd = words.get(seen).copied().unwrap_or(0);
+    let odd = if odd == 0 { String::from("0 (nescrisa)") } else { format!("{:#x} (alta valoare)", odd) };
+    if seen == 0 {
+        return format!(
+            "{}: partea nu a pornit deloc (inregistrarea ei de inceput = {}; {} din {} scrise mai tarziu): placa s-a oprit INAINTE de ea, la citirea comenzilor sau dupa partea dinainte",
+            head, odd, later, n + 1
+        );
+    }
+    if seen > n {
+        return format!("{}: toate cele {} inregistrari ale partii sunt acum scrise: placa a terminat-o dupa asteptarea de {} ms (lenta, nu oprita)", head, n + 1, WAIT_US / 1000);
+    }
+    let i = at + seen - 1;
+    let name = tags.and_then(|t| t.get(i)).map_or(String::new(), |s| format!(" `{}`", s));
+    let prev = tags.and_then(|t| i.checked_sub(1).and_then(|h| t.get(h))).map_or(String::new(), |s| format!(" (cea dinainte, terminata: `{}`)", s));
+    let micro = if chain > 0 { format!("; in lantul micro-lotului ~{} (CALCUL: lansarea {} din {} pe lant)", i / chain + 1, i % chain + 1, chain) } else { String::new() };
+    format!(
+        "{}: lansarea {}{} din {} a pasului (a {}-a din cele {} ale partii) NU s-a terminat{}; {} din {} inregistrari scrise la rand, urmatoarea = {}, {} scrise dupa ea{}",
+        head, i + 1, name, total, seen, n, prev, seen, n + 1, odd, later, micro
+    )
+}
+
+/// P6-672, SIMULARE only (`gpu oprire513-sim <pas> <parte> <lansare>`): the planted stop of a part. The simulated board
+/// already ran the part when the doorbell rang; its records from launch `L` (1-based) on are put back to 0 through the
+/// VRAM window, so the wait ends as on the board of 29 Dec (the last record never comes) and the line above is read.
+fn sim_plant_stop<V: Mmio + ?Sized>(vbar: &mut V, journal: &mut Journal, permit: Option<&HardwareWritePermit>, st: &GpuState, sent: &Sent, n: usize, step: u32, part: usize) -> GpuResult<bool> {
+    let plant = super::gpu_tur::TRAIN_513_STOP_PLANT_SIM.load(core::sync::atomic::Ordering::SeqCst);
+    let (ps, pp, pl) = ((plant >> 32) as u32, ((plant >> 16) & 0xffff) as usize, (plant & 0xffff) as usize);
+    if plant == 0 || ps != step || pp != part || pl == 0 || pl > n {
+        return Ok(false);
+    }
+    let mut vw = nvidia_ga104::vram_window::VramWindow::new(&mut *vbar, &mut *journal, permit, st.zone.vram_size, &st.zone.protected)?;
+    let r = (pl as u64..=n as u64).try_for_each(|k| vw.write_u32(sent.rec.pa + 16 * k, 0));
+    let back = vw.restore();
+    r.and(back).map(|_| true)
+}
+
 fn ranges_disjoint(r: &[(u64, u64)]) -> bool {
     let mut v: Vec<(u64, u64)> = r.iter().copied().filter(|&(_, n)| n > 0).collect();
     v.sort_unstable();
@@ -20857,6 +20947,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
     };
     // P6-217: the next step's parts already submitted (in order), and how many went while the step before still ran.
     let mut ahead: Vec<(Sent, u32, usize)> = Vec::new();
+    // P6-672: launches per micro-batch chain, for the line of a stop (with the accumulation each chain but the last is
+    // followed by its vadd and its loss copy).
+    let chain_513 = if acc2.is_some() { n_launch_step + 2 } else { n_launch_step };
     let (mut sent_ahead, mut held_back, mut timed_out) = (0usize, 0usize, false);
     // P6-250 (C-157 P2zzl: "the lot-6 step with many flags may pass 600 s too"): the steps against the max-speed window.
     let steps_t0 = clock.now_us();
@@ -21194,6 +21287,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     ));
                     journal.push(Event::Value { what: KT_513_PUSH_STEP_BYTES, value: need as u32 });
                     lines.push(step_cut_line(p, tag, nvidia_ga104::gsp::work_queue::StepCut::guard(qmds.len(), cut, split), need, l.push.size));
+                    lines.push(zone_run_line(p, tag, nvidia_ga104::gsp::work_queue::StepCut::guard(qmds.len(), cut, split), l.push.size, last_step().saturating_sub(start), st.space.as_ref().map_or(0, |(_, w)| w.entries)));
                     if !board && grow24 {
                         lines.push(push_bound_line(p, tag, need, a.layers, acc_n, l.push.size));
                     }
@@ -21237,6 +21331,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         }
                         cs[5] += (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_d0);
                     }
+                    if !board {
+                        sim_plant_stop(vbar, journal, permit, st, &sn, n, step, j + 1)?;
+                    }
                     let c_q0 = crate::time::since_boot_us().unwrap_or(0);
                     let waited = wait_records(vbar, clock, journal, st, l, permit, &sn)?;
                     cs[3] += (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_q0);
@@ -21248,6 +21345,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         }
                         Err(got) => {
                             timed_out = true;
+                            let tags = prof.as_ref().filter(|pr| pr.launches() == qmds.len()).map(|pr| pr.tags());
+                            lines.push(stop_where_line(p, tag, vbar, journal, permit, st, &sn, first, n, j * split, qmds.len(), chain_513, tags.as_deref()));
                             stopped = Some(format!("placa nu a terminat partea {} a pasului {} (ultima inregistrare {:#x}, asteptat {:#x}; doua locuri, paza)", j + 1, step, got, first + n as u32));
                             return Ok(());
                         }
@@ -21370,6 +21469,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     cs[4] += (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_a0);
                 }
                 for (j, (sn, first, n)) in second.into_iter().enumerate() {
+                    if !board {
+                        sim_plant_stop(vbar, journal, permit, st, &sn, n, step, p1.len() + j + 1)?;
+                    }
                     let c_q0 = crate::time::since_boot_us().unwrap_or(0);
                     let waited = wait_records(vbar, clock, journal, st, l, permit, &sn)?;
                     cs[3] += (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_q0);
@@ -21381,6 +21483,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         }
                         Err(got) => {
                             timed_out = true;
+                            let tags = prof.as_ref().filter(|pr| pr.launches() == qmds.len()).map(|pr| pr.tags());
+                            lines.push(stop_where_line(p, tag, vbar, journal, permit, st, &sn, first, n, cut + j * split, qmds.len(), chain_513, tags.as_deref()));
                             stopped = Some(format!("placa nu a terminat partea {} a pasului {} dupa taietura (ultima inregistrare {:#x}, asteptat {:#x}; doua locuri, paza)", p1.len() + j + 1, step, got, first + n as u32));
                             return Ok(());
                         }
@@ -21411,6 +21515,7 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     ));
                     journal.push(Event::Value { what: KT_513_PUSH_STEP_BYTES, value: need as u32 });
                     lines.push(step_cut_line(p, tag, nvidia_ga104::gsp::work_queue::StepCut::one_piece(qmds.len(), split), need, l.push.size));
+                    lines.push(zone_run_line(p, tag, nvidia_ga104::gsp::work_queue::StepCut::one_piece(qmds.len(), split), l.push.size, last_step().saturating_sub(start), st.space.as_ref().map_or(0, |(_, w)| w.entries)));
                     if !board && grow24 {
                         lines.push(push_bound_line(p, tag, need, a.layers, acc_n, l.push.size));
                     }
@@ -21459,6 +21564,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         }
                         cs[5] += (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_d0);
                     }
+                    if !board {
+                        sim_plant_stop(vbar, journal, permit, st, &sn, n, step, j + 1)?;
+                    }
                     let c_q0 = crate::time::since_boot_us().unwrap_or(0);
                     let waited = wait_records(vbar, clock, journal, st, l, permit, &sn)?;
                     cs[3] += (crate::time::since_boot_us().unwrap_or(0)).saturating_sub(c_q0);
@@ -21470,6 +21578,8 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         }
                         Err(got) => {
                             timed_out = true;
+                            let tags = prof.as_ref().filter(|pr| pr.launches() == qmds.len()).map(|pr| pr.tags());
+                            lines.push(stop_where_line(p, tag, vbar, journal, permit, st, &sn, first, n, j * split, qmds.len(), chain_513, tags.as_deref()));
                             stopped = Some(format!("placa nu a terminat partea {} a pasului {} (ultima inregistrare {:#x}, asteptat {:#x}; doua locuri)", j + 1, step, got, first + n as u32));
                             return Ok(());
                         }
