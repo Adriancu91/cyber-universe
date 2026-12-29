@@ -19581,24 +19581,29 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                     cs.push(String::from("?"));
                     continue;
                 };
-                let mut ids = xj.clone();
-                ids.sort_unstable();
-                ids.dedup();
-                let v = via_ram_513(&rebatch_513(&plan0, &xj)?, &xj, &yj, 0)?;
+                // RO66-1 (e25-revizie-os, trecerea 66): the distinct ids are the length of the batch's `dst` list (the
+                // ids the embedding reads), not of the whole window: on patches the window also holds the last patch,
+                // the targets only, which the list does not count (the Cyber-GPU rule of PRE-2 counts the list).
+                let rb = rebatch_513(&plan0, &xj)?;
+                let n_dst = batch_uploads_513(&rb, &xj, &yj)?
+                    .iter()
+                    .find(|(va, _)| *va == rb.seg_tok.dst)
+                    .map_or(0, |(_, b)| b.len() / 4);
+                let v = via_ram_513(&rb, &xj, &yj, 0)?;
                 let end = (v.loss_at.0 + v.loss_at.1) as u64;
-                cs.push(format!("{}", ids.len()));
+                cs.push(format!("{}", n_dst));
                 lens.push(format!("{}", v.staging.len()));
                 ends.push(format!("{}", end));
                 if j + 1 < acc_n {
                     if end > a_stage_old && first_over.is_none() {
-                        first_over = Some((k + 1, j, ids.len()));
+                        first_over = Some((k + 1, j, n_dst));
                     }
                 } else if v.staging.len() as u64 > a_stage_old && silent.is_none() {
-                    silent = Some((k + 1, ids.len()));
+                    silent = Some((k + 1, n_dst));
                 }
             }
             lines.push(format!(
-                "{}: kronos --gpu: {}: tranzitul pe procesor (P6-680, A), pasul {}: distincte {}; tranzit {} B; capatul pierderilor {} B (fata de {})",
+                "{}: kronos --gpu: {}: tranzitul pe procesor (P6-680, A), pasul {}: distincte {} (lungimea listei dst, RO66-1); tranzit {} B; capatul pierderilor {} B (fata de {})",
                 p, tag, k + 1, cs.join(" / "), lens.join(" / "), ends.join(" / "), a_stage_old
             ));
         }
