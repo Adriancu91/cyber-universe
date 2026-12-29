@@ -5,6 +5,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-29 ~23:00 RO** — aceeași sesiune (pornită 20:35), a doua sarcină: PREDAREA Cyber-GPU 549 (C-216, proba-24 a treia oprită la lansarea 2868 = defect MMU).
+  **P6-680 [candidat], în `main`:** (B) micro-loturile stau în RAM-ul de tranzit la `(j + 1) · a_stage`; `a_stage` era tranzitul primului lot (20.480 B la proba-24, rezervă 0),
+  iar un micro-lot cu mai multe simboluri distincte își scria pierderile peste id-urile următorului. Acum `a_stage = staging_len_max(&plan0)` rotunjit (28.672 B la forma probei, CALCUL
+  Cyber-GPU), oprire pe pas dacă un micro-lot trece de spațiul lui; rândul `tranzitul micro-loturilor (P6-680 …)`. (A) pe procesor, înaintea pasului 1: pașii 1–12, pe micro-lot
+  distinctele / tranzitul / capătul pierderilor față de spațiul vechi + primul micro-lot peste el (PRE-1). Biblioteca `29fecfc`. QEMU `-513-q8-adunare-4` 118 / 118 (~73 min aici),
+  `-513-refac-refuz` 8 / 8, `-513-oprire-unde` 27 / 27. CERERE DE PROBĂ în hub (proba-24 a patra, aceeași listă; o pornește centrul). Plan: `docs/plans/P6-680.md`.
 - **2026-12-29 ~20:55 RO** — sesiune programată (pornită 20:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA `e25-revizie-os`, trecerea 65: 0 căderi,
   trei mărunte de afișare). **P6-679 `6f49adb`, în `main`:** RO65-1 cât Kronos răspunde rândul de scris e gol (întrebarea doar ca bulă „TU”); RO65-2 „(in folosinta)”
   încape în panou la orice cale (coada căii ≤ 93 de caractere la modelul în folosință); RO65-3 `ui::place`: fereastra nouă tot mutată 30 px pe fereastră deschisă,
@@ -24,9 +30,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **2026-12-29 ~18:10 RO** — sesiune programată (pornită 17:36), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA `e25-revizie-motor` R67-1).
   **P6-676 `3b7bb4e`, în `main`:** rândul `dupa oprire, din jurnal (P6-674 …)` spune `(N evenimente cautate, M pierdute din inelul jurnalului)`; fără `RC_TRIGGERED` și M > 0 →
   `cauta-le in /usb/raport/gpu-jurnal-NNN.txt`. QEMU `boot` 16 / 16, `-513-oprire-unde` 27 / 27. Nimic pentru placă (vine singur cu orice candidat). Plan: `docs/plans/P6-676.md`.
-- **2026-12-29 ~17:00 RO** — sesiune programată (pornită 16:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Navigator 83).
-  **P6-675 `3b3300a`, în `main`:** hub `d7eb9c37c` la octet — `js/` (doar `cyber_js` la cod: `vm.rs`, `object.rs`, `builtins.rs`, `regexp_builtins.rs`,
-  `collections.rs`, `tests/eval.rs`) și documentele `pagina/`; construire pentru nucleu în ambele, teste 65 / 252, test262 48 954 / 48 974 (321 s). Nimic pentru placă.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
