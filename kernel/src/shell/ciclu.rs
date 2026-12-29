@@ -5726,7 +5726,9 @@ pub fn train_verdicts(text: &str) -> String {
         .filter_map(|l| {
             let at = l.find("kronos --gpu: antrenare ")?;
             let r = l[at + "kronos --gpu: ".len()..].trim();
-            let ends = [": TRECE (", ": NU TRECE (", ": NU A RULAT", ": NU A TERMINAT"];
+            // P6-666 (proba-24, 29 Dec: a row stopped before step 1 was summed up "toti pasii au trecut" / "TRECE"): a
+            // training that stopped (`antrenare mini pe placa: oprita: …`) is a verdict row too.
+            let ends = [": TRECE (", ": NU TRECE (", ": NU A RULAT", ": NU A TERMINAT", ": oprita: "];
             ends.iter().any(|e| r.contains(e)).then_some(r)
         })
         .collect();
@@ -5817,6 +5819,10 @@ pub fn self_test() {
     let v = train_verdicts(rep);
     assert!(v == "antrenare mini pe placa (arena in VRAM): TRECE (antrenarea cu arena in VRAM = oracolul); antrenare #513 pe placa (arena in VRAM): NU TRECE (vezi randurile de mai sus)", "test: verdictele antrenarii: {}", v);
     assert!(train_verdicts("kronos: lant: gpu0: kronos --gpu: antrenare mini pe placa (mixt): NU A RULAT: x; nimic trimis\n") == "antrenare mini pe placa (mixt): NU A RULAT: x; nimic trimis");
+    // P6-666: the proba-24 stop (29 Dec) is in the summary, after the oracle's TRECE.
+    let p24 = "kronos: lant: gpu0: kronos --gpu: antrenare mini pe placa (arena in VRAM): TRECE (antrenarea cu arena in VRAM = oracolul)\nkronos: lant: gpu0: kronos --gpu: antrenare mini pe placa: oprita: argument invalid: antrenare-513: NU A RULAT: comenzile unui pas nu incap in zona de comenzi (P6-307); nimic trimis\n";
+    let v24 = train_verdicts(p24);
+    assert!(v24.ends_with("antrenare mini pe placa: oprita: argument invalid: antrenare-513: NU A RULAT: comenzile unui pas nu incap in zona de comenzi (P6-307); nimic trimis") && v24.starts_with("antrenare mini pe placa (arena in VRAM): TRECE"), "test: verdictele antrenarii (P6-666): {}", v24);
     assert!(train_verdicts("x antrenare mini pe placa: pasul 1\n").contains("niciun rezultat"));
     // P6-101: the FLR trial form.
     assert!(board_command("test-placa --flr-proba") == Some(Ok(String::from("c135 --flr-proba"))));

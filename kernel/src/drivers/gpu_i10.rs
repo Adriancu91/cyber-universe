@@ -93,6 +93,24 @@ pub(super) struct Add64 {
 /// ([`PUSH_BYTES_TOKENS`]), so generation submits exactly as before.
 pub(super) const PUSH_BYTES: u64 = 0x20000;
 
+/// P6-666 (C-216, centre's note of 29 Dec 04:11, the board's proba-24 of 01e3b0b: 0 steps of 4 000): at 24 layers x E 768
+/// with 8 accumulated micro-batches one step is 7 633 launches = 367 376 B of commands (guard on two slots: 30 parts up to
+/// the cut + 1 after), 2.8 x the 128 KiB above, so the run stopped before step 1. The pushbuffer area is 1 MiB, ONLY on a
+/// row with `--mareste-24` (a probe: `punct-proba.ck`, no model): one step + the next step's first piece = 734 752 B fit,
+/// and 28 layers (`model_mare`'s top, ~429 KiB a step by the same count) too. The same programs, registers and commands;
+/// only the area they are written in is larger. Every other row keeps 128 KiB, byte for byte as before.
+pub(super) const PUSH_BYTES_24: u64 = 0x10_0000;
+
+/// P6-666: the pushbuffer area of this chain: [`PUSH_BYTES_24`] with `--mareste-24` (the probe row or the SIMULARE switch
+/// `gpu mareste24-sim 1`), [`PUSH_BYTES`] otherwise.
+pub(super) fn push_bytes() -> u64 {
+    if super::gpu_tur::TRAIN_513_GROW24.load(core::sync::atomic::Ordering::SeqCst) {
+        PUSH_BYTES_24
+    } else {
+        PUSH_BYTES
+    }
+}
+
 /// P6-307: the pushbuffer size the token paths (the batch of positions per doorbell, P6-145) size themselves on —
 /// the 32 KiB of P6-95, unchanged, so a larger area changes nothing in generation.
 pub(super) const PUSH_BYTES_TOKENS: u64 = 0x8000;
@@ -268,7 +286,7 @@ pub(super) fn add64_step<V: Mmio + ?Sized, K: Clock + ?Sized>(
     let r = (|| {
         let w = st.space.as_ref().map(|(_, w)| w.clone()).ok_or(GpuError::InvalidArgument("I10: lipseste canalul de lucru"))?;
         let k = buffers(st)?;
-        let push = st.mem.alloc_mapped(PUSH_BYTES, 0x1000)?;
+        let push = st.mem.alloc_mapped(push_bytes(), 0x1000)?;
         let mut wq = WorkQueue::new(&w, push)?;
         let mut buf = [0u32; 16];
         let mut pb = PushBuf::new(&mut buf);

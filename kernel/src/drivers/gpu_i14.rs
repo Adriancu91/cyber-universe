@@ -15401,6 +15401,30 @@ impl ChainZones {
 }
 
 /// P6-366 pasul 3: true when no two of the GPU VA ranges `(va, size)` overlap (empty ranges ignored).
+/// P6-666 (C-216, centre's note of 29 Dec 04:11: why `--lungi -513-mareste-24-proba` passed 123 / 123 and never saw the
+/// board's stop): in SIMULARE the step is the small model's (4 layers), a few dozen KiB of commands, far under any area,
+/// so the check of P6-307 never bites; on the board the same row is 24 layers x 8 micro-batches = 367 376 B. This is the
+/// SIMULARE's bound for the board's shape: the whole step scaled by layers and micro-batches (CALCUL, from above: the
+/// parts that do not grow with them are scaled too: the QEMU run of 29 Dec says ~515 904 B at 24 x 8 for the board's
+/// 367 376 B, +40 %), and
+/// what it says against an area. Only reported; the board checks its own list exactly, before anything is sent.
+pub(crate) fn push_bound_board(need_sim: u64, layers_sim: usize, micro_sim: usize, layers_board: usize, micro_board: usize) -> u64 {
+    let den = (layers_sim.max(1) * micro_sim.max(1)) as u64;
+    (need_sim * (layers_board * micro_board) as u64).div_ceil(den)
+}
+
+/// P6-666: the SIMULARE line of [`push_bound_board`] for `--mareste-24`: at the simulation's micro-batches and at the probe's
+/// 8, against this run's area and against the 128 KiB every other row has.
+fn push_bound_line(p: &str, tag: &str, need: u64, layers_sim: usize, micro_sim: usize, area: u64) -> String {
+    let word = |b: u64, z: u64| if b <= z { "INCAPE" } else { "NU INCAPE" };
+    let (b_n, b_8) = (push_bound_board(need, layers_sim, micro_sim, 24, micro_sim), push_bound_board(need, layers_sim, micro_sim, 24, 8));
+    format!(
+        "{}: kronos --gpu: {}: comenzile unui pas pe forma de placa (P6-666, SIMULARE: CALCUL de sus = pasul acesta x 24 / {} straturi x loturile / {}): la 24 x {} loturi ~{} octeti, la 24 x 8 loturi ~{} octeti; in zona acestei rulari de {} KiB: {} / {}; in zona de {} KiB a celorlalte randuri: {} / {} (proba-24 din 29 dec: 367376 octeti, oprita inaintea pasului 1)",
+        p, tag, layers_sim, micro_sim, micro_sim, b_n, b_8, area >> 10, word(b_n, area), word(b_8, area),
+        super::gpu_i10::PUSH_BYTES >> 10, word(b_n, super::gpu_i10::PUSH_BYTES), word(b_8, super::gpu_i10::PUSH_BYTES)
+    )
+}
+
 fn ranges_disjoint(r: &[(u64, u64)]) -> bool {
     let mut v: Vec<(u64, u64)> = r.iter().copied().filter(|&(_, n)| n > 0).collect();
     v.sort_unstable();
@@ -21076,8 +21100,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         if 2 * need <= l.push.size { "" } else { " (bucata pasului urmator asteapta locul)" }
                     ));
                     journal.push(Event::Value { what: KT_513_PUSH_STEP_BYTES, value: need as u32 });
+                    if !board && grow24 {
+                        lines.push(push_bound_line(p, tag, need, a.layers, acc_n, l.push.size));
+                    }
                     if need > l.push.size {
-                        return Err(bad("antrenare-513: comenzile unui pas nu incap in zona de comenzi (P6-307)"));
+                        return Err(bad("antrenare-513: NU A RULAT: comenzile unui pas nu incap in zona de comenzi (P6-307); nimic trimis"));
                     }
                 }
                 let w_probe = if !board && !matches!(guard_cut_seen, Some((_, true))) && ahead.is_empty() { Some(read_vram_f32s(st, vbar, journal, plan0.w, 4)?) } else { None };
@@ -21289,8 +21316,11 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                         if 2 * need <= l.push.size { "" } else { " (al doilea pas asteapta locul)" }
                     ));
                     journal.push(Event::Value { what: KT_513_PUSH_STEP_BYTES, value: need as u32 });
+                    if !board && grow24 {
+                        lines.push(push_bound_line(p, tag, need, a.layers, acc_n, l.push.size));
+                    }
                     if need > l.push.size {
-                        return Err(bad("antrenare-513: comenzile unui pas nu incap in zona de comenzi (P6-307)"));
+                        return Err(bad("antrenare-513: NU A RULAT: comenzile unui pas nu incap in zona de comenzi (P6-307); nimic trimis"));
                     }
                 }
                 let c_s0 = crate::time::since_boot_us().unwrap_or(0);

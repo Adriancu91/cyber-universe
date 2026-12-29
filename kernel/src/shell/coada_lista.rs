@@ -146,7 +146,8 @@ pub fn ended(sha: &str, what: &str, note: &str, report: &str) {
 /// How a list that ran to its end did: GATA only with nothing refused and no board test or exam that failed. The note
 /// starts with what matters most: the first failure, else the exam's grade, else the board's last verdict.
 pub fn verdict(summary: &str, refused: usize, results: &[String]) -> (&'static str, String) {
-    const BAD: [&str; 8] = ["NU TRECE", "NU A TERMINAT", "NU A RULAT", "NU a rulat", "oprit la ", "pornire rece", "REFUZAT la ", super::antrenare_copiaza_pachet::NOT_THERE];
+    // P6-666: a training stopped on the board (`antrenare mini pe placa: oprita: …`) is not a GATA either.
+    const BAD: [&str; 9] = ["NU TRECE", "NU A TERMINAT", "NU A RULAT", "NU a rulat", "oprit la ", "pornire rece", "REFUZAT la ", "pe placa: oprita: ", super::antrenare_copiaza_pachet::NOT_THERE];
     let bad = results.iter().find(|r| BAD.iter().any(|b| r.contains(b)));
     // A training's own verdict is at the end of a long line; the state file has room for a sentence.
     let short = |r: &str| -> String {
@@ -372,6 +373,9 @@ pub fn self_test() {
     assert_eq!(verdict("r", 1, &trains).0, "ESUAT");
     let cut = results_of("REZULTAT TEST PLACA: kronos: rezultat lant: toti pasii au trecut; antrenare #513 pe placa (arena in VRAM): NU A TERMINAT (vezi raportul)");
     assert!(matches!(verdict("r", 0, &cut), ("ESUAT", ref n) if n.starts_with("antrenare #513 pe placa (arena in VRAM): NU A TERMINAT")), "coada lista: {:?}", verdict("r", 0, &cut));
+    // P6-666: the proba-24 summary (29 Dec) with the stop now in it = ESUAT, the stop named.
+    let p24 = results_of("REZULTAT TEST PLACA: kronos: lant: gpu0: rezultat lant: toti pasii au trecut (4649 scrieri); antrenare mini pe placa (arena in VRAM): TRECE (antrenarea cu arena in VRAM = oracolul); antrenare mini pe placa: oprita: argument invalid: antrenare-513: comenzile unui pas nu incap\n");
+    assert!(matches!(verdict("r", 0, &p24), ("ESUAT", ref n) if n.contains("oprita: argument invalid")), "coada lista: {:?}", verdict("r", 0, &p24));
     let stop = results_of("REZULTAT TEST PLACA: kronos: lant: gpu0: rezultat lant: oprit la i7-booter-gsp (722 scrieri); #513 NU a rulat pe placa");
     assert_eq!(verdict("r", 0, &stop).0, "ESUAT");
     let exam = results_of("kronos: examen /usb/1: bpb 1.0789\nkronos: EXAMEN: bpb 1.2678 pe grupul de 3 texte (suma)\n");
