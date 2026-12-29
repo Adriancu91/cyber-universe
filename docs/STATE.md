@@ -5,6 +5,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-29 ~21:05 RO** — sesiune programată (pornită 20:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA `e25-revizie-os`, trecerea 65: 0 căderi,
+  trei mărunte de afișare). **P6-679 `6f49adb`, în `main`:** RO65-1 cât Kronos răspunde rândul de scris e gol (întrebarea doar ca bulă „TU”); RO65-2 „(in folosinta)”
+  încape în panou la orice cale (coada căii ≤ 93 de caractere la modelul în folosință); RO65-3 `ui::place`: fereastra nouă tot mutată 30 px pe fereastră deschisă,
+  dar oprită la marginea din dreapta / de jos cât încape întreagă (Kronos 960 px pe 1024 × 768: „Trimite” rămâne pe ecran). QEMU `windows` 5 / 5 (test nou al locului),
+  `kronos-fereastra` 12 / 12 (verificare pe ecran cât Kronos scrie), `desktop` TRECE. Nimic pentru placă. Plan: `docs/plans/P6-679.md`.
 - **2026-12-29 ~20:16 RO** — sesiune programată (pornită 19:37), fără Adrian (regula 5b). `am_treaba` = TREABA; nimic nou (CI fără roșu, fără predări / comenzi noi) →
   lucrul aprobat rămas din C-215 (B) (nota centrului 28 dec 18:39). **P6-660 unit în `main` `e8a798c`:** chatul și desktopul în înfățișarea nouă, peste P6-664
   (conflictul din `chat_win` rezolvat de mână: purtarea din `main` — Ctrl+S, Ctrl+L, Esc în răspuns, răspunsul pe rânduri, bula înaltă C215-2 — în desenul nou;
@@ -22,12 +27,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **2026-12-29 ~17:00 RO** — sesiune programată (pornită 16:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Navigator 83).
   **P6-675 `3b3300a`, în `main`:** hub `d7eb9c37c` la octet — `js/` (doar `cyber_js` la cod: `vm.rs`, `object.rs`, `builtins.rs`, `regexp_builtins.rs`,
   `collections.rs`, `tests/eval.rs`) și documentele `pagina/`; construire pentru nucleu în ambele, teste 65 / 252, test262 48 954 / 48 974 (321 s). Nimic pentru placă.
-- **2026-12-29 ~16:30 RO** — sesiune programată (pornită 15:36), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Cyber-GPU 547,
-  C-216: oprirea probei-24 la pasul 11 = defect MMU în jurnale, MĂSURAT). **P6-674 `032deed` [candidat]:** biblioteca `76a804e` (câmpurile lui
-  `RC_TRIGGERED`: Xid, canal, VA-ul defectului); (a) la rândul `unde s-a oprit placa` lansările părții cu numele lor; (b) la pasul 1 rândul
-  `harta zonelor pasului cu adresele GPU` (arena + w/g/m/v/…, R-3, loturi, comenzi, înregistrări, RAM, restul listei); (c) la sfârșitul
-  rândului rândurile `RC_TRIGGERED` copiate lângă oprire + adresa pusă pe hartă și căutată în tabelele OS (`MAPATA` / `NEMAPATA`).
-  QEMU `boot` 16 / 16, `-513-oprire-unde` 26 / 26 (SIMULARE: Xid 31, canalul 7, `NEMAPATA`). Nimic nou pentru placă. Plan: `docs/plans/P6-674.md`.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
