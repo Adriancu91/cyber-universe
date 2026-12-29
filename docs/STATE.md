@@ -5,6 +5,12 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-29 ~20:16 RO** — sesiune programată (pornită 19:37), fără Adrian (regula 5b). `am_treaba` = TREABA; nimic nou (CI fără roșu, fără predări / comenzi noi) →
+  lucrul aprobat rămas din C-215 (B) (nota centrului 28 dec 18:39). **P6-660 unit în `main` `e8a798c`:** chatul și desktopul în înfățișarea nouă, peste P6-664
+  (conflictul din `chat_win` rezolvat de mână: purtarea din `main` — Ctrl+S, Ctrl+L, Esc în răspuns, răspunsul pe rânduri, bula înaltă C215-2 — în desenul nou;
+  captura `kronos-fereastra` refăcută o dată). **P6-678 `b78f4f7`:** categoria „Kronos” în meniu (clepsidra): „Vorbeste cu Kronos”, „Modele Kronos”
+  (`kronos --fereastra-modele`, fereastra cu lista modelelor); „Claude” separat. QEMU `kronos-fereastra` 11 / 11, `desktop` 14 / 14, `teme`, `terminal`,
+  `lansator`, `prima-pornire`, `ajutor` TREC. Nimic pentru placă. Planuri: `docs/plans/P6-660.md`, `docs/plans/P6-678.md`.
 - **2026-12-29 ~19:10 RO** — sesiune programată (pornită 18:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Cyber-GPU 548, C-216 R-4 împreună).
   **P6-677 `10e4396` [candidat], în `main`:** lista `LISTA-PROPUSA-R4-impreuna.txt` e PRIMITĂ 3 / 3 de `verifica-rand.py`, dar rândul V-R4LN (`--act-comun --ln-comun`)
   ar fi avut 132.720 o. de comenzi pe pas (2.577 + 60 + 120 lansări, cifrele plăcii `cand-886f`) > 128 KiB → oprit de P6-307 (`NU A RULAT`). Acum rândul cu ambele
@@ -22,11 +28,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `harta zonelor pasului cu adresele GPU` (arena + w/g/m/v/…, R-3, loturi, comenzi, înregistrări, RAM, restul listei); (c) la sfârșitul
   rândului rândurile `RC_TRIGGERED` copiate lângă oprire + adresa pusă pe hartă și căutată în tabelele OS (`MAPATA` / `NEMAPATA`).
   QEMU `boot` 16 / 16, `-513-oprire-unde` 26 / 26 (SIMULARE: Xid 31, canalul 7, `NEMAPATA`). Nimic nou pentru placă. Plan: `docs/plans/P6-674.md`.
-- **2026-12-29 ~15:04 RO** — sesiune programată (pornită 14:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDĂRILE `e25-revizie-os`
-  RO62-1 și `e25-revizie-motor` §3a, ambele mărunte). **P6-673 `1446555` [candidat]:** pe paza cu două locuri rândul pasului `(N trimiteri)` și
-  rândul `doua locuri: … (N parti pe pas)` iau numărul adevărat (`p1.len() + p2.len()`, de ex. 31), nu `n_parts`; eroarea lui #513 (de ex.
-  `timeout dupa 2000000 us`) se scrie acum `antrenare #513 pe placa: oprita: … (eroarea antrenarii #513; antrenarea mini a trecut mai sus)`,
-  nu sub eticheta antrenării mini; verdictul listei tot ESUAT. QEMU `boot` 16 / 16, `-513-oprire-unde` 14 / 14 (rândul nou văzut). Nimic pentru placă.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -47,8 +48,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
-- **Acum (29 dec 19:10):** (00000) P6-677 `10e4396` [candidat] gata: CERERE DE PROBĂ în hub pentru proba a doua R-4 (lista Cyber-GPU `b32bd62a…`, neschimbată), pe candidatul lui `10e4396`; dacă Cyber-GPU cere numele programului pe lansare în rândul de oprire (nota 18:30), aceea e următoarea; (0000) P6-674 `032deed` gata: CERERE DE PROBĂ în hub (proba-24 lămuritoare, aceeași listă `5d1531d6…`, înlocuiește `0d3c0ef` / `1446555`; cere „sigur” × 2); după probă: zona adresei din rândul nou, cu Cyber-GPU; (000) P6-672 gata; (00) P6-671 gata (Navigator 82; rândul „fără `acc`” al nopții: REFUZAT azi, aștept alegerea (a) / (b) din `docs/LISTA-NOPTII.md` §7); (0) P6-670 `579ea67` (R-4) gata, CERERE DE PROBĂ în hub (V-R4 și V-LN, rânduri separate); (1) proba-24 pe `951105d`
-  și reluarea „fără `acc`” cu `--rata-pe-pas` așteaptă reviziile și centrul; (2) unirea `wip/P6-660` peste P6-664 + categoria „Kronos” în meniu;
+- **Acum (29 dec 20:16):** (000000) P6-660 unit + P6-678 (categoria Kronos) gata; din C-215 (B) rămân „Rezumă” / „Antrenare” în meniu și etichetele pe bară (mărimile în `docs/plans/P6-678.md`; Antrenare = „da” separat); (00000) P6-677 `10e4396` [candidat] gata: CERERE DE PROBĂ în hub pentru proba a doua R-4 (lista Cyber-GPU `b32bd62a…`, neschimbată), pe candidatul lui `10e4396`; dacă Cyber-GPU cere numele programului pe lansare în rândul de oprire (nota 18:30), aceea e următoarea; (0000) P6-674 `032deed` gata: CERERE DE PROBĂ în hub (proba-24 lămuritoare, aceeași listă `5d1531d6…`, înlocuiește `0d3c0ef` / `1446555`; cere „sigur” × 2); după probă: zona adresei din rândul nou, cu Cyber-GPU; (000) P6-672 gata; (00) P6-671 gata (Navigator 82; rândul „fără `acc`” al nopții: REFUZAT azi, aștept alegerea (a) / (b) din `docs/LISTA-NOPTII.md` §7); (0) P6-670 `579ea67` (R-4) gata, CERERE DE PROBĂ în hub (V-R4 și V-LN, rânduri separate); (1) proba-24 pe `951105d`
+  și reluarea „fără `acc`” cu `--rata-pe-pas` așteaptă reviziile și centrul; (2) [gata 29 dec: P6-660 unit, P6-678];
   (3) C-217 (C) după „fără acc” și unirea designului; A5 cu primul model de 16 straturi.
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
