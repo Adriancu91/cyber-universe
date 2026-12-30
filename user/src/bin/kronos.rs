@@ -1821,6 +1821,8 @@ mod chat_win {
         pub rule: u32,
         pub pick: u32,
         pub cyan: u32,
+        /// RO74-3: the blue of the small hint lines (on the light theme darker than `cyan`, for 4.5 : 1).
+        pub link: u32,
         pub gold: u32,
         pub text: u32,
         pub dim: u32,
@@ -1833,6 +1835,7 @@ mod chat_win {
         rule: 0x00_1B_2B_52,
         pick: 0x00_14_26_4D,
         cyan: 0x00_22_D3_EE,
+        link: 0x00_22_D3_EE,
         gold: 0x00_F5_B9_42,
         text: 0x00_E6_F1_FF,
         dim: 0x00_A9_B8_D4,
@@ -1843,12 +1846,15 @@ mod chat_win {
         panel: cyber_user::tema::LIGHT.bar,
         panel2: cyber_user::tema::LIGHT.surface,
         rule: 0x00_B4_C0_CC,
-        pick: 0x00_C4_D8_EC,
+        // RO74-3 (hub e25-revizie-os T74): the picked row / your bubble at 1.29 : 1 on the background (1.05 before; 1.32
+        // on the dark theme), the small blue lines 4.83 : 1 and the grey hints 4.78 : 1 (3.66 and 3.07 before).
+        pick: 0x00_A8_C4_E8,
         cyan: cyber_user::tema::LIGHT.accent,
+        link: 0x00_18_5C_A8,
         gold: cyber_user::tema::LIGHT.highlight,
         text: cyber_user::tema::LIGHT.text,
         dim: cyber_user::tema::LIGHT.dim,
-        grey: 0x00_70_7C_8A,
+        grey: 0x00_52_5E_6A,
     };
     static LIGHT_ON: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
     fn pal() -> ChatPalette {
@@ -2180,7 +2186,7 @@ mod chat_win {
                 bottom -= 22;
             } else if self.scroll > 0 {
                 // P6-686: scrolled up; a cyan square at the right end of this line marks it (the QEMU test looks at it).
-                c.text(left, bottom - 12, &alloc::format!("v {} mai noi dedesubt (Jos: inapoi, End: la cele noi)", self.scroll), pal().cyan, 1);
+                c.text(left, bottom - 12, &alloc::format!("v {} mai noi dedesubt (Jos: inapoi, End: la cele noi)", self.scroll), pal().link, 1);
                 c.fill(right - 10, bottom - 12, 8, 8, pal().cyan);
                 bottom -= 22;
             } else if let Some((n, ms)) = self.last.filter(|_| turns > 0) {
@@ -2236,7 +2242,7 @@ mod chat_win {
             let older = total - skipped - shown;
             if older > 0 && self.picking.is_none() {
                 // P6-686: older bubbles above; Up brings them down.
-                c.text(left, top, &alloc::format!("^ {} mai vechi deasupra (Sus: urca, Home: la inceput)", older), pal().cyan, 1);
+                c.text(left, top, &alloc::format!("^ {} mai vechi deasupra (Sus: urca, Home: la inceput)", older), pal().link, 1);
             }
             if turns == 0 && !self.busy {
                 // P6-688: on as many lines as the chat area's width needs.

@@ -6095,6 +6095,19 @@ fn test_themes() {
     }
     serial_println!("kronos: fereastra pe tema luminoasa: {} puncte de fond luminos, {} de fond intunecat", light, dark);
     assert!(light > 10_000 && dark == 0, "test teme: fereastra lui Kronos nu e pe tema luminoasa ({} / {})", light, dark);
+    // RO74-3 (hub e25-revizie-os T74): the small grey text is the darker grey (4.78 : 1 on the background), not the old one.
+    let (mut grey, mut old_grey) = (0usize, 0usize);
+    for y in wy..wy + 600 {
+        for x in wx..wx + 960 {
+            match pixel(x, y) {
+                Some(0x525E6A) => grey += 1,
+                Some(0x707C8A) => old_grey += 1,
+                _ => {}
+            }
+        }
+    }
+    serial_println!("kronos: fereastra pe tema luminoasa: {} puncte de gri nou, {} de gri vechi (RO74-3)", grey, old_grey);
+    assert!(grey > 0 && old_grey == 0, "test teme: textul gri al lui Kronos pe tema luminoasa ({} / {})", grey, old_grey);
     serial_println!("TEME: kronos");
     sched::sleep_ms(1500);
     push_key(Key::Escape);
