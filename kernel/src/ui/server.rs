@@ -16,6 +16,17 @@ const CLOSE: usize = 16;
 /// the desktop's bar, left free under a maximized window.
 const GRIP: usize = 14;
 const DESKTOP_BAR: usize = 32;
+/// RO70-2 (hub `e25-revizie-os` T70): while the corner is dragged, the contents get a new size only once the cursor is
+/// this many pixels away from it (in either direction); the exact size comes when the button is let go. Before, every
+/// 1-pixel move made a new canvas as big as the window in the kernel (up to ~8 MiB) and a full redraw in the program.
+const SIZE_STEP: usize = 8;
+/// RO70-2: canvases made for a new size of a window's contents since the start (for the self-tests).
+static RESIZED: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// RO70-2: how many times the contents of a window got a new canvas because their size changed.
+pub fn resized_total() -> usize {
+    RESIZED.load(core::sync::atomic::Ordering::Relaxed)
+}
 const MAX_BG: u32 = 0x0024_3A6A;
 
 pub const DESKTOP: u32 = 0x0006_0B1A; // P6-660: the proposal's navy
@@ -561,10 +572,12 @@ impl Server {
         }
         if released {
             self.drag = None;
+            // RO70-2: the exact size where the button was let go (the steps on the way are SIZE_STEP apart).
+            self.size_to(cx, cy, true, true);
             self.sizing = None;
         }
         self.drag_to(cx, cy, moved);
-        self.size_to(cx, cy, moved);
+        self.size_to(cx, cy, moved, false);
     }
 
     /// The left button went down over window `i` (raised already): close, start a drag, or a click for its program.
@@ -614,10 +627,18 @@ impl Server {
     }
 
     /// P6-688: the window being resized follows the cursor (its contents grow or shrink by as much as the cursor moved).
-    fn size_to(&mut self, cx: usize, cy: usize, moved: bool) {
+    /// RO70-2: on the way only in steps of SIZE_STEP pixels; `last` (the button let go) gives the exact size.
+    fn size_to(&mut self, cx: usize, cy: usize, moved: bool, last: bool) {
         if let (Some((id, px, py, w0, h0)), true) = (self.sizing, moved) {
             let w = (w0 as isize + cx as isize - px as isize).max(1) as usize;
             let h = (h0 as isize + cy as isize - py as isize).max(1) as usize;
+            if !last {
+                let Some(i) = self.index(id) else { return };
+                let now = &self.windows[i].client;
+                if w.abs_diff(now.width) < SIZE_STEP && h.abs_diff(now.height) < SIZE_STEP {
+                    return;
+                }
+            }
             self.set_client_size(id, w, h);
         }
     }
@@ -667,6 +688,7 @@ impl Server {
         let old = win.outer();
         let fill = win.client.pixels().last().copied().unwrap_or(CLIENT_BG);
         let mut client = Canvas::new(w, h, fill);
+        RESIZED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         client.copy(0, 0, win.client.width, win.client.height, win.client.pixels());
         win.client = client;
         win.events.retain(|e| !matches!(e, Event::Resize { .. }));

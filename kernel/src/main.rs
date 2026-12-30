@@ -9886,6 +9886,27 @@ fn test_kronos_window() {
     wait_for("Kronos nu deseneaza la 640 x 400", 10, &|| send_drawn());
     serial_println!("KRONOS-FEREASTRA: mica");
     sched::sleep_ms(1500); // the harness saves the screen now
+    // RO70-2 (hub e25-revizie-os T70): the corner dragged by 200 moves of 1 px (+1, +1), button held: the contents get a
+    // new canvas only every 8 px on the way (at most 200 / 8 + 1, not 200), and the exact 840 x 600 when it is let go.
+    {
+        let (gx, gy) = corner();
+        mouse_to(gx, gy, 0);
+        mouse_to(gx, gy, 1);
+        let made = ui::server::resized_total();
+        for _ in 0..200 {
+            push_mouse(MouseEvent { dx: 1, dy: 1, buttons: 1 });
+            sched::sleep_ms(5);
+        }
+        sched::sleep_ms(200);
+        let on_the_way = ui::server::resized_total() - made;
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        wait_for("coltul tras cu 200 de pasi de 1 px nu face fereastra 840 x 600", 10, &|| size() == (840, 600, false));
+        wait_for("Kronos nu deseneaza la 840 x 600", 10, &|| send_drawn());
+        let all = ui::server::resized_total() - made;
+        serial_println!("kronos: fereastra: 200 de miscari de 1 px pe colt: {} panze noi pe drum, {} cu eliberarea (RO70-2)", on_the_way, all);
+        assert!((2..=26).contains(&all), "test kronos fereastra: 200 de miscari de 1 px au facut {} panze noi (RO70-2)", all);
+    }
+    serial_println!("test: kronos fereastra: coltul tras in pasi de 1 px: o panza noua la 8 px, marimea exacta la eliberare (RO70-2) OK");
     serial_println!("test: kronos fereastra: marire, inapoi la 960 x 600, coltul tras (760 x 500, cel mult 640 x 400) OK");
     push_key(Key::Escape);
     assert!(proc::wait(app) == 0, "test kronos fereastra: Esc nu inchide cu 0");
@@ -9947,6 +9968,21 @@ fn test_kronos_window() {
     push_key(Key::Escape);
     assert!(proc::wait(sid) == 0, "test kronos fereastra: rezumatul lui scrisoare.txt nu s-a facut");
     serial_println!("test: kronos fereastra: Rezuma un document: alegatorul, Enter, rezumatul in fereastra lui Kronos OK");
+    // RO70-4 (hub e25-revizie-os T70): a folder whose list of names is over the first 32 KiB (600 reports of 59 bytes
+    // = ~37 KiB) shows all 600 documents: the list is read again with more room, not cut without a sign.
+    let _ = fs::create_dirs("/disk/rezuma-mare");
+    for k in 0..600 {
+        let path = alloc::format!("/disk/rezuma-mare/raport-noapte-{:03}-lista-automata-de-pe-workstation-rtx.txt", k);
+        if fs::read_all(&path).is_err() {
+            fs::create(&path, fs::Kind::File).expect("test kronos fereastra: un raport de proba");
+        }
+    }
+    let big = proc::spawn_path("/bin/kronos-rezuma", &["kronos-rezuma", "/disk/rezuma-mare/"]).expect("test kronos fereastra: /bin/kronos-rezuma");
+    wait_for("fereastra Rezuma un document (dosarul mare) nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == big));
+    sched::sleep_ms(800);
+    push_key(Key::Escape);
+    assert!(proc::wait(big) == 0, "test kronos fereastra: kronos-rezuma pe dosarul mare nu iese cu 0 la Esc");
+    serial_println!("test: kronos fereastra: Rezuma un document: un dosar cu 600 de rapoarte (peste 32 KiB de nume) le arata pe toate (RO70-4) OK");
     // P6-695 (C-215 (B)): the menu's "Antrenare Kronos" (kronos-antrenare) only reads: first with no checkpoint on the
     // disk (it says so), then with a small #513 checkpoint planted at its place (step 40 of 100, not the run's end):
     // the window shows the step, "NU e la capat" and the loss; `r` reads again; the file is the same byte for byte

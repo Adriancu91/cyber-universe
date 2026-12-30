@@ -25,8 +25,10 @@ fn main() -> i64 {
             return 1;
         }
     };
-    win.present_all(&c);
+    // Said before the picture is shown: the self-test (test-appwindow) logs as soon as it sees the picture, and the
+    // scenario expects this line first (the other order made `appwindow` fail by timing).
     println!("demo: fereastra deschisa");
+    win.present_all(&c);
     while let Some(e) = win.wait_event() {
         match e {
             Event::Key('q') => {

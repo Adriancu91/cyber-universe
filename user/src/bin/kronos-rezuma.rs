@@ -48,15 +48,38 @@ fn readable(name: &str) -> bool {
     KINDS.iter().any(|k| low.ends_with(k) && low.len() > k.len())
 }
 
-/// The rows of `dir` (ending in `/`): `..` below a place's top, then the folders, then the documents, by name
-/// (case ignored). (name, is a folder); `None` when the folder cannot be read.
-fn entries(dir: &str) -> Option<Vec<(String, bool)>> {
-    let mut buf = alloc::vec![0u8; 32 * 1024];
-    let n = cyber_user::list(dir.trim_end_matches('/'), &mut buf);
-    if n < 0 {
-        return None;
+/// RO70-4 (hub `e25-revizie-os` T70): the kernel stops the list at the last whole name that fits, so a list that
+/// leaves less than one longest name (255 bytes, `/`, newline) free in the buffer may be cut: it is asked again with
+/// twice the room, up to LIST_MAX.
+const LIST_FIRST: usize = 32 * 1024;
+const LIST_MAX: usize = 1024 * 1024;
+const NAME_MAX: usize = 255 + 2;
+
+/// The names in `dir` as the kernel gives them, one per line, and whether the list is still cut at LIST_MAX.
+fn names(dir: &str) -> Option<(Vec<u8>, bool)> {
+    let mut size = LIST_FIRST;
+    loop {
+        let mut buf = alloc::vec![0u8; size];
+        let n = cyber_user::list(dir, &mut buf);
+        if n < 0 {
+            return None;
+        }
+        let n = n as usize;
+        let full = n + NAME_MAX > size;
+        if !full || size >= LIST_MAX {
+            buf.truncate(n);
+            return Some((buf, full));
+        }
+        size *= 2;
     }
-    let text = core::str::from_utf8(&buf[..n as usize]).unwrap_or("");
+}
+
+/// The rows of `dir` (ending in `/`): `..` below a place's top, then the folders, then the documents, by name
+/// (case ignored). (name, is a folder), and whether the folder has more names than were read (RO70-4); `None` when
+/// the folder cannot be read.
+fn entries(dir: &str) -> Option<(Vec<(String, bool)>, bool)> {
+    let (buf, cut) = names(dir.trim_end_matches('/'))?;
+    let text = core::str::from_utf8(&buf).unwrap_or("");
     let mut v: Vec<(String, bool)> = Vec::new();
     for line in text.lines() {
         let (name, folder) = match line.strip_suffix('/') {
@@ -73,7 +96,7 @@ fn entries(dir: &str) -> Option<Vec<(String, bool)>> {
     if dir.trim_end_matches('/').matches('/').count() > 1 {
         v.insert(0, (String::from(".."), true));
     }
-    Some(v)
+    Some((v, cut))
 }
 
 /// The folder above `dir` (both end in `/`).
@@ -106,7 +129,7 @@ struct Chooser {
 impl Chooser {
     /// Shows `dir`; false (and the old folder kept) when it cannot be read.
     fn go(&mut self, dir: &str) -> bool {
-        let Some(rows) = entries(dir) else { return false };
+        let Some((rows, cut)) = entries(dir) else { return false };
         // The first document is chosen at once (a folder is one Enter away anyway).
         self.pick = rows.iter().position(|(_, f)| !f).unwrap_or(0);
         self.rows = rows;
@@ -114,7 +137,14 @@ impl Chooser {
         self.top = 0;
         self.keep_in_view();
         let docs = self.rows.iter().filter(|(_, f)| !f).count();
-        println!("kronos-rezuma: {}: {} documente", self.dir, docs);
+        if cut {
+            // RO70-4: said, not hidden: the rest of the names did not fit in the list read.
+            self.status = format!("lista e taiata: dosarul e prea mare, se vad doar primele {} documente", docs);
+            println!("kronos-rezuma: {}: {} documente (lista taiata)", self.dir, docs);
+        } else {
+            self.status.clear();
+            println!("kronos-rezuma: {}: {} documente", self.dir, docs);
+        }
         true
     }
 
