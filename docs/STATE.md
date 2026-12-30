@@ -5,6 +5,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-30 ~11:05 RO** — sesiune programată (pornită 10:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Navigator 86, PREDAREA Telecomanda T1-g; CI pe `main` fără roșu).
+  **P6-692 `ff7c75c`:** Navigator 86 la octet (12 fișiere; RO67-1 inclus); `js` 70, `pagina` 252, test262 48 954 / 48 974. **P6-693 `a793a52`:** T1-g aplicat neschimbat — scenariile
+  `telecomanda` și `telecomanda-cec3` nu mai depind de ceas (2 / 2 în QEMU). Nimic pentru placă. Următorul: C-215 (B) „Antrenare” (doar de citit) / etichetele pe bară; `avertizare/` după C-205 / C-210.
 - **2026-12-30 ~10:05 RO** — sesiune programată (pornită 09:35), fără Adrian (regula 5b). `am_treaba` = TREABA (C-215 (B); CI pe `main` fără roșu).
   **P6-691 `070ea0a`, în `main`:** „Rezuma un document” în categoria Kronos a meniului Start — o fereastră de ales documentul (disc, Tab = stick; doar fișierele pe care Kronos le citește),
   apoi rezumatul în fereastra lui Kronos (`kronos --rezuma=`). QEMU `kronos-fereastra` 32 / 32, `desktop`, `lansator`, `ajutor`. Nimic pentru placă.
@@ -23,9 +26,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **2026-12-30 ~06:35 RO** — sesiune programată (pornită 05:36), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA `e25-revizie-os` trecerea 68: P6-683 / P6-684 sigure, 0 constatări —
   legată, nimic în cod; CI pe `main`: rulări anulate de concurență, niciuna roșie). **P6-685 `1361b62`, în `main`** (C-215 (A) p. 2): răspunsul tăiat la buget (fereastra, `--conversatie`) se oprește
   la ultima propoziție întreagă; `--test-taiere` 12 cazuri; QEMU `kronos-fereastra` 14 / 14, `kronos-kgr` 118 / 118. Nimic pentru placă, fără cerere de probă.
-- **2026-12-30 ~04:58 RO** — sesiune programată (pornită 04:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Navigator 85; PREDAREA Cyber-GPU 552 deja legată în P6-683;
-  CI pe `main`: rulări anulate de concurență, niciuna roșie). **P6-684, în `main`:** Navigator 85 (hub `4ce1f5600`) la octet — 8 fișiere (`js/src/object.rs`, `vm.rs`, `compiler.rs`, `tests/eval.rs`,
-  `js/PROGRES.md`, `PROVENIENTA.md`, `pagina/PROGRES.md`, `README.md`); `js` 67 de teste, `pagina` 252, test262 48 954 / 48 974 (267 s). RO67-1 (`js/src/value.rs`) nu e în ea: tot la Navigator.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
