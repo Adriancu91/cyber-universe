@@ -2020,6 +2020,9 @@ mod chat_win {
         pub unsaved: Vec<(usize, String, String)>,
     }
 
+    /// RO70-1: how many times a draw read the whole history from the disk while Kronos wrote (0 after a resize too).
+    static BUSY_READS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
     /// RO69-3 (hub `echipa-25/e25-revizie-os/RUNDA-5.md`, trecerea 69): the bubbles of the history while Kronos writes,
     /// for the width of the window they were broken for, so a look every 100 ms does not read the whole history again.
     pub struct Held {
@@ -2111,6 +2114,10 @@ mod chat_win {
             let (turns, base): (usize, &[(bool, Vec<String>)]) = match self.held.as_ref().filter(|h| self.busy && h.width == chars()) {
                 Some(h) => (h.turns, &h.bubbles),
                 None => {
+                    if self.busy {
+                        // RO70-1: counted for the self-test (a read of the history while Kronos writes).
+                        BUSY_READS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                    }
                     let t = self.turns();
                     fresh = Self::bubbles(&t);
                     (t.len(), &fresh)
@@ -2416,6 +2423,8 @@ mod chat_win {
                 chat.asking = false;
                 chat.busy = true;
                 chat.hold();
+                BUSY_READS.store(0, core::sync::atomic::Ordering::Relaxed);
+                let mut resizes = 0usize;
                 chat.status = String::from("Kronos se gandeste...");
                 chat.draw(&mut c, &win);
                 // Between tokens: Esc (or the window closed) stops the answer; anything else typed meanwhile is
@@ -2447,6 +2456,9 @@ mod chat_win {
                             // P6-688: the window can change size while Kronos writes; it is drawn again at once.
                             Ok(Some(Event::Resize { w, h })) => {
                                 resized(&mut win, &mut c, w, h);
+                                // RO70-1: the held history broken again for the new width (once), not read every look.
+                                chat.hold();
+                                resizes += 1;
                                 new_size = true;
                             }
                             Ok(Some(_)) => {}
@@ -2490,6 +2502,10 @@ mod chat_win {
                         };
                     }
                     Err(e) => chat.status = e,
+                }
+                if resizes > 0 {
+                    let reads = BUSY_READS.load(core::sync::atomic::Ordering::Relaxed);
+                    println!("kronos: fereastra: {} schimbari de marime cat a scris, istoricul recitit in desen de {} ori (RO70-1)", resizes, reads);
                 }
                 chat.busy = false;
                 chat.held = None;

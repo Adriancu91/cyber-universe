@@ -9721,7 +9721,29 @@ fn test_kronos_window() {
     assert!(busy_frames > 0, "test kronos fereastra: n-am prins fereastra cat Kronos scrie");
     serial_println!("test: kronos fereastra: cat Kronos scrie, randul de scris e gol (RO65-1) OK");
     typed("Spune ceva despre mere\n");
+    // RO70-1 (hub e25-revizie-os T70): the window maximized while Kronos writes the second answer: the history held at
+    // the question is broken again for the new width once; no draw reads it again from the disk (Kronos prints the count).
+    let press_max = || {
+        let (w, _, _) = ui::top_window_size().expect("test kronos fereastra: fara fereastra");
+        let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+        let (bx, by) = (wx - ui::server::BORDER + w + 2 * ui::server::BORDER - 16 - 3 - 20 + 8, wy - ui::server::TITLE_H + 3 + 8);
+        for b in [0u8, 1, 0] {
+            let (cx, cy) = ui::cursor().expect("test kronos fereastra: serverul grafic nu merge");
+            push_mouse(MouseEvent { dx: (bx as isize - cx as isize) as i16, dy: (by as isize - cy as isize) as i16, buttons: b });
+            sched::sleep_ms(80);
+        }
+    };
+    wait_for("n-am prins al doilea raspuns cat Kronos scrie", 60, &|| {
+        ui::top_window().is_some_and(|(_, (wx, wy))| pixel(wx + 282, wy + 504) == Some(0xF5B942))
+    });
+    press_max();
+    wait_for("butonul de marire nu mareste fereastra cat Kronos scrie", 10, &|| ui::top_window_size().is_some_and(|s| s.2));
     wait_for("al doilea raspuns nu ajunge in istoric", 60, &|| text().matches("Raspuns: ").count() == 2);
+    sched::sleep_ms(300);
+    press_max();
+    wait_for("a doua apasare nu aduce fereastra inapoi la 960 x 600", 10, &|| ui::top_window_size() == Some((960, 600, false)));
+    sched::sleep_ms(500);
+    serial_println!("test: kronos fereastra: marita cat Kronos scrie, inapoi dupa raspuns (RO70-1) OK");
     let h = text();
     assert!(h.starts_with("Intrebare: Ce faci?\nRaspuns: ") && h.contains("Intrebare: Spune ceva despre mere\nRaspuns: "), "test kronos fereastra: istoricul: {:?}", h);
     serial_println!("test: kronos fereastra: 2 intrebari tastate, 2 raspunsuri in istoric OK");
@@ -9821,6 +9843,20 @@ fn test_kronos_window() {
     wait_for("Kronos nu deseneaza la marimea noua", 10, &|| send_drawn());
     serial_println!("KRONOS-FEREASTRA: marita");
     sched::sleep_ms(1500); // the harness saves the screen now
+    // RO70-3 (hub e25-revizie-os T70): a maximized window is not dragged by its title bar (it stays whole on the screen).
+    let before = (size(), ui::top_window().expect("test kronos fereastra: fara fereastra").1);
+    let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+    let (tx, ty) = (wx + 200, wy - TITLE_H + 8);
+    mouse_to(tx, ty, 0);
+    mouse_to(tx, ty, 1);
+    for k in 1..=4 {
+        mouse_to(tx + 40 * k, ty + 30 * k, 1);
+    }
+    mouse_to(tx + 160, ty + 120, 0);
+    sched::sleep_ms(300);
+    let after = (size(), ui::top_window().expect("test kronos fereastra: fara fereastra").1);
+    assert!(before == after, "test kronos fereastra: fereastra marita trasa de bara: {:?} -> {:?}", before, after);
+    serial_println!("test: kronos fereastra: fereastra marita nu se trage de bara (RO70-3) OK");
     let (bx, by) = max_button();
     mouse_to(bx, by, 0);
     mouse_to(bx, by, 1);

@@ -551,7 +551,8 @@ impl Server {
             self.toggle_maximized(id);
         } else if top.grip().contains(cx, cy) {
             self.sizing = Some((id, cx, cy, top.client.width, top.client.height));
-        } else if top.title_bar().contains(cx, cy) {
+        } else if top.title_bar().contains(cx, cy) && !top.maximized() {
+            // RO70-3: a maximized window stays where it is (the restore button brings it back).
             self.drag = Some((id, cx - top.x, cy - top.y));
         } else if Rect::new(ox, oy, top.client.width, top.client.height).contains(cx, cy) {
             top.events.push_back(Event::Click { x: cx - ox, y: cy - oy, buttons });
