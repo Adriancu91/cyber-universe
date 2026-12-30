@@ -5,6 +5,13 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-30 ~19:05 RO** — sesiune programată (pornită 18:35), fără Adrian (regula 5b). `am_treaba` = TREABA (nota C-205 17:54 WINDOWS LIBER; PREDAREA Cyber-GPU 558:
+  **proba lui `7cfb89d` / `cand-908g` TRECE**, C7-0…C7-5 DA, bun de noaptea 1 — legată, nimic în cod; nota C-216 17:35 (3): răspunsul la RO72-1 și la „fără `acc`” (b); CI fără roșu).
+  **P6-703 `c00fdea` [candidat], în `main`** (RO72-1): lista nopții 1 începe cu `antrenare verifica-pachet --forma 16x768`. Până acum rândul ar fi fost REFUZAT de lista automată
+  („nu e pe lista albă”) și un pachet greșit nu oprea nimic. Acum: rândul e primit (doar citire, pe procesor); fără `BUN`, rândurile aceleiași liste care citesc pachetul
+  NU A RULAT (nimic trimis), `punct-nou` nu scrie acordul, lista ESUAT. QEMU `auto-lista-noaptea-1` 8 / 8 (BUN), nou `-alt-pachet` (REFUZAT → 2 × NU A RULAT, niciun acord,
+  punctul neatins), `-fara-loc`, `verifica-pachet` TREC; `verifica-rand.py` PRIMIT. **Atenție:** pe `7cfb89d` rândul `verifica-pachet` e REFUZAT (lista merge mai departe, dar se
+  încheie ESUAT) → noaptea 1 cu acest rând cere un candidat cu P6-703 (`c00fdea`), altfel verificarea din terminal înaintea listei.
 - **2026-12-30 ~18:10 RO** — sesiune programată (pornită 17:39), fără Adrian (regula 5b). `am_treaba` = TREABA (predările `e25-revizie-motor` R74-1 și `e25-revizie-os` T72; nota C-205 17:35:
   WINDOWS OCUPAT de centru, proba `7cfb89d`; CI pe `main` fără roșu: în coadă / anulate). **P6-701 `b03fd08` [candidat], în `main`** (R74-1): la o reluare după pană, rândul tăiat
   se ia din antetul `== [k/N]` al raportului, nu primul rând cu același text → lista nopții 1 tăiată în [5/7] se reia de la [5/7] (nu [4/7] + [5/7] REFUZAT + ESUAT). QEMU nou
@@ -24,12 +31,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   pentru fiecare fereastră deschisă (cea din față cyan cu linie aurie; clic = fereastra în față; anunțurile barei după etichete). Nucleul: `Server::raise` / `task_list`, apelul de
   sistem nou **59 `taskbar`** (doar programele sistemului). QEMU `desktop` 19 / 19, `windows`, `appwindow`, `cadere`, `lansator`, `teme`, `putere`, `kronos-fereastra`, `ajutor`. Nimic pentru placă.
   **Cu el C-215 (B) e gata.** Candidatul de 5 ian rămâne `7cfb89d` (sau `b976dc1`, alegerea centrului); P6-696 e peste el în `main`, fără `[candidat]` (nimic din `drivers/`).
-- **2026-12-30 ~13:20 RO** — sesiune programată (pornită 12:35), fără Adrian (regula 5b). `am_treaba` = TREABA (nota C-216 12:10: „candidatul cu toate reparațiile — care commit și ce mai așteaptă”;
-  PREDAREA Cyber-GPU `--mareste-20` = după candidatul de 5 ian, deci nu acum; CI pe `main` fără roșu: rulări anulate de concurență / în coadă).
-  **P6-695 `35edd98`, în `main`** (C-215 (B)): „Antrenare Kronos” în categoria Kronos a meniului Start, **doar de citit** (`antrenare punct-513` prin shell-ul programului: pasul, capătul
-  rulării, pierderea, mărimea, proba); de aici nu pornește nimic. QEMU `kronos-fereastra` 47 / 47, `desktop`, `lansator`, `ajutor`. Nimic pentru placă.
-  **Candidatul (răspuns la nota 12:10):** `main` după P6-695 = `b976dc1` (P6-680, proba TRECE) + P6-690 (B-007, `mem/frame.rs`) + fereastra / meniul lui Kronos; niciun fișier al plăcii
-  (`drivers/`) schimbat de la `b976dc1`. Commit-ul acestui STATE are `[candidat]` → bancul TUF îl construiește. Așteaptă: alegerea centrului (`b976dc1` dovedit sau `main` cu B-007), bancul verde, „da”-ul pornirii.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
