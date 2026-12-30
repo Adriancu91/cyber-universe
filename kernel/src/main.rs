@@ -9877,6 +9877,35 @@ fn test_kronos_window() {
         proc::wait(id);
     }
     serial_println!("test: kronos fereastra: Modele Kronos deschide lista, Esc inapoi la chat OK");
+    // P6-691 (C-215 (B)): the menu's "Rezuma un document" (kronos-rezuma) asks for the document first: only the documents
+    // Kronos reads are listed (the picture is not), the first one is chosen, Down chooses the next, Enter gives it to
+    // `kronos --rezuma=` and the chooser leaves; Kronos's summary window opens and Esc closes it with 0 (summary made).
+    let _ = fs::create_dirs("/disk/rezuma-proba/sub");
+    for f in ["a-nota.md", "poza.png", "scrisoare.txt"] {
+        let path = alloc::format!("/disk/rezuma-proba/{}", f);
+        let _ = fs::remove(&path);
+        fs::create(&path, fs::Kind::File).expect("test kronos fereastra: un fisier de proba");
+    }
+    fs::write("/disk/rezuma-proba/a-nota.md", 0, b"O nota scurta despre proiect.\n").expect("test kronos fereastra: a-nota.md");
+    fs::write("/disk/rezuma-proba/poza.png", 0, b"nu e document").expect("test kronos fereastra: poza.png");
+    fs::write("/disk/rezuma-proba/scrisoare.txt", 0, b"Draga Adrian, sistemul porneste singur. Kronos raspunde pe procesor. Meniul are acum categoria lui. Rezumatul se face din meniu.\n").expect("test kronos fereastra: scrisoare.txt");
+    let pick = proc::spawn_path("/bin/kronos-rezuma", &["kronos-rezuma", "/disk/rezuma-proba/"]).expect("test kronos fereastra: /bin/kronos-rezuma");
+    wait_for("fereastra Rezuma un document nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == pick));
+    sched::sleep_ms(800);
+    serial_println!("KRONOS-FEREASTRA: alege documentul");
+    sched::sleep_ms(1000);
+    push_key(Key::Down);
+    sched::sleep_ms(200);
+    push_key(Key::Enter);
+    assert!(proc::wait(pick) == 0, "test kronos fereastra: kronos-rezuma nu iese cu 0 dupa Enter");
+    let summary = || proc::list().into_iter().find(|(id, n)| n == "kronos" && *id != app && *id != list).map(|(id, _)| id);
+    wait_for("kronos --rezuma= nu porneste", 10, &|| summary().is_some());
+    let sid = summary().unwrap();
+    wait_for("fereastra rezumatului nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == sid));
+    sched::sleep_ms(4000);
+    push_key(Key::Escape);
+    assert!(proc::wait(sid) == 0, "test kronos fereastra: rezumatul lui scrisoare.txt nu s-a facut");
+    serial_println!("test: kronos fereastra: Rezuma un document: alegatorul, Enter, rezumatul in fereastra lui Kronos OK");
     // P6-566: without a model the window stays, says why, and Esc closes it.
     let none = proc::spawn_path("/bin/kronos", &["kronos", "--dosar", "/disk/fara-model", "--fereastra"]).expect("test kronos fereastra: /bin/kronos");
     wait_for("fereastra fara model nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == none));

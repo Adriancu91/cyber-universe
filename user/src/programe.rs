@@ -44,7 +44,7 @@ const fn p(name: &'static str, title: &'static str, words: &'static str, categor
 }
 
 /// By category, the useful ones first: the order of the menu and, among equal matches, of the launcher.
-pub const PROGRAMS: [Program; 64] = [
+pub const PROGRAMS: [Program; 65] = [
     p("files", "Fisiere", "dosare explorer copiere mutare stick disc usb cos gunoi documente", Office, &FOLDER),
     p("cauta", "Cauta in fisiere", "gaseste fisier document cuvant continut nume unde e", Office, &LENS),
     p("documente", "Documente", "document scrisoare raport word titlu lista aldin redactare text formatat office", Office, &DOCUMENT),
@@ -70,6 +70,7 @@ pub const PROGRAMS: [Program; 64] = [
     p("video", "Player de filme", "film video avi mjpeg clip vizioneaza camera", Media, &FILM),
     p("inregistrare", "Inregistrare audio", "inregistrare audio microfon sunet voce wav reportofon", Media, &MICROPHONE),
     p("kronos-chat", "Vorbeste cu Kronos", "kronos ia model limbaj chat conversatie intrebari asistent fereastra vorbeste", Kronos, &SPARK),
+    p("kronos-rezuma", "Rezuma un document", "kronos ia rezumat rezuma document pdf text pe scurt citeste fisier", Kronos, &DOCUMENT),
     p("kronos-modele", "Modele Kronos", "kronos ia modele model alege lista kgr antrenat noapte", Kronos, &HOURGLASS),
     p("claude-app", "Claude (fereastra)", "ia asistent chat intrebari", Ai, &BUBBLE),
     p("settings", "Setari", "fus orar ceas ora tema preferinte configurare optiuni", System, &GEAR),
