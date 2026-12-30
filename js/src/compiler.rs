@@ -606,7 +606,20 @@ struct FnState {
 pub struct CompileError(pub String);
 
 /// The names of a compilation, one string each: (text, string) and where each text is.
-type Strings = (Vec<(String, JsStr)>, crate::hashindex::HashIndex);
+pub type Strings = (Vec<(String, JsStr)>, crate::hashindex::HashIndex);
+
+/// The copy of the name `s` in a table of names.
+pub fn strings_find(t: &Strings, s: &str) -> Option<JsStr> {
+    let h = crate::hashindex::name_hash(s);
+    t.1.find(h, |i| t.0.get(i).is_some_and(|x| x.0 == s)).and_then(|i| t.0.get(i)).map(|x| x.1.clone())
+}
+
+/// Puts the copy `x` of the name `s` (not there yet) in a table of names.
+pub fn strings_put(t: &mut Strings, s: String, x: &JsStr) {
+    x.hash();
+    t.1.insert(crate::hashindex::name_hash(&s), t.0.len());
+    t.0.push((s, x.clone()));
+}
 
 pub struct Compiler {
     fns: Vec<FnState>,
@@ -1367,6 +1380,24 @@ impl Compiler {
         let f = self.f();
         f.consts.push(v);
         (f.consts.len() - 1) as u32
+    }
+
+    /// The table of names of this compilation, shared with the code it makes (lazy bodies) and with a machine's
+    /// `Atoms` (part 324).
+    pub fn strings(&self) -> Rc<RefCell<Strings>> {
+        self.strings.clone()
+    }
+
+    /// `prop_key_name`, from the table of names when the key is written as a name or a string (part 324).
+    fn key_name(&mut self, k: &PropKey) -> JsStr {
+        match k {
+            PropKey::Ident(s) => self.shared(s),
+            PropKey::Str(u) => match String::from_utf16(u) {
+                Ok(s) => self.shared(&s),
+                Err(_) => JsStr::from_slice(u),
+            },
+            other => prop_key_name(other),
+        }
     }
 
     /// One string per name in the whole compilation: equal names are then mostly the same pointer.
@@ -3411,7 +3442,8 @@ impl Compiler {
                             self.emit(Op::ToPropertyKey);
                         }
                         other => {
-                            let c = self.konst(Value::Str(prop_key_name(other)));
+                            let kn = self.key_name(other);
+                            let c = self.konst(Value::Str(kn));
                             self.emit(Op::Const(c));
                         }
                     }
@@ -4557,7 +4589,7 @@ impl Compiler {
                             self.emit(Op::DefineFieldElem);
                         }
                         other => {
-                            let name = prop_key_name(other);
+                            let name = self.key_name(other);
                             let rust = name.to_rust();
                             self.expr_named(value, Some(&rust))?;
                             let c = self.konst(Value::Str(name));
@@ -4586,7 +4618,7 @@ impl Compiler {
                                 };
                             }
                             other => {
-                                let name = prop_key_name(other);
+                                let name = self.key_name(other);
                                 let rust = name.to_rust();
                                 let fname = match kind {
                                     PropKind::Get => alloc::format!("get {rust}"),
@@ -4780,7 +4812,7 @@ impl Compiler {
                             self.emit(Op::DefineMethodElem { kind: mk });
                         }
                         other => {
-                            let pname = prop_key_name(other);
+                            let pname = self.key_name(other);
                             let rust = pname.to_rust();
                             let fname = match mk {
                                 1 => alloc::format!("get {rust}"),
@@ -4840,7 +4872,7 @@ impl Compiler {
                 (0, None)
             }
             other => {
-                let pname = prop_key_name(other);
+                let pname = self.key_name(other);
                 let rust = pname.to_rust();
                 let k = self.konst(Value::Str(pname));
                 self.emit(Op::Const(k));
@@ -4904,7 +4936,7 @@ impl Compiler {
                 self.emit(Op::SetFnName(mk));
                 self.emit(Op::DefineMethodElem { kind: mk });
             } else {
-                let pname = prop_key_name(key);
+                let pname = self.key_name(key);
                 let idx = self.method_template(&f, &alloc::format!("{prefix} {}", pname.to_rust()))?;
                 self.emit(Op::Closure(idx));
                 self.emit(Op::SetHome);

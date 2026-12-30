@@ -204,7 +204,7 @@ pub enum JsError {
 
 /// A prelude read and compiled once, for many engines of the same thread (`Engine::compile_prelude`).
 #[derive(Clone)]
-pub struct Prelude(alloc::rc::Rc<compiler::Code>);
+pub struct Prelude(alloc::rc::Rc<compiler::Code>, alloc::rc::Rc<core::cell::RefCell<compiler::Strings>>);
 
 /// One engine instance = one realm with its own global object.
 pub struct Engine<H: Host> {
@@ -312,6 +312,9 @@ impl<H: Host> Engine<H> {
     /// `run_prelude`, and in every realm made later by the function given to it as its first argument.
     pub fn set_prelude(&mut self, p: &Prelude) {
         self.vm.prelude = Some(p.0.clone());
+        if !self.vm.names_linked() {
+            self.vm.link_names(p.1.clone());
+        }
     }
 
     /// Reads and compiles a prelude.
@@ -320,9 +323,13 @@ impl<H: Host> Engine<H> {
         let src = lexer::Source::from(source);
         src.native.set(true);
         let prog = parser::parse_program(src, false, self.limits.max_nesting).map_err(|e| if e.unsupported { JsError::Unsupported(e.msg) } else { JsError::Syntax(alloc::format!("{} (at {})", e.msg, e.pos)) })?;
-        let code = compiler::Compiler::new().compile_script(&prog, true).map_err(|e| JsError::Unsupported(e.0))?;
+        // The machine's names and the code's are the same copies (part 324).
+        let mut c = compiler::Compiler::new();
+        let names = c.strings();
+        self.vm.link_names(names.clone());
+        let code = c.compile_script(&prog, true).map_err(|e| JsError::Unsupported(e.0))?;
         code.src.native.set(true);
-        Ok(Prelude(code))
+        Ok(Prelude(code, names))
     }
 
     /// Runs the prelude here: its function is called with `make_realm` and `args`. `make_realm.checkpoint()` empties
@@ -380,7 +387,8 @@ impl<H: Host> Engine<H> {
                 }
             }
             if let value::Value::Obj(m) = &maker {
-                let _ = self.vm.define_own_property(*m, value::PropKey::from_str(name), object::Desc::data(value::Value::Obj(f), false, false, false));
+                let k = self.vm.atom_key(name);
+                let _ = self.vm.define_own_property(*m, k, object::Desc::data(value::Value::Obj(f), false, false, false));
             }
         }
         let mut a = alloc::vec![maker];

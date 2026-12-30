@@ -836,3 +836,11 @@ fn species_of_plain_arrays_without_calls() {
     "#;
     assert_eq!(run(src), "2,4,6;2;true;true;true;true;true;1;2;0;true;true;got;3;10000;9999;5000;1,2,3;1,1,2,2;2,3;1,2");
 }
+
+/// A text of mostly ASCII with other letters between (part 325): every letter read in its place.
+#[test]
+fn source_text_with_ascii_runs_and_other_letters() {
+    assert_eq!(run("var ă = 'ș€😀x'; /* ţ */ var abcdefghijklmnop = 'qrstuvwxyz0123456789'; print(ă.length, ă.codePointAt(2), abcdefghijklmnop.length, 'é'.length)"), "5 128512 20 1");
+    assert_eq!(run("print('abcdefg')"), "abcdefg");
+    assert_eq!(run("print(1)//ß"), "1");
+}

@@ -494,6 +494,9 @@ const NO_SCOPE: Option<Rc<ScopeInfo>> = None;
 
 impl Vm {
     pub fn new(host: Box<dyn Host>, limits: Limits) -> Vm {
+        // The fixed keys are the machine's own names (part 324), as the prelude's code will be.
+        let mut atoms = Atoms::default();
+        let (keys, k_length) = fixed_keys(&mut atoms);
         let wk = WellKnown {
             iterator: SymId(0),
             async_iterator: SymId(1),
@@ -558,26 +561,11 @@ impl Vm {
             wasm: Default::default(),
             dead: Object::new(None, Kind::Ordinary),
             current_native: None,
-            k_length: PropKey::from_str("length"),
-            atoms: Atoms::default(),
+            k_length,
+            atoms,
             desc_base: core::cell::Cell::new((u32::MAX, 0)),
             iter_places: [core::cell::Cell::new(0), core::cell::Cell::new(0), core::cell::Cell::new(0), core::cell::Cell::new(0)],
-            keys: Keys {
-                name: PropKey::from_str("name"),
-                prototype: PropKey::from_str("prototype"),
-                constructor: PropKey::from_str("constructor"),
-                arguments: PropKey::from_str("arguments"),
-                caller: PropKey::from_str("caller"),
-                value: PropKey::from_str("value"),
-                done: PropKey::from_str("done"),
-                next: PropKey::from_str("next"),
-                return_: PropKey::from_str("return"),
-                index: PropKey::from_str("index"),
-                input: PropKey::from_str("input"),
-                groups: PropKey::from_str("groups"),
-                last_index: PropKey::from_str("lastIndex"),
-                desc: ["enumerable", "configurable", "value", "writable", "get", "set"].map(PropKey::from_str),
-            },
+            keys,
             chars: (0..256).map(|u| JsStr::from_slice(&[u])).collect(),
             names: Default::default(),
             direct: (0, 0),
@@ -875,6 +863,17 @@ impl Vm {
         }
     }
 
+    /// From now on the machine's names and those of the compiled prelude (`t`) are the same copies (part 324).
+    pub fn link_names(&mut self, t: Rc<core::cell::RefCell<crate::compiler::Strings>>) {
+        self.atoms.link(t);
+        (self.keys, self.k_length) = fixed_keys(&mut self.atoms);
+        self.names.borrow_mut().clear();
+        self.static_atoms.clear();
+    }
+    pub fn names_linked(&self) -> bool {
+        self.atoms.linked()
+    }
+
     /// The property key of a name written in the engine's code; made once (found again by the name's address).
     pub fn key(&self, name: &'static str) -> PropKey {
         let at = (name.as_ptr() as usize, name.len());
@@ -885,7 +884,7 @@ impl Vm {
                 return k.clone();
             }
         }
-        let k = PropKey::from_str(name);
+        let k = self.atoms.find(name).map_or_else(|| PropKey::from_str(name), PropKey::Str);
         if names.is_empty() {
             names.resize(NAME_SLOTS, None);
         }
@@ -8066,6 +8065,29 @@ impl Vm {
         let live = self.objects.len() - self.free_objects.len() + self.envs.len() - self.free_envs.len();
         self.gc_after = live.max(GC_MIN);
     }
+}
+
+/// The fixed keys of a machine, and `length`: from its names (part 324).
+fn fixed_keys(atoms: &mut Atoms) -> (Keys, PropKey) {
+    let mut key = |s: &str| PropKey::Str(atoms.get(s));
+    let keys = Keys {
+        name: key("name"),
+        prototype: key("prototype"),
+        constructor: key("constructor"),
+        arguments: key("arguments"),
+        caller: key("caller"),
+        value: key("value"),
+        done: key("done"),
+        next: key("next"),
+        return_: key("return"),
+        index: key("index"),
+        input: key("input"),
+        groups: key("groups"),
+        last_index: key("lastIndex"),
+        desc: ["enumerable", "configurable", "value", "writable", "get", "set"].map(&mut key),
+    };
+    let k_length = key("length");
+    (keys, k_length)
 }
 
 fn compatible_desc(cur: &Desc, d: &Desc) -> bool {

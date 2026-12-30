@@ -95,3 +95,29 @@ fn realms_made_while_memory_is_collected() {
         assert_eq!(e.eval_script(&script, "t.js").err(), None, "{before}");
     }
 }
+
+/// The names of the prelude's code and the engine's own keys are the same copies (part 324): property work is the
+/// same in the engine that compiled the prelude, in another one that reuses it, and in the realms both make.
+#[test]
+fn prelude_names_shared_with_the_engine() {
+    let prelude = "(function (make, part) { \
+        class A { get next() { return 1; } prototype() { return 2; } enumerable() { return 3; } } \
+        const o = {}; Object.defineProperty(o, 'k', { enumerable: false, configurable: true, writable: false, value: 4 }); \
+        const d = Object.getOwnPropertyDescriptor(o, 'k'); const it = [5, 6][Symbol.iterator](); it.next(); \
+        const r = [new A().next, new A().prototype(), new A().enumerable(), d.enumerable, d.configurable, d.value, it.next().value, \
+          typeof A.prototype.constructor, Object.keys({ mix: 1, name: 2, length: 3 }).join()].join(' '); \
+        if (part) return r; globalThis.inner = () => make(1); globalThis.outerResult = r; })";
+    let mut first = Engine::new(Dom::default(), Limits::default());
+    let p = first.compile_prelude(prelude).expect("the prelude compiles");
+    let mut second = Engine::new(Dom::default(), Limits::default());
+    for e in [&mut first, &mut second] {
+        e.set_prelude(&p);
+        e.run_prelude(&[]).expect("the prelude runs");
+        let r = e.eval_script("print(outerResult); print(inner()); const q = { enumerable: true, value: 7 }; \
+            print(Object.getOwnPropertyDescriptor(Object.defineProperty({}, 'x', q), 'x').enumerable, Function.prototype.name === '', [1, 2].map(x => x * 2).length)", "t.js");
+        assert_eq!(r, Ok(()));
+    }
+    let want = "1 2 3 false true 4 6 function mix,name,length\n1 2 3 false true 4 6 function mix,name,length\ntrue true 2\n";
+    assert_eq!(first.host().out, want);
+    assert_eq!(second.host().out, want);
+}

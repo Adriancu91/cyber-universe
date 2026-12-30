@@ -153,7 +153,31 @@ impl core::ops::Deref for Source {
 
 impl From<&str> for Source {
     fn from(s: &str) -> Source {
-        Source { chars: s.chars().collect(), ..Source::default() }
+        // One place for all of it (never fewer bytes than characters); each run of ASCII found eight bytes at a time
+        // and copied in one loop (part 325).
+        let mut chars = Vec::with_capacity(s.len());
+        let b = s.as_bytes();
+        let mut i = 0;
+        while i < b.len() {
+            let mut end = i;
+            while let Some(&w) = b.get(end..end + 8).and_then(|c| <&[u8; 8]>::try_from(c).ok()) {
+                if u64::from_le_bytes(w) & 0x8080_8080_8080_8080 != 0 {
+                    break;
+                }
+                end += 8;
+            }
+            while b.get(end).is_some_and(|&x| x < 0x80) {
+                end += 1;
+            }
+            let run = b.get(i..end).unwrap_or(&[]);
+            chars.extend(run.iter().map(|&x| char::from(x)));
+            i = end;
+            if let Some(c) = s.get(i..).and_then(|t| t.chars().next()) {
+                chars.push(c);
+                i += c.len_utf8();
+            }
+        }
+        Source { chars, ..Source::default() }
     }
 }
 

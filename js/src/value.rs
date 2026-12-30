@@ -66,6 +66,17 @@ impl Drop for StrData {
 pub struct Atoms {
     slots: Vec<Option<JsStr>>,
     n: usize,
+    /// The table of names of the compiled prelude, once linked (`link`).
+    code: Option<Rc<core::cell::RefCell<crate::compiler::Strings>>>,
+}
+
+/// The same hash as `JsStr::hash`, for an ASCII text, so the text comes with it.
+fn ascii_hash(s: &str) -> u32 {
+    let mut h: u32 = 0x811C_9DC5;
+    for b in s.bytes() {
+        h = (h ^ b as u32).wrapping_mul(0x0100_0193);
+    }
+    crate::hashindex::mix(h as u64).max(1)
 }
 
 const ATOMS_MAX: usize = 16_384;
@@ -73,15 +84,51 @@ const ATOM_LEN_MAX: usize = 48;
 
 impl Atoms {
     pub fn get(&mut self, s: &str) -> JsStr {
+        self.find_or_keep(s)
+    }
+    /// From now on the names of compiled code (`t`, the prelude's table) and the texts kept here are the same copies
+    /// (part 324): a text kept here with a copy in `t` takes that copy, the others go into `t`; later, a text not
+    /// kept here is looked for in `t` first, and one made here goes into `t` too.
+    pub fn link(&mut self, t: Rc<core::cell::RefCell<crate::compiler::Strings>>) {
+        {
+            let mut tb = t.borrow_mut();
+            for slot in self.slots.iter_mut().flatten() {
+                let s = slot.to_rust();
+                match crate::compiler::strings_find(&tb, &s) {
+                    Some(x) => {
+                        x.0.hash.set(slot.0.hash.get());
+                        *slot = x;
+                    }
+                    None => crate::compiler::strings_put(&mut tb, s, slot),
+                }
+            }
+        }
+        self.code = Some(t);
+    }
+    pub fn linked(&self) -> bool {
+        self.code.is_some()
+    }
+    /// The text kept for `s`, without keeping a new one.
+    pub fn find(&self, s: &str) -> Option<JsStr> {
+        if s.len() > ATOM_LEN_MAX || !s.is_ascii() {
+            return None;
+        }
+        let h = ascii_hash(s);
+        let mask = self.slots.len().checked_sub(1)?;
+        let mut i = h as usize & mask;
+        while let Some(Some(j)) = self.slots.get(i) {
+            if j.0.hash.get() == h && j.len() == s.len() && j.units().iter().zip(s.bytes()).all(|(a, b)| *a == b as u16) {
+                return Some(j.clone());
+            }
+            i = (i + 1) & mask;
+        }
+        self.code.as_ref().and_then(|t| crate::compiler::strings_find(&t.borrow(), s))
+    }
+    fn find_or_keep(&mut self, s: &str) -> JsStr {
         if s.len() > ATOM_LEN_MAX || !s.is_ascii() {
             return JsStr::from_str(s);
         }
-        // The same hash as `JsStr::hash`, so the text comes with it.
-        let mut h: u32 = 0x811C_9DC5;
-        for b in s.bytes() {
-            h = (h ^ b as u32).wrapping_mul(0x0100_0193);
-        }
-        let h = crate::hashindex::mix(h as u64).max(1);
+        let h = ascii_hash(s);
         if self.slots.is_empty() {
             self.slots.resize(1024, None);
         }
@@ -93,7 +140,21 @@ impl Atoms {
             }
             i = (i + 1) & mask;
         }
-        let j = JsStr::from_str(s);
+        // (The copy of the compiled code, when there is one: part 324.)
+        let j = match &self.code {
+            Some(t) => {
+                let found = crate::compiler::strings_find(&t.borrow(), s);
+                match found {
+                    Some(x) => x,
+                    None => {
+                        let x = JsStr::from_str(s);
+                        crate::compiler::strings_put(&mut t.borrow_mut(), s.into(), &x);
+                        x
+                    }
+                }
+            }
+            None => JsStr::from_str(s),
+        };
         j.0.hash.set(h);
         if self.n >= ATOMS_MAX {
             return j;
