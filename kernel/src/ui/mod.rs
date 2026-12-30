@@ -190,6 +190,33 @@ pub fn close_window(owner: u64, id: WindowId) -> Result<(), UiError> {
     Ok(())
 }
 
+/// P6-696 (C-215 (B)): the open windows for the desktop's bar, as `id<TAB>1|0<TAB>title` lines (1 = has the focus), in
+/// the order they were opened; empty without a window server.
+pub fn task_list() -> alloc::string::String {
+    let mut out = alloc::string::String::new();
+    if let Some(s) = SERVER.lock().as_ref() {
+        for (id, title, focus) in s.task_list() {
+            // A title is one line (a tab or a newline in it would break the list).
+            let title: alloc::string::String = title.chars().map(|c| if c == '\t' || c == '\n' { ' ' } else { c }).collect();
+            out.push_str(&alloc::format!("{}\t{}\t{}\n", id, focus as u8, title));
+        }
+    }
+    out
+}
+
+/// P6-696: a label clicked on the desktop's bar: window `id` comes in front with the focus.
+pub fn raise_window(id: WindowId) -> Result<(), UiError> {
+    let mut guard = SERVER.lock();
+    let s = guard.as_mut().ok_or(UiError::NoWindow)?;
+    if !s.raise(id) {
+        return Err(UiError::NoWindow);
+    }
+    s.present();
+    drop(guard);
+    EVENTS.wake_all();
+    Ok(())
+}
+
 /// Closes every window of a program that ended (called by `proc::on_exit`).
 pub fn close_owned(owner: u64) {
     if !RUNNING.load(Ordering::Acquire) {

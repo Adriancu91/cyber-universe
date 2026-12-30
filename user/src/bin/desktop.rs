@@ -12,6 +12,9 @@
 //! P6-TUF-28: when a closed vault exists, the desktop starts its password window (`seif fereastra`) once.
 //! P6-TUF-74: the profile (`profil`): its picture (or initials on its colour) next to the greeting; no greeting when
 //! the profile says `salut = "nu"`.
+//! P6-696 (C-215 (B)): every open window has a label on the bar, after Cauta, in the order they were opened (the one in
+//! front in the buttons' colour, with a gold line); a click on a label brings that window in front. The list comes from the
+//! kernel (`cyber_user::taskbar`), looked at every second. The bar's notices move to after the labels.
 #![no_std]
 #![no_main]
 
@@ -42,6 +45,9 @@ const CRASH: u32 = 0x00_E0_50_50;
 const REMINDER: u32 = 0x00_5C_B8_E8;
 
 const BAR_H: usize = 32;
+/// P6-696: a program label on the bar: at most / at least this wide (with the 4 px gap after it).
+const LABEL_MAX: usize = 180;
+const LABEL_MIN: usize = 64;
 const MAX_W: usize = 2560;
 const START_X: usize = 4;
 /// The biggest menu (big text): its pixels are kept for that size.
@@ -136,6 +142,11 @@ struct Desktop {
     reminder: bool,
     /// P6-TUF-101: the notice of new mail (`email noi` / `email veghe`) is on the bar (a click opens the e-mail).
     mail: bool,
+    /// P6-696: the kernel's list of open windows as last drawn, the labels on the bar (window id, from x, to x) and where
+    /// the notices start (after the labels).
+    tasks: String,
+    labels: Vec<(u32, usize, usize)>,
+    notice_at: usize,
 }
 
 /// P6-TUF-48: the bar and menu sizes for normal or big text.
@@ -483,8 +494,11 @@ impl Desktop {
             }
             self.announced = announced.is_some();
         }
+        // P6-696: the program labels, then the notice after them (with a notice, the labels keep at most 2/5 of the room).
+        let right = w.saturating_sub(clock_w + 40 + power_w + bridge_w + 12);
+        self.notice_at = self.draw_labels(&mut c, right, !line.as_str().is_empty());
         if !line.as_str().is_empty() {
-            let x = l.notice_x;
+            let x = self.notice_at;
             let room = w.saturating_sub(x + clock_w + 40 + power_w + bridge_w + 12);
             let n = line.as_str().chars().count();
             // Big letters when they fit before the clock, small ones otherwise.
@@ -501,6 +515,58 @@ impl Desktop {
         self.restart = restart.is_some();
         let y = self.bar_y();
         self.win.draw(&c, 0, y);
+    }
+
+    /// P6-696: draws the labels of the open windows from after Cauta up to `right`; returns where a notice's text starts.
+    fn draw_labels(&mut self, c: &mut Canvas, right: usize, notice: bool) -> usize {
+        let (p, l) = (self.pal, self.lay());
+        let text = task_text();
+        let changed = text != self.tasks;
+        self.tasks = text;
+        let tasks = parse_tasks(&self.tasks);
+        self.labels.clear();
+        if changed {
+            let front = tasks.iter().position(|t| t.2);
+            println!("desktop: bara: {} etichete (in fata: {})", tasks.len(), front.map_or("niciuna".to_string(), |i| format!("a {}-a", i + 1)));
+        }
+        if tasks.is_empty() {
+            return l.notice_x;
+        }
+        let start = l.notice_x - 8;
+        let avail = right.saturating_sub(start);
+        let room = if notice { avail * 2 / 5 } else { avail };
+        let n = tasks.len();
+        let (lw, shown) = match room / n {
+            fit if fit >= LABEL_MIN => (fit.min(LABEL_MAX), n),
+            // Too many: as many as fit at the smallest width, the last place says how many more.
+            _ => (LABEL_MIN, (room / LABEL_MIN).saturating_sub(1).min(n)),
+        };
+        let ty = (BAR_H - GLYPH_H) / 2;
+        let mut x = start;
+        for (id, title, focus) in tasks.iter().take(shown) {
+            let (back, ink) = if *focus { (p.accent, p.on_accent) } else { (p.surface, p.text) };
+            c.fill(x, 4, lw - 4, BAR_H - 8, back);
+            if *focus {
+                c.fill(x, BAR_H - 6, lw - 4, 2, GOLD);
+            }
+            let title = if title.is_empty() { "(fara nume)" } else { title };
+            let room_chars = (lw - 4 - 12) / 6;
+            let cut: String = if title.chars().count() > room_chars {
+                title.chars().take(room_chars.saturating_sub(1)).chain(core::iter::once('~')).collect()
+            } else {
+                title.to_string()
+            };
+            c.text(x + 6, ty, &cut, ink, 1);
+            self.labels.push((*id, x, x + lw - 4));
+            x += lw;
+        }
+        if shown < n {
+            let more = format!("+{}", n - shown);
+            c.fill(x, 4, LABEL_MIN - 4, BAR_H - 8, p.surface);
+            c.text(x + 6, ty, &more, p.dim, 1);
+            x += LABEL_MIN;
+        }
+        x + 12
     }
 
     fn draw_menu(&self) {
@@ -611,22 +677,31 @@ impl Desktop {
     fn click(&mut self, x: usize, y: usize) {
         let (mx, my, mw, mh) = self.menu_rect();
         let l = self.lay();
-        if y >= self.bar_y() + 4 && y < self.bar_y() + BAR_H - 4 && (START_X..START_X + l.start_w).contains(&x) {
+        let label = self.labels.iter().find(|(_, from, to)| (*from..*to).contains(&x)).map(|t| t.0);
+        if let (true, Some(id)) = (y >= self.bar_y() + 4 && y < self.bar_y() + BAR_H - 4, label) {
+            // P6-696: the label's window comes in front (the menu closes first).
+            if self.menu_open {
+                self.set_menu(false);
+            }
+            let r = cyber_user::taskbar::raise(id);
+            println!("desktop: eticheta -> fereastra in fata{}", if r < 0 { " (refuzat)" } else { "" });
+            self.draw_bar();
+        } else if y >= self.bar_y() + 4 && y < self.bar_y() + BAR_H - 4 && (START_X..START_X + l.start_w).contains(&x) {
             self.set_menu(!self.menu_open);
         } else if y >= self.bar_y() + 4 && y < self.bar_y() + BAR_H - 4 && (l.search_x..l.search_x + l.search_w).contains(&x) {
             self.set_menu(false);
             launcher("");
-        } else if y >= self.bar_y() && x >= l.notice_x - 8 && self.crashes > self.crashes_seen {
+        } else if y >= self.bar_y() && x >= self.notice_at - 8 && self.crashes > self.crashes_seen {
             self.crashes_seen = self.crashes;
             println!("desktop: anuntul de cadere ascuns");
             self.draw_bar();
-        } else if y >= self.bar_y() && x >= l.notice_x - 8 && x < l.notice_x + 600 && self.reminder && self.refusal.is_none() {
+        } else if y >= self.bar_y() && x >= self.notice_at - 8 && x < self.notice_at + 600 && self.reminder && self.refusal.is_none() {
             for path in REMINDERS {
                 let _ = cyber_user::remove(path);
             }
             println!("desktop: amintirea ascunsa");
             self.draw_bar();
-        } else if y >= self.bar_y() && x >= l.notice_x - 8 && x < l.notice_x + 600 && self.mail && !self.reminder && self.refusal.is_none() {
+        } else if y >= self.bar_y() && x >= self.notice_at - 8 && x < self.notice_at + 600 && self.mail && !self.reminder && self.refusal.is_none() {
             // The window shows INBOX, which takes the notice away (`email.rs`, seen_now); removed here too, so that it
             // goes even when the window cannot reach the server.
             // P6-528: the window opens on the account the text speaks of; when other accounts wait in the notice too, it
@@ -642,12 +717,12 @@ impl Desktop {
             let r = if words.as_str().is_empty() { spawn("/bin/email") } else { cyber_user::spawn_with("/bin/email", words.as_str()) };
             println!("desktop: vestea e-mailului -> email{}", if r < 0 { " (nu porneste)" } else { "" });
             self.draw_bar();
-        } else if y >= self.bar_y() && x >= l.notice_x - 8 && x < l.notice_x + 600 && self.refusal.is_some() {
+        } else if y >= self.bar_y() && x >= self.notice_at - 8 && x < self.notice_at + 600 && self.refusal.is_some() {
             self.refusal = None;
             let r = cyber_user::spawn_with("/bin/settings", "drepturi");
             println!("desktop: anuntul de refuz -> Setari > Aplicatii si drepturi{}", if r < 0 { " (nu porneste)" } else { "" });
             self.draw_bar();
-        } else if y >= self.bar_y() && x >= l.notice_x - 8 && x < l.notice_x + 400 && self.announced && !self.restart {
+        } else if y >= self.bar_y() && x >= self.notice_at - 8 && x < self.notice_at + 400 && self.announced && !self.restart {
             let r = cyber_user::spawn_with("/bin/settings", "versiune noua");
             println!("desktop: anuntul de versiune noua -> Setari{}", if r < 0 { " (nu porneste)" } else { "" });
         } else if self.menu_open && (mx..mx + mw).contains(&x) && (my + 4..my + mh - 4).contains(&y) {
@@ -665,6 +740,34 @@ impl Desktop {
             self.set_menu(false);
         }
     }
+}
+
+/// P6-696: the kernel's list of open windows (`id<TAB>1|0<TAB>title` lines); empty when it cannot be read.
+fn task_text() -> String {
+    let mut buf = alloc::vec![0u8; 4096];
+    let n = cyber_user::taskbar::list(&mut buf);
+    if n <= 0 {
+        return String::new();
+    }
+    let n = (n as usize).min(buf.len());
+    // A cut list loses only its last (partial) line.
+    let text = String::from_utf8_lossy(&buf[..n]);
+    match text.rfind('\n') {
+        Some(end) => text[..=end].to_string(),
+        None => String::new(),
+    }
+}
+
+/// P6-696: (window id, title, has the focus) from `task_text`.
+fn parse_tasks(text: &str) -> Vec<(u32, &str, bool)> {
+    text.lines()
+        .filter_map(|l| {
+            let mut parts = l.splitn(3, '\t');
+            let id = parts.next()?.parse().ok()?;
+            let focus = parts.next()? == "1";
+            Some((id, parts.next().unwrap_or(""), focus))
+        })
+        .collect()
 }
 
 /// P6-TUF-12: opens the launcher, with `typed` already in its search box.
@@ -765,7 +868,8 @@ fn main() -> i64 {
         }
     };
     println!("desktop: pornit ({}x{})", win.width, win.height);
-    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, group: 0, item: 0, in_items: false, clock: None, restart: false, announced: false, crashes: 0, crashes_seen: 0, power: "", bridge: 0, refusals_seen: 0, notified: [[0; 32]; 16], notified_n: 0, refusal: None, look: (false, false), pal: cyber_user::tema::DARK, reminder: false, mail: false };
+    let mut d = Desktop { win, apps: Apps::read(), menu_open: false, group: 0, item: 0, in_items: false, clock: None, restart: false, announced: false, crashes: 0, crashes_seen: 0, power: "", bridge: 0, refusals_seen: 0, notified: [[0; 32]; 16], notified_n: 0, refusal: None, look: (false, false), pal: cyber_user::tema::DARK, reminder: false, mail: false, tasks: String::new(), labels: Vec::new(), notice_at: 0 };
+    d.notice_at = d.lay().notice_x;
     // P6-TUF-48: the theme of the settings, before the first drawing.
     d.look = cyber_user::tema::current();
     d.pal = cyber_user::tema::palette(d.look.0);
@@ -837,7 +941,9 @@ fn main() -> i64 {
                 if ticks % 2 == 0 {
                     d.check_look();
                 }
-                if local_time() != d.clock || new_crash || new_announced || new_refusal || cyber_user::claude_bridge() != d.bridge || (ticks % 5 == 0 && cyber_user::restart_needed(&mut buf).is_some() != d.restart) {
+                // P6-696: a window opened, closed or brought in front since the last drawing.
+                let new_tasks = task_text() != d.tasks;
+                if new_tasks || local_time() != d.clock || new_crash || new_announced || new_refusal || cyber_user::claude_bridge() != d.bridge || (ticks % 5 == 0 && cyber_user::restart_needed(&mut buf).is_some() != d.restart) {
                     d.draw_bar();
                 }
             }

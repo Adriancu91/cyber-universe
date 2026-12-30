@@ -95,6 +95,12 @@ pub const SYS_CLIP: u64 = 57;
 /// 1 = the value was already different, E_TIMEOUT = the time passed; op 1 = wake at most `value` threads sleeping on
 /// `addr`, the longest waiting first, returns how many.
 pub const SYS_FUTEX: u64 = 58;
+/// P6-696 (C-215 (B), the program labels on the desktop's bar): taskbar(op, a, b). op 0 = the open windows into `a`
+/// (at most `b` bytes) as `id<TAB>1|0<TAB>title` lines (1 = the one with the focus), in the order they were opened, without
+/// the desktop; returns the full length (call again with a bigger buffer if it is larger). op 1 = window `a` in front with
+/// the focus (E_NOT_FOUND: no such window, the desktop, or the screen is locked). Only the system's own programs: an
+/// installed app may not read other programs' window titles or move them (E_DENIED).
+pub const SYS_TASKBAR: u64 = 59;
 
 mod net;
 mod ui;
@@ -152,7 +158,7 @@ fn group_of(nr: u64) -> Option<u64> {
         SYS_RESOLVE | SYS_TCP_CONNECT | SYS_UDP_OPEN | SYS_UDP_SEND | SYS_UDP_RECV | SYS_NET_INFO | SYS_PING | SYS_NET_MODE => P_INET,
         SYS_SPAWN | SYS_WAIT | SYS_KILL => P_PROC,
         SYS_WINDOW_CREATE | SYS_WINDOW_PRESENT | SYS_EVENT_WAIT | SYS_WINDOW_CLOSE | SYS_SCREEN_SIZE | SYS_SCREEN_CAPTURE | SYS_TERM_OPEN
-        | SYS_TERM_READ | SYS_TERM_WRITE | SYS_UI_THEME | SYS_LOCK | SYS_CLIP => P_UI,
+        | SYS_TERM_READ | SYS_TERM_WRITE | SYS_UI_THEME | SYS_LOCK | SYS_CLIP | SYS_TASKBAR => P_UI,
         SYS_MODULE => P_MODULE,
         SYS_AUDIO => P_AUDIO,
         _ => return None, // unknown: refused below as E_INVALID
@@ -198,6 +204,7 @@ fn call(nr: u64, a1: u64, a2: u64, _a3: u64, a4: u64, a5: u64) -> i64 {
         SYS_SEEK => seek(a1, a2 as i64, _a3),
         SYS_TRUNCATE => truncate(a1, a2),
         SYS_CLIP => clip(a1, a2, _a3),
+        SYS_TASKBAR => ui::taskbar(a1, a2, _a3),
         SYS_FUTEX => futex(a1, a2, _a3, a4),
         SYS_STAT => stat(a1, a2),
         SYS_FS_SPACE => fs_space(a1, a2, _a3),

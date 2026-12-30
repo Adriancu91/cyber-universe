@@ -13,6 +13,8 @@
 - `demo` — deschide o fereastră 320×200 cu un dreptunghi roșu, marchează clicurile, iese la tasta `q` (scenariul `appwindow`).
 - `desktop` — desktopul „Cyber Universe”: fundal cu numele, bară jos cu butonul Start (P6-568: meniu pe categorii, cu semne, din `src/programe.rs`, lista comună cu `lansator`,
   clic = pornește programul) și ceasul (din ceasul calculatorului, actualizat la fiecare minut). Esc îl închide.
+  P6-696 (C-215 (B)): după Cauta, câte o etichetă pentru fiecare fereastră deschisă (lista din nucleu, `cyber_user::taskbar`, apelul 59);
+  clic pe etichetă = fereastra ei vine în față; anunțurile barei stau după etichete.
   Din shell: comanda `desktop`. Test: scenariul `desktop`.
 - `mod_salut` — programul modulului de test `salut` (`modules/salut`); programele `mod_*` nu intră în `/bin`, ci în pachetele de module.
 - `monitor` — monitorul sistemului: memorie, procesor, programele care merg (actualizat la o secundă); clic pe un program + `o`

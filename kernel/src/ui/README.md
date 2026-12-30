@@ -37,3 +37,7 @@ lăsând liberă bara desktopului (32 px), iar a doua apăsare o pune înapoi �
 trage cu mouse-ul, cel puțin 2/3 din mărimea de pornire, cel mult până la marginea ecranului. Programul primește
 `Event::Resize { w, h }` (tipul 4; în coadă stă doar cel mai nou) și desenează din nou; până atunci imaginea veche rămâne
 în colțul din stânga-sus. O imagine trimisă după o micșorare e tăiată la fereastră. Test: `kronos-fereastra`.
+
+**Etichetele de pe bara desktopului (P6-696, C-215 (B)):** `Server::task_list` dă ferestrele obișnuite (fără desktop și fără
+anunțuri), în ordinea deschiderii, cu cea care are focusul; `Server::raise` aduce una în față ca un clic pe ea (refuzat pentru
+desktop, anunțuri și cât ecranul e blocat). Apelul de sistem 59 (`taskbar`), doar pentru programele sistemului. Test: `desktop`.

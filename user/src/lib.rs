@@ -61,6 +61,8 @@ pub const SYS_TRUNCATE: u64 = 56;
 pub const SYS_CLIP: u64 = 57;
 /// P6-494: waiting on a `u32` (see the module `futex`).
 pub const SYS_FUTEX: u64 = 58;
+/// P6-696: the open windows for the desktop's bar (`taskbar`).
+pub const SYS_TASKBAR: u64 = 59;
 
 /// P6-62 step 3 (`kronos --gpu`): the request text (`placa`|`sim`, model path, n, ids separated by commas, one per
 /// line) runs at the end of the window chain; the answer (`ok 1,2,3` or `eroare ...`, then the chain's lines) goes to
@@ -938,5 +940,22 @@ pub mod seif {
     /// The vault closes by itself after `minutes` without use (0 = never).
     pub fn close_after(minutes: u64) -> i64 {
         syscall5(SYS_SEIF, 8, minutes, 0, 0, 0)
+    }
+}
+
+/// P6-696 (C-215 (B)): the open windows as the desktop's bar shows them (the kernel's `SYS_TASKBAR`; only the system's own
+/// programs).
+pub mod taskbar {
+    use crate::{SYS_TASKBAR, syscall3};
+
+    /// The open windows into `buf` as `id<TAB>1|0<TAB>title` lines (1 = the one with the focus), in the order they were
+    /// opened; returns the full length (more than `buf.len()` = cut), or an error code.
+    pub fn list(buf: &mut [u8]) -> i64 {
+        syscall3(SYS_TASKBAR, 0, buf.as_mut_ptr() as u64, buf.len() as u64)
+    }
+
+    /// Window `id` in front, with the focus. 0 = done.
+    pub fn raise(id: u32) -> i64 {
+        syscall3(SYS_TASKBAR, 1, id as u64, 0)
     }
 }

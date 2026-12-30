@@ -146,3 +146,30 @@ pub fn screen_capture(window: u64, buf: u64, len: u64) -> i64 {
     unsafe { core::ptr::copy_nonoverlapping(pixels.as_ptr(), buf as *mut u32, pixels.len()) };
     (w | h << 16) as i64
 }
+
+/// taskbar(op, a, b): see `SYS_TASKBAR`.
+pub fn taskbar(op: u64, a: u64, b: u64) -> i64 {
+    if crate::proc::with_rights(|r| r.is_installed_app()) == Some(true) {
+        crate::warn!("drepturi: {}: lista ferestrelor refuzata (doar programele sistemului)", crate::proc::current_name());
+        return E_DENIED;
+    }
+    match op {
+        0 => {
+            let text = ui::task_list();
+            let n = (text.len() as u64).min(b);
+            if n > 0 {
+                if !user_range_ok(a, n, true) {
+                    return E_FAULT;
+                }
+                // SAFETY: the range was checked to be writable user memory of this program; n <= text.len().
+                unsafe { core::ptr::copy_nonoverlapping(text.as_ptr(), a as *mut u8, n as usize) };
+            }
+            text.len() as i64
+        }
+        1 if a <= u32::MAX as u64 => match ui::raise_window(a as u32) {
+            Ok(()) => 0,
+            Err(e) => ui_error(e),
+        },
+        _ => E_INVALID,
+    }
+}

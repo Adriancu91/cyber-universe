@@ -12134,15 +12134,28 @@ fn test_desktop() {
     let demo_up = || ui::top_window().is_some_and(|(o, (x, y))| o != id && screen(x + 30, y + 30) == Some(0xE03030));
     wait_for("programul demo nu porneste din meniu", &demo_up);
     assert!(screen(150, h - 32 - 6) != Some(MENU), "meniul a ramas deschis");
+    // P6-696 (C-215 (B)): every open window has a label on the bar after Cauta (from x = 194, 180 px apart while they fit; the pixels are read left of the text, at x + 2);
+    // the one in front in the buttons' colour with a gold line under it; a click on a label brings its window in front.
+    const GOLD: u32 = 0xF5B942;
+    let demo = ui::top_window().map(|(o, _)| o).unwrap_or(0);
+    let label = |x: usize, front: bool| if front { screen(x, h - 16) == Some(START) && screen(x, h - 6) == Some(GOLD) } else { screen(x, h - 16) == Some(MENU) };
+    wait_for("eticheta lui demo nu apare pe bara", &|| label(196, true));
+    let other = ui::create_window(0, "Proba bara", 200, 100).expect("test desktop: a doua fereastra");
+    wait_for("a doua eticheta nu apare (in fata)", &|| label(196, false) && label(376, true));
+    click(260, h - 16); // demo's label
+    wait_for("clicul pe eticheta nu aduce demo in fata", &|| ui::top_window().is_some_and(|(o, _)| o == demo) && label(196, true) && label(376, false));
+    ui::close_window(0, other).expect("test desktop: inchid a doua fereastra");
+    wait_for("eticheta ferestrei inchise ramane", &|| label(196, true) && screen(376, h - 16) == Some(BAR));
     push_key(Key::Char('q'));
     wait_for("demo nu se inchide", &|| ui::top_window().is_some_and(|(o, _)| o == id));
+    wait_for("eticheta lui demo ramane dupa inchidere", &|| screen(196, h - 16) == Some(BAR));
     sched::sleep_ms(100);
     serial_println!("DESKTOP: captura");
     sched::sleep_ms(1500); // the harness saves the screen now
     push_key(Key::Escape);
     assert!(proc::wait(id) == 0, "desktopul nu a iesit cu 0");
     wait_for("serverul grafic nu se opreste", &|| !ui::running());
-    info!("test: desktop OK (bara, ceas, meniu Start cu mouse-ul, pornire program din meniu, Esc)");
+    info!("test: desktop OK (bara, ceas, meniu Start cu mouse-ul, pornire program din meniu, etichetele programelor pe bara, Esc)");
 }
 
 /// Romanian (Standard) layout: QEMU presses the US keys [ ] \ ; ' (alone and with Shift), AltGr+E, `,

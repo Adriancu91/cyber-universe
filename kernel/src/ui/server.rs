@@ -381,7 +381,6 @@ impl Server {
         self.windows.iter_mut().find(|w| w.id == id)
     }
 
-    #[allow(dead_code)] // used by the self-tests now, by the desktop (P4-06)
     pub fn focused(&self) -> Option<WindowId> {
         self.focus_index().map(|i| self.windows[i].id)
     }
@@ -491,6 +490,42 @@ impl Server {
         s.text(mid(hint.len() * 6), h - 40, hint, 0x0080_90A0, 1);
     }
 
+    /// Puts window `i` on top of the ordinary windows (under the overlays) and gives it the focus; returns its new index.
+    fn raise_at(&mut self, i: usize) -> usize {
+        let previous = self.focus_index().map(|f| self.windows[f].title_bar());
+        let win = self.windows.remove(i);
+        self.add_damage(win.outer());
+        let at = self.overlay_start();
+        self.windows.insert(at, win);
+        if let Some(r) = previous {
+            self.add_damage(r);
+        }
+        at
+    }
+
+    /// P6-696 (C-215 (B), the labels on the desktop's bar): window `id` in front with the focus, as a click on it would do.
+    /// Refused (false) for the desktop, an overlay, an unknown window and while the screen is locked.
+    pub fn raise(&mut self, id: WindowId) -> bool {
+        let Some(i) = self.index(id) else { return false };
+        if self.lock.is_some() || self.windows[i].background || self.windows[i].overlay {
+            return false;
+        }
+        if Some(i) != self.focus_index() {
+            self.raise_at(i);
+        }
+        true
+    }
+
+    /// P6-696: the windows a task bar shows, in the order they were opened: (id, title, has the focus). Without the
+    /// desktop and the overlays.
+    pub fn task_list(&self) -> Vec<(WindowId, String, bool)> {
+        let focus = self.focused();
+        let mut list: Vec<(WindowId, String, bool)> =
+            self.windows.iter().filter(|w| !w.background && !w.overlay).map(|w| (w.id, w.title.clone(), Some(w.id) == focus)).collect();
+        list.sort_by_key(|t| t.0);
+        list
+    }
+
     /// Moves the cursor and reacts to the left button: raise and focus, close, start or end a drag.
     pub fn handle_mouse(&mut self, e: MouseEvent) {
         if self.lock.is_some() {
@@ -518,15 +553,7 @@ impl Server {
                     }
                 } else {
                     if Some(i) != self.focus_index() && !self.windows[i].background {
-                        let previous = self.focus_index().map(|f| self.windows[f].title_bar());
-                        let win = self.windows.remove(i);
-                        self.add_damage(win.outer());
-                        let at = self.overlay_start();
-                        self.windows.insert(at, win);
-                        if let Some(r) = previous {
-                            self.add_damage(r);
-                        }
-                        i = at;
+                        i = self.raise_at(i);
                     }
                     self.press_in(i, cx, cy, e.buttons);
                 }

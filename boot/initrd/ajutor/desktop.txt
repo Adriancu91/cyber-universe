@@ -1,5 +1,5 @@
 # Desktopul si bara
-cuvinte: start meniu categorii bara ceas pornire ecran anunt notificare
+cuvinte: start meniu categorii bara ceas pornire ecran anunt notificare eticheta ferestre programe deschise
 program: desktop
 
 Desktopul porneste singur. Jos e bara:
@@ -7,6 +7,8 @@ Desktopul porneste singur. Jos e bara:
   Clic pe o categorie in stanga, apoi pe program in dreapta. Din tastatura: sageata sus deschide meniul, sagetile aleg, Enter porneste, Esc inchide.
   Programele care scriu doar text (categoria Consola si probe) se deschid intr-un terminal.
 - Cauta: lansatorul cu cautare. La fel daca scrii o litera direct pe desktop.
+- Dupa Cauta: cate o eticheta pentru fiecare fereastra deschisa, in ordinea deschiderii. Cea din fata e colorata, cu o linie aurie.
+  Clic pe o eticheta = fereastra ei vine in fata. Cand sunt prea multe, ultima eticheta spune cate nu mai incap (+N).
 - Dreapta: profilul de putere si ceasul (cu fusul orar din Setari).
 Culorile (intunecat / luminos) si marimea literelor se aleg in Setari > Aspect (vezi: ajutor aspect).
 Anunturile de pe bara (clic pe ele):
