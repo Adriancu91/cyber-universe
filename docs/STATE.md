@@ -5,6 +5,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-30 ~10:05 RO** — sesiune programată (pornită 09:35), fără Adrian (regula 5b). `am_treaba` = TREABA (C-215 (B); CI pe `main` fără roșu).
+  **P6-691 `070ea0a`, în `main`:** „Rezuma un document” în categoria Kronos a meniului Start — o fereastră de ales documentul (disc, Tab = stick; doar fișierele pe care Kronos le citește),
+  apoi rezumatul în fereastra lui Kronos (`kronos --rezuma=`). QEMU `kronos-fereastra` 32 / 32, `desktop`, `lansator`, `ajutor`. Nimic pentru placă.
 - **2026-12-30 ~09:30 RO** — sesiune programată (pornită 08:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA `e25-revizie-os` trecerea 69; CI pe `main` fără roșu).
   **P6-689** (RO69-1 … RO69-5, fereastra lui Kronos): „1.” al unei liste nu mai e sfârșit de propoziție (diff-ul reviziei neschimbat, `--test-taiere` 16 cazuri), răspunsul încheiat
   pe ultimul simbol nu mai e tăiat, istoricul citit o dată cât Kronos scrie, Home se oprește la fereastra plină (15 din 20 de bule în test), răspunsul nesalvat rămâne pe ecran.
@@ -23,11 +26,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **2026-12-30 ~04:58 RO** — sesiune programată (pornită 04:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Navigator 85; PREDAREA Cyber-GPU 552 deja legată în P6-683;
   CI pe `main`: rulări anulate de concurență, niciuna roșie). **P6-684, în `main`:** Navigator 85 (hub `4ce1f5600`) la octet — 8 fișiere (`js/src/object.rs`, `vm.rs`, `compiler.rs`, `tests/eval.rs`,
   `js/PROGRES.md`, `PROVENIENTA.md`, `pagina/PROGRES.md`, `README.md`); `js` 67 de teste, `pagina` 252, test262 48 954 / 48 974 (267 s). RO67-1 (`js/src/value.rs`) nu e în ea: tot la Navigator.
-- **2026-12-30 ~03:50 RO** — sesiune programată (pornită 02:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Cyber-GPU 552: proba-24 a patra TRECE, P6-680 trebuie în
-  candidatul nopții de 16 × 768 — un micro-lot al nopții trece de spațiul vechi 61 440 B de la 1 473 distincte; PREDAREA `e25-revizie-os` trecerea 67). **P6-683 `b976dc1` [candidat], în `main`:**
-  RO67-2 — rândul de capăt al lui (A) numește „primul micro-lot 0-(n−3) (cu vecin dupa el)” = PRE-1 și separat „micro-lotul n−2 (fara vecin dupa el)”; QEMU `-513-q8-adunare-4` 119 / 119.
-  RO67-1 (comentariul din `js/src/value.rs`) rămâne Navigatorului (`js/` la octet). CERERE DE PROBĂ în hub: lista `integrare/cyber-universe/C-216/LISTA-NOAPTE-P6-680.txt`, rândul martor I16:
-  `test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 200 --rata-kronos --start-pachet --adunare-loturi-4 --zone-comune --greutati-o-data --mareste-16 --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250 --rata-pe-pas`
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -48,7 +46,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
-- **Acum (30 dec 09:30):** P6-689 (T69) și P6-690 (B-007) gata. Din C-215 (A) rămân rotița mouse-ului pentru derulare (`gfx::Event` n-are rotiță, mediu) și chatul pe paleta temei; din C-215 (B) „Rezumă” / „Antrenare” în meniu, etichetele pe bară; „fără `acc`” (C-216): alegerea (a) / (b) e a centrului. Candidatul de 5 ian: `b976dc1` sau urmașul lui (P6-680 TRECE; P6-690 intră dacă centrul ia `main`). Restul (din sesiunile de dinainte):
+- **Acum (30 dec 10:05):** P6-691 („Rezuma un document” în meniu) gata. Din C-215 (B) rămân „Antrenare” în meniu (doar de citit: ce punct e pe disc; pornirea = „da” separat) și etichetele programelor pe bară; din C-215 (A) rotița mouse-ului pentru derulare (`gfx::Event` n-are rotiță, mediu) și chatul pe paleta temei; „fără `acc`” (C-216): alegerea (a) / (b) e a centrului. Candidatul de 5 ian: `b976dc1` sau urmașul lui (P6-680 TRECE; P6-690 intră dacă centrul ia `main`). Restul (din sesiunile de dinainte):
   și reluarea „fără `acc`” cu `--rata-pe-pas` așteaptă reviziile și centrul; (2) [gata 29 dec: P6-660 unit, P6-678];
   (3) C-217 (C) după „fără acc” și unirea designului; A5 cu primul model de 16 straturi.
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
