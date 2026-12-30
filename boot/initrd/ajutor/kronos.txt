@@ -7,7 +7,8 @@ Fereastra de conversatie: scrii intrebarea jos si apesi Enter; raspunsul apare i
 Conversatia se tine in /usb/kronos/conversatie.txt (aceeasi ca la kronos --conversatie).
 Sterge conversatia cere Sigur? si muta istoricul deoparte (conversatie-vechi-1.txt), nu il pierde.
 Modelul doar continua text: raspunsul poate fi fara legatura. Esc inchide fereastra.
-In meniul Start, categoria Kronos: Vorbeste cu Kronos (fereastra), Rezuma un document si Modele Kronos (fereastra cu lista modelelor).
+In meniul Start, categoria Kronos: Vorbeste cu Kronos (fereastra), Rezuma un document, Antrenare Kronos
+(doar de citit: ce punct de antrenare e pe disc; pornirea cere da-ul lui Adrian) si Modele Kronos (lista modelelor).
 In fereastra: Ctrl+L = alt model (Sus / Jos, Enter), Ctrl+S = scoate discutia intr-un fisier text.
 Din terminal: kronos <text> continua textul si arata cate simboluri pe secunda.
 Intrebare rapida din terminal: kronos intreaba "<intrebare>" raspunde pe procesor, fara placa video; schimbul ramane in istoric.

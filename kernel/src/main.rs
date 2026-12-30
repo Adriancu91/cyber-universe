@@ -9947,6 +9947,44 @@ fn test_kronos_window() {
     push_key(Key::Escape);
     assert!(proc::wait(sid) == 0, "test kronos fereastra: rezumatul lui scrisoare.txt nu s-a facut");
     serial_println!("test: kronos fereastra: Rezuma un document: alegatorul, Enter, rezumatul in fereastra lui Kronos OK");
+    // P6-695 (C-215 (B)): the menu's "Antrenare Kronos" (kronos-antrenare) only reads: first with no checkpoint on the
+    // disk (it says so), then with a small #513 checkpoint planted at its place (step 40 of 100, not the run's end):
+    // the window shows the step, "NU e la capat" and the loss; `r` reads again; the file is the same byte for byte
+    // after, and no agreement file is written; Esc closes with 0.
+    let ck = drivers::gpu_i14::CKPT_513_PATH;
+    let ck_dir = ck.rsplit_once('/').map_or("", |(d, _)| d);
+    let _ = fs::remove(ck);
+    let empty = proc::spawn_path("/bin/kronos-antrenare", &["kronos-antrenare"]).expect("test kronos fereastra: /bin/kronos-antrenare");
+    wait_for("fereastra Antrenare nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == empty));
+    sched::sleep_ms(4000);
+    push_key(Key::Escape);
+    assert!(proc::wait(empty) == 0, "test kronos fereastra: kronos-antrenare fara punct nu iese cu 0");
+    let _ = fs::create_dirs(ck_dir);
+    let meta: alloc::vec::Vec<(alloc::string::String, alloc::string::String)> = [
+        ("fel", drivers::gpu_i14::CKPT_513_KIND),
+        ("pas", "40"),
+        ("semnatura", "proba fereastra; pasi 100"),
+        ("pierdere_ultima", "3.2109"),
+    ]
+    .iter()
+    .map(|(k, v)| (alloc::string::String::from(*k), alloc::string::String::from(*v)))
+    .collect();
+    let planted = shell::punct_control::Checkpoint { meta, tensors: alloc::vec![(alloc::string::String::from("w"), alloc::vec![0.5f32; 64])] };
+    shell::punct_control::save(ck, &planted).expect("test kronos fereastra: punctul de proba");
+    let before = fs::read_all(ck).expect("test kronos fereastra: punctul de proba citit");
+    let reader = proc::spawn_path("/bin/kronos-antrenare", &["kronos-antrenare"]).expect("test kronos fereastra: /bin/kronos-antrenare");
+    wait_for("fereastra Antrenare nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == reader));
+    sched::sleep_ms(4000);
+    serial_println!("KRONOS-ANTRENARE: captura");
+    sched::sleep_ms(1000);
+    push_key(Key::Char('r'));
+    sched::sleep_ms(4000);
+    push_key(Key::Escape);
+    assert!(proc::wait(reader) == 0, "test kronos fereastra: kronos-antrenare nu iese cu 0");
+    assert!(fs::read_all(ck).ok() == Some(before), "test kronos fereastra: kronos-antrenare a schimbat punctul");
+    assert!(fs::kind(&alloc::format!("{}/acord-punct-nou.txt", ck_dir)).is_err(), "test kronos fereastra: kronos-antrenare a scris un acord");
+    let _ = fs::remove(ck);
+    serial_println!("test: kronos fereastra: Antrenare Kronos: doar citeste punctul (pasul, capatul, pierderea), nimic scris OK");
     // P6-566: without a model the window stays, says why, and Esc closes it.
     let none = proc::spawn_path("/bin/kronos", &["kronos", "--dosar", "/disk/fara-model", "--fereastra"]).expect("test kronos fereastra: /bin/kronos");
     wait_for("fereastra fara model nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == none));
