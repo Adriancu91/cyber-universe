@@ -1747,24 +1747,48 @@ mod chat_win {
     // conversations, a small "Sterge conversatia"), the bubbles TU / KRONOS, "Kronos scrie..." while it works, the input
     // with a cyan outline and "Trimite". Only the look changed: the same history, the same answer, the same two-press
     // clear; P6-664's keys (Ctrl+S, Ctrl+L, Esc during an answer) and its tall-bubble rule (C215-2) stay as they were.
-    pub const W: usize = 960;
-    pub const H: usize = 600;
+    // P6-688 (C-215 (A) item 5): the window opens at 960 x 600 and can be maximized or resized by its corner (never
+    // smaller than 2/3 of that, the window server's rule); every place below comes from the size now (`w()`, `h()`).
+    pub const W0: usize = 960;
+    pub const H0: usize = 600;
+    static SIZE_W: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(W0);
+    static SIZE_H: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(H0);
+    fn w() -> usize {
+        SIZE_W.load(core::sync::atomic::Ordering::Relaxed)
+    }
+    fn h() -> usize {
+        SIZE_H.load(core::sync::atomic::Ordering::Relaxed)
+    }
     /// The title bar's height, the left column's width.
     const BAR: usize = 40;
     const SIDE: usize = 264;
     const LINE_H: usize = 22;
-    const INPUT_Y: usize = H - 76;
+    fn input_y() -> usize {
+        h() - 76
+    }
     const INPUT_H: usize = 36;
     /// The status line (what happened, or the keys), under the input.
-    const STATUS_Y: usize = H - 26;
+    fn status_y() -> usize {
+        h() - 26
+    }
     /// (x, y, width, height) of "Sterge conversatia" (bottom of the left column) and of "Trimite".
-    pub const CLEAR: (usize, usize, usize, usize) = (16, H - 52, SIDE - 32, 30);
-    const SEND: (usize, usize, usize, usize) = (W - 16 - 108, INPUT_Y, 108, INPUT_H);
-    /// The text of a bubble: characters per line at scale 2 (12 px each), the widest bubble 3/4 of the chat area.
-    const CHARS: usize = 42;
+    fn clear_button() -> (usize, usize, usize, usize) {
+        (16, h() - 52, SIDE - 32, 30)
+    }
+    fn send_button() -> (usize, usize, usize, usize) {
+        (w() - 16 - 108, input_y(), 108, INPUT_H)
+    }
+    /// The text of a bubble: characters per line at scale 2 (12 px each), the widest bubble 3/4 of the chat area
+    /// (42 at 960 px; P6-688: as many more or fewer as the chat area is wider or narrower).
+    const CHARS0: usize = 42;
+    fn chars() -> usize {
+        (CHARS0 * (w() - SIDE - 32) / (W0 - SIDE - 32)).max(12)
+    }
     const MAX_INPUT: usize = 400;
-    /// Rows of the list of models (16 px each, under its title).
-    const PICK_ROWS: usize = 18;
+    /// Rows of the list of models (16 px each, under its title): 18 at 600 px, fewer in a lower window (P6-688).
+    fn pick_rows() -> usize {
+        ((input_y() - 12 - (BAR + 12)).saturating_sub(40) / 16).clamp(1, 18)
+    }
     /// A bubble's room besides its lines, in rows of `LINE_H`: its padding (8 px) and the label above it (24 px).
     const BUBBLE_EXTRA: usize = 2;
     const HELP: &str = "Enter: intreaba  Sus/Jos: istoricul  Ctrl+S: scoate discutia  Ctrl+L: alt model  Esc: inchide";
@@ -1781,7 +1805,6 @@ mod chat_win {
     const DIM: u32 = 0x00_A9_B8_D4;
     const GREY: u32 = 0x00_7C_8B_A8;
 
-    static mut PIXELS: [u32; W * H] = [0; W * H];
 
     /// Splits `s` into lines of at most `width` characters, at spaces when it can.
     pub fn wrap(s: &str, width: usize) -> Vec<String> {
@@ -1902,13 +1925,25 @@ mod chat_win {
 
     /// The dark title bar with the mark and the name (also on the loading and failed screens).
     fn title(c: &mut Canvas, right: &str) {
-        c.fill(0, 0, W, BAR, PANEL);
-        c.fill(0, BAR, W, 1, RULE);
+        c.fill(0, 0, w(), BAR, PANEL);
+        c.fill(0, BAR, w(), 1, RULE);
         hourglass(c, 16, 8, 16, 24);
         spaced(c, 44, 10, "KRONOS", TEXT, 2, 4);
-        let right: String = right.chars().take(70).collect();
-        let w = right.chars().count() * 6;
-        c.text(W.saturating_sub(16 + w), 16, &right, GREY, 1);
+        // P6-688: in a narrow window the note on the right gets shorter, never over the name.
+        let right: String = right.chars().take(70.min(w().saturating_sub(200) / 6)).collect();
+        let tw = right.chars().count() * 6;
+        c.text(w().saturating_sub(16 + tw), 16, &right, GREY, 1);
+    }
+
+    /// P6-688: the status line cut to the chat area's width (6 px a character), its start kept, "..." at the end.
+    fn fit_status(s: &str) -> String {
+        let room = (w() - SIDE - 32) / 6;
+        if s.chars().count() <= room {
+            return String::from(s);
+        }
+        let mut out: String = s.chars().take(room.saturating_sub(3)).collect();
+        out.push_str("...");
+        out
     }
 
     fn inside((x0, y0, w, h): (usize, usize, usize, usize), x: usize, y: usize) -> bool {
@@ -1957,9 +1992,9 @@ mod chat_win {
         fn bubbles(turns: &[(String, String)]) -> Vec<(bool, Vec<String>)> {
             let mut bubbles = Vec::new();
             for (q, a) in turns {
-                bubbles.push((true, wrap(q, CHARS)));
+                bubbles.push((true, wrap(q, chars())));
                 let shown: &str = if a.is_empty() { "(fara raspuns)" } else { a };
-                bubbles.push((false, shown.lines().flat_map(|part| wrap(part, CHARS)).collect()));
+                bubbles.push((false, shown.lines().flat_map(|part| wrap(part, chars())).collect()));
             }
             bubbles
         }
@@ -1970,8 +2005,8 @@ mod chat_win {
         }
 
         fn side(&self, c: &mut Canvas, turns: usize) {
-            c.fill(0, BAR + 1, SIDE, H - BAR - 1, PANEL);
-            c.fill(SIDE, BAR + 1, 1, H - BAR - 1, RULE);
+            c.fill(0, BAR + 1, SIDE, h() - BAR - 1, PANEL);
+            c.fill(SIDE, BAR + 1, 1, h() - BAR - 1, RULE);
             spaced(c, 16, BAR + 16, "MODELUL", GREY, 1, 2);
             let name: String = self.info.name.chars().take(19).collect();
             bold(c, 16, BAR + 32, &name, TEXT, 2);
@@ -1997,23 +2032,23 @@ mod chat_win {
             c.text(64, y + 28, &alloc::format!("{} schimburi", turns), DIM, 1);
             let k = kept(self.hist);
             c.text(20, y + 58, &if k == 0 { String::from("Pastrate: niciuna") } else { alloc::format!("Pastrate: {}", k) }, DIM, 1);
-            let (bx, by, bw, bh) = CLEAR;
+            let (bx, by, bw, bh) = clear_button();
             outline(c, bx, by, bw, bh, if self.asking { GOLD } else { RULE });
             let label = if self.asking { "Sigur? Apasa iar" } else { "Sterge conversatia" };
             c.text(bx + (bw.saturating_sub(label.chars().count() * 6)) / 2, by + 10, label, if self.asking { GOLD } else { DIM }, 1);
         }
 
         pub fn draw(&self, c: &mut Canvas, win: &Window) {
-            c.fill(0, 0, W, H, BG);
+            c.fill(0, 0, w(), h(), BG);
             title(c, "Kronos continua text; raspunsul poate fi fara legatura");
             let turns = history_turns(&read_text(self.hist));
             self.side(c, turns.len());
             // The bubbles, newest at the bottom: as many as fit between the bar and the input line. Each has its label
             // above it ("TU" right, "KRONOS" left in gold).
             let left = SIDE + 16;
-            let right = W - 16;
+            let right = w() - 16;
             let top = BAR + 12;
-            let mut bottom = INPUT_Y - 12;
+            let mut bottom = input_y() - 12;
             // Under the newest answer: its symbols and time; while Kronos works, three gold squares and "Kronos scrie...".
             if self.busy {
                 for i in 0..3 {
@@ -2033,11 +2068,11 @@ mod chat_win {
             let mut bubbles = Self::bubbles(&turns);
             if self.busy {
                 if let Some(q) = Some(self.input.trim()).filter(|q| !q.is_empty()) {
-                    bubbles.push((true, wrap(q, CHARS)));
+                    bubbles.push((true, wrap(q, chars())));
                 }
                 let part = self.partial.trim();
                 if !part.is_empty() {
-                    bubbles.push((false, part.lines().flat_map(|l| wrap(l, CHARS)).collect()));
+                    bubbles.push((false, part.lines().flat_map(|l| wrap(l, chars())).collect()));
                 }
             }
             // C215-2 in rows of LINE_H: a bubble takes its lines + BUBBLE_EXTRA; the newest one, taller than the room by
@@ -2081,15 +2116,18 @@ mod chat_win {
                 c.text(left, top, &alloc::format!("^ {} mai vechi deasupra (Sus: urca, Home: la inceput)", older), CYAN, 1);
             }
             if turns.is_empty() && !self.busy {
-                c.text(left, top + 20, "Scrie o intrebare si apasa Enter sau Trimite.", DIM, 2);
+                // P6-688: on as many lines as the chat area's width needs.
+                for (i, l) in wrap("Scrie o intrebare si apasa Enter sau Trimite.", (right - left) / 12).iter().enumerate() {
+                    c.text(left, top + 20 + i * LINE_H, l, DIM, 2);
+                }
             }
             if let Some((models, at)) = &self.picking {
-                // The list of models, over the bubbles: PICK_ROWS rows at a time, the chosen one always among them.
-                c.fill(left - 4, top, right - left + 8, INPUT_Y - 12 - top, PANEL2);
-                outline(c, left - 4, top, right - left + 8, INPUT_Y - 12 - top, RULE);
+                // The list of models, over the bubbles: pick_rows() rows at a time, the chosen one always among them.
+                c.fill(left - 4, top, right - left + 8, input_y() - 12 - top, PANEL2);
+                outline(c, left - 4, top, right - left + 8, input_y() - 12 - top, RULE);
                 spaced(c, left + 6, top + 8, "ALEGE MODELUL", GOLD, 1, 2);
-                let first = (at + 1).saturating_sub(PICK_ROWS);
-                for (row, path) in models.iter().enumerate().skip(first).take(PICK_ROWS) {
+                let first = (at + 1).saturating_sub(pick_rows());
+                for (row, path) in models.iter().enumerate().skip(first).take(pick_rows()) {
                     let y = top + 34 + (row - first) * 16;
                     if row == *at {
                         c.fill(left, y - 3, right - left, 16, PICK);
@@ -2107,31 +2145,31 @@ mod chat_win {
                 }
             }
             // The input: a cyan frame, ">" and the end of what was typed, a cursor; "Trimite" beside it.
-            let iw = SEND.0 - 12 - left;
-            c.fill(left, INPUT_Y, iw, INPUT_H, PANEL);
-            outline(c, left, INPUT_Y, iw, INPUT_H, CYAN);
-            c.text(left + 10, INPUT_Y + 8, ">", CYAN, 2);
+            let iw = send_button().0 - 12 - left;
+            c.fill(left, input_y(), iw, INPUT_H, PANEL);
+            outline(c, left, input_y(), iw, INPUT_H, CYAN);
+            c.text(left + 10, input_y() + 8, ">", CYAN, 2);
             let room = (iw - 48) / 12;
             // RO65-1 (P6-679): while Kronos answers, the question is already its "TU" bubble; the input line shows empty.
             let shown: Vec<char> = if self.busy { Vec::new() } else { self.input.chars().collect() };
             let from = shown.len().saturating_sub(room);
             let tail: String = shown[from..].iter().collect();
-            let w = c.text(left + 34, INPUT_Y + 8, &tail, TEXT, 2);
+            let w = c.text(left + 34, input_y() + 8, &tail, TEXT, 2);
             if !self.busy {
-                c.fill(left + 34 + w, INPUT_Y + 6, 2, 24, CYAN);
+                c.fill(left + 34 + w, input_y() + 6, 2, 24, CYAN);
             }
-            let (sx, sy, sw, sh) = SEND;
+            let (sx, sy, sw, sh) = send_button();
             c.fill(sx, sy, sw, sh, if self.busy { RULE } else { CYAN });
             bold(c, sx + (sw - 7 * 12) / 2, sy + 8, "Trimite", BG, 2);
             // The last line: what happened (or the keys).
-            c.text(left, STATUS_Y, &self.status, GREY, 1);
+            c.text(left, status_y(), &fit_status(&self.status), GREY, 1);
             win.present_all(c);
         }
 
         /// Only the status line: while an answer is being written (`draw` reads the whole history from the disk).
         pub fn draw_status(&self, c: &mut Canvas, win: &Window) {
-            c.fill(SIDE + 1, STATUS_Y - 2, W - SIDE - 1, H - STATUS_Y + 2, BG);
-            c.text(SIDE + 16, STATUS_Y, &self.status, GREY, 1);
+            c.fill(SIDE + 1, status_y() - 2, w() - SIDE - 1, h() - status_y() + 2, BG);
+            c.text(SIDE + 16, status_y(), &fit_status(&self.status), GREY, 1);
             win.present_all(c);
         }
 
@@ -2155,37 +2193,78 @@ mod chat_win {
         }
     }
 
+    /// P6-688: the pixels of the window, room for the whole screen (taken once, when the window opens).
+    static mut PIXELS: (*mut u32, usize) = (core::ptr::null_mut(), 0);
+
+    /// A canvas of the window's size now over `PIXELS`. The caller drops the canvas it had before (`resized`).
+    fn canvas() -> Canvas<'static> {
+        // SAFETY: PIXELS is written once in `open` (a leaked allocation of `len` values, never freed) before any call
+        // here; one window per program, and `resized` lets go of the old canvas before it takes the new one, so this
+        // is the only live reference to the pixels.
+        let (ptr, len) = unsafe { *core::ptr::addr_of!(PIXELS) };
+        let n = (w() * h()).min(len);
+        Canvas::new(w(), h(), unsafe { core::slice::from_raw_parts_mut(ptr, n) })
+    }
+
     pub fn open() -> Result<(Window, Canvas<'static>), i64> {
-        let win = Window::open("Kronos", W, H)?;
-        // SAFETY: one window per program; the only reference to PIXELS.
-        let c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
-        Ok((win, c))
+        let win = Window::open_resizable("Kronos", W0, H0)?;
+        let (sw, sh) = cyber_user::screen_size().unwrap_or((W0, H0));
+        let buf: &'static mut [u32] = alloc::vec![0u32; sw.max(W0) * sh.max(H0)].leak();
+        // SAFETY: written once here, before the first `canvas()`; read only by `canvas()` and `resized`.
+        unsafe { *core::ptr::addr_of_mut!(PIXELS) = (buf.as_mut_ptr(), buf.len()) };
+        Ok((win, canvas()))
+    }
+
+    /// P6-688 (C-215 (A) item 5): the window was maximized, restored or resized by its corner: the new size (kept within
+    /// the pixels taken at the start), a canvas of that size; the caller draws again.
+    pub fn resized(win: &mut Window, c: &mut Canvas<'static>, nw: usize, nh: usize) {
+        // SAFETY: only reads the length written once in `open`.
+        let len = unsafe { (*core::ptr::addr_of!(PIXELS)).1 };
+        let nh = nh.min(len / nw.max(1)).max(1);
+        if (nw, nh) == (w(), h()) {
+            return;
+        }
+        *c = Canvas::new(0, 0, &mut []);
+        SIZE_W.store(nw, core::sync::atomic::Ordering::Relaxed);
+        SIZE_H.store(nh, core::sync::atomic::Ordering::Relaxed);
+        win.width = nw;
+        win.height = nh;
+        *c = canvas();
+        println!("kronos: fereastra: marime noua {} x {}", nw, nh);
     }
 
     pub fn loading(win: &Window, c: &mut Canvas, what: &str) {
-        c.fill(0, 0, W, H, BG);
+        c.fill(0, 0, w(), h(), BG);
         title(c, "");
         c.text(SIDE + 16, BAR + 40, what, DIM, 2);
         win.present_all(c);
     }
 
     /// P6-566: Kronos stopped before the conversation: the window says why and waits for Esc.
-    pub fn failed(win: Window, mut c: Canvas, code: i64, reason: &str) {
-        c.fill(0, 0, W, H, BG);
-        title(&mut c, "");
-        bold(&mut c, 16, BAR + 20, "Kronos nu a pornit", GOLD, 2);
-        for (i, line) in wrap(super::stopped_short(code), (W - 32) / 12).iter().enumerate() {
-            c.text(16, BAR + 60 + i * 26, line, TEXT, 2);
-        }
-        for (i, line) in wrap(reason, (W - 32) / 6).iter().take(8).enumerate() {
-            c.text(16, BAR + 200 + i * 16, line, DIM, 1);
-        }
-        c.text(16, H - 34, "Esc: inchide", GREY, 2);
-        win.present_all(&mut c);
+    pub fn failed(mut win: Window, mut c: Canvas<'static>, code: i64, reason: &str) {
+        let draw = |c: &mut Canvas, win: &Window| {
+            c.fill(0, 0, w(), h(), BG);
+            title(c, "");
+            bold(c, 16, BAR + 20, "Kronos nu a pornit", GOLD, 2);
+            for (i, line) in wrap(super::stopped_short(code), (w() - 32) / 12).iter().enumerate() {
+                c.text(16, BAR + 60 + i * 26, line, TEXT, 2);
+            }
+            for (i, line) in wrap(reason, (w() - 32) / 6).iter().take(8).enumerate() {
+                c.text(16, BAR + 200 + i * 16, line, DIM, 1);
+            }
+            c.text(16, h() - 34, "Esc: inchide", GREY, 2);
+            win.present_all(c);
+        };
+        draw(&mut c, &win);
         println!("kronos: fereastra: Kronos nu a pornit (cod {}), motivul e pe ecran", code);
         while let Some(e) = win.wait_event() {
-            if matches!(e, Event::Key('\u{1b}')) {
-                break;
+            match e {
+                Event::Key('\u{1b}') => break,
+                Event::Resize { w, h } => {
+                    resized(&mut win, &mut c, w, h);
+                    draw(&mut c, &win);
+                }
+                _ => {}
             }
         }
     }
@@ -2206,7 +2285,7 @@ mod chat_win {
 
     /// `dir` = the folder of the models (for the list), `model` = the path of the one in use; `list` = open with the list
     /// of models on the screen (`--fereastra-modele`, the menu's "Modele Kronos").
-    pub fn run(win: Window, mut c: Canvas, m: &mut Model, tok: &Tokenizer, hist: &str, n: usize, context: usize, info: &ModelInfo, dir: &str, model: &str, list: bool) -> i64 {
+    pub fn run(mut win: Window, mut c: Canvas<'static>, m: &mut Model, tok: &Tokenizer, hist: &str, n: usize, context: usize, info: &ModelInfo, dir: &str, model: &str, list: bool) -> i64 {
         let mut chat = Chat { hist, info, input: String::new(), status: String::from(HELP), asking: false, busy: false, model, picking: None, last: None, scroll: 0, partial: String::new() };
         println!("kronos: fereastra de conversatie cu {} (istoric {})", info.name, hist);
         if list {
@@ -2214,6 +2293,11 @@ mod chat_win {
         }
         chat.draw(&mut c, &win);
         while let Some(e) = win.wait_event() {
+            if let Event::Resize { w, h } = e {
+                resized(&mut win, &mut c, w, h);
+                chat.draw(&mut c, &win);
+                continue;
+            }
             if let Some((models, mut at)) = chat.picking.take() {
                 // The list of models is on the screen: the keys are its own until Enter or Esc.
                 match e {
@@ -2245,7 +2329,7 @@ mod chat_win {
             // "Trimite" does what Enter does (P6-660).
             let send = match e {
                 Event::Key('\n') => true,
-                Event::Click { x, y, buttons } if buttons & 1 != 0 && inside(SEND, x, y) => true,
+                Event::Click { x, y, buttons } if buttons & 1 != 0 && inside(send_button(), x, y) => true,
                 _ => false,
             };
             if send {
@@ -2279,9 +2363,15 @@ mod chat_win {
                     }
                     looked = now;
                     let mut stop = false;
+                    let mut new_size = false;
                     loop {
                         match win.wait_event_for(1) {
                             Ok(Some(Event::Key('\u{1b}'))) | Err(()) => stop = true,
+                            // P6-688: the window can change size while Kronos writes; it is drawn again at once.
+                            Ok(Some(Event::Resize { w, h })) => {
+                                resized(&mut win, &mut c, w, h);
+                                new_size = true;
+                            }
                             Ok(Some(_)) => {}
                             Ok(None) => break,
                         }
@@ -2291,7 +2381,7 @@ mod chat_win {
                     }
                     if !stop {
                         chat.status = alloc::format!("Kronos scrie... {} simboluri (Esc: opreste)", count);
-                        if so_far != chat.partial {
+                        if so_far != chat.partial || new_size {
                             chat.partial = String::from(so_far);
                             chat.draw(&mut c, &win);
                         } else {
@@ -2355,7 +2445,7 @@ mod chat_win {
                     chat.asking = false;
                 }
                 Event::Click { x, y, buttons } if buttons & 1 != 0 => {
-                    if inside(CLEAR, x, y) {
+                    if inside(clear_button(), x, y) {
                         if chat.asking {
                             chat.clear();
                         } else {

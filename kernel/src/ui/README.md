@@ -30,3 +30,10 @@ clicurile pe ea ajung la programul `desktop`. Când ea rămâne singură, prime�
 Test: scenariul `desktop` (captura `tests/screens/desktop.png`).
 
 **Inspirație:** design propriu.
+
+**Ferestre redimensionabile (P6-688, C-215 (A) p. 5):** doar la cerere (`Window::open_resizable`, bitul 61 al mărimii).
+Fereastra are în bară un buton „mărește” (un pătrat; mărită: două pătrate) lângă cel de închidere — umple ecranul,
+lăsând liberă bara desktopului (32 px), iar a doua apăsare o pune înapoi — și un colț dreapta-jos (trei liniuțe) care se
+trage cu mouse-ul, cel puțin 2/3 din mărimea de pornire, cel mult până la marginea ecranului. Programul primește
+`Event::Resize { w, h }` (tipul 4; în coadă stă doar cel mai nou) și desenează din nou; până atunci imaginea veche rămâne
+în colțul din stânga-sus. O imagine trimisă după o micșorare e tăiată la fereastră. Test: `kronos-fereastra`.

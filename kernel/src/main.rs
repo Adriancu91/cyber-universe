@@ -9764,6 +9764,68 @@ fn test_kronos_window() {
     let old = fs::read_all("/disk/kronos-fereastra-vechi-1.txt").unwrap_or_default();
     assert!(old == h.as_bytes(), "test kronos fereastra: istoricul mutat deoparte nu e acelasi");
     serial_println!("test: kronos fereastra: Sterge cere Sigur?, apoi muta istoricul deoparte OK");
+    // P6-688 (C-215 (A) item 5): the window is resizable. The maximize button (left of the close one) fills the screen
+    // and Kronos draws again at that size ("Trimite" at the new bottom-right); a second press puts it back at 960 x 600;
+    // the bottom-right corner dragged by (-200, -100) gives 760 x 500, and further down it stops at 2/3 = 640 x 400.
+    use ui::server::{BORDER, TITLE_H};
+    let mouse_to = |x: usize, y: usize, buttons: u8| {
+        let (cx, cy) = ui::cursor().expect("test kronos fereastra: serverul grafic nu merge");
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons });
+        sched::sleep_ms(80);
+    };
+    let size = || ui::top_window_size().expect("test kronos fereastra: fara fereastra");
+    // "Trimite" (x w-124.., y h-76.., cyan) where the window's size says it is: Kronos has drawn at that size.
+    let send_drawn = || {
+        let (w, h, _) = size();
+        let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+        pixel(wx + w - 124 + 3, wy + h - 76 + 2) == Some(0x22D3EE) && pixel(wx + w - 124 + 3, wy + h - 76 - 6) != Some(0x22D3EE)
+    };
+    let max_button = || {
+        let (w, _, _) = size();
+        let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+        let (ox, oy) = (wx - BORDER, wy - TITLE_H);
+        (ox + w + 2 * BORDER - 16 - 3 - 20 + 8, oy + 3 + 8)
+    };
+    assert!(size() == (960, 600, false), "test kronos fereastra: marimea de pornire {:?}", size());
+    let (sw, _) = ui::screen_size().expect("test kronos fereastra: fara ecran");
+    let (bx, by) = max_button();
+    mouse_to(bx, by, 0);
+    mouse_to(bx, by, 1);
+    mouse_to(bx, by, 0);
+    wait_for("butonul de marire nu mareste fereastra", 10, &|| size().2 && size().0 == sw - 2 * BORDER);
+    wait_for("Kronos nu deseneaza la marimea noua", 10, &|| send_drawn());
+    serial_println!("KRONOS-FEREASTRA: marita");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    let (bx, by) = max_button();
+    mouse_to(bx, by, 0);
+    mouse_to(bx, by, 1);
+    mouse_to(bx, by, 0);
+    wait_for("a doua apasare nu aduce fereastra inapoi la 960 x 600", 10, &|| size() == (960, 600, false));
+    wait_for("Kronos nu deseneaza inapoi la 960 x 600", 10, &|| send_drawn());
+    let corner = || {
+        let (w, h, _) = size();
+        let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+        (wx + w + BORDER - 5, wy + h + BORDER - 5)
+    };
+    let drag_corner = |dx: isize, dy: isize| {
+        let (gx, gy) = corner();
+        mouse_to(gx, gy, 0);
+        mouse_to(gx, gy, 1);
+        for k in 1..=4isize {
+            mouse_to((gx as isize + dx * k / 4) as usize, (gy as isize + dy * k / 4) as usize, 1);
+        }
+        let (ex, ey) = ((gx as isize + dx) as usize, (gy as isize + dy) as usize);
+        mouse_to(ex, ey, 0);
+    };
+    drag_corner(-200, -100);
+    wait_for("coltul tras nu face fereastra 760 x 500", 10, &|| size() == (760, 500, false));
+    wait_for("Kronos nu deseneaza la 760 x 500", 10, &|| send_drawn());
+    drag_corner(-300, -300);
+    wait_for("coltul tras mai jos de 2/3 nu se opreste la 640 x 400", 10, &|| size() == (640, 400, false));
+    wait_for("Kronos nu deseneaza la 640 x 400", 10, &|| send_drawn());
+    serial_println!("KRONOS-FEREASTRA: mica");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    serial_println!("test: kronos fereastra: marire, inapoi la 960 x 600, coltul tras (760 x 500, cel mult 640 x 400) OK");
     push_key(Key::Escape);
     assert!(proc::wait(app) == 0, "test kronos fereastra: Esc nu inchide cu 0");
     // The launcher's way in: kronos-chat starts `kronos --fereastra` (its window opens before the model is looked for).

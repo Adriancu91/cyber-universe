@@ -46,8 +46,10 @@ pub fn window_create(size: u64, title: u64, title_len: u64) -> i64 {
             Err(e) => ui_error(e),
         };
     }
-    let (w, h) = ((size & 0xFFFF_FFFF) as usize, (size >> 32) as usize);
-    match ui::create_window(sched::current_id(), title, w, h) {
+    // P6-688: bit 61 = resizable (the program redraws on the event of kind 4).
+    let (w, h) = ((size & 0xFFFF_FFFF) as usize, ((size >> 32) & 0x1FFF_FFFF) as usize);
+    let create = if size & 1 << 61 != 0 { ui::create_resizable_window } else { ui::create_window };
+    match create(sched::current_id(), title, w, h) {
         Ok(id) => id as i64,
         Err(e) => ui_error(e),
     }
@@ -77,7 +79,7 @@ pub fn window_present(id: u64, pixels: u64, area: u64, stride: u64) -> i64 {
 /// event_wait(id, timeout_ms) -> next event, packed: kind << 48 | data. Kind 1 = key (data = the
 /// character; Enter = '\n', Backspace = 8, Tab = '\t', Escape = 27, arrows U+F700..U+F703 (up, down,
 /// left, right), Delete U+F728, Home U+F729, End U+F72B, F1 U+F704 — normally kept by the window server, P6-TUF-50); kind 2 = click (buttons << 32 | x << 16 | y);
-/// kind 3 = a letter with Ctrl; 0 = no event within `timeout_ms` (0 = wait without limit). E_NOT_FOUND once the
+/// kind 3 = a letter with Ctrl; kind 4 = P6-688 new size of a resizable window (w << 16 | h); 0 = no event within `timeout_ms` (0 = wait without limit). E_NOT_FOUND once the
 /// window is closed.
 pub fn event_wait(id: u64, timeout_ms: u64) -> i64 {
     match ui::wait_event(sched::current_id(), id as u32, timeout_ms) {
@@ -104,6 +106,7 @@ pub fn event_wait(id: u64, timeout_ms: u64) -> i64 {
             (1 << 48 | c) as i64
         }
         Ok(Some(Event::Click { x, y, buttons })) => (2u64 << 48 | (buttons as u64) << 32 | (x as u64 & 0xFFFF) << 16 | (y as u64 & 0xFFFF)) as i64,
+        Ok(Some(Event::Resize { w, h })) => (4u64 << 48 | (w as u64 & 0xFFFF) << 16 | (h as u64 & 0xFFFF)) as i64,
         Err(e) => ui_error(e),
     }
 }

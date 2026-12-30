@@ -41,6 +41,7 @@ fn main() -> i64 {
                 c.fill(x.saturating_sub(3), y.saturating_sub(3), 7, 7, 0x00_30_D0_60);
                 win.present(&c, x.saturating_sub(3), y.saturating_sub(3), 7, 7);
             }
+            Event::Resize { .. } => {} // P6-688: only for windows opened with `open_resizable`
         }
     }
     println!("demo: fereastra a fost inchisa");

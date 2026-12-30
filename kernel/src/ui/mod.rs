@@ -45,6 +45,17 @@ pub fn create_window(owner: u64, title: &str, w: usize, h: usize) -> Result<Wind
     Ok(id)
 }
 
+/// P6-688 (C-215 (A) item 5): like `create_window`, for a program that redraws on `Event::Resize`: the window gets a
+/// maximize button and a corner to drag; its contents never get smaller than 2/3 of `w` x `h`.
+pub fn create_resizable_window(owner: u64, title: &str, w: usize, h: usize) -> Result<WindowId, UiError> {
+    let id = create_window(owner, title, w, h)?;
+    if let Some(s) = SERVER.lock().as_mut() {
+        s.make_resizable(id, ((w * 2 / 3).max(1), (h * 2 / 3).max(1)));
+        s.present();
+    }
+    Ok(id)
+}
+
 /// Where a new window of `w` x `h` (contents) goes on a `sw` x `sh` screen when `open` windows are already there: centred,
 /// 30 px lower and to the right for each open one (up to 7), but never past the right or bottom edge while the whole
 /// window fits on the screen (RO65-3, P6-679: Kronos's 960 px window lost "Trimite" on a 1024 px screen with three open).
@@ -124,6 +135,9 @@ pub fn present(owner: u64, id: WindowId, pixels: &[u32], stride: usize, r: Rect)
     let s = guard.as_mut().ok_or(UiError::NoWindow)?;
     let win = s.window_mut(id).filter(|w| w.owner == owner).ok_or(UiError::NoWindow)?;
     let (w, h) = (win.client.width, win.client.height);
+    // P6-688: a resizable window can get smaller between the program's last look and this picture: what falls outside
+    // is left out (the program draws again at the new size after its `Event::Resize`).
+    let r = if win.sizing.is_some() { Rect::new(r.x.min(w), r.y.min(h), r.w.min(w.saturating_sub(r.x)), r.h.min(h.saturating_sub(r.y))) } else { r };
     if r.x + r.w > w || r.y + r.h > h || (r.h > 0 && pixels.len() < (r.h - 1) * stride + r.w) {
         return Err(UiError::BadSize);
     }
@@ -210,6 +224,12 @@ pub fn holding() -> bool {
 #[cfg(feature = "qemu-test")]
 pub fn top_window() -> Option<(u64, (usize, usize))> {
     SERVER.lock().as_ref().and_then(|s| s.windows().filter(|w| !w.overlay).last().map(|w| (w.owner, w.client_origin())))
+}
+
+/// P6-688: the size of the contents of the topmost window and whether it is maximized (for the self-tests).
+#[cfg(feature = "qemu-test")]
+pub fn top_window_size() -> Option<(usize, usize, bool)> {
+    SERVER.lock().as_ref().and_then(|s| s.windows().filter(|w| !w.overlay).last().map(|w| (w.client.width, w.client.height, w.maximized())))
 }
 
 /// P6-451: the windows from bottom to top as (owner, overlay) (for the self-tests).

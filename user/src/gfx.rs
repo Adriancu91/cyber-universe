@@ -87,6 +87,9 @@ pub enum Event {
     Ctrl(char),
     /// A click at (x, y) inside the window; bit 0 of `buttons` = left.
     Click { x: usize, y: usize, buttons: u8 },
+    /// P6-688: a window opened with `open_resizable` has contents of `w` x `h` now (maximized, restored or dragged by
+    /// its corner); the program puts them in `Window::width` / `height` and draws again.
+    Resize { w: usize, h: usize },
 }
 
 pub struct Window {
@@ -99,6 +102,14 @@ impl Window {
     /// Opens a window whose contents are `width` x `height`. Returns the negative error if it fails.
     pub fn open(title: &str, width: usize, height: usize) -> Result<Window, i64> {
         let size = width as u64 | (height as u64) << 32;
+        let id = syscall3(SYS_WINDOW_CREATE, size, title.as_ptr() as u64, title.len() as u64);
+        if id < 0 { Err(id) } else { Ok(Window { id: id as u64, width, height }) }
+    }
+
+    /// P6-688 (C-215 (A) item 5): like `open`, with a maximize button and a corner to drag; the program must draw again
+    /// on `Event::Resize`. The contents never get smaller than 2/3 of `width` x `height`.
+    pub fn open_resizable(title: &str, width: usize, height: usize) -> Result<Window, i64> {
+        let size = width as u64 | (height as u64) << 32 | 1 << 61;
         let id = syscall3(SYS_WINDOW_CREATE, size, title.as_ptr() as u64, title.len() as u64);
         if id < 0 { Err(id) } else { Ok(Window { id: id as u64, width, height }) }
     }
@@ -184,6 +195,7 @@ impl Window {
         Ok(Some(match r >> 48 {
             1 => Event::Key(char::from_u32((r & 0xFFFF_FFFF) as u32).unwrap_or('?')),
             3 => Event::Ctrl(char::from_u32((r & 0xFFFF_FFFF) as u32).unwrap_or('?')),
+            4 => Event::Resize { w: ((r >> 16) & 0xFFFF) as usize, h: (r & 0xFFFF) as usize },
             _ => Event::Click { x: ((r >> 16) & 0xFFFF) as usize, y: (r & 0xFFFF) as usize, buttons: (r >> 32) as u8 },
         }))
     }

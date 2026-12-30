@@ -825,7 +825,7 @@ fn main() -> i64 {
         let go_on = match e {
             Event::Key(k) => f.key(k),
             Event::Click { x, y, buttons } if buttons & 1 != 0 => f.click(x, y),
-            Event::Click { .. } | Event::Ctrl(_) => true,
+            Event::Click { .. } | Event::Ctrl(_) | Event::Resize { .. } => true,
         };
         if !go_on {
             break;

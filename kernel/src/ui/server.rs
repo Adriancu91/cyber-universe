@@ -12,6 +12,11 @@ use alloc::{collections::VecDeque, string::String, vec::Vec};
 pub const TITLE_H: usize = 22;
 pub const BORDER: usize = 1;
 const CLOSE: usize = 16;
+/// P6-688 (C-215 (A) item 5): the corner of a resizable window that is dragged to change its size, and the height of
+/// the desktop's bar, left free under a maximized window.
+const GRIP: usize = 14;
+const DESKTOP_BAR: usize = 32;
+const MAX_BG: u32 = 0x0024_3A6A;
 
 pub const DESKTOP: u32 = 0x0006_0B1A; // P6-660: the proposal's navy
 const FRAME: u32 = 0x001B_2B52;
@@ -66,6 +71,18 @@ pub enum Event {
     Key(Key),
     /// A button pressed inside the window's contents, at (x, y) from their top-left corner.
     Click { x: usize, y: usize, buttons: u8 },
+    /// P6-688: the contents of a resizable window are `w` x `h` now (maximized, restored or dragged by the corner);
+    /// the program draws again at that size. Only the newest one waits in the queue.
+    Resize { w: usize, h: usize },
+}
+
+/// P6-688 (C-215 (A) item 5): a window whose program asked to be resizable (and redraws on `Event::Resize`).
+#[derive(Clone, Copy, Debug)]
+pub struct Sizing {
+    /// The smallest contents the corner can make (2/3 of the size it opened with).
+    pub min: (usize, usize),
+    /// While maximized: where it was and how big, for the second press of the button.
+    pub normal: Option<(usize, usize, usize, usize)>,
 }
 
 pub struct Window {
@@ -86,6 +103,8 @@ pub struct Window {
     /// P6-451: always above the other windows, never focused (no keys, no clicks), no close button (the kernel's notices:
     /// the remote control's one-time password). Left out of screenshots.
     pub overlay: bool,
+    /// P6-688: `Some` = resizable (a maximize button in the title bar, a corner to drag).
+    pub sizing: Option<Sizing>,
 }
 
 impl Window {
@@ -112,6 +131,30 @@ impl Window {
         let o = self.outer();
         Rect::new(o.x + o.w - CLOSE - 3, o.y + (TITLE_H - CLOSE) / 2, CLOSE, CLOSE)
     }
+
+    /// P6-688: the maximize / restore button, left of the close button (resizable windows only).
+    pub fn maximize_button(&self) -> Rect {
+        if self.sizing.is_none() || self.background || self.full || self.overlay {
+            return Rect::new(0, 0, 0, 0);
+        }
+        let c = self.close_button();
+        Rect::new(c.x - CLOSE - 4, c.y, CLOSE, CLOSE)
+    }
+
+    /// P6-688: the bottom-right corner that changes the size when dragged (not while maximized).
+    pub fn grip(&self) -> Rect {
+        match self.sizing {
+            Some(Sizing { normal: None, .. }) if !(self.background || self.full || self.overlay) => {
+                let o = self.outer();
+                Rect::new(o.x + o.w - GRIP, o.y + o.h - GRIP, GRIP, GRIP)
+            }
+            _ => Rect::new(0, 0, 0, 0),
+        }
+    }
+
+    pub fn maximized(&self) -> bool {
+        self.sizing.is_some_and(|s| s.normal.is_some())
+    }
 }
 
 pub struct Server {
@@ -123,6 +166,8 @@ pub struct Server {
     buttons: u8,
     /// Window being dragged, and where in its frame it was grabbed.
     drag: Option<(WindowId, usize, usize)>,
+    /// P6-688: window being resized by its corner: where the cursor was pressed and the size of its contents then.
+    sizing: Option<(WindowId, usize, usize, usize, usize)>,
     /// Screen area to compose again.
     damage: Option<Rect>,
     /// P6-TUF-50: F1 was pressed with this program's window in front (taken by `take_help`).
@@ -169,6 +214,7 @@ impl Server {
             cursor: (w / 2, h / 2),
             buttons: 0,
             drag: None,
+            sizing: None,
             help_for: None,
             lock: None,
             damage: Some(Rect::new(0, 0, w, h)),
@@ -227,6 +273,7 @@ impl Server {
             background: false,
             full: false,
             overlay: false,
+            sizing: None,
         };
         self.add_damage(win.outer());
         // P6-451: a new window goes on top of the ordinary ones, still below the overlays.
@@ -250,6 +297,7 @@ impl Server {
             background: false,
             full: false,
             overlay: true,
+            sizing: None,
         };
         self.add_damage(win.outer());
         self.windows.push(win);
@@ -298,6 +346,7 @@ impl Server {
             background: true,
             full: false,
             overlay: false,
+            sizing: None,
         };
         self.add_damage(win.outer());
         self.windows.insert(0, win);
@@ -313,6 +362,9 @@ impl Server {
             }
             if self.drag.is_some_and(|(d, _, _)| d == id) {
                 self.drag = None;
+            }
+            if self.sizing.is_some_and(|(d, ..)| d == id) {
+                self.sizing = None;
             }
         }
     }
@@ -482,8 +534,10 @@ impl Server {
         }
         if released {
             self.drag = None;
+            self.sizing = None;
         }
         self.drag_to(cx, cy, moved);
+        self.size_to(cx, cy, moved);
     }
 
     /// The left button went down over window `i` (raised already): close, start a drag, or a click for its program.
@@ -493,6 +547,10 @@ impl Server {
         let (ox, oy) = top.client_origin();
         if top.close_button().contains(cx, cy) {
             self.close(id);
+        } else if top.maximize_button().contains(cx, cy) {
+            self.toggle_maximized(id);
+        } else if top.grip().contains(cx, cy) {
+            self.sizing = Some((id, cx, cy, top.client.width, top.client.height));
         } else if top.title_bar().contains(cx, cy) {
             self.drag = Some((id, cx - top.x, cy - top.y));
         } else if Rect::new(ox, oy, top.client.width, top.client.height).contains(cx, cy) {
@@ -516,6 +574,78 @@ impl Server {
                 }
             }
         }
+    }
+
+    /// P6-688: the window gets the maximize button and the corner (its frame drawn again with them).
+    pub fn make_resizable(&mut self, id: WindowId, min: (usize, usize)) {
+        if let Some(i) = self.index(id) {
+            self.windows[i].sizing = Some(Sizing { min, normal: None });
+            let r = self.windows[i].outer();
+            self.add_damage(r);
+        }
+    }
+
+    /// P6-688: the window being resized follows the cursor (its contents grow or shrink by as much as the cursor moved).
+    fn size_to(&mut self, cx: usize, cy: usize, moved: bool) {
+        if let (Some((id, px, py, w0, h0)), true) = (self.sizing, moved) {
+            let w = (w0 as isize + cx as isize - px as isize).max(1) as usize;
+            let h = (h0 as isize + cy as isize - py as isize).max(1) as usize;
+            self.set_client_size(id, w, h);
+        }
+    }
+
+    /// P6-688: the maximize button: the window over the screen (the desktop's bar left free), or back where it was.
+    pub fn toggle_maximized(&mut self, id: WindowId) {
+        let (sw, sh) = self.size();
+        let bar = if self.windows.iter().any(|w| w.background) { DESKTOP_BAR } else { 0 };
+        let Some(i) = self.index(id) else { return };
+        let Some(sizing) = self.windows[i].sizing else { return };
+        let old = self.windows[i].outer();
+        let win = &mut self.windows[i];
+        let (x, y, w, h) = match sizing.normal {
+            Some(n) => {
+                win.sizing = Some(Sizing { normal: None, ..sizing });
+                n
+            }
+            None => {
+                win.sizing = Some(Sizing { normal: Some((win.x, win.y, win.client.width, win.client.height)), ..sizing });
+                (0, 0, sw.saturating_sub(2 * BORDER), sh.saturating_sub(TITLE_H + BORDER + bar))
+            }
+        };
+        win.x = x;
+        win.y = y;
+        self.add_damage(old);
+        self.set_client_size(id, w, h);
+        if let Some(i) = self.index(id) {
+            let r = self.windows[i].outer();
+            self.add_damage(r); // the button's picture changed even if the size did not
+        }
+    }
+
+    /// P6-688: new contents of `w` x `h` for a resizable window (at least its smallest size, at most what fits on the
+    /// screen from where it is): the old picture kept in the top-left corner, the rest in its last pixel's colour until
+    /// the program draws again; an `Event::Resize` for the program (replacing one not taken yet).
+    pub fn set_client_size(&mut self, id: WindowId, w: usize, h: usize) {
+        let (sw, sh) = self.size();
+        let Some(i) = self.index(id) else { return };
+        let win = &mut self.windows[i];
+        let Some(sizing) = win.sizing else { return };
+        let room = (sw.saturating_sub(win.x + 2 * BORDER), sh.saturating_sub(win.y + TITLE_H + BORDER));
+        let w = w.min(room.0).max(sizing.min.0);
+        let h = h.min(room.1).max(sizing.min.1);
+        if (w, h) == (win.client.width, win.client.height) {
+            return;
+        }
+        let old = win.outer();
+        let fill = win.client.pixels().last().copied().unwrap_or(CLIENT_BG);
+        let mut client = Canvas::new(w, h, fill);
+        client.copy(0, 0, win.client.width, win.client.height, win.client.pixels());
+        win.client = client;
+        win.events.retain(|e| !matches!(e, Event::Resize { .. }));
+        win.events.push_back(Event::Resize { w, h });
+        let new = win.outer();
+        self.add_damage(old);
+        self.add_damage(new);
     }
 
     /// Key presses go to the focused window. P6-TUF-50: F1 is kept: the program in front is noted for `take_help`.
@@ -666,8 +796,30 @@ fn draw_windows<W: core::borrow::Borrow<Window>>(s: &mut Canvas, windows: &[W], 
             s.put(c.x + d, c.y + d, TITLE_TEXT);
             s.put(c.x + CLOSE - 1 - d, c.y + d, TITLE_TEXT);
         }
+        // P6-688: maximize (one square) / restore (two squares, one behind the other).
+        let m = w.maximize_button();
+        if m.w > 0 {
+            s.fill(m, MAX_BG);
+            if w.maximized() {
+                s.outline(Rect::new(m.x + 6, m.y + 3, 7, 7), 1, TITLE_TEXT);
+                s.fill(Rect::new(m.x + 3, m.y + 6, 7, 7), MAX_BG);
+                s.outline(Rect::new(m.x + 3, m.y + 6, 7, 7), 1, TITLE_TEXT);
+            } else {
+                s.outline(Rect::new(m.x + 4, m.y + 4, 8, 8), 1, TITLE_TEXT);
+                s.fill(Rect::new(m.x + 4, m.y + 5, 8, 1), TITLE_TEXT);
+            }
+        }
         let (cx, cy) = w.client_origin();
         s.copy(cx, cy, w.client.width, w.client.height, w.client.pixels());
+        // P6-688: three short slanted lines in the corner that resizes.
+        let g = w.grip();
+        if g.w > 0 {
+            for k in [4, 8, 12] {
+                for d in 0..k {
+                    s.put(g.x + GRIP - 2 - d, g.y + GRIP - 1 - k + d, frame);
+                }
+            }
+        }
     }
 }
 
