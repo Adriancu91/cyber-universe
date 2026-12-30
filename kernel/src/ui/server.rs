@@ -654,6 +654,10 @@ impl Server {
             let h = (h0 as isize + cy as isize - py as isize).max(1) as usize;
             if !last {
                 let Some(i) = self.index(id) else { return };
+                // RO74-1 (e25-revizie-os T74): the step is measured on the size the window can take (the room left on
+                // the screen, the program's minimum): past the edge on one axis, the other axis kept making a new canvas
+                // at every 1-pixel move.
+                let (w, h) = self.fit_client(i, w, h);
                 let now = &self.windows[i].client;
                 if w.abs_diff(now.width) < SIZE_STEP && h.abs_diff(now.height) < SIZE_STEP {
                     return;
@@ -694,14 +698,23 @@ impl Server {
     /// P6-688: new contents of `w` x `h` for a resizable window (at least its smallest size, at most what fits on the
     /// screen from where it is): the old picture kept in the top-left corner, the rest in its last pixel's colour until
     /// the program draws again; an `Event::Resize` for the program (replacing one not taken yet).
-    pub fn set_client_size(&mut self, id: WindowId, w: usize, h: usize) {
+    /// RO74-1: the size of window `i`'s contents for `w` x `h`: at most the room left on the screen, at least the
+    /// program's minimum (a window that cannot be resized keeps its size).
+    fn fit_client(&self, i: usize, w: usize, h: usize) -> (usize, usize) {
         let (sw, sh) = self.size();
-        let Some(i) = self.index(id) else { return };
-        let win = &mut self.windows[i];
-        let Some(sizing) = win.sizing else { return };
+        let win = &self.windows[i];
+        let Some(sizing) = win.sizing else { return (win.client.width, win.client.height) };
         let room = (sw.saturating_sub(win.x + 2 * BORDER), sh.saturating_sub(win.y + TITLE_H + BORDER));
-        let w = w.min(room.0).max(sizing.min.0);
-        let h = h.min(room.1).max(sizing.min.1);
+        (w.min(room.0).max(sizing.min.0), h.min(room.1).max(sizing.min.1))
+    }
+
+    pub fn set_client_size(&mut self, id: WindowId, w: usize, h: usize) {
+        let Some(i) = self.index(id) else { return };
+        if self.windows[i].sizing.is_none() {
+            return;
+        }
+        let (w, h) = self.fit_client(i, w, h);
+        let win = &mut self.windows[i];
         if (w, h) == (win.client.width, win.client.height) {
             return;
         }

@@ -9949,6 +9949,32 @@ fn test_kronos_window() {
         assert!((2..=26).contains(&all), "test kronos fereastra: 200 de miscari de 1 px au facut {} panze noi (RO70-2)", all);
     }
     serial_println!("test: kronos fereastra: coltul tras in pasi de 1 px: o panza noua la 8 px, marimea exacta la eliberare (RO70-2) OK");
+    // RO74-1 (hub e25-revizie-os T74): the corner pulled 300 px above the smallest height (the height stays at its
+    // minimum), then 200 moves of 1 px to the right, button held: the 8 px step is measured on the size the window can
+    // take, so still about one canvas per 8 px (before: the height's gap to the cursor kept every move above the step).
+    {
+        let (gx, gy) = corner();
+        mouse_to(gx, gy, 0);
+        mouse_to(gx, gy, 1);
+        let made = ui::server::resized_total();
+        push_mouse(MouseEvent { dx: 0, dy: -300, buttons: 1 });
+        sched::sleep_ms(80);
+        for _ in 0..200 {
+            push_mouse(MouseEvent { dx: 1, dy: 0, buttons: 1 });
+            sched::sleep_ms(5);
+        }
+        sched::sleep_ms(200);
+        let on_the_way = ui::server::resized_total() - made;
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        let (_, (wx, _)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+        let ew = (840 + 200).min(sw - wx - BORDER);
+        wait_for("coltul tras sub inaltimea minima nu se opreste la 400", 10, &|| size() == (ew, 400, false));
+        wait_for("Kronos nu deseneaza sub inaltimea minima", 10, &|| send_drawn());
+        let all = ui::server::resized_total() - made;
+        serial_println!("kronos: fereastra: sub inaltimea minima, 200 de miscari de 1 px: {} panze noi pe drum, {} cu eliberarea (RO74-1)", on_the_way, all);
+        assert!((2..=28).contains(&all), "test kronos fereastra: sub inaltimea minima 200 de miscari au facut {} panze noi (RO74-1)", all);
+    }
+    serial_println!("test: kronos fereastra: coltul tras sub inaltimea minima: tot o panza noua la 8 px (RO74-1) OK");
     serial_println!("test: kronos fereastra: marire, inapoi la 960 x 600, coltul tras (760 x 500, cel mult 640 x 400) OK");
     push_key(Key::Escape);
     assert!(proc::wait(app) == 0, "test kronos fereastra: Esc nu inchide cu 0");
