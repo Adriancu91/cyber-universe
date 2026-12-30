@@ -53,6 +53,17 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/BLOCKERS.md` (copia între
   rulat și de CI-ul săptămânal): local, în QEMU, **12 877 de procese fără nicio cădere** (1 nucleu: 5 294 și 5 612; 4 nuclee:
   1 971) — de ~14 ori mai multe decât toate rulările săptămânale de după 16 nov la un loc. Eroarea rămâne nereprodusă; acum
   fiecare rulare de luni are ~25 de șanse în loc de una. Dacă apare: rândul `diagnostic #PF (B-007)` din ieșire decide (vezi mai sus).
+- **2026-12-30 (P6-689, sesiunea 08:35): B-007 SE REPRODUCE, de fiecare dată.** Cu `kronos.rs` din `wip/P6-689` (doar codul ferestrei
+  de chat schimbat; nucleul neschimbat), QEMU `kronos-kgr` pică **3 din 3** la `kronos --test-fire 6` (`src/tests/kgr.rs:91`), la
+  ~97–100 s: imediat după `proces: firul 60 a iesit cu codul 0` (procesul `--verifica … --fire 4`), procesul nou primește
+  `page fault la adresa 0x4063c8 (pagina lipsa, citire, mod utilizator)` la `RIP=0x4063c8` = **`_start` al lui `kronos`** (prima
+  instrucțiune), cu `diagnostic #PF (B-007): CR3=0xa000, radacina firului=0x0 (DIFERITA), … -> None`. Pe `main` `72f9ec5`
+  (fără schimbare) același scenariu TRECE 118 / 118. Deci: firul principal al unui proces nou ajunge în ring 3 cu
+  **`root = 0`** (tabelele nucleului) — „CR3 greșit”, nu „cadru refolosit”. Singurul loc care pune `root = 0` e
+  `sched::use_kernel_tables` (chemat din `proc::on_exit` și `proc::thread_exited`); `spawn_in` primește rădăcina nenulă.
+  Ce ar debloca: binarul `kronos` din `wip/P6-689` + `tools/test.sh kronos-kgr` = proba care pică sigur; de urmărit cine
+  scrie `root = 0` pe firul nou (de ex. un `println!` cu id-ul firului și `percpu::index()` în `use_kernel_tables`, sau
+  un `assert!` în `start_user` că rădăcina firului e cea a procesului). Până atunci P6-689 nu intră în `main` (CI ar pica).
 - **Nevoie de Adrian:** nu.
 
 <!-- Șablon:

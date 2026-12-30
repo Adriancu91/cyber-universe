@@ -1439,7 +1439,8 @@ fn answer_ended(raw: &str, lines: usize) -> bool {
 /// P6-685 (C-215 (A) item 2): `text` up to its last whole sentence, or None when that is the whole text or there is
 /// none. A sentence ends at `.`, `!`, `?` or `…` followed by a space, a line end or the end of the text, optionally
 /// through closing quotes or brackets (`"”»)'`), and only after a letter or a digit somewhere before it (so "1.5",
-/// "a.b" and a lone "..." are not ends).
+/// "a.b" and a lone "..." are not ends). RO69-1: nor is the number of a list ("1." at a line start, after `:` or after
+/// the end of a sentence).
 fn cut_at_sentence(text: &str) -> Option<String> {
     let mut end = None;
     let mut seen_word = false;
@@ -1451,6 +1452,13 @@ fn cut_at_sentence(text: &str) -> Option<String> {
         }
         if !matches!(c, '.' | '!' | '?' | '…') || !seen_word {
             continue;
+        }
+        // RO69-1: digits and a `.` at the start of a line, or after `:` or the end of a sentence, number a list ("1.").
+        if c == '.' {
+            let before = text[..i].trim_end_matches(|d: char| d.is_ascii_digit());
+            if before.len() < i && before.trim_end_matches([' ', '\t']).chars().next_back().is_none_or(|p| matches!(p, '\n' | ':' | '.' | '!' | '?' | '…')) {
+                continue;
+            }
         }
         let mut at = i + c.len_utf8();
         while let Some(&(j, q)) = it.peek() {
@@ -1481,7 +1489,7 @@ fn cut_at_sentence(text: &str) -> Option<String> {
 
 /// P6-685: `--test-taiere`, the cut of `cut_at_sentence` on fixed texts; 0 when every case gives what it should.
 fn cut_self_test() -> i64 {
-    let cases: [(&str, Option<&str>); 12] = [
+    let cases: [(&str, Option<&str>); 16] = [
         ("Ana are mere. Ion are pe", Some("Ana are mere.")),
         ("Ana are mere.", None),
         ("fara niciun punct aici", None),
@@ -1494,6 +1502,11 @@ fn cut_self_test() -> i64 {
         ("Prima linie.\nA doua linie fara", Some("Prima linie.")),
         ("Știu că e așa… Și totuși ț", Some("Știu că e așa…")),
         ("a.b.c fara capat", None),
+        // RO69-1 (hub `echipa-25/e25-revizie-os/reparatii-5/T69/`): a number and a `.` that number a list are no end.
+        ("1. Deschizi fereastra si apoi apesi pe", None),
+        ("Pasii sunt:\n1. Deschizi fereastra\n2. Apesi pe", None),
+        ("Asa se face. 1. Deschizi fereastra si", Some("Asa se face.")),
+        ("S-a intamplat in 2026. Apoi a", Some("S-a intamplat in 2026.")),
     ];
     let mut bad = 0;
     for (text, want) in cases.iter() {
@@ -1652,6 +1665,7 @@ fn answer_one(m: &mut Model, tok: &Tokenizer, hist: &str, q: &str, n: usize, con
     let mut logits = m.forward(&ids, false).map_err(|e| alloc::format!("{}", e))?;
     let mut out: Vec<u32> = Vec::new();
     let mut stopped = false;
+    let mut ended = false;
     while out.len() < budget {
         let next = kgr::argmax(&logits);
         if tok.is_special(next) {
@@ -1659,7 +1673,9 @@ fn answer_one(m: &mut Model, tok: &Tokenizer, hist: &str, q: &str, n: usize, con
         }
         out.push(next);
         let so_far = tok.decode(&out);
-        if out.len() == budget || answer_ended(&so_far, lines) {
+        // RO69-2: an answer that ends by itself on the budget's last token is not cut back.
+        ended = answer_ended(&so_far, lines);
+        if out.len() == budget || ended {
             break;
         }
         // P6-687: the answer so far, as the window shows it while Kronos writes.
@@ -1678,7 +1694,7 @@ fn answer_one(m: &mut Model, tok: &Tokenizer, hist: &str, q: &str, n: usize, con
     let mut text = answer_text(&tok.decode(&out), lines);
     let mut cut = 0;
     // P6-685: only an answer stopped by the budget is cut back; one that ended by itself or by Esc stays as written.
-    if out.len() == budget && !stopped {
+    if out.len() == budget && !stopped && !ended {
         if let Some(whole) = cut_at_sentence(&text) {
             cut = text.len() - whole.len();
             text = whole;
@@ -1851,11 +1867,23 @@ mod chat_win {
         }
     }
 
+    /// RO69-4: how many of `bubbles`, newest first, the chat draws in `fit` rows (the same count as `Chat::draw`).
+    pub fn shown_of(bubbles: &[(bool, Vec<String>)], fit: usize) -> usize {
+        let mut drawn = 0;
+        let mut shown = 0;
+        for (_, lines) in bubbles.iter().rev() {
+            let Some(skip) = bubble_skip(lines.len() + BUBBLE_EXTRA, drawn, fit) else { break };
+            shown += 1;
+            drawn += lines.len() - skip.min(lines.len().saturating_sub(1)) + BUBBLE_EXTRA;
+        }
+        shown
+    }
+
     /// P6-686 (C-215 (A) item 3): the scroll of the history, in bubbles. `scroll` = how many of the newest bubbles are
     /// left out under the window; Up adds one, Down takes one, Home goes to the oldest, End back to the newest. It never
-    /// passes `count - 1` (the oldest bubble stays the lowest one shown), and an empty history has nothing to scroll.
-    pub fn scrolled(scroll: usize, key: char, count: usize) -> usize {
-        let top = count.saturating_sub(1);
+    /// passes `top`: RO69-4, the smallest scroll at which the oldest bubbles fill the window (`Chat::scroll_top`; before,
+    /// `count - 1`, and Home left a single bubble at the bottom of an empty window).
+    pub fn scrolled(scroll: usize, key: char, top: usize) -> usize {
         match key {
             cyber_user::gfx::KEY_UP => (scroll + 1).min(top),
             cyber_user::gfx::KEY_DOWN => scroll.saturating_sub(1).min(top),
@@ -1985,6 +2013,19 @@ mod chat_win {
         pub scroll: usize,
         /// P6-687 (C-215 (A) item 6): while Kronos writes, the answer so far, drawn as its "KRONOS" bubble.
         pub partial: String,
+        /// RO69-3: while Kronos writes, the history read and broken into lines once, at the question.
+        pub held: Option<Held>,
+        /// RO69-5: the exchanges whose history did not save, with the number of saved exchanges before each; they stay
+        /// on the screen where they were written (not in the history on disk, so not in the next prompts either).
+        pub unsaved: Vec<(usize, String, String)>,
+    }
+
+    /// RO69-3 (hub `echipa-25/e25-revizie-os/RUNDA-5.md`, trecerea 69): the bubbles of the history while Kronos writes,
+    /// for the width of the window they were broken for, so a look every 100 ms does not read the whole history again.
+    pub struct Held {
+        width: usize,
+        turns: usize,
+        bubbles: Vec<(bool, Vec<String>)>,
     }
 
     impl Chat<'_> {
@@ -1999,9 +2040,33 @@ mod chat_win {
             bubbles
         }
 
+        /// The exchanges on the screen: the history on disk with the unsaved ones (RO69-5) where they were written.
+        fn turns(&self) -> Vec<(String, String)> {
+            let mut turns = history_turns(&read_text(self.hist));
+            for (k, (at, q, a)) in self.unsaved.iter().enumerate() {
+                let at = (*at + k).min(turns.len());
+                turns.insert(at, (q.clone(), a.clone()));
+            }
+            turns
+        }
+
         /// How many bubbles the history has now (for the scroll keys).
         fn bubble_count(&self) -> usize {
-            2 * history_turns(&read_text(self.hist)).len()
+            2 * self.turns().len()
+        }
+
+        /// RO69-4: the highest useful scroll, the smallest at which no older bubble is left above (the window stays
+        /// full). Counted with the room the window has when scrolled up (the "v N mai noi" line under the bubbles).
+        fn scroll_top(&self) -> usize {
+            let bubbles = Self::bubbles(&self.turns());
+            let fit = (input_y() - 12 - 22 - (BAR + 12 + 16)) / LINE_H;
+            (0..bubbles.len()).find(|&s| shown_of(&bubbles[..bubbles.len() - s], fit) == bubbles.len() - s).unwrap_or(0)
+        }
+
+        /// RO69-3: the history read once, at the question (cleared when the answer is in).
+        fn hold(&mut self) {
+            let turns = self.turns();
+            self.held = Some(Held { width: chars(), turns: turns.len(), bubbles: Self::bubbles(&turns) });
         }
 
         fn side(&self, c: &mut Canvas, turns: usize) {
@@ -2041,8 +2106,17 @@ mod chat_win {
         pub fn draw(&self, c: &mut Canvas, win: &Window) {
             c.fill(0, 0, w(), h(), BG);
             title(c, "Kronos continua text; raspunsul poate fi fara legatura");
-            let turns = history_turns(&read_text(self.hist));
-            self.side(c, turns.len());
+            // RO69-3: while Kronos writes, the history held at the question (read again only after a new width).
+            let fresh;
+            let (turns, base): (usize, &[(bool, Vec<String>)]) = match self.held.as_ref().filter(|h| self.busy && h.width == chars()) {
+                Some(h) => (h.turns, &h.bubbles),
+                None => {
+                    let t = self.turns();
+                    fresh = Self::bubbles(&t);
+                    (t.len(), &fresh)
+                }
+            };
+            self.side(c, turns);
             // The bubbles, newest at the bottom: as many as fit between the bar and the input line. Each has its label
             // above it ("TU" right, "KRONOS" left in gold).
             let left = SIDE + 16;
@@ -2061,20 +2135,21 @@ mod chat_win {
                 c.text(left, bottom - 12, &alloc::format!("v {} mai noi dedesubt (Jos: inapoi, End: la cele noi)", self.scroll), CYAN, 1);
                 c.fill(right - 10, bottom - 12, 8, 8, CYAN);
                 bottom -= 22;
-            } else if let Some((n, ms)) = self.last.filter(|_| !turns.is_empty()) {
+            } else if let Some((n, ms)) = self.last.filter(|_| turns > 0) {
                 c.text(left, bottom - 12, &alloc::format!("{} simboluri - {}.{} secunde", n, ms / 1000, (ms % 1000) / 100), GREY, 1);
                 bottom -= 22;
             }
-            let mut bubbles = Self::bubbles(&turns);
+            let mut extra = Vec::new();
             if self.busy {
                 if let Some(q) = Some(self.input.trim()).filter(|q| !q.is_empty()) {
-                    bubbles.push((true, wrap(q, chars())));
+                    extra.push((true, wrap(q, chars())));
                 }
                 let part = self.partial.trim();
                 if !part.is_empty() {
-                    bubbles.push((false, part.lines().flat_map(|l| wrap(l, chars())).collect()));
+                    extra.push((false, part.lines().flat_map(|l| wrap(l, chars())).collect()));
                 }
             }
+            let total = base.len() + extra.len();
             // C215-2 in rows of LINE_H: a bubble takes its lines + BUBBLE_EXTRA; the newest one, taller than the room by
             // itself, shows its last lines.
             // P6-686: scrolled up, the newest `scroll` bubbles stay under the window (none while Kronos writes).
@@ -2082,9 +2157,9 @@ mod chat_win {
             let fit = (bottom - (top + 16)) / LINE_H;
             let mut drawn = 0;
             let mut y = bottom;
-            let skipped = if self.busy { 0 } else { self.scroll.min(bubbles.len().saturating_sub(1)) };
+            let skipped = if self.busy { 0 } else { self.scroll.min(total.saturating_sub(1)) };
             let mut shown = 0;
-            for (mine, lines) in bubbles.iter().rev().skip(skipped) {
+            for (mine, lines) in base.iter().chain(extra.iter()).rev().skip(skipped) {
                 let Some(skip) = bubble_skip(lines.len() + BUBBLE_EXTRA, drawn, fit) else { break };
                 shown += 1;
                 let lines = &lines[skip.min(lines.len().saturating_sub(1))..];
@@ -2110,12 +2185,12 @@ mod chat_win {
                 }
                 y -= 10;
             }
-            let older = bubbles.len() - skipped - shown;
+            let older = total - skipped - shown;
             if older > 0 && self.picking.is_none() {
                 // P6-686: older bubbles above; Up brings them down.
                 c.text(left, top, &alloc::format!("^ {} mai vechi deasupra (Sus: urca, Home: la inceput)", older), CYAN, 1);
             }
-            if turns.is_empty() && !self.busy {
+            if turns == 0 && !self.busy {
                 // P6-688: on as many lines as the chat area's width needs.
                 for (i, l) in wrap("Scrie o intrebare si apasa Enter sau Trimite.", (right - left) / 12).iter().enumerate() {
                     c.text(left, top + 20 + i * LINE_H, l, DIM, 2);
@@ -2178,6 +2253,7 @@ mod chat_win {
             self.asking = false;
             self.last = None;
             self.scroll = 0;
+            self.unsaved.clear();
             if cyber_user::stat(self.hist) < 0 {
                 self.status = String::from("conversatia e deja goala");
                 return;
@@ -2286,7 +2362,7 @@ mod chat_win {
     /// `dir` = the folder of the models (for the list), `model` = the path of the one in use; `list` = open with the list
     /// of models on the screen (`--fereastra-modele`, the menu's "Modele Kronos").
     pub fn run(mut win: Window, mut c: Canvas<'static>, m: &mut Model, tok: &Tokenizer, hist: &str, n: usize, context: usize, info: &ModelInfo, dir: &str, model: &str, list: bool) -> i64 {
-        let mut chat = Chat { hist, info, input: String::new(), status: String::from(HELP), asking: false, busy: false, model, picking: None, last: None, scroll: 0, partial: String::new() };
+        let mut chat = Chat { hist, info, input: String::new(), status: String::from(HELP), asking: false, busy: false, model, picking: None, last: None, scroll: 0, partial: String::new(), held: None, unsaved: Vec::new() };
         println!("kronos: fereastra de conversatie cu {} (istoric {})", info.name, hist);
         if list {
             open_list(&mut chat, dir);
@@ -2339,6 +2415,7 @@ mod chat_win {
                 }
                 chat.asking = false;
                 chat.busy = true;
+                chat.hold();
                 chat.status = String::from("Kronos se gandeste...");
                 chat.draw(&mut c, &win);
                 // Between tokens: Esc (or the window closed) stops the answer; anything else typed meanwhile is
@@ -2400,6 +2477,11 @@ mod chat_win {
                         chat.input.clear();
                         chat.last = Some((a.tokens, a.ms));
                         chat.scroll = 0;
+                        if a.save_error.is_some() {
+                            // RO69-5: the answer seen growing stays on the screen, under the history that did save.
+                            let at = history_turns(&read_text(hist)).len();
+                            chat.unsaved.push((at, q.clone(), a.text.clone()));
+                        }
                         chat.status = match (a.save_error, a.stopped) {
                             (Some(e), _) => alloc::format!("istoricul NU s-a salvat: {}", e),
                             (None, true) => alloc::format!("oprit din Esc dupa {} simboluri; ce a scris ramane", a.tokens),
@@ -2410,6 +2492,7 @@ mod chat_win {
                     Err(e) => chat.status = e,
                 }
                 chat.busy = false;
+                chat.held = None;
                 chat.partial.clear();
                 chat.draw(&mut c, &win);
                 continue;
@@ -2417,11 +2500,13 @@ mod chat_win {
             match e {
                 Event::Key(k @ (cyber_user::gfx::KEY_UP | cyber_user::gfx::KEY_DOWN | cyber_user::gfx::KEY_HOME | cyber_user::gfx::KEY_END)) => {
                     let count = chat.bubble_count();
-                    let to = scrolled(chat.scroll, k, count);
+                    let to = scrolled(chat.scroll, k, chat.scroll_top());
                     if to != chat.scroll {
                         chat.scroll = to;
                         if to == 0 {
                             println!("kronos: fereastra: istoricul inapoi la cele noi");
+                        } else if k == cyber_user::gfx::KEY_HOME {
+                            println!("kronos: fereastra: istoricul la inceput: {} bule mai sus din {}, cele mai vechi umplu fereastra (RO69-4)", to, count);
                         } else {
                             println!("kronos: fereastra: istoricul urcat: {} bule mai sus din {}", to, count);
                         }

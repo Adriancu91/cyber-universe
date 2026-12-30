@@ -9723,8 +9723,16 @@ fn test_kronos_window() {
     sched::sleep_ms(500);
     serial_println!("KRONOS-FEREASTRA: captura");
     sched::sleep_ms(1500); // the harness saves the screen now
-    // P6-686 (C-215 (A) item 3): Up / Down / Home / End scroll the history by bubbles (2 exchanges = 4 bubbles: at most 3
-    // up); scrolled up, a cyan square at the right end of the line over the input (x 934..942, y 500..508) says so.
+    // P6-686 (C-215 (A) item 3): Up / Down / Home / End scroll the history by bubbles; scrolled up, a cyan square at the
+    // right end of the line over the input (x 934..942, y 500..508) says so. RO69-4: 8 short exchanges more on disk
+    // (10 = 20 bubbles), so the window is full; Home stops where the oldest bubbles fill it, not at a single bubble.
+    let mut more = alloc::string::String::new();
+    for i in 1..=8 {
+        more += &alloc::format!("Intrebare: q{}\nRaspuns: r{}\n\n", i, i);
+    }
+    let at = fs::size(hist).expect("test kronos fereastra: istoricul");
+    fs::write(hist, at, more.as_bytes()).expect("test kronos fereastra: istoricul mai lung");
+    let h = h + &more;
     let marked = || {
         let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
         pixel(wx + 937, wy + 503) == Some(0x22D3EE)
@@ -9744,6 +9752,18 @@ fn test_kronos_window() {
     wait_for("End nu duce la cele noi", 10, &|| !marked());
     push_key(Key::Home);
     wait_for("Home nu urca la inceput", 10, &|| marked());
+    sched::sleep_ms(300);
+    // RO69-4: at Home no "^ N mai vechi" line (cyan, x 280.., y 52..60) and bubbles up the window (y 200..420), not one
+    // bubble at the bottom.
+    {
+        let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+        let any = |ys: core::ops::Range<usize>, xs: core::ops::Range<usize>, colors: &[u32]| {
+            ys.step_by(2).any(|y| xs.clone().step_by(2).any(|x| pixel(wx + x, wy + y).is_some_and(|p| colors.contains(&p))))
+        };
+        assert!(!any(52..60, 280..700, &[0x22D3EE]), "test kronos fereastra: la Home se vede tot \"mai vechi deasupra\"");
+        assert!(any(200..420, 280..944, &[0x14264D, 0x0D1A36]), "test kronos fereastra: la Home fereastra e goala deasupra (RO69-4)");
+    }
+    serial_println!("test: kronos fereastra: Home: cele mai vechi bule umplu fereastra (RO69-4) OK");
     push_key(Key::End);
     wait_for("End nu duce la cele noi (a doua oara)", 10, &|| !marked());
     serial_println!("test: kronos fereastra: Sus / Jos / Home / End deruleaza istoricul OK");
