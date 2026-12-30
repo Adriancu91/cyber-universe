@@ -41,32 +41,55 @@ const GREY: u32 = 0x00_7C_8B_A8;
 
 static mut PIXELS: [u32; W * H] = [0; W * H];
 
-/// Runs `command` in a shell of this program and returns what it printed (without the echoed command), or why not.
-fn run(command: &str) -> Result<String, String> {
+/// RO71-1 (hub e25-revizie-os T71): the window's one shell, opened at the first read and used again by each `r`
+/// (each `term::open` used to start a new shell that waited until the window closed). `pending` = a command written
+/// whose answer has not come yet (the wait was cut): `r` waits for that answer instead of writing it a second time,
+/// so two SHA-256 reads of the 1.1 GB checkpoint never run side by side.
+struct Shell {
+    id: i64,
+    pending: bool,
+    /// RO71-2: Esc (or the window closed) while waiting for the answer: the program ends.
+    quit: bool,
+}
+
+/// Runs `command` in the window's shell and returns what it printed (without the echoed command), or why not.
+fn run(sh: &mut Shell, win: &Window, command: &str) -> Result<String, String> {
     const PROMPT: &str = "cyber> ";
-    let id = cyber_user::term::open();
-    if id < 0 {
-        return Err(format!("nu pot porni un shell: {}", error_text(id)));
-    }
     let mut buf = [0u8; 2048];
-    let mut seen = String::new();
-    // The greeting, up to the first prompt.
-    for _ in 0..500 {
-        let n = cyber_user::term::read(id, &mut buf);
-        if n > 0 {
-            seen.push_str(&String::from_utf8_lossy(&buf[..n as usize]));
+    if sh.id <= 0 {
+        let id = cyber_user::term::open();
+        if id < 0 {
+            return Err(format!("nu pot porni un shell: {}", error_text(id)));
         }
-        if n < 0 || seen.ends_with(PROMPT) {
-            break;
+        sh.id = id;
+        sh.pending = false;
+        println!("kronos-antrenare: shell {} deschis", id);
+        let mut seen = String::new();
+        // The greeting, up to the first prompt.
+        for _ in 0..500 {
+            let n = cyber_user::term::read(id, &mut buf);
+            if n > 0 {
+                seen.push_str(&String::from_utf8_lossy(&buf[..n as usize]));
+            }
+            if n < 0 || seen.ends_with(PROMPT) {
+                break;
+            }
+            cyber_user::sleep_ms(10);
         }
-        cyber_user::sleep_ms(10);
     }
-    cyber_user::term::write(id, &format!("{}\n", command));
+    let id = sh.id;
+    if !sh.pending {
+        cyber_user::term::write(id, &format!("{}\n", command));
+        sh.pending = true;
+    }
     let mut out = String::new();
     let mut waited = 0;
     loop {
         let n = cyber_user::term::read(id, &mut buf);
         if n < 0 {
+            // The shell has ended: the next read opens a new one.
+            sh.id = 0;
+            sh.pending = false;
             break;
         }
         if n > 0 {
@@ -74,12 +97,21 @@ fn run(command: &str) -> Result<String, String> {
         }
         if out.ends_with(PROMPT) {
             out.truncate(out.len() - PROMPT.len());
+            sh.pending = false;
             break;
         }
         if waited >= WAIT_MS {
-            return Err(format!("comanda inca citeste dupa {} s; nu mai astept (r = incearca din nou)", WAIT_MS / 1000));
+            return Err(format!("comanda inca citeste dupa {} s; nu mai astept (r = astept din nou acelasi raspuns)", WAIT_MS / 1000));
         }
-        cyber_user::sleep_ms(20);
+        // RO71-2 (hub e25-revizie-os T71): wait on the window instead of sleeping, so Esc (or closing the window)
+        // works while a big checkpoint is read; other keys are dropped until the answer comes.
+        match win.wait_event_for(20) {
+            Err(()) | Ok(Some(Event::Key('\u{1b}'))) => {
+                sh.quit = true;
+                return Err(String::from("inchis cu Esc cat citeam"));
+            }
+            _ => {}
+        }
         waited += 20;
     }
     Ok(out.lines().filter(|l| l.trim_end() != command).map(|l| l.trim_end()).collect::<Vec<_>>().join("\n"))
@@ -157,6 +189,7 @@ struct View {
     rows: Vec<String>,
     top: usize,
     status: String,
+    shell: Shell,
 }
 
 impl View {
@@ -165,7 +198,7 @@ impl View {
         self.rows.clear();
         self.top = 0;
         self.draw(win, c);
-        match run(Q) {
+        match run(&mut self.shell, win, Q) {
             Ok(out) => {
                 let rows: Vec<&str> = out.lines().filter(|l| l.starts_with(Q)).collect();
                 self.plain = summary(&rows);
@@ -181,6 +214,7 @@ impl View {
                     println!("kronos-antrenare: {}", t);
                 }
             }
+            Err(_) if self.shell.quit => return,
             Err(e) => {
                 self.plain = alloc::vec![(format!("Nu am putut citi: {}", e), GOLD)];
                 self.status = String::from("r = citeste din nou");
@@ -225,9 +259,10 @@ fn main() -> i64 {
     };
     // SAFETY: one window per program; the only reference to PIXELS.
     let mut c = Canvas::new(W, H, unsafe { &mut *core::ptr::addr_of_mut!(PIXELS) });
-    let mut v = View { plain: Vec::new(), rows: Vec::new(), top: 0, status: String::new() };
+    let mut v = View { plain: Vec::new(), rows: Vec::new(), top: 0, status: String::new(), shell: Shell { id: 0, pending: false, quit: false } };
     v.read(&win, &mut c);
-    while let Some(e) = win.wait_event() {
+    while !v.shell.quit {
+        let Some(e) = win.wait_event() else { break };
         match e {
             Event::Key('\u{1b}') => break,
             Event::Key('r') | Event::Key('R') => {

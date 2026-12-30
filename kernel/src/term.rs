@@ -29,6 +29,11 @@ static NEXT_ID: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::n
 /// Output kept for a terminal before the window reads it.
 const OUTPUT_MAX: usize = 64 * 1024;
 
+/// RO71-1 (test): how many terminals have been opened since boot.
+pub fn opened_total() -> u64 {
+    NEXT_ID.load(core::sync::atomic::Ordering::Relaxed) - 1
+}
+
 /// Opens a terminal for the program on thread `owner` and starts its shell. Returns its id.
 pub fn open(owner: u64) -> u64 {
     open_with(owner, false, false)

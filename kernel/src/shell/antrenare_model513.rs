@@ -858,6 +858,11 @@ pub fn punct_513() -> Vec<String> {
     let t0 = now_ms();
     let sha = if !h.sha.is_empty() { Ok(h.sha.clone()) } else { pc::file_sha(path) };
     let sha_ms = now_ms().saturating_sub(t0);
+    // RO71-3 (hub e25-revizie-os T71): the head and the SHA-256 are read at different moments; if the checkpoint was
+    // replaced in between (a run writing at the same time), say so instead of showing one file's step with another's sum.
+    if pc::head(path).ok().is_none_or(|h2| h2.get("pas") != h.get("pas") || h2.bytes != h.bytes || h2.get("semnatura") != h.get("semnatura")) {
+        rows.push(format!("{}: ATENTIE: {} s-a schimbat cat il citeam (pasul si suma pot fi ale unor fisiere diferite); citeste din nou", Q, path));
+    }
     let secs = h.get("secunde").and_then(|x| u64::from_str_radix(x, 16).ok()).map(f64::from_bits);
     rows.push(format!(
         "{}: {}: pasul {} din {}; capatul rularii: {}; pierderea la pas {}; sha256 {} (citit in {} ms); {} MiB {}; ceasul rularii {}",

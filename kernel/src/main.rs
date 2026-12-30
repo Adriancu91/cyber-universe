@@ -9972,6 +9972,7 @@ fn test_kronos_window() {
     let planted = shell::punct_control::Checkpoint { meta, tensors: alloc::vec![(alloc::string::String::from("w"), alloc::vec![0.5f32; 64])] };
     shell::punct_control::save(ck, &planted).expect("test kronos fereastra: punctul de proba");
     let before = fs::read_all(ck).expect("test kronos fereastra: punctul de proba citit");
+    let shells_before = term::opened_total();
     let reader = proc::spawn_path("/bin/kronos-antrenare", &["kronos-antrenare"]).expect("test kronos fereastra: /bin/kronos-antrenare");
     wait_for("fereastra Antrenare nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == reader));
     sched::sleep_ms(4000);
@@ -9979,6 +9980,12 @@ fn test_kronos_window() {
     sched::sleep_ms(1000);
     push_key(Key::Char('r'));
     sched::sleep_ms(4000);
+    push_key(Key::Char('r'));
+    sched::sleep_ms(4000);
+    // RO71-1 (hub e25-revizie-os T71): three reads (the first and two `r`) use the window's one shell.
+    let shells = term::opened_total() - shells_before;
+    serial_println!("kronos-antrenare: 3 citiri, {} shell-uri deschise (RO71-1)", shells);
+    assert!(shells == 1, "test kronos fereastra: kronos-antrenare a deschis {} shell-uri pentru 3 citiri", shells);
     push_key(Key::Escape);
     assert!(proc::wait(reader) == 0, "test kronos fereastra: kronos-antrenare nu iese cu 0");
     assert!(fs::read_all(ck).ok() == Some(before), "test kronos fereastra: kronos-antrenare a schimbat punctul");
