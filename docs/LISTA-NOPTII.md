@@ -101,6 +101,9 @@ pachetul noptii REFUZAT …; nimic trimis`), `punct-nou` nu scrie acordul și li
 rând (`REFUZ  reteta.json: modelul e 12 x 768, noaptea cere 16 x 768`). Așteptat în primul minut: `…: BUN: pachetul se poate folosi
 pentru noapte`. QEMU: `auto-lista-noaptea-1` (BUN, 8 / 8) și `auto-lista-noaptea-1-alt-pachet` (alt pachet → cele două rânduri
 NU A RULAT, niciun acord, punctul neatins). „Fără `acc`”: pentru noaptea 1 rămâne (b), lista fără cuvânt (aceeași notă).
+**Ordinea (P6-705, RO73-3):** `antrenare punct-nou` stă **după** `verifica-pachet`; pus înaintea lui, nucleul îl REFUZĂ (acordul s-ar scrie înaintea
+verdictului și ar rămâne pe disc după un pachet refuzat), nimic scris, lista ESUAT (QEMU `auto-lista-ordine`). Un rând refuzat pentru pachet nu mai
+arată întâi „PLACA VIDEO LUCREAZĂ” și `in lucru (inceput)` (RO73-2). Lista probei de 200 de pași pe pachetul nou: hub, `integrare/cyber-universe/C-216/LISTA-PROBA-200-PACHET-NOU.txt`.
 
 `tools/verifica-rand.py` pe `main` de azi: rândul fără `--mareste-16` **PRIMIT**, cel cu `--mareste-16` **PRIMIT**; același rând cu
 `--adunare-fara-acc` la capăt **REFUZAT** („fără `--faza-bucati`”, P6-671). 

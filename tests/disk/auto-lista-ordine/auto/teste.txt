@@ -1,0 +1,8 @@
+# P6-705 (RO73-3, e25-revizie-os T73): `antrenare punct-nou` pus INAINTEA lui `antrenare verifica-pachet` = acordul ar fi scris
+# inaintea verdictului pachetului; randul e REFUZAT (nimic scris), chiar daca pachetul iese apoi BUN. Pachetul de test e 2 x 16.
+ceas 30
+ore-max 10
+antrenare punct-deoparte
+antrenare punct-nou 117064
+antrenare verifica-pachet --forma 2x16 --vocabular 64
+antrenare punct-513

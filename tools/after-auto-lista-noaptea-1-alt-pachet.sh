@@ -21,5 +21,7 @@ for k in 1 2 3 4 5 6 7 8; do
 done
 [[ "$(grep -c "NU A RULAT: pachetul noptii REFUZAT de \`antrenare verifica-pachet\`" <<<"$text")" -ge 2 ]] || { echo "$t EȘUAT: rândurile nopții nu spun NU A RULAT"; exit 1; }
 grep -q "lant: toti pasii" <<<"$text" && { echo "$t EȘUAT: un rând al plăcii a rulat"; exit 1; }
+# P6-705 (RO73-2): a row refused for the package never says first that it started.
+grep -qF "in lucru (inceput)" <<<"$text" && { echo "$t EȘUAT: un rând refuzat spune \"in lucru (inceput)\" (RO73-2)"; exit 1; }
 grep -qF "REZULTAT: 6 rulate, 2 refuzate" <<<"$text" || { echo "$t EȘUAT: rezumatul lipsește"; exit 1; }
 echo "$t ok: pachetul de altă formă REFUZAT, cele două rânduri ale nopții NU A RULAT, niciun acord, punctul neatins ($SHA), lista redenumită"

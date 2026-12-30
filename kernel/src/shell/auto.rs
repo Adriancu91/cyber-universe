@@ -298,14 +298,6 @@ pub fn run_if_present() {
         if first.starts_with("test-placa") || first == "lucrare" || cmd.split_whitespace().take(2).eq(["run", "kronos"]) {
             watch_start(&mut out);
         }
-        // P6-96 (C-143): the board test, with Adrian's keys instead of the allow-list. P6-139 (C-158 point 5): up to
-        // `MAX_BOARD_TESTS` of them in one power-on, each with its own report.
-        // P6-444 (C-197 note 13 Dec 04:15): a board test's own rows reach the report only at its end; this row says it
-        // started (the `pe parcurs` rows of a long run follow it), so an INTRERUPT knows which command it was.
-        if first == "test-placa-sim" || super::ciclu::board_command(cmd).is_some_and(|r| r.is_ok()) {
-            board_banner();
-            out.add(&format!("in lucru (inceput): {} (de la {}; randurile `pe parcurs` de mai jos vin cat ruleaza, restul la sfarsit)\n", cmd, now_text()));
-        }
         // P6-464 (C-200 a): a long run only in a list with `ore-max N`.
         if plan.ore_max_ms == 0 && super::urgenta::long_row(cmd) {
             refused += 1;
@@ -333,6 +325,28 @@ pub fn run_if_present() {
             results.push(String::from(why));
             board_refused_note(i + 1, total, cmd, None, why, &mut refused_notes);
             continue;
+        }
+        // P6-705 (RO73-3, e25-revizie-os T73): `antrenare punct-nou` before the list's `antrenare verifica-pachet` would write the
+        // agreement before the package's verdict, and a REFUSED package would leave it on the disk for a later list (as T48-1).
+        // The agreement comes only after the verdict: such a row is refused, nothing written.
+        if cmd.split_whitespace().take(2).eq(["antrenare", "punct-nou"])
+            && plan.commands[i + 1..].iter().any(|c| c.split_whitespace().take(2).eq(["antrenare", "verifica-pachet"]))
+        {
+            refused += 1;
+            let why = "antrenare punct-nou: REFUZAT (RO73-3): `antrenare verifica-pachet` vine mai jos in lista; acordul se scrie doar dupa verdictul pachetului (pune `verifica-pachet` inaintea lui `punct-nou`); nimic scris, punctul ramane neatins";
+            say(&format!("auto: [{}/{}] {}\n", i + 1, total, why));
+            out.add(&format!("{}\n", why));
+            continue;
+        }
+        // P6-96 (C-143): the board test, with Adrian's keys instead of the allow-list. P6-139 (C-158 point 5): up to
+        // `MAX_BOARD_TESTS` of them in one power-on, each with its own report.
+        // P6-444 (C-197 note 13 Dec 04:15): a board test's own rows reach the report only at its end; this row says it
+        // started (the `pe parcurs` rows of a long run follow it), so an INTRERUPT knows which command it was.
+        // P6-705 (RO73-2, e25-revizie-os T73): only after the refusals above (`ore-max`, the package), so a refused row never
+        // shows "PLACA VIDEO LUCREAZA" or `in lucru (inceput)` first.
+        if first == "test-placa-sim" || super::ciclu::board_command(cmd).is_some_and(|r| r.is_ok()) {
+            board_banner();
+            out.add(&format!("in lucru (inceput): {} (de la {}; randurile `pe parcurs` de mai jos vin cat ruleaza, restul la sfarsit)\n", cmd, now_text()));
         }
         #[cfg(feature = "test-auto")]
         let sim = board_test_sim(cmd);
