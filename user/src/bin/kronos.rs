@@ -46,6 +46,9 @@
 //! In the window the answer can be longer (hub `echipa-25/e25-chat-os`, diff 02): up to `--n` tokens (`ANSWER_N` = 128 when
 //! `--n` is not given) and `ANSWER_LINES` lines, to the first empty line or to a line that begins a new exchange; Esc stops
 //! it and keeps what was written. In the history the lines of an answer stay right under its `Raspuns:` line.
+//! P6-685 (C-215 (A) item 2): an answer cut at the token budget (in the window and in `--conversatie`) ends at its last
+//! whole sentence (`.`, `!`, `?` or `…` before a space or the end, with a closing quote or bracket kept), when it has
+//! one; the rest of the half sentence is not shown and not saved. `--test-taiere` checks that cut on fixed texts.
 //!
 //! Ctrl+L in the window (hub `echipa-25/e25-chat-os`, diff 03): the list of the models on the disks (`model_list`: the
 //! folder in use, `/disk/kronos`, `/usb/kronos` and the folders of the models trained in the OS, `/disk/antrenare/*/`);
@@ -497,6 +500,8 @@ struct Opts {
     model: Option<String>,
     /// `--test-fire N` (P6-43): only the thread pool's self-test, with up to N parts.
     pool_test: Option<usize>,
+    /// P6-685: `--test-taiere`, the sentence cut checked on fixed texts (no model).
+    cut_test: bool,
     /// `--dosar` (P6-38): where the default model is looked for.
     dir: Option<String>,
     /// `--control` (P6-38): the control texts of the known model.
@@ -603,6 +608,7 @@ fn parse_args() -> Result<Opts, String> {
     let mut o = Opts {
         model: None,
         pool_test: None,
+        cut_test: false,
         dir: None,
         control: false,
         reference: None,
@@ -670,6 +676,7 @@ fn parse_args() -> Result<Opts, String> {
             "--fara-vector" => o.scalar = true,
             "--bloc" => o.block = true,
             "--echipe" => o.team = Some(val()?.parse().map_err(|_| String::from("--echipe cere un numar"))?),
+            "--test-taiere" => o.cut_test = true,
             "--test-fire" => o.pool_test = Some(val()?.parse().map_err(|_| String::from("--test-fire cere un numar"))?),
             "--suma" => o.sum = Some(val()?.into()),
             "--reglaj" => o.tuning = Some(val()?.into()),
@@ -1429,6 +1436,82 @@ fn answer_ended(raw: &str, lines: usize) -> bool {
     })
 }
 
+/// P6-685 (C-215 (A) item 2): `text` up to its last whole sentence, or None when that is the whole text or there is
+/// none. A sentence ends at `.`, `!`, `?` or `…` followed by a space, a line end or the end of the text, optionally
+/// through closing quotes or brackets (`"”»)'`), and only after a letter or a digit somewhere before it (so "1.5",
+/// "a.b" and a lone "..." are not ends).
+fn cut_at_sentence(text: &str) -> Option<String> {
+    let mut end = None;
+    let mut seen_word = false;
+    let mut it = text.char_indices().peekable();
+    while let Some((i, c)) = it.next() {
+        if c.is_alphanumeric() {
+            seen_word = true;
+            continue;
+        }
+        if !matches!(c, '.' | '!' | '?' | '…') || !seen_word {
+            continue;
+        }
+        let mut at = i + c.len_utf8();
+        while let Some(&(j, q)) = it.peek() {
+            if matches!(q, '.' | '!' | '?' | '…') {
+                at = j + q.len_utf8();
+                it.next();
+            } else {
+                break;
+            }
+        }
+        let mut close = at;
+        let rest = &text[at..];
+        for q in rest.chars() {
+            if matches!(q, '"' | '”' | '»' | ')' | '\'') {
+                close += q.len_utf8();
+            } else {
+                break;
+            }
+        }
+        if text[close..].chars().next().is_none_or(char::is_whitespace) {
+            end = Some(close);
+        }
+    }
+    let end = end?;
+    let whole = text[..end].trim_end();
+    (whole.len() < text.trim_end().len()).then(|| String::from(whole))
+}
+
+/// P6-685: `--test-taiere`, the cut of `cut_at_sentence` on fixed texts; 0 when every case gives what it should.
+fn cut_self_test() -> i64 {
+    let cases: [(&str, Option<&str>); 12] = [
+        ("Ana are mere. Ion are pe", Some("Ana are mere.")),
+        ("Ana are mere.", None),
+        ("fara niciun punct aici", None),
+        ("Vine? Da! Si apoi pleaca", Some("Vine? Da!")),
+        ("Pretul e 1.5 lei si", None),
+        ("El a spus \"Gata.\" Apoi a", Some("El a spus \"Gata.\"")),
+        ("Asa (pe scurt.) si mai", Some("Asa (pe scurt.)")),
+        ("Stai... ce e", Some("Stai...")),
+        ("... si apoi", None),
+        ("Prima linie.\nA doua linie fara", Some("Prima linie.")),
+        ("Știu că e așa… Și totuși ț", Some("Știu că e așa…")),
+        ("a.b.c fara capat", None),
+    ];
+    let mut bad = 0;
+    for (text, want) in cases.iter() {
+        let got = cut_at_sentence(text);
+        if got.as_deref() != *want {
+            println!("kronos: test taiere: GRESIT {:?}: {:?}, asteptat {:?}", text, got, want);
+            bad += 1;
+        }
+    }
+    if bad == 0 {
+        println!("kronos: test taiere la punct: {} cazuri, toate ca asteptat (OK)", cases.len());
+        0
+    } else {
+        println!("kronos: test taiere la punct: {} din {} GRESITE", bad, cases.len());
+        1
+    }
+}
+
 /// The conversation as text for people: one `Întrebare: …` / `Răspuns: …` pair per exchange, an empty line between
 /// pairs (the form the hub's `compara_chat` reads). An empty answer is written as `Răspuns:` alone.
 fn export_text(turns: &[(String, String)]) -> String {
@@ -1524,6 +1607,8 @@ struct Answer {
     save_error: Option<String>,
     /// `tick` asked for the end (Esc in the window): the answer is what was written until then.
     stopped: bool,
+    /// P6-685: bytes of a half sentence taken off the end of an answer cut at the budget (0 = nothing taken off).
+    cut: usize,
 }
 
 /// The whole text of a file, or empty (the history: read at every question, so not through `read_all`'s mapping).
@@ -1588,12 +1673,20 @@ fn answer_one(m: &mut Model, tok: &Tokenizer, hist: &str, q: &str, n: usize, con
             }
         };
     }
-    let text = answer_text(&tok.decode(&out), lines);
+    let mut text = answer_text(&tok.decode(&out), lines);
+    let mut cut = 0;
+    // P6-685: only an answer stopped by the budget is cut back; one that ended by itself or by Esc stays as written.
+    if out.len() == budget && !stopped {
+        if let Some(whole) = cut_at_sentence(&text) {
+            cut = text.len() - whole.len();
+            text = whole;
+        }
+    }
     let ms = now_ms() - t0;
     // C215-1: only the new exchange is written, at the end; the history read above is never written again (so a read
     // that failed, C215-1b, or bytes that are not UTF-8, C215-1c, can not damage what is on the disk).
     let save_error = append(hist, alloc::format!("{}{}\n{}{}\n\n", ASK_Q, q, ASK_A, text).as_bytes()).err();
-    Ok(Answer { text, used, tokens: out.len(), ms, save_error, stopped })
+    Ok(Answer { text, used, tokens: out.len(), ms, save_error, stopped, cut })
 }
 
 /// `--conversatie` (P6-65, C-87 item 3): questions typed one after another, the model loaded once; each answer sees the
@@ -2146,11 +2239,15 @@ mod chat_win {
                 match answer {
                     Ok(a) => {
                         println!("kronos: fereastra: Kronos: {}", a.text.replace('\n', " / "));
+                        if a.cut > 0 {
+                            println!("kronos: fereastra: raspunsul ajuns la {} simboluri, oprit la ultima propozitie intreaga ({} octeti taiati)", a.tokens, a.cut);
+                        }
                         chat.input.clear();
                         chat.last = Some((a.tokens, a.ms));
                         chat.status = match (a.save_error, a.stopped) {
                             (Some(e), _) => alloc::format!("istoricul NU s-a salvat: {}", e),
                             (None, true) => alloc::format!("oprit din Esc dupa {} simboluri; ce a scris ramane", a.tokens),
+                            (None, false) if a.cut > 0 => alloc::format!("{} simboluri in {} ms, oprit la ultima propozitie intreaga", a.tokens, a.ms),
                             (None, false) => alloc::format!("{} simboluri in {} ms ({} schimburi vechi in prompt)", a.tokens, a.ms, a.used),
                         };
                     }
@@ -2917,6 +3014,9 @@ fn run(held: &mut Held) -> i64 {
             return 2;
         }
     };
+    if o.cut_test {
+        return cut_self_test();
+    }
     // coada #42: the window opens before the model is read (a real model takes seconds), with a line saying so.
     if let (true, Some(doc)) = (o.window, &o.summarize) {
         match summary_win::open() {

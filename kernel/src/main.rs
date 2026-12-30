@@ -9686,6 +9686,10 @@ fn test_kronos_window() {
     let text = || alloc::string::String::from_utf8(fs::read_all(hist).unwrap_or_default()).unwrap_or_default();
     let _ = fs::remove(hist);
     let _ = fs::remove("/disk/kronos-fereastra-vechi-1.txt");
+    // P6-685 (C-215 (A) item 2): an answer cut at the budget ends at its last whole sentence; the cut on fixed texts.
+    let cut = proc::spawn_path("/bin/kronos", &["kronos", "--test-taiere"]).expect("test kronos fereastra: /bin/kronos");
+    assert!(proc::wait(cut) == 0, "test kronos fereastra: taierea la ultima propozitie intreaga");
+    serial_println!("test: kronos fereastra: raspunsul taiat la buget se opreste la ultima propozitie intreaga OK");
     let args = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--n", "12", "--istoric", hist, "--fereastra"];
     let app = proc::spawn_path("/bin/kronos", &args).expect("test kronos fereastra: /bin/kronos");
     wait_for("fereastra nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == app));
