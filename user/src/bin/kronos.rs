@@ -502,6 +502,9 @@ struct Opts {
     pool_test: Option<usize>,
     /// P6-685: `--test-taiere`, the sentence cut checked on fixed texts (no model).
     cut_test: bool,
+    /// P6-712: `--test-pauza-simbol MS`, the window waits MS ms after each symbol (QEMU test only: with KVM a 12-symbol
+    /// answer of the tiny model is over before the test can see the window while Kronos writes).
+    test_pause_ms: u64,
     /// `--dosar` (P6-38): where the default model is looked for.
     dir: Option<String>,
     /// `--control` (P6-38): the control texts of the known model.
@@ -609,6 +612,7 @@ fn parse_args() -> Result<Opts, String> {
         model: None,
         pool_test: None,
         cut_test: false,
+        test_pause_ms: 0,
         dir: None,
         control: false,
         reference: None,
@@ -677,6 +681,7 @@ fn parse_args() -> Result<Opts, String> {
             "--bloc" => o.block = true,
             "--echipe" => o.team = Some(val()?.parse().map_err(|_| String::from("--echipe cere un numar"))?),
             "--test-taiere" => o.cut_test = true,
+            "--test-pauza-simbol" => o.test_pause_ms = val()?.parse().map_err(|_| String::from("--test-pauza-simbol cere un numar"))?,
             "--test-fire" => o.pool_test = Some(val()?.parse().map_err(|_| String::from("--test-fire cere un numar"))?),
             "--suma" => o.sum = Some(val()?.into()),
             "--reglaj" => o.tuning = Some(val()?.into()),
@@ -2099,6 +2104,9 @@ mod chat_win {
     /// RO70-1: how many times a draw read the whole history from the disk while Kronos wrote (0 after a resize too).
     static BUSY_READS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
+    /// P6-712: `--test-pauza-simbol MS` (0 = none, the default): the wait after each symbol, for the QEMU test only.
+    pub static TEST_PAUSE_MS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
     /// RO69-3 (hub `echipa-25/e25-revizie-os/RUNDA-5.md`, trecerea 69): the bubbles of the history while Kronos writes,
     /// for the width of the window they were broken for, so a look every 100 ms does not read the whole history again.
     pub struct Held {
@@ -2547,6 +2555,10 @@ mod chat_win {
                 let started = now_ms();
                 let mut looked = started;
                 let mut tick = |count: usize, so_far: &str| {
+                    let pause = TEST_PAUSE_MS.load(core::sync::atomic::Ordering::Relaxed);
+                    if pause > 0 {
+                        cyber_user::sleep_ms(pause);
+                    }
                     let now = now_ms();
                     if count == 1 {
                         chat.partial = String::from(so_far);
@@ -3685,6 +3697,10 @@ fn run(held: &mut Held) -> i64 {
             context: c.context,
             vocab: c.vocab,
         };
+        chat_win::TEST_PAUSE_MS.store(o.test_pause_ms, core::sync::atomic::Ordering::Relaxed);
+        if o.test_pause_ms > 0 {
+            println!("kronos: fereastra: pauza de proba {} ms dupa fiecare simbol", o.test_pause_ms);
+        }
         let code = chat_win::run(win, canvas, &mut m, tok, &hist, if o.n_given { o.n } else { ANSWER_N }, c.context, &info, &dir, &path, o.list_first);
         kgr::stop_pool();
         return code;
