@@ -40,7 +40,7 @@ Toate merg **doar pe procesor** (fără `--gpu`): placa video nu e atinsă de ch
 | 3 | Derularea istoricului | **gata (P6-686, 30 dec):** Sus / Jos / Home / End urcă și coboară pe bule; rotița mouse-ului încă nu ajunge la programe | — |
 | 4 | Diacriticele la scris | tastatura română (KBDROST) dă ă, î, â, ș, ț, iar fontul le desenează; merge doar cu aranjamentul român ales; accentele „moarte” nu | nimic de făcut în fereastră; de verificat pe workstation |
 | 5 | Lățimea ferestrei | fixă 720 × 480; 46 de caractere pe rândul bulei; câmpul de scris arată doar ultimele 55 | mic–mediu: fereastră redimensionabilă = mediu |
-| 6 | „Se gândește” | scrie „Kronos se gandeste...” și fereastra stă până vine tot răspunsul (nu apare cuvânt cu cuvânt) | mediu: răspunsul pe bucăți |
+| 6 | „Se gândește” | **gata (P6-687, 30 dec):** bula „KRONOS” apare la primul simbol și crește la cel mult 100 ms | — |
 | 7 | Alegerea modelului din fereastră | nu există; doar `--model` din terminal | mediu: o listă cu modelele din `/usb/kronos` și `/disk/antrenare/punct-513` |
 | 8 | Modelul lipsă | fereastra spune „Kronos nu a pornit” + motivul, Esc închide (cod 4) — probat în QEMU | gata |
 | 9 | Înfățișarea | culori proprii ale ferestrei (nu urmează tema din Setări), font bitmap 5 × 10 mărit de 2 ori, dreptunghiuri drepte | după propunerea de design (C-215 (B)) și „da”-ul lui Adrian |

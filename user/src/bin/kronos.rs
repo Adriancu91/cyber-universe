@@ -1638,7 +1638,7 @@ fn read_text(path: &str) -> String {
 /// Asks the model one question: the prompt = the latest exchanges of the history that fit + the question; greedy until
 /// the end of the answer (`answer_ended`: at most `lines` lines) or `n` tokens; the exchange is appended to the history.
 /// `tick` is called after every token with their number; `true` = stop here (what was written is the answer).
-fn answer_one(m: &mut Model, tok: &Tokenizer, hist: &str, q: &str, n: usize, context: usize, lines: usize, tick: &mut dyn FnMut(usize) -> bool) -> Result<Answer, String> {
+fn answer_one(m: &mut Model, tok: &Tokenizer, hist: &str, q: &str, n: usize, context: usize, lines: usize, tick: &mut dyn FnMut(usize, &str) -> bool) -> Result<Answer, String> {
     let old = read_text(hist);
     let turns = history_turns(&old);
     let (prompt, used) = ask_prompt(tok, &turns, q, context);
@@ -1658,10 +1658,12 @@ fn answer_one(m: &mut Model, tok: &Tokenizer, hist: &str, q: &str, n: usize, con
             break;
         }
         out.push(next);
-        if out.len() == budget || answer_ended(&tok.decode(&out), lines) {
+        let so_far = tok.decode(&out);
+        if out.len() == budget || answer_ended(&so_far, lines) {
             break;
         }
-        if tick(out.len()) {
+        // P6-687: the answer so far, as the window shows it while Kronos writes.
+        if tick(out.len(), &answer_text(&so_far, lines)) {
             stopped = true;
             break;
         }
@@ -1701,7 +1703,7 @@ fn conversation(m: &mut Model, tok: &Tokenizer, hist: &str, n: usize, context: u
         if q.is_empty() || q.eq_ignore_ascii_case("gata") {
             break;
         }
-        match answer_one(m, tok, hist, &q, n, context, 1, &mut |_| false) {
+        match answer_one(m, tok, hist, &q, n, context, 1, &mut |_, _| false) {
             Ok(a) => {
                 println!("Kronos: {}", a.text);
                 println!("kronos: ({} schimburi din istoric, {} simboluri, {} ms)", a.used, a.tokens, a.ms);
@@ -1946,6 +1948,8 @@ mod chat_win {
         pub last: Option<(usize, u64)>,
         /// P6-686: how many of the newest bubbles are scrolled out under the window (0 = the newest at the bottom).
         pub scroll: usize,
+        /// P6-687 (C-215 (A) item 6): while Kronos writes, the answer so far, drawn as its "KRONOS" bubble.
+        pub partial: String,
     }
 
     impl Chat<'_> {
@@ -2030,6 +2034,10 @@ mod chat_win {
             if self.busy {
                 if let Some(q) = Some(self.input.trim()).filter(|q| !q.is_empty()) {
                     bubbles.push((true, wrap(q, CHARS)));
+                }
+                let part = self.partial.trim();
+                if !part.is_empty() {
+                    bubbles.push((false, part.lines().flat_map(|l| wrap(l, CHARS)).collect()));
                 }
             }
             // C215-2 in rows of LINE_H: a bubble takes its lines + BUBBLE_EXTRA; the newest one, taller than the room by
@@ -2199,7 +2207,7 @@ mod chat_win {
     /// `dir` = the folder of the models (for the list), `model` = the path of the one in use; `list` = open with the list
     /// of models on the screen (`--fereastra-modele`, the menu's "Modele Kronos").
     pub fn run(win: Window, mut c: Canvas, m: &mut Model, tok: &Tokenizer, hist: &str, n: usize, context: usize, info: &ModelInfo, dir: &str, model: &str, list: bool) -> i64 {
-        let mut chat = Chat { hist, info, input: String::new(), status: String::from(HELP), asking: false, busy: false, model, picking: None, last: None, scroll: 0 };
+        let mut chat = Chat { hist, info, input: String::new(), status: String::from(HELP), asking: false, busy: false, model, picking: None, last: None, scroll: 0, partial: String::new() };
         println!("kronos: fereastra de conversatie cu {} (istoric {})", info.name, hist);
         if list {
             open_list(&mut chat, dir);
@@ -2253,9 +2261,19 @@ mod chat_win {
                 // dropped, so an impatient Enter does not start a second question. The status line counts the tokens.
                 // RO56-3 (hub `echipa-25/e25-revizie-os/RUNDA-5.md`): a look costs up to one tick of the clock (10 ms;
                 // `wait_event_for(1)` waits for the next one), so at most one look every `LOOK_MS`.
-                let mut looked = now_ms();
-                let mut tick = |count: usize| {
+                // P6-687 (C-215 (A) item 6): the answer appears as it is written: the whole window is drawn again with the
+                // text so far at the first symbol and then at each look (no event look at the first one).
+                let started = now_ms();
+                let mut looked = started;
+                let mut tick = |count: usize, so_far: &str| {
                     let now = now_ms();
+                    if count == 1 {
+                        chat.partial = String::from(so_far);
+                        chat.status = String::from("Kronos scrie... (Esc: opreste)");
+                        chat.draw(&mut c, &win);
+                        println!("kronos: fereastra: raspunsul apare pe parcurs (primul simbol dupa {} ms)", now.saturating_sub(started));
+                        return false;
+                    }
                     if now.saturating_sub(looked) < LOOK_MS {
                         return false;
                     }
@@ -2273,7 +2291,12 @@ mod chat_win {
                     }
                     if !stop {
                         chat.status = alloc::format!("Kronos scrie... {} simboluri (Esc: opreste)", count);
-                        chat.draw_status(&mut c, &win);
+                        if so_far != chat.partial {
+                            chat.partial = String::from(so_far);
+                            chat.draw(&mut c, &win);
+                        } else {
+                            chat.draw_status(&mut c, &win);
+                        }
                     }
                     stop
                 };
@@ -2297,6 +2320,7 @@ mod chat_win {
                     Err(e) => chat.status = e,
                 }
                 chat.busy = false;
+                chat.partial.clear();
                 chat.draw(&mut c, &win);
                 continue;
             }
