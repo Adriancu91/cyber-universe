@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-681**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-684**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -168,6 +168,7 @@ Reguli:
 - [x] **P6-676** (PREDAREA `e25-revizie-motor` R67-1) rândul `dupa oprire, din jurnal` spune câte evenimente de după oprire a pierdut inelul jurnalului și, dacă n-a găsit `RC_TRIGGERED` dar inelul a pierdut, trimite la `gpu-jurnal-NNN.txt`. QEMU `boot` 16 / 16, `-513-oprire-unde` 27 / 27. Nimic pentru placă.
 - [x] **P6-681** (PREDAREA `e25-revizie-os` trecerea 66, RO66-1) rândul (A) al lui P6-680: „distincte” = lungimea listei `dst` a micro-lotului (pe bucăți fără ultima bucată, a țintelor), ca regula Cyber-GPU a lui PRE-2; restul rândului neschimbat. QEMU `-513-q8-adunare-4` 118 / 118. Nimic pentru placă, vine cu următorul candidat. Plan: `docs/plans/P6-681.md`.
 - [x] **P6-682** (PREDAREA Navigator 84, hub `bf9e257e1`) `js/` (doar `cyber_js` la cod) și documentele `pagina/` la octet; teste 66 / 252, test262 48 954 / 48 974. Nimic pentru placă. Plan: `docs/plans/P6-682.md`.
+- [x] **P6-683** (PREDAREA Cyber-GPU 552 + `e25-revizie-os` trecerea 67) P6-680 în candidatul nopții de 16 × 768 (spațiul 77 824 B, N-1 … N-3) + RO67-2: rândul de capăt al lui (A) numește separat micro-lotul n−2 (fără vecin); RO67-1 (`js/`) rămâne Navigatorului. QEMU `-513-q8-adunare-4` 119 / 119; `[candidat]` pentru noaptea de 16 × 768, cererea de probă în hub. Plan: `docs/plans/P6-683.md`.
 - [x] **P6-675** (PREDAREA Navigator 83, hub `d7eb9c37c`) `js/` (doar `cyber_js` la cod) și documentele `pagina/` la octet; teste 65 / 252, test262 48 954 / 48 974. Nimic pentru placă.
 - [x] **P6-674** (PREDAREA Cyber-GPU 547, C-216: proba-24 oprită la pasul 11 = defect MMU în jurnale) biblioteca `76a804e` (câmpurile lui `RC_TRIGGERED`: Xid, canal, VA-ul defectului) + (a) lansările părții oprite cu numele lor, (b) harta zonelor pasului cu VA la pasul 1, (c) rândurile `RC_TRIGGERED` copiate lângă oprire, cu adresa pusă pe hartă și căutată în tabelele OS. Nimic nou pentru placă. Gata: QEMU `boot`, `-513-oprire-unde` (SIMULARE: Xid 31, canalul 7, `NEMAPATA`).
 - [x] **P6-673** (PREDĂRILE `e25-revizie-os` RO62-1 și `e25-revizie-motor` §3a, 29 dec) pe paza cu două locuri rândurile pasului și cel de la capăt scriu numărul adevărat de părți (`p1.len() + p2.len()`, nu `n_parts`); eroarea lui #513 are eticheta lui #513, nu a antrenării mini. Gata: QEMU `boot` 16 / 16, `-513-oprire-unde` 14 / 14 (rândul nou `antrenare #513 pe placa: oprita: timeout … (eroarea antrenarii #513; …)`).

@@ -19570,6 +19570,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
         // the end of its loss area against the old spacing (PRE-1 … PRE-3 of the note).
         let last_k = (start + 12).min(steps);
         let mut first_over: Option<(usize, usize, usize)> = None;
+        // RO67-2 (e25-revizie-os, trecerea 67): micro-batch n-2 is the last one put at (j + 1) · a_stage; nothing sits
+        // after it (micro-batch n-1 is at 0), so its overflow cannot touch a neighbour: named apart, not as PRE-1.
+        let mut no_next_over: Option<(usize, usize)> = None;
         let mut silent: Option<(usize, usize)> = None;
         for k in start..last_k {
             let mut cs = Vec::new();
@@ -19594,9 +19597,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
                 cs.push(format!("{}", n_dst));
                 lens.push(format!("{}", v.staging.len()));
                 ends.push(format!("{}", end));
-                if j + 1 < acc_n {
+                if j + 2 < acc_n {
                     if end > a_stage_old && first_over.is_none() {
                         first_over = Some((k + 1, j, n_dst));
+                    }
+                } else if j + 1 < acc_n {
+                    if end > a_stage_old && no_next_over.is_none() {
+                        no_next_over = Some((k + 1, n_dst));
                     }
                 } else if v.staging.len() as u64 > a_stage_old && silent.is_none() {
                     silent = Some((k + 1, n_dst));
@@ -19608,9 +19615,13 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
             ));
         }
         lines.push(format!(
-            "{}: kronos --gpu: {}: tranzitul pe procesor (P6-680, A), pasii {}-{}: primul micro-lot 0-{} peste spatiul vechi de {} B: {}; ultimul micro-lot peste el (coada listei sub micro-lotul 0): {}",
-            p, tag, start + 1, last_k, acc_n.saturating_sub(2), a_stage_old,
+            "{}: kronos --gpu: {}: tranzitul pe procesor (P6-680, A), pasii {}-{}: primul micro-lot {} (cu vecin dupa el) peste spatiul vechi de {} B: {}; micro-lotul {} (fara vecin dupa el, RO67-2) peste el: {}; ultimul micro-lot peste el (coada listei sub micro-lotul 0): {}",
+            p, tag, start + 1, last_k,
+            if acc_n >= 3 { format!("0-{}", acc_n - 3) } else { String::from("(niciunul)") },
+            a_stage_old,
             first_over.map_or(String::from("niciunul"), |(k, j, c)| format!("pasul {}, micro-lotul {} ({} distincte)", k, j, c)),
+            acc_n.saturating_sub(2),
+            no_next_over.map_or(String::from("niciunul"), |(k, c)| format!("pasul {} ({} distincte)", k, c)),
             silent.map_or(String::from("niciunul"), |(k, c)| format!("pasul {} ({} distincte)", k, c))
         ));
     }
