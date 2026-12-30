@@ -5,6 +5,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-30 ~20:35 RO** — sesiune programată (pornită 19:35), fără Adrian (regula 5b). `am_treaba` = TREABA (pasul din semn așteaptă centrul; nimic nou în ordine / poștă /
+  predări; CI fără roșu) → prima sarcină liberă din Coadă. **P6-704 `83c400b`, în `main`** (RO70-2 + RO70-4, `e25-revizie-os` T70): colțul tras face o pânză nouă doar la 8 px
+  și mărimea exactă la eliberare (200 de mișcări de 1 px = 25 de pânze, nu 200); „Rezumă un document” citește lista unui dosar mare cu tampon dublat până la 1 MiB și spune
+  „lista e taiata” dacă tot nu încape (600 de rapoarte, ~35 KiB de nume: toate 600). `demo` spune rândul înaintea pozei (`appwindow` picase de 2 ori din ordinea rândurilor).
+  QEMU `kronos-fereastra` 52 / 52, `windows`, `appwindow` TREC. Nimic pentru placă, fără cerere de probă.
 - **2026-12-30 ~19:05 RO** — sesiune programată (pornită 18:35), fără Adrian (regula 5b). `am_treaba` = TREABA (nota C-205 17:54 WINDOWS LIBER; PREDAREA Cyber-GPU 558:
   **proba lui `7cfb89d` / `cand-908g` TRECE**, C7-0…C7-5 DA, bun de noaptea 1 — legată, nimic în cod; nota C-216 17:35 (3): răspunsul la RO72-1 și la „fără `acc`” (b); CI fără roșu).
   **P6-703 `c00fdea` [candidat], în `main`** (RO72-1): lista nopții 1 începe cu `antrenare verifica-pachet --forma 16x768`. Până acum rândul ar fi fost REFUZAT de lista automată
@@ -26,11 +31,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   CI pe `main` fără roșu: anulate de concurență / în coadă). **P6-697 `0d5bc0e`, în `main`:** `RO71-1.diff` neschimbat (un singur shell pe fereastra „Antrenare Kronos”; după o așteptare
   tăiată, `r` așteaptă același răspuns), RO71-2 (Esc merge și cât citește), RO71-3 (`antrenare punct-513` spune dacă punctul s-a schimbat între antet și sumă). QEMU `kronos-fereastra` 48 / 48, `antrenare-model-513` 27 / 27.
   **P6-698 `65f92b9`, în `main`:** în căutarea din bară „kronos” + Enter deschide „Vorbeste cu Kronos” (uneltele de consolă după ferestre, deschise în terminal). QEMU `lansator` 21 / 21. Nimic pentru placă.
-- **2026-12-30 ~14:25 RO** — sesiune programată (pornită 13:35), fără Adrian (regula 5b). `am_treaba` = TREABA (C-215 (B) etichetele pe bară; nimic nou în ordine / poștă / predări;
-  CI pe `main` fără roșu: rulări anulate de concurență și una în coadă). **P6-696 `6bebfd6`, în `main`** (C-215 (B), ultimul rând): pe bara desktopului, după Cauta, câte o etichetă
-  pentru fiecare fereastră deschisă (cea din față cyan cu linie aurie; clic = fereastra în față; anunțurile barei după etichete). Nucleul: `Server::raise` / `task_list`, apelul de
-  sistem nou **59 `taskbar`** (doar programele sistemului). QEMU `desktop` 19 / 19, `windows`, `appwindow`, `cadere`, `lansator`, `teme`, `putere`, `kronos-fereastra`, `ajutor`. Nimic pentru placă.
-  **Cu el C-215 (B) e gata.** Candidatul de 5 ian rămâne `7cfb89d` (sau `b976dc1`, alegerea centrului); P6-696 e peste el în `main`, fără `[candidat]` (nimic din `drivers/`).
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -51,10 +51,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
+- **Acum (30 dec 20:35):** P6-704 (RO70-2 / RO70-4) gata. Următorul: răspunsul centrului (candidatul nopții 1 cu P6-703 sau verificarea din terminal); C-215 (A) rotița și chatul pe paleta temei; `--mareste-20` (+ R73) după candidatul de 5 ian.
 - **Acum (30 dec 18:10):** P6-701 (R74-1, reluarea) și P6-702 (RO72-2 / RO72-3) gata. Următorul: răspunsul centrului la RO72-1 (cuvânt de rând pentru numărul de straturi?) și la „fără `acc`” (a / b); RO70-2 / RO70-4; C-215 (A) rotița și paleta; `--mareste-20` (+ R73) după candidatul de 5 ian.
 - **Acum (30 dec 17:15):** P6-699 (lista nopții 1 în QEMU) + cererea `7cfb89d` + P6-700 (Navigator 87) gata. Următorul: răspunsul centrului la „fără `acc`” (a / b, `docs/LISTA-NOPTII.md` §8); RO70-2 / RO70-4; C-215 (A) rotița și chatul pe paleta temei; `--mareste-20` (+ R73) după candidatul de 5 ian.
 - **Acum (30 dec 15:55):** P6-697 (T71) și P6-698 (Telecomanda „kronos”) gata. Următorul: RO70-2 / RO70-4 (Coada); C-215 (A) rotița și chatul pe paleta temei; C-216 `--mareste-20` (+ R73 de la `e25-revizie-motor`) după candidatul de 5 ian.
-- **Acum (30 dec 14:25):** P6-696 (etichetele pe bară) gata → C-215 (B) gata. Următorul: RO70-2 / RO70-4 (Coada); din C-215 (A) rotița mouse-ului și chatul pe paleta temei; C-216 `--mareste-20` după candidatul de 5 ian.
   și reluarea „fără `acc`” cu `--rata-pe-pas` așteaptă reviziile și centrul; (2) [gata 29 dec: P6-660 unit, P6-678];
   (3) C-217 (C) după „fără acc” și unirea designului; A5 cu primul model de 16 straturi.
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
