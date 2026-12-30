@@ -560,7 +560,9 @@ impl Desktop {
             self.labels.push((*id, x, x + lw - 4));
             x += lw;
         }
-        if shown < n {
+        // RO72-3 (hub e25-revizie-os T72): the "+n" box only where it fits (with less than one small label of room it
+        // used to be drawn past `right`, towards the clock).
+        if shown < n && x + LABEL_MIN <= start + room {
             let more = format!("+{}", n - shown);
             c.fill(x, 4, LABEL_MIN - 4, BAR_H - 8, p.surface);
             c.text(x + 6, ty, &more, p.dim, 1);

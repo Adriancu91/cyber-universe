@@ -53,7 +53,7 @@ struct Shell {
 }
 
 /// Runs `command` in the window's shell and returns what it printed (without the echoed command), or why not.
-fn run(sh: &mut Shell, win: &Window, command: &str) -> Result<String, String> {
+fn run(sh: &mut Shell, win: &Window, c: &mut Canvas, command: &str) -> Result<String, String> {
     const PROMPT: &str = "cyber> ";
     let mut buf = [0u8; 2048];
     if sh.id <= 0 {
@@ -83,7 +83,10 @@ fn run(sh: &mut Shell, win: &Window, command: &str) -> Result<String, String> {
         sh.pending = true;
     }
     let mut out = String::new();
-    let mut waited = 0;
+    // RO72-2 (hub e25-revizie-os T72): the wait is measured on the clock; `wait_event_for` returns early on any event,
+    // so counting 20 ms per return ended the 180 s wait sooner when the mouse moved over the window.
+    let now = || cyber_user::mem_info().map_or(0, |m| m.uptime_ms);
+    let since = now();
     loop {
         let n = cyber_user::term::read(id, &mut buf);
         if n < 0 {
@@ -100,7 +103,7 @@ fn run(sh: &mut Shell, win: &Window, command: &str) -> Result<String, String> {
             sh.pending = false;
             break;
         }
-        if waited >= WAIT_MS {
+        if now().saturating_sub(since) >= WAIT_MS {
             return Err(format!("comanda inca citeste dupa {} s; nu mai astept (r = astept din nou acelasi raspuns)", WAIT_MS / 1000));
         }
         // RO71-2 (hub e25-revizie-os T71): wait on the window instead of sleeping, so Esc (or closing the window)
@@ -110,9 +113,12 @@ fn run(sh: &mut Shell, win: &Window, command: &str) -> Result<String, String> {
                 sh.quit = true;
                 return Err(String::from("inchis cu Esc cat citeam"));
             }
+            // RO72-2: a resize while reading is not dropped: the picture of now is shown again at once.
+            Ok(Some(Event::Resize { .. })) => {
+                let _ = win.present_all(c);
+            }
             _ => {}
         }
-        waited += 20;
     }
     Ok(out.lines().filter(|l| l.trim_end() != command).map(|l| l.trim_end()).collect::<Vec<_>>().join("\n"))
 }
@@ -198,7 +204,7 @@ impl View {
         self.rows.clear();
         self.top = 0;
         self.draw(win, c);
-        match run(&mut self.shell, win, Q) {
+        match run(&mut self.shell, win, c, Q) {
             Ok(out) => {
                 let rows: Vec<&str> = out.lines().filter(|l| l.starts_with(Q)).collect();
                 self.plain = summary(&rows);

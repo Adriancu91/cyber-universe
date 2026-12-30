@@ -102,7 +102,7 @@ antrenare model-pe-stick
 vede copia întreagă și acordul; `model-pe-stick` = REFUZAT (în test nu e niciun model pe disc; pe stație e `model_513_pas_117064.kgr`).
 `tools/after-auto-lista-noaptea-1.sh` citește discul: copia = punctul, acordul = pasul 117.064, punctul neatins, 7 / 7 rânduri o dată.
 **Fără loc pentru copie (`auto-lista-noaptea-1-fara-loc`, discul de 38 MiB):** `punct-deoparte` = NU, `punct-nou` = REFUZAT (T54-1),
-niciun acord, punctul neatins — A nu devine B pe tăcute. Pe stație copia cere ~1,4 GB + 64 MiB liberi.
+niciun acord, punctul neatins — A nu devine B pe tăcute. Pe stație copia cere ~1,1 GiB (punctul de 12 straturi, ca al lui 88.000) + 64 MiB liberi (RO72, `e25-revizie-os`).
 
 **Ce NU arată repetiția:** pașii (lanțul e prefăcut; antrenarea în SIMULARE e probată pe bucăți în scenariile `--lungi` din §6) și
 refuzul T46-2 al rândului de 16 straturi peste punctul de 12 fără acord (acela e în driver, la pornirea rândului adevărat; e în
