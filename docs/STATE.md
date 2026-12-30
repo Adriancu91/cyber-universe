@@ -5,6 +5,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-31 ~00:00 RO** — sesiune programată (pornită 23:36), fără Adrian (regula 5b). `am_treaba` = TREABA: PREDĂRILE `e25-revizie-os` T74 (RO74-1 reparat, RO74-3 culori)
+  și `e25-revizie-motor` P705 (P6-705 corect, „sigur”; `watch_start` înaintea refuzurilor și refuzul RO73-3 fără notă în hub: mărunte, lăsate); nota C-216 23:14 e pentru Kronos (inventarul de loc). CI fără roșu.
+  **P6-709 `f6b3d14`, în `main`** (RO74-1): pragul de 8 px al colțului tras se măsoară pe mărimea pe care fereastra o poate lua (diff-ul revizorului neschimbat); QEMU `kronos-fereastra` 55 / 55, pasul nou
+  sub înălțimea minimă: 26 de pânze (201 fără reparație — verificat). **P6-710 `c2757cb`, în `main`** (RO74-3): tema luminoasă a ferestrei lui Kronos cu contrast (gri 4,78 : 1, albastrul rândurilor mici 4,83 : 1,
+  bula ta 1,29 : 1); QEMU `teme` 12 / 12. Nimic pentru placă, fără cerere de probă. Rămân din T74: RO74-4 / RO74-5 (rotița, mărunte), RO74-2 (de văzut pe placă la proba pe pachetul nou).
 - **2026-12-30 ~23:05 RO** — sesiune programată (pornită 22:36), fără Adrian (regula 5b). `am_treaba` = TREABA: PREDAREA Navigator 88, regula Cyber-GPU 559 a probei pe pachetul nou
   (PN-0…PN-8; lista noastră e deja în hub, nimic în cod) și pasul din semn (numele pachetului de la Kronos: încă nu e în `stare/kronos.md`). CI fără roșu (anulate de concurență / în lucru).
   **P6-707 `a9dd8df`, în `main`:** Navigator 88 la octet (`js/`: tabelul de nume unic legat între traducător și mașină; documentele din `pagina/`); `js` 74, `pagina` 253, test262 48 954 / 48 974.
@@ -23,13 +28,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   și mărimea exactă la eliberare (200 de mișcări de 1 px = 25 de pânze, nu 200); „Rezumă un document” citește lista unui dosar mare cu tampon dublat până la 1 MiB și spune
   „lista e taiata” dacă tot nu încape (600 de rapoarte, ~35 KiB de nume: toate 600). `demo` spune rândul înaintea pozei (`appwindow` picase de 2 ori din ordinea rândurilor).
   QEMU `kronos-fereastra` 52 / 52, `windows`, `appwindow` TREC. Nimic pentru placă, fără cerere de probă.
-- **2026-12-30 ~19:05 RO** — sesiune programată (pornită 18:35), fără Adrian (regula 5b). `am_treaba` = TREABA (nota C-205 17:54 WINDOWS LIBER; PREDAREA Cyber-GPU 558:
-  **proba lui `7cfb89d` / `cand-908g` TRECE**, C7-0…C7-5 DA, bun de noaptea 1 — legată, nimic în cod; nota C-216 17:35 (3): răspunsul la RO72-1 și la „fără `acc`” (b); CI fără roșu).
-  **P6-703 `c00fdea` [candidat], în `main`** (RO72-1): lista nopții 1 începe cu `antrenare verifica-pachet --forma 16x768`. Până acum rândul ar fi fost REFUZAT de lista automată
-  („nu e pe lista albă”) și un pachet greșit nu oprea nimic. Acum: rândul e primit (doar citire, pe procesor); fără `BUN`, rândurile aceleiași liste care citesc pachetul
-  NU A RULAT (nimic trimis), `punct-nou` nu scrie acordul, lista ESUAT. QEMU `auto-lista-noaptea-1` 8 / 8 (BUN), nou `-alt-pachet` (REFUZAT → 2 × NU A RULAT, niciun acord,
-  punctul neatins), `-fara-loc`, `verifica-pachet` TREC; `verifica-rand.py` PRIMIT. **Atenție:** pe `7cfb89d` rândul `verifica-pachet` e REFUZAT (lista merge mai departe, dar se
-  încheie ESUAT) → noaptea 1 cu acest rând cere un candidat cu P6-703 (`c00fdea`), altfel verificarea din terminal înaintea listei.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
