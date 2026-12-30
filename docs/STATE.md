@@ -5,6 +5,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-30 ~15:55 RO** — sesiune programată (pornită 14:36), fără Adrian (regula 5b). `am_treaba` = TREABA (predările `e25-revizie-os` T71, Telecomanda „kronos” + Enter, `e25-revizie-motor` R73;
+  CI pe `main` fără roșu: anulate de concurență / în coadă). **P6-697 `0d5bc0e`, în `main`:** `RO71-1.diff` neschimbat (un singur shell pe fereastra „Antrenare Kronos”; după o așteptare
+  tăiată, `r` așteaptă același răspuns), RO71-2 (Esc merge și cât citește), RO71-3 (`antrenare punct-513` spune dacă punctul s-a schimbat între antet și sumă). QEMU `kronos-fereastra` 48 / 48, `antrenare-model-513` 27 / 27.
+  **P6-698 `65f92b9`, în `main`:** în căutarea din bară „kronos” + Enter deschide „Vorbeste cu Kronos” (uneltele de consolă după ferestre, deschise în terminal). QEMU `lansator` 21 / 21. Nimic pentru placă.
 - **2026-12-30 ~14:25 RO** — sesiune programată (pornită 13:35), fără Adrian (regula 5b). `am_treaba` = TREABA (C-215 (B) etichetele pe bară; nimic nou în ordine / poștă / predări;
   CI pe `main` fără roșu: rulări anulate de concurență și una în coadă). **P6-696 `6bebfd6`, în `main`** (C-215 (B), ultimul rând): pe bara desktopului, după Cauta, câte o etichetă
   pentru fiecare fereastră deschisă (cea din față cyan cu linie aurie; clic = fereastra în față; anunțurile barei după etichete). Nucleul: `Server::raise` / `task_list`, apelul de
@@ -31,10 +35,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   pe ultimul simbol nu mai e tăiat, istoricul citit o dată cât Kronos scrie, Home se oprește la fereastra plină (15 din 20 de bule în test), răspunsul nesalvat rămâne pe ecran.
   Cu el `kronos-kgr` pica 3 / 3 = **B-007 reprodus**; cauza găsită: cadrul fizic 0 (Limine: „bootloader recuperabila”) era recuperat și dat ca rădăcină de tabele (rădăcina 0 =
   tabelele nucleului). **P6-690** `e5719f4` repară (`mem/frame.rs`). QEMU `kronos-kgr` 118 / 118, `boot` 16 / 16, `kronos-fereastra` 27 / 27. Ambele în `main`. Nimic nou pentru placa video.
-- **2026-12-30 ~08:30 RO** — sesiune programată (pornită 07:35), fără Adrian (regula 5b). `am_treaba` = TREABA (C-215 (A) p. 5; nimic nou în ordine / poștă / predări;
-  CI pe `main`: anulate de concurență și una în coadă, niciuna roșie). **P6-688** (C-215 (A) p. 5): fereastra lui Kronos se mărește din butonul nou din bara de titlu
-  (a doua apăsare o pune înapoi) și se trage de colțul din dreapta-jos (cel puțin 640 × 400); serverul de ferestre are ferestre redimensionabile la cerere
-  (`Window::open_resizable`, `Event::Resize`), celelalte programe neschimbate. QEMU `kronos-fereastra` 25 / 25, `windows`, `appwindow`, `desktop`. Nimic pentru placă.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -55,8 +55,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
+- **Acum (30 dec 15:55):** P6-697 (T71) și P6-698 (Telecomanda „kronos”) gata. Următorul: RO70-2 / RO70-4 (Coada); C-215 (A) rotița și chatul pe paleta temei; C-216 `--mareste-20` (+ R73 de la `e25-revizie-motor`) după candidatul de 5 ian.
 - **Acum (30 dec 14:25):** P6-696 (etichetele pe bară) gata → C-215 (B) gata. Următorul: RO70-2 / RO70-4 (Coada); din C-215 (A) rotița mouse-ului și chatul pe paleta temei; C-216 `--mareste-20` după candidatul de 5 ian.
-- **Acum (30 dec 13:20):** P6-695 („Antrenare Kronos” în meniu, doar de citit) gata. Următorul: etichetele programelor pe bară (ultimul din C-215 (B)); RO70-2 / RO70-4; C-216 `--mareste-20` după candidatul de 5 ian. Candidatul: commit-ul `[candidat]` al acestui STATE (= `main`), alegerea e a centrului.
 - **Acum (30 dec 10:05):** P6-691 („Rezuma un document” în meniu) gata. Din C-215 (B) rămân „Antrenare” în meniu (doar de citit: ce punct e pe disc; pornirea = „da” separat) și etichetele programelor pe bară; din C-215 (A) rotița mouse-ului pentru derulare (`gfx::Event` n-are rotiță, mediu) și chatul pe paleta temei; „fără `acc`” (C-216): alegerea (a) / (b) e a centrului. Candidatul de 5 ian: `b976dc1` sau urmașul lui (P6-680 TRECE; P6-690 intră dacă centrul ia `main`). Restul (din sesiunile de dinainte):
   și reluarea „fără `acc`” cu `--rata-pe-pas` așteaptă reviziile și centrul; (2) [gata 29 dec: P6-660 unit, P6-678];
   (3) C-217 (C) după „fără acc” și unirea designului; A5 cu primul model de 16 straturi.
