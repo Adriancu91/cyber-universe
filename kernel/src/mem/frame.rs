@@ -353,6 +353,13 @@ pub fn usable_bytes() -> u64 {
 /// is a frame a device driver pinned for DMA (`pin`): the caller's file and line go to the log.
 #[track_caller]
 pub fn free_frame(addr: u64) {
+    if addr < PAGE_SIZE {
+        // B-007 (P6-690): physical frame 0 is never handed out (`init` keeps it); freed, it would come back from
+        // `alloc_frame` as the root of an address space, and root 0 means "the kernel's tables" to the scheduler.
+        let at = core::panic::Location::caller();
+        crate::error!("mem: eliberarea cadrului 0 ceruta de {}:{} a fost REFUZATA (B-007)", at.file(), at.line());
+        return;
+    }
     if let Some(owner) = pinned_by(addr) {
         let at = core::panic::Location::caller();
         PIN_REFUSED.fetch_add(1, Ordering::Relaxed);
@@ -382,7 +389,9 @@ pub fn reclaim_bootloader() -> u64 {
     let mut reclaimed = 0;
     with_bitmap(|b| {
         for r in map::regions().iter().filter(|r| r.kind == Kind::BootloaderReclaimable) {
-            for f in r.base.div_ceil(PAGE_SIZE)..(r.end() / PAGE_SIZE).min(b.frames) {
+            // B-007 (P6-690): frame 0 stays used even inside bootloader memory (`init` keeps it): handed out, it became
+            // the root of a program's address space, which the scheduler reads as "the kernel's tables".
+            for f in r.base.div_ceil(PAGE_SIZE).max(1)..(r.end() / PAGE_SIZE).min(b.frames) {
                 if pinned_by(f * PAGE_SIZE).is_some() {
                     // A DMA page inside bootloader memory would mean the memory map overlaps: keep it, count it.
                     PIN_REFUSED.fetch_add(1, Ordering::Relaxed);

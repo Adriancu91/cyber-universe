@@ -34,7 +34,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/BLOCKERS.md` (copia între
 - **Ce ar debloca:** dacă pică și sub 60: măsurarea ceasului față de TSC în loc de PIT, sau testul cu `-smp 4` pe o gazdă mai liberă.
 - **Nevoie de Adrian:** nu.
 
-### B-007 · testul de stres (5 min) a picat o dată în CI · 2026-11-16
+### B-007 · testul de stres (5 min) a picat o dată în CI · 2026-11-16 · **REZOLVAT 2026-12-30 (P6-690)**
 - **Problema:** rularea săptămânală 43855385956 (16 nov, `main` = `50b4476`, nightly 2026-11-13) a picat la 201 s: procesul 217
   (`/bin/cat`) a primit `page fault la adresa 0x400000 (pagina lipsa, citire, mod utilizator)` la `RIP=0x400000` — chiar prima
   instrucțiune a programului; pagina de cod nu era în tabelele active. Primele 216 procese au mers.
@@ -64,6 +64,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/BLOCKERS.md` (copia între
   Ce ar debloca: binarul `kronos` din `wip/P6-689` + `tools/test.sh kronos-kgr` = proba care pică sigur; de urmărit cine
   scrie `root = 0` pe firul nou (de ex. un `println!` cu id-ul firului și `percpu::index()` în `use_kernel_tables`, sau
   un `assert!` în `start_user` că rădăcina firului e cea a procesului). Până atunci P6-689 nu intră în `main` (CI ar pica).
+- **2026-12-30, aceeași sesiune — CAUZA și REPARAȚIA (P6-690):** diagnosticul temporar din `start_user` a arătat `root proces 0x0`:
+  chiar spațiul de adrese avea rădăcina 0. Harta Limine dă `0x0–0x1000` ca „bootloader (recuperabila)”; `reclaim_bootloader`
+  elibera cadrul 0 (pe care `frame::init` îl ținea ocupat), alocatorul îl dădea mai târziu ca rădăcină, iar planificatorul
+  citește rădăcina 0 ca „tabelele nucleului”. Reparat în `kernel/src/mem/frame.rs` (cadrul 0 nu se recuperează; `free_frame(0)`
+  refuzat, cu cine a cerut-o). `kronos-kgr` 118 / 118, `boot` 16 / 16. Rămâne de văzut doar că rularea săptămânală de stres rămâne verde.
 - **Nevoie de Adrian:** nu.
 
 <!-- Șablon:
