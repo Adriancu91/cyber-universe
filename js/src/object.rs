@@ -346,11 +346,14 @@ pub struct ClosureExtra {
     pub fields: Vec<crate::vm::FieldDef>,
     /// Field initializers: the field's property key (NamedEvaluation with computed keys).
     pub field_key: Value,
+    /// The `name` given at run time (SetFunctionName with a computed key) to a closure still bare (part 309): what
+    /// its own `name` is until `Vm::unbare` puts it in `props`.
+    pub name: Option<JsStr>,
 }
 
 impl Default for ClosureExtra {
     fn default() -> Self {
-        ClosureExtra { fields: Vec::new(), field_key: Value::Undefined }
+        ClosureExtra { fields: Vec::new(), field_key: Value::Undefined, name: None }
     }
 }
 
@@ -610,7 +613,6 @@ pub struct Object {
     pub kind: Kind,
     /// Private names (`#x`): (name identity, value / accessor).
     pub private: Privates,
-    pub mark: bool,
     /// A closure whose own properties of its making (`length`, `name`, …) are not in `props` yet: `BARE` and
     /// which of them it has (`Vm::unbare` puts them in, in front).
     pub bare: u8,
@@ -639,109 +641,155 @@ pub fn born_key(k: &JsStr) -> u8 {
 
 impl Object {
     pub fn new(proto: Option<ObjId>, kind: Kind) -> Object {
-        Object { proto, extensible: true, fixed: 0, props: PropMap::default(), kind, private: Privates::default(), mark: false, bare: 0 }
+        Object { proto, extensible: true, fixed: 0, props: PropMap::default(), kind, private: Privates::default(), bare: 0 }
     }
     pub fn is_callable(&self) -> bool {
         matches!(self.kind, Kind::Function(_) | Kind::Native { .. } | Kind::Bound { .. } | Kind::Proxy { call: true, .. } | Kind::Wrapped { .. })
     }
 }
 
-/// Visits every value an object holds (for the garbage collector).
-pub fn trace_object(o: &Object, out: &mut Vec<Value>, envs: &mut Vec<crate::vm::EnvId>) {
+/// The marks of the garbage collector (part 306): one bit per object, set when the object is first found; only
+/// newly marked objects go on `stack`.
+pub struct Marks<'a> {
+    pub bits: &'a mut [u64],
+    pub stack: &'a mut Vec<u32>,
+}
+
+impl Marks<'_> {
+    #[inline]
+    pub fn obj(&mut self, o: ObjId) {
+        let i = o.0 as usize;
+        if let Some(w) = self.bits.get_mut(i >> 6) {
+            let b = 1u64 << (i & 63);
+            if *w & b == 0 {
+                *w |= b;
+                self.stack.push(o.0);
+            }
+        }
+    }
+    #[inline]
+    pub fn val(&mut self, v: &Value) {
+        if let Value::Obj(o) = v {
+            self.obj(*o);
+        }
+    }
+}
+
+/// Is the bit of this object set?
+#[inline]
+pub fn bit_set(bits: &[u64], o: ObjId) -> bool {
+    let i = o.0 as usize;
+    bits.get(i >> 6).is_some_and(|w| w & (1u64 << (i & 63)) != 0)
+}
+
+/// Visits every value an object holds (for the garbage collector): objects straight into `m`, the rest of what the
+/// parts hold into `out` / `envs`.
+pub fn trace_object(o: &Object, m: &mut Marks, out: &mut Vec<Value>, envs: &mut Vec<crate::vm::EnvId>) {
     if let Some(p) = o.proto {
-        out.push(Value::Obj(p));
+        m.obj(p);
     }
     for p in o.props.values() {
-        trace_slot(&p.slot, out);
+        trace_slot(&p.slot, m);
     }
     for (_, s) in o.private.iter() {
-        trace_slot(s, out);
+        trace_slot(s, m);
     }
     match &o.kind {
         Kind::Function(c) => {
             envs.push(c.env);
             if let Some(h) = c.home {
-                out.push(Value::Obj(h));
+                m.obj(h);
             }
             if let Some(x) = &c.extra {
                 for f in &x.fields {
                     f.trace(out);
                 }
-                out.push(x.field_key.clone());
+                m.val(&x.field_key);
             }
         }
-        Kind::Native { data, .. } => out.push(data.clone()),
+        Kind::Native { data, .. } => m.val(data),
         Kind::Bound { target, this, args } => {
-            out.push(Value::Obj(*target));
-            out.push(this.clone());
-            out.extend(bound_args(args).iter().cloned());
+            m.obj(*target);
+            m.val(this);
+            for a in bound_args(args) {
+                m.val(a);
+            }
         }
-        Kind::BigInt(v) => out.push(v.clone()),
+        Kind::BigInt(v) => m.val(v),
         Kind::Wasm(w) => w.trace(out),
         Kind::ImportRef { env, .. } => envs.push(*env),
-        Kind::Wrapped { target } => out.push(Value::Obj(*target)),
+        Kind::Wrapped { target } => m.obj(*target),
         Kind::Namespace(ns) => out.extend(ns.refs.iter().cloned()),
         Kind::Proxy { target, handler, away, .. } => {
-            out.extend(target.map(Value::Obj));
-            out.extend(away.map(Value::Obj));
-            out.extend(handler.map(Value::Obj));
-        }
-        Kind::MappedArguments { env, .. } => envs.push(*env),
-        Kind::ArrayIter { obj, .. } => out.push(obj.clone()),
-        Kind::ForIn { obj, .. } => out.push(Value::Obj(*obj)),
-        Kind::Generator(g) => g.trace(out, envs),
-        Kind::Promise(p) => p.trace(out),
-        Kind::Map(m) => {
-            for (k, v) in m.iter() {
-                out.push(k.clone());
-                out.push(v.clone());
+            for x in [target, away, handler].into_iter().flatten() {
+                m.obj(*x);
             }
         }
-        Kind::Set(s) => out.extend(s.iter().cloned()),
-        Kind::CollIter { obj: Some(o), .. } => out.push(Value::Obj(*o)),
+        Kind::MappedArguments { env, .. } => envs.push(*env),
+        Kind::ArrayIter { obj, .. } => m.val(obj),
+        Kind::ForIn { obj, .. } => m.obj(*obj),
+        Kind::Generator(g) => g.trace(out, envs),
+        Kind::Promise(p) => p.trace(out),
+        Kind::Map(mp) => {
+            for (k, v) in mp.iter() {
+                m.val(k);
+                m.val(v);
+            }
+        }
+        Kind::Set(s) => {
+            for v in s.iter() {
+                m.val(v);
+            }
+        }
+        Kind::CollIter { obj: Some(o), .. } => m.obj(*o),
         // (What is held weakly is looked at after the marking: `Vm::forget_weak`.)
         Kind::WeakMap(_) | Kind::WeakSet(_) | Kind::WeakRef(_) => {}
         Kind::FinReg { cleanup, cells } => {
-            out.push(cleanup.clone());
-            out.extend(cells.iter().map(|c| c.1.clone()));
+            m.val(cleanup);
+            for c in cells.iter() {
+                m.val(&c.1);
+            }
         }
-        Kind::TypedArray(v) | Kind::DataView(v) => out.push(Value::Obj(v.buf)),
-        Kind::Array(e) => out.extend(e.iter().filter(|v| matches!(v, Value::Obj(_))).cloned()),
-        Kind::RegExpStringIter { r, .. } => out.push(Value::Obj(*r)),
+        Kind::TypedArray(v) | Kind::DataView(v) => m.obj(v.buf),
+        Kind::Array(e) => {
+            for v in e.iter() {
+                m.val(v);
+            }
+        }
+        Kind::RegExpStringIter { r, .. } => m.obj(*r),
         Kind::IterHelper(h) => h.trace(out),
-        Kind::DisposableStack { stack, .. } | Kind::AsyncDisposableStack { stack, .. } => out.push(Value::Obj(*stack)),
+        Kind::DisposableStack { stack, .. } | Kind::AsyncDisposableStack { stack, .. } => m.obj(*stack),
         Kind::AsyncDispose { stack, completion, promise, .. } => {
-            out.push(Value::Obj(*stack));
-            out.extend(completion.iter().cloned());
-            out.push(Value::Obj(*promise));
+            m.obj(*stack);
+            for v in completion.iter() {
+                m.val(v);
+            }
+            m.obj(*promise);
         }
         Kind::IterWrap { it, next } => {
-            out.push(it.clone());
-            out.push(next.clone());
+            m.val(it);
+            m.val(next);
         }
         Kind::DisposeStack(v) => {
             for (a, b, _) in v {
-                out.push(a.clone());
-                out.push(b.clone());
+                m.val(a);
+                m.val(b);
             }
         }
         _ => {}
     }
 }
 
-fn trace_slot(s: &Slot, out: &mut Vec<Value>) {
+#[inline]
+fn trace_slot(s: &Slot, m: &mut Marks) {
     match s {
-        Slot::Data(v) => {
-            if let Value::Obj(_) = v {
-                out.push(v.clone());
-            }
-        }
+        Slot::Data(v) => m.val(v),
         Slot::Accessor { get, set } => {
             if let Some(g) = get {
-                out.push(Value::Obj(*g));
+                m.obj(*g);
             }
             if let Some(s) = set {
-                out.push(Value::Obj(*s));
+                m.obj(*s);
             }
         }
     }

@@ -3392,6 +3392,18 @@ impl Compiler {
                 }
                 let kslot = self.hidden();
                 for (key, target, def) in props {
+                    // A written name and no rest: read as `src.name` (the name has nothing to evaluate; part 308).
+                    if let (PropKey::Ident(n), None) = (key, keys_slot) {
+                        let k = self.name(n);
+                        let kind = self.prep_target(target, init, binding)?;
+                        self.get_hidden(src);
+                        self.emit(Op::GetProp(k));
+                        if let Some(d) = def {
+                            self.default_value(d, pattern_name(target))?;
+                        }
+                        self.finish_target(target, kind, init, binding)?;
+                        continue;
+                    }
                     // The source key first, then the target reference, then the value.
                     match key {
                         PropKey::Computed(k) => {

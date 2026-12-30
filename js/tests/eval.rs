@@ -654,3 +654,34 @@ fn split_pieces_found_again_stay_right() {
     "#;
     assert_eq!(run(src), "true;w19999;a|b|ab|ba||a;a|b|ab|ba||a;a|b|ab|ba||a;3,2,40,0;{\"k1\":0,\"k2\":1,\"k3\":2};true;k1,k2,k3");
 }
+
+#[test]
+fn object_patterns_and_computed_method_names() {
+    // Part 308: a written key of an object pattern is read like `o.name` (getters, prototypes, primitives, order);
+    // part 309: the name given to a method with a computed key waits outside the property table.
+    let src = r#"
+        var out = [];
+        var log = [];
+        var src = { get a() { log.push('a'); return 1; }, get b() { log.push('b'); return undefined; } };
+        var { a, b = (log.push('default'), 2), c = 3 } = src;
+        out.push(a, b, c, log.join());
+        var { length, charAt } = 'abc';
+        out.push(length, typeof charAt);
+        function idl(C, { name = C.name, expose = true } = {}) { return name + expose; }
+        out.push(idl(class Q {}), idl(class R {}, { name: 'S', expose: false }));
+        var t = {}; ({ x: t.p, y: t['q'] } = { x: 5, y: 6 }); out.push(t.p + t.q);
+        try { var { z } = null; } catch (e) { out.push(e.constructor.name); }
+        var k = 'onx', s = Symbol('q');
+        var o = { get [k]() { return 1; }, set [k](v) {}, [s]() {}, ['m' + 1]() {} };
+        var d = Object.getOwnPropertyDescriptor(o, k);
+        out.push(d.get.name, d.set.name, o[s].name, o.m1.name, JSON.stringify(Object.getOwnPropertyNames(o.m1)));
+        out.push(JSON.stringify(Object.getOwnPropertyDescriptor(o.m1, 'name')), o[s].bind(null).name);
+        o.m1.extra = 1; out.push(Object.getOwnPropertyNames(o.m1).join(), o.m1.name);
+        delete o.m1.name; out.push(o.m1.name === '', Object.getOwnPropertyNames(o.m1).join());
+        print(out.join(';'));
+    "#;
+    assert_eq!(
+        run(src),
+        "1;2;3;a,b,default;3;function;Qtrue;Sfalse;11;TypeError;get onx;set onx;[q];m1;[\"length\",\"name\"];{\"value\":\"m1\",\"writable\":false,\"enumerable\":false,\"configurable\":true};bound [q];length,name,extra;m1;true;length,extra"
+    );
+}

@@ -101,7 +101,6 @@ pub struct Env {
     pub with_obj: Option<ObjId>,
     /// Bindings added at run time by sloppy direct eval (`var` / function declarations).
     pub extra: Vec<(JsStr, Value)>,
-    pub mark: bool,
     /// Given back by its frame; in `free_envs`.
     pub free: bool,
 }
@@ -468,6 +467,11 @@ pub struct Vm {
     released: Vec<u32>,
     /// By realm: did the last marking reach a function of it? (Set while marking.)
     realm_seen: Vec<bool>,
+    /// The marks of the last marking, one bit per object (part 306), and the stack of objects marked but not visited.
+    marks: Vec<u64>,
+    mark_stack: Vec<u32>,
+    /// The same for environments (part 307).
+    env_marks: Vec<u64>,
     /// How many since the last collection.
     released_now: u32,
     /// Places in `realms` left by them.
@@ -611,6 +615,9 @@ impl Vm {
             fn_realms: Vec::new(),
             released: Vec::new(),
             realm_seen: Vec::new(),
+            marks: Vec::new(),
+            mark_stack: Vec::new(),
+            env_marks: Vec::new(),
             released_now: 0,
             free_realms: Vec::new(),
         };
@@ -813,10 +820,10 @@ impl Vm {
                 e.free = false;
                 return EnvId(i);
             }
-            self.envs[i as usize] = Some(Env { parent, slots: vec![Value::Undefined; n as usize], scope, with_obj: None, extra: Vec::new(), mark: false, free: false });
+            self.envs[i as usize] = Some(Env { parent, slots: vec![Value::Undefined; n as usize], scope, with_obj: None, extra: Vec::new(), free: false });
             return EnvId(i);
         }
-        self.envs.push(Some(Env { parent, slots: vec![Value::Undefined; n as usize], scope, with_obj: None, extra: Vec::new(), mark: false, free: false }));
+        self.envs.push(Some(Env { parent, slots: vec![Value::Undefined; n as usize], scope, with_obj: None, extra: Vec::new(), free: false }));
         EnvId((self.envs.len() - 1) as u32)
     }
 
@@ -1194,8 +1201,12 @@ impl Vm {
         let what = if matches!(self.peek(0), Value::Null) { "null" } else { "undefined" };
         // (The first name that is taken out of it.)
         let name = self.frames.last().and_then(|f| {
-            let ops = f.code.ops.get(f.pc..(f.pc + 4).min(f.code.ops.len()))?;
-            ops.iter().find_map(|o| if let Op::Const(c) = o { f.code.consts.get(*c as usize).cloned() } else { None })
+            // (A written key is read as `o.name`, part 308: `GetProp` / `LocalProp`, a few ops further.)
+            let ops = f.code.ops.get(f.pc..(f.pc + 6).min(f.code.ops.len()))?;
+            ops.iter().find_map(|o| match o {
+                Op::Const(c) | Op::GetProp(c) | Op::LocalProp { prop: c, .. } => f.code.consts.get(*c as usize).cloned(),
+                _ => None,
+            })
         });
         let m = match name {
             Some(Value::Str(n)) => alloc::format!("Cannot destructure property '{}' of '{what}' as it is {what}.", n.to_rust()),
@@ -2729,7 +2740,7 @@ impl Vm {
         if bits == 0 {
             return;
         }
-        let (length, name) = (c.template.length, c.template.name.clone());
+        let (length, name) = (c.template.length, c.extra.as_ref().and_then(|x| x.name.clone()).unwrap_or_else(|| c.template.name.clone()));
         obj.bare = 0;
         let rest = core::mem::take(&mut obj.props);
         let m = &mut obj.props;
@@ -2758,7 +2769,7 @@ impl Vm {
         Some(match crate::object::born_key(s) {
             0 => return None,
             1 => Some(Desc::data(Value::Num(c.template.length as f64), false, false, true)),
-            2 => Some(Desc::data(Value::Str(c.template.name.clone()), false, false, true)),
+            2 => Some(Desc::data(Value::Str(c.extra.as_ref().and_then(|x| x.name.clone()).unwrap_or_else(|| c.template.name.clone())), false, false, true)),
             3 if bits & crate::object::BARE_SLOPPY != 0 => Some(Desc::data(Value::Null, false, false, false)),
             4 if bits & crate::object::BARE_SLOPPY != 0 => Some(Desc::data(Value::Undefined, false, false, false)),
             5 if bits & crate::object::BARE_PROTO != 0 => Some(Desc::data(Value::Empty, true, false, false)),
@@ -5726,11 +5737,15 @@ impl Vm {
                         };
                     }
                     let kn = self.keys.name.clone();
-                    if self.obj(fo).bare != 0 {
-                        self.unbare(fo);
-                    }
-                    if let Some(o) = self.obj_mut(fo) {
-                        o.props.insert(kn, Prop::data(Value::Str(name), false, false, true));
+                    match self.obj_mut(fo) {
+                        // Still bare: the name waits in the rare part (part 309).
+                        Some(Object { bare, kind: Kind::Function(c), .. }) if *bare != 0 => {
+                            c.extra.get_or_insert_with(Default::default).name = Some(name);
+                        }
+                        Some(o) => {
+                            o.props.insert(kn, Prop::data(Value::Str(name), false, false, true));
+                        }
+                        None => {}
                     }
                 }
             }
@@ -7681,6 +7696,10 @@ impl Vm {
     fn mark(&mut self, groups: &mut [Vec<ObjId>]) {
         self.realm_seen.clear();
         self.realm_seen.resize(self.realms.len(), false);
+        self.marks.clear();
+        self.marks.resize(self.objects.len().div_ceil(64), 0);
+        self.env_marks.clear();
+        self.env_marks.resize(self.envs.len().div_ceil(64), 0);
         let mut vals: Vec<Value> = Vec::new();
         let mut envs: Vec<EnvId> = Vec::new();
         vals.push(Value::Obj(self.global));
@@ -7740,7 +7759,7 @@ impl Vm {
                 vals.extend(self.imports.iter().filter(|x| x.realm == r).map(|x| x.promise()));
             }
             for g in groups.iter_mut() {
-                if g.iter().any(|o| self.objects.get(o.0 as usize).is_some_and(|x| x.as_ref().is_some_and(|x| x.mark))) {
+                if g.iter().any(|o| self.marked(*o)) {
                     vals.extend(g.drain(..).map(Value::Obj));
                 }
             }
@@ -7759,7 +7778,7 @@ impl Vm {
     }
 
     fn marked(&self, o: ObjId) -> bool {
-        self.objects.get(o.0 as usize).is_some_and(|x| x.as_ref().is_some_and(|x| x.mark))
+        crate::object::bit_set(&self.marks, o) && self.objects.get(o.0 as usize).is_some_and(Option::is_some)
     }
 
     /// After the marking: is this value still there for those who hold it weakly?
@@ -7820,49 +7839,60 @@ impl Vm {
     }
 
     fn drain_marks(&mut self, vals: &mut Vec<Value>, envs: &mut Vec<EnvId>) {
+        let mut stack = core::mem::take(&mut self.mark_stack);
         loop {
+            if let Some(i) = stack.pop() {
+                // Marked when it was found.
+                let i = i as usize;
+                if let Some(&k) = self.fn_realms.get(i) {
+                    if k != 0 {
+                        if let Some(s) = self.realm_seen.get_mut(k as usize) {
+                            *s = true;
+                        }
+                    }
+                }
+                if let Some(Some(obj)) = self.objects.get(i) {
+                    let mut m = crate::object::Marks { bits: &mut self.marks, stack: &mut stack };
+                    trace_object(obj, &mut m, vals, envs);
+                    if matches!(obj.kind, Kind::WeakMap(_) | Kind::WeakSet(_) | Kind::WeakRef(_) | Kind::FinReg { .. }) {
+                        self.weak.push(ObjId(i as u32));
+                    }
+                }
+                continue;
+            }
             if let Some(v) = vals.pop() {
                 if let Value::Obj(o) = v {
-                    let Some(Some(obj)) = self.objects.get_mut(o.0 as usize) else { continue };
-                    if obj.mark {
-                        continue;
-                    }
-                    obj.mark = true;
-                    if let Some(&k) = self.fn_realms.get(o.0 as usize) {
-                        if k != 0 {
-                            if let Some(s) = self.realm_seen.get_mut(k as usize) {
-                                *s = true;
-                            }
-                        }
-                    }
-                    let obj = &self.objects[o.0 as usize];
-                    if let Some(obj) = obj {
-                        trace_object(obj, vals, envs);
-                        if matches!(obj.kind, Kind::WeakMap(_) | Kind::WeakSet(_) | Kind::WeakRef(_) | Kind::FinReg { .. }) {
-                            self.weak.push(o);
-                        }
-                    }
+                    crate::object::Marks { bits: &mut self.marks, stack: &mut stack }.obj(o);
                 }
                 continue;
             }
             if let Some(e) = envs.pop() {
-                let Some(Some(env)) = self.envs.get_mut(e.0 as usize) else { continue };
-                if env.mark {
+                let i = e.0 as usize;
+                let Some(w) = self.env_marks.get_mut(i >> 6) else { continue };
+                let b = 1u64 << (i & 63);
+                if *w & b != 0 {
                     continue;
                 }
-                env.mark = true;
+                let Some(Some(env)) = self.envs.get(i) else { continue };
+                *w |= b;
                 if let Some(p) = env.parent {
                     envs.push(p);
                 }
+                let mut m = crate::object::Marks { bits: &mut self.marks, stack: &mut stack };
                 if let Some(w) = env.with_obj {
-                    vals.push(Value::Obj(w));
+                    m.obj(w);
                 }
-                vals.extend(env.slots.iter().filter(|v| matches!(v, Value::Obj(_))).cloned());
-                vals.extend(env.extra.iter().map(|(_, v)| v.clone()));
+                for v in env.slots.iter() {
+                    m.val(v);
+                }
+                for (_, v) in env.extra.iter() {
+                    m.val(v);
+                }
                 continue;
             }
             break;
         }
+        self.mark_stack = stack;
     }
 
     /// The host does not need the realm of this global object any more: when nothing of it is in use, it goes.
@@ -7905,12 +7935,8 @@ impl Vm {
         } else {
             self.forget_weak(&|_, v| matches!(v, Value::Obj(o) if dead.contains(&o.0)));
         }
-        for o in self.objects.iter_mut().flatten() {
-            o.mark = false;
-        }
-        for e in self.envs.iter_mut().flatten() {
-            e.mark = false;
-        }
+        self.marks.fill(0);
+        self.env_marks.fill(0);
         if let Some(Kind::Array(v)) = self.obj_mut(list).map(|o| &mut o.kind) {
             for (i, x) in taken {
                 if let Some(slot) = v.get_mut(i) {
@@ -7927,8 +7953,8 @@ impl Vm {
         self.released_now = 0;
         self.mark(&mut []);
         self.forget_weak(&|vm, v| !vm.lives(v));
-        let objects = &self.objects;
-        self.htmldda.retain(|o| objects.get(o.0 as usize).is_some_and(|x| x.as_ref().is_some_and(|x| x.mark)));
+        let (objects, marks) = (&self.objects, &self.marks);
+        self.htmldda.retain(|o| crate::object::bit_set(marks, *o) && objects.get(o.0 as usize).is_some_and(Option::is_some));
         // Released realms of which nothing was reached.
         for r in core::mem::take(&mut self.released) {
             if self.realm_alive(r) {
@@ -7946,28 +7972,39 @@ impl Vm {
                 self.imports.retain(|x| x.realm != r);
             }
         }
-        for (i, slot) in self.objects.iter_mut().enumerate() {
-            match slot {
-                Some(o) if o.mark => o.mark = false,
-                Some(_) => {
-                    *slot = None;
-                    self.free_objects.push(i as u32);
-                    if let Some(r) = self.fn_realms.get_mut(i) {
-                        *r = 0;
+        // Only the places without a mark are looked at (those past the maps were made after the marking: they stay).
+        for (w, &bits) in self.marks.iter().enumerate() {
+            let mut dead = !bits;
+            while dead != 0 {
+                let i = w * 64 + dead.trailing_zeros() as usize;
+                dead &= dead - 1;
+                match self.objects.get_mut(i) {
+                    Some(slot @ Some(_)) => {
+                        *slot = None;
+                        self.free_objects.push(i as u32);
+                        if let Some(r) = self.fn_realms.get_mut(i) {
+                            *r = 0;
+                        }
                     }
+                    Some(None) => {}
+                    None => break,
                 }
-                None => {}
             }
         }
-        for (i, slot) in self.envs.iter_mut().enumerate() {
-            match slot {
-                Some(e) if e.mark => e.mark = false,
-                Some(e) if e.free => {}
-                Some(_) => {
-                    *slot = None;
-                    self.free_envs.push(i as u32);
+        for (w, &bits) in self.env_marks.iter().enumerate() {
+            let mut dead = !bits;
+            while dead != 0 {
+                let i = w * 64 + dead.trailing_zeros() as usize;
+                dead &= dead - 1;
+                match self.envs.get_mut(i) {
+                    Some(Some(e)) if e.free => {}
+                    Some(slot @ Some(_)) => {
+                        *slot = None;
+                        self.free_envs.push(i as u32);
+                    }
+                    Some(None) => {}
+                    None => break,
                 }
-                None => {}
             }
         }
         let live = self.objects.len() - self.free_objects.len() + self.envs.len() - self.free_envs.len();
