@@ -220,6 +220,32 @@ fn fill(vm: &mut Vm, o: ObjId, iterable: Value, pairs: bool) -> Res<()> {
 }
 
 fn fill_loop(vm: &mut Vm, o: ObjId, it: &Value, next: &Value, adder: &Value, pairs: bool, direct: bool) -> Res<()> {
+    // A Set from an array with the engine's own iterator (part 317): room made first, then the steps that need only a
+    // look at the array (the iterator moves on as it would); a hole, the end or anything else goes on below.
+    if direct && !pairs {
+        if let Some((io, src, len)) = crate::builtins::own_array_iter(vm, it, next) {
+            // (No code runs here: the array and its length stay as they are.)
+            let n = if len > 0.0 { len.min((1u32 << 20) as f64) as usize } else { 0 };
+            if let Some(Object { kind: Kind::Set(s), .. }) = vm.obj_mut(o) {
+                s.reserve(n);
+            }
+            let mut idx = 0usize;
+            while (idx as f64) < len {
+                let item = match &vm.obj(src).kind {
+                    Kind::Array(e) => match e.get(idx) {
+                        Some(Value::Empty) | None => break,
+                        Some(v) => v.clone(),
+                    },
+                    _ => break,
+                };
+                set_add(vm, o, item);
+                idx += 1;
+            }
+            if let Some(Object { kind: Kind::ArrayIter { next, .. }, .. }) = vm.obj_mut(io) {
+                *next = idx as u32;
+            }
+        }
+    }
     loop {
         let Some(item) = vm.iter_step(it, next)? else { return Ok(()) };
         let r: Res<()> = (|| {

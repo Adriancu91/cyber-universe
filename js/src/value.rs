@@ -178,7 +178,6 @@ impl JsStr {
         }
         JsStr::heap(v.into_boxed_slice())
     }
-    /// A string with a copy of these units.
     /// The hash `JsStr::hash` gives the text `u`.
     pub fn hash_of(u: &[u16]) -> u32 {
         let mut h: u32 = 0x811C_9DC5;
@@ -193,6 +192,7 @@ impl JsStr {
         s.0.hash.set(h);
         s
     }
+    /// A string with a copy of these units.
     pub fn from_slice(u: &[u16]) -> JsStr {
         if u.len() <= INLINE {
             let mut buf = [0u16; INLINE];

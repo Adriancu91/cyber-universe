@@ -182,8 +182,23 @@ pub struct Lexer {
 /// After this word, can an operand start (so that a `/` begins a regular expression)? Keywords that take an
 /// operand after them; any other name ends one.
 fn word_wants_operand(w: &[char]) -> bool {
-    const WORDS: [&str; 15] = ["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await", "extends"];
-    WORDS.iter().any(|k| k.len() == w.len() && k.chars().zip(w.iter()).all(|(a, &b)| a == b))
+    // ("return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield",
+    // "await", "extends", by their first letter.)
+    let words: &[&str] = match w.first() {
+        Some('r') => &["return"],
+        Some('t') => &["typeof", "throw"],
+        Some('i') => &["in", "instanceof"],
+        Some('o') => &["of"],
+        Some('n') => &["new"],
+        Some('d') => &["do", "delete"],
+        Some('v') => &["void"],
+        Some('c') => &["case"],
+        Some('e') => &["else", "extends"],
+        Some('y') => &["yield"],
+        Some('a') => &["await"],
+        _ => return false,
+    };
+    words.iter().any(|k| k.len() == w.len() && k.chars().zip(w.iter()).all(|(a, &b)| a == b))
 }
 
 pub fn is_line_terminator(c: char) -> bool {
@@ -786,6 +801,16 @@ impl Lexer {
                 continue;
             }
             if c.is_ascii_digit() || (c == '.' && self.peek(1).is_some_and(|d| d.is_ascii_digit())) {
+                // (A plain decimal integer, `0` alone or without a leading `0`, nothing glued after it: skipped as it is.)
+                let rest = self.src.get(start..).unwrap_or(&[]);
+                let n = rest.iter().take_while(|d| d.is_ascii_digit()).count();
+                let after = rest.get(n).copied();
+                let plain = n > 0 && (n == 1 || c != '0') && after.is_none_or(|d| d.is_ascii() && !(d.is_ascii_alphanumeric() || matches!(d, '.' | '_' | '$' | '\\')));
+                if plain {
+                    self.pos += n;
+                    operand = false;
+                    continue;
+                }
                 if let Tok::Num { legacy: true, .. } = self.number().ok()? {
                     if strict {
                         return None;

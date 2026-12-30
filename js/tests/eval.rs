@@ -685,3 +685,85 @@ fn object_patterns_and_computed_method_names() {
         "1;2;3;a,b,default;3;function;Qtrue;Sfalse;11;TypeError;get onx;set onx;[q];m1;[\"length\",\"name\"];{\"value\":\"m1\",\"writable\":false,\"enumerable\":false,\"configurable\":true};bound [q];length,name,extra;m1;true;length,extra"
     );
 }
+
+#[test]
+fn regexp_replace_direct_and_by_the_steps() {
+    // Part 313: `replace` with an unchanged RegExp finds the matches directly; lastIndex, RegExp.$1 & co. and the
+    // replacer see what the steps of the standard give; any change sends it back to those steps.
+    let src = r#"
+        var out = [];
+        var re = /(a)(x)?/g;
+        out.push('banana'.replace(re, function (m, p1, p2, at, s) {
+            out.push(re.lastIndex + ':' + RegExp.$1 + ':' + typeof p2 + ':' + at + ':' + s.length);
+            return m.toUpperCase();
+        }));
+        out.push(re.lastIndex, 'aaa'.replace(/a*?/g, '-'), 'aaa'.replace(/^/gm, '>'), 'abc'.replace(/b/, '[$&$`$\'$1]'));
+        var st = /a/y; st.lastIndex = 1; out.push('baa'.replace(st, 'X'), st.lastIndex, 'bab'.replace(st, 'X'), st.lastIndex);
+        var ne = /b/; ne.lastIndex = 7; out.push('abc'.replace(ne, 'B'), ne.lastIndex);
+        out.push('\u{1F600}x'.replace(/(?:)/gu, '.'), 'x-y_z'.replace(/[-_](.)/g, (m, c) => c.toUpperCase()));
+        var fr = /a/g; Object.freeze(fr);
+        try { 'a'.replace(fr, 'b'); } catch (e) { out.push(e.constructor.name); }
+        var ro = /a/g; Object.defineProperty(ro, 'lastIndex', { writable: false });
+        try { 'a'.replace(ro, 'b'); } catch (e) { out.push(e.constructor.name); }
+        var lo = /a/y; lo.lastIndex = { valueOf() { out.push('valueOf'); return 1; } };
+        out.push('ba'.replace(lo, 'c'));
+        var calls = 0, ex = /o/g; ex.exec = function (s) { calls++; return RegExp.prototype.exec.call(this, s); };
+        out.push('foo'.replace(ex, '0'), calls);
+        var ng = /(?<v>o)/g; out.push('foo'.replace(ng, '[$<v>]'), 'foo'.replace(ng, (...a) => typeof a[a.length - 1]));
+        var fl = /o/y; Object.defineProperty(fl, 'flags', { value: '' }); fl.lastIndex = 2; out.push('foo'.replace(fl, '0'), fl.lastIndex);
+        class Sub extends RegExp {} out.push('aa'.replace(new Sub('a', 'g'), 'b'));
+        try { RegExp.$1; } catch (e) { out.push(e.constructor.name); }
+        // The same with an own property more (which sends it on the steps of the standard).
+        var cases = [['(a)|(b)', 'g', 'abcab', '<$2$1$&>'], ['x*', 'g', 'axxb', '-'], ['(c)', 'y', 'ccd', '$1$1'], ['', 'g', 'ab', '|'],
+            ['b(.)', '', 'abcbd', (m, c, i) => c + i], ['(?:)', 'gu', '\u{1F600}', '.'], ['(a)(b)?', 'gi', 'AbA', (...a) => a.join('/')]];
+        var seen = (src, fl, str, rep, more) => {
+            var r = new RegExp(src, fl); if (more) r.more = 1; r.lastIndex = 1;
+            var got = str.replace(r, rep);
+            return [got, r.lastIndex, RegExp.$1, RegExp.$2, RegExp.lastMatch, RegExp.leftContext, RegExp.rightContext, RegExp.lastParen].join('/');
+        };
+        out.push(cases.every((c) => seen(...c, false) === seen(...c, true)) ? 'same' : cases.map((c) => seen(...c, false) + ' vs ' + seen(...c, true)).join(' | '));
+        print(out.join(';'));
+    "#;
+    assert_eq!(
+        run(src),
+        "0:a:undefined:1:6;0:a:undefined:3:6;0:a:undefined:5:6;bAnAnA;0;-a-a-a-;>aaa;a[bac$1]c;bXa;2;bab;0;aBc;7;.\u{1F600}.x.;xYZ;TypeError;TypeError;valueOf;bc;f00;3;f[o][o];fobjectobject;fo0;3;bb;TypeError;same"
+    );
+}
+
+#[test]
+fn endless_regexp_loops_end_cleanly() {
+    // `flags` saying "g" for a RegExp without it: @@replace and @@match never end (the standard's steps); the engine
+    // stops with OutOfMemory instead of filling the memory of the computer.
+    for src in [
+        "var r = /o/; Object.defineProperty(r, 'flags', { value: 'g' }); 'foo'.replace(r, '0');",
+        "var r = /o/; Object.defineProperty(r, 'flags', { value: 'g' }); 'foo'.match(r);",
+    ] {
+        let mut e = Engine::new(Out::default(), Limits { max_memory_bytes: 16 << 20, max_steps: 1_000_000_000, ..Limits::default() });
+        assert_eq!(e.eval_script(src, "t.js"), Err(JsError::OutOfMemory), "{src}");
+    }
+}
+
+#[test]
+fn sets_from_arrays_directly_and_by_the_steps() {
+    // Part 317: `new Set(array)` takes the elements in one go while nothing can see it; holes, a changed iterator or
+    // a changed `add` go on by the steps of the standard.
+    let src = r#"
+        var out = [];
+        var show = (s) => [...s].map(String).join(',') + '/' + s.size;
+        out.push(show(new Set([3, 1, 3, -0, 0, NaN, NaN, 'a', 'a'])), Object.is([...new Set([-0])][0], 0));
+        Array.prototype[1] = 'p'; out.push(show(new Set([1, , 3]))); delete Array.prototype[1];
+        var a = [1, 2]; a.length = 4; out.push(show(new Set(a)));
+        out.push(show(new Set([])), show(new Set(new Array(3))));
+        var calls = 0, add = Set.prototype.add;
+        Set.prototype.add = function (v) { calls++; return add.call(this, v); };
+        out.push(show(new Set([5, 6, 5])), calls); Set.prototype.add = add;
+        var next = Object.getPrototypeOf([][Symbol.iterator]()).next, seen = 0;
+        Object.getPrototypeOf([][Symbol.iterator]()).next = function () { seen++; return next.call(this); };
+        out.push(show(new Set([7, 8])), seen); Object.getPrototypeOf([][Symbol.iterator]()).next = next;
+        var b = [9, 10]; b[Symbol.iterator] = function* () { yield 11; }; out.push(show(new Set(b)));
+        class S extends Set {} out.push(show(new S([1, 1, 2])), new S([1]) instanceof S);
+        var big = []; for (var i = 0; i < 5000; i++) big.push(i % 1000); var bs = new Set(big); out.push(bs.size, bs.has(999), bs.has(1000));
+        print(out.join(';'));
+    "#;
+    assert_eq!(run(src), "3,1,0,NaN,a/5;true;1,p,3/3;1,2,undefined/3;/0;undefined/1;5,6/2;3;7,8/2;3;11/1;1,2/2;true;1000;true;false");
+}

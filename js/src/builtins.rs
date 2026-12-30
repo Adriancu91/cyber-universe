@@ -75,7 +75,7 @@ fn ctor(vm: &mut Vm, name: &'static str, len: u32, f: NativeFn, proto: ObjId) ->
 pub fn setup(vm: &mut Vm) {
     let object_proto = vm.alloc(Object::new(None, Kind::Ordinary));
     vm.intr.object_proto = Some(object_proto);
-    let function_proto = vm.alloc(Object::new(Some(object_proto), Kind::Native { f: fn_proto_call, ctor: false, data: Value::Undefined }));
+    let function_proto = vm.alloc(Object::new(Some(object_proto), Kind::Native { f: fn_proto_call, ctor: false, data: Value::Undefined, name: None, length: 0 }));
     vm.intr.function_proto = Some(function_proto);
     value_prop(vm, function_proto, "length", Value::Num(0.0), false, false, true);
     value_prop(vm, function_proto, "name", Value::str(""), false, false, true);
@@ -97,6 +97,7 @@ pub fn setup(vm: &mut Vm) {
 
     // %ThrowTypeError%
     let tte = vm.make_native("", 0, throw_type_error, false);
+    vm.unbare(tte);
     if let Some(o) = vm.obj_mut(tte) {
         o.extensible = false;
         if let Some(p) = o.props.get_mut(&PropKey::from_str("length")) {
@@ -2599,6 +2600,21 @@ pub fn iter_direct(vm: &mut Vm, it: &Value, next: &Value) -> Option<Res<Option<V
         Kind::Generator(g) if g.kind == 0 && is(generator_next) => Some(vm.generator_step(it)),
         _ => None,
     }
+}
+
+/// `it` a values iterator of the engine over an array, not started, and `next` the engine's own (as `iter_direct`
+/// would see them): the iterator, the array and its `length` (part 317).
+pub fn own_array_iter(vm: &Vm, it: &Value, next: &Value) -> Option<(ObjId, ObjId, f64)> {
+    let (Value::Obj(io), Value::Obj(no)) = (it, next) else { return None };
+    let Kind::Native { f, .. } = vm.obj(*no).kind else { return None };
+    if !core::ptr::fn_addr_eq(f, array_iter_next as NativeFn) || (!vm.realms.is_empty() && vm.fn_realms.get(no.0 as usize).copied().unwrap_or(0) as u32 != vm.cur_realm) {
+        return None;
+    }
+    let Kind::ArrayIter { obj: Value::Obj(src), next: 0, kind: 1, done: false } = &vm.obj(*io).kind else { return None };
+    let a = vm.obj(*src);
+    let Kind::Array(_) = &a.kind else { return None };
+    let Some(Prop { slot: Slot::Data(Value::Num(len)), .. }) = a.props.get_at(0, &vm.k_length) else { return None };
+    Some((*io, *src, *len))
 }
 
 /// A step of a values iterator over a plain array, when the element is there below the length: one look at the array

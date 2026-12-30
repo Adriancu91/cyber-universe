@@ -389,7 +389,9 @@ pub enum Kind {
     /// in `props` with other attributes). Every element here is { writable, enumerable, configurable }.
     Array(Vec<Value>),
     Function(Closure),
-    Native { f: NativeFn, ctor: bool, data: Value },
+    /// `name` / `length`: its own `name` and `length` while it is bare (`Object::bare`, part 315); `name` None = they
+    /// are in `props` (or it has none).
+    Native { f: NativeFn, ctor: bool, data: Value, name: Option<JsStr>, length: u32 },
     /// `args`: the bound arguments (None = none; apart, so that the object stays small).
     Bound { target: ObjId, this: Value, args: Option<Box<Vec<Value>>> },
     /// Where it was made, the innermost function first.
@@ -485,6 +487,11 @@ impl<T> Coll<T> {
     }
     pub fn iter(&self) -> impl Iterator<Item = &T> {
         self.list.iter().flatten()
+    }
+    /// Room for `n` more entries, so that adding them grows nothing (part 317).
+    pub fn reserve(&mut self, n: usize) {
+        self.list.reserve(n);
+        self.index.reserve(self.list.len() + n);
     }
     pub fn push(&mut self, hash: u32, e: T) {
         self.index.insert(hash, self.list.len());
@@ -613,8 +620,8 @@ pub struct Object {
     pub kind: Kind,
     /// Private names (`#x`): (name identity, value / accessor).
     pub private: Privates,
-    /// A closure whose own properties of its making (`length`, `name`, …) are not in `props` yet: `BARE` and
-    /// which of them it has (`Vm::unbare` puts them in, in front).
+    /// A closure (or a function of the engine, part 315) whose own properties of its making (`length`, `name`, …) are
+    /// not in `props` yet: `BARE` and which of them it has (`Vm::unbare` puts them in, in front).
     pub bare: u8,
 }
 

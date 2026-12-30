@@ -53,6 +53,14 @@ impl HashIndex {
         self.used += 1;
     }
 
+    /// Room for `n` entries in all without growing: only when empty (a table in use grows as it is).
+    pub fn reserve(&mut self, n: usize) {
+        if self.table.is_empty() && n > 0 {
+            let size = (n.saturating_mul(4) / 3 + 2).next_power_of_two().max(16);
+            self.table = vec![(0, FREE); size];
+        }
+    }
+
     fn grow(&mut self) {
         let live = self.table.iter().filter(|(_, n)| *n != FREE && *n != GONE).count();
         let size = ((live + 1) * 2).next_power_of_two().max(16);

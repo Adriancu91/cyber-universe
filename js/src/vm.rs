@@ -402,6 +402,8 @@ pub struct Vm {
     own_code: Vec<(&'static str, Rc<Code>)>,
     /// Names written in the engine's code, by their address (`static_atom`, part 305).
     static_atoms: Vec<Option<((usize, usize), JsStr)>>,
+    /// Where `RegExp.prototype` held `flags`, the eight flag getters and `exec` the last time they were looked for (part 313).
+    pub flag_places: [core::cell::Cell<u32>; 10],
     /// Annex B.3.6: the objects with an [[IsHTMLDDA]] slot (falsy, typeof "undefined", == null): `document.all` of every
     /// page, and the one of the test262 host.
     pub htmldda: Vec<ObjId>,
@@ -583,6 +585,7 @@ impl Vm {
             pieces: Vec::new(),
             own_code: Vec::new(),
             static_atoms: Vec::new(),
+            flag_places: Default::default(),
             htmldda: Vec::new(),
             host_objects: BTreeMap::new(),
             jobs: alloc::collections::VecDeque::new(),
@@ -1118,6 +1121,7 @@ impl Vm {
                 return match (&self.obj(c).kind, data(c, &name)) {
                     (_, Some(Value::Str(s))) if s.len() > 0 => s.to_rust(),
                     (Kind::Function(c), _) if c.template.name.len() > 0 => c.template.name.to_rust(),
+                    (Kind::Native { name: Some(n), .. }, _) if n.len() > 0 => n.to_rust(),
                     _ => "Object".into(),
                 };
             }
@@ -2677,14 +2681,10 @@ impl Vm {
     /// `make_native` with its name already made.
     pub fn make_native_named(&mut self, name: JsStr, length: u32, f: NativeFn, ctor: bool) -> ObjId {
         let p = self.intr.function_proto;
-        let o = self.alloc(Object::new(p, Kind::Native { f, ctor, data: Value::Undefined }));
-        let (kl, kn) = (self.k_length.clone(), self.keys.name.clone());
-        if let Some(obj) = self.obj_mut(o) {
-            obj.props.reserve(2);
-            obj.props.insert_new(kl, Prop::data(Value::Num(length as f64), false, false, true));
-            obj.props.insert_new(kn, Prop::data(Value::Str(name), false, false, true));
-        }
-        o
+        // (Its `length` and `name` wait in the function itself until `unbare` puts them in `props`, part 315.)
+        let mut obj = Object::new(p, Kind::Native { f, ctor, data: Value::Undefined, name: Some(name), length });
+        obj.bare = crate::object::BARE;
+        self.alloc(obj)
     }
 
     /// The fixed text `s`, made once per machine.
@@ -2735,6 +2735,23 @@ impl Vm {
         let (kl, kn, kp) = (self.k_length.clone(), self.keys.name.clone(), self.keys.prototype.clone());
         let (ka, kc) = (self.keys.arguments.clone(), self.keys.caller.clone());
         let Some(obj) = self.obj_mut(f) else { return };
+        if let Kind::Native { name, length, .. } = &mut obj.kind {
+            // A function of the engine (part 315): `length`, `name`, in front.
+            let (Some(name), length) = (name.take(), *length) else {
+                obj.bare = 0;
+                return;
+            };
+            obj.bare = 0;
+            let rest = core::mem::take(&mut obj.props);
+            let m = &mut obj.props;
+            m.reserve(2 + rest.places());
+            m.insert_new(kl, Prop::data(Value::Num(length as f64), false, false, true));
+            m.insert_new(kn, Prop::data(Value::Str(name), false, false, true));
+            for (k, p) in rest.pairs() {
+                m.insert(k.clone(), p.clone());
+            }
+            return;
+        }
         let Kind::Function(c) = &obj.kind else { return };
         let bits = obj.bare;
         if bits == 0 {
@@ -2764,6 +2781,14 @@ impl Vm {
     #[inline(never)]
     fn bare_own(&self, obj: &Object, k: &PropKey) -> Option<Option<Desc>> {
         let PropKey::Str(s) = k else { return None };
+        if let Kind::Native { name, length, .. } = &obj.kind {
+            let name = name.as_ref()?;
+            return match crate::object::born_key(s) {
+                1 => Some(Some(Desc::data(Value::Num(*length as f64), false, false, true))),
+                2 => Some(Some(Desc::data(Value::Str(name.clone()), false, false, true))),
+                _ => None,
+            };
+        }
         let Kind::Function(c) = &obj.kind else { return None };
         let bits = obj.bare;
         Some(match crate::object::born_key(s) {

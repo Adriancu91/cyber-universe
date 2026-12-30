@@ -551,26 +551,34 @@ fn untouched(vm: &Vm, r: ObjId, name: &'static str, f: NativeFn, accessor: bool)
 /// What the `flags` getter would give, without running the nine getters, when none of them can have been changed
 /// (22.2.6.4: each flag getter of an unchanged prototype reads the internal flags; the order is fixed).
 fn plain_flags(vm: &Vm, r: ObjId) -> Option<JsStr> {
-    if !untouched(vm, r, "flags", proto_flags, true) {
+    let o = vm.obj(r);
+    let Kind::RegExp(d) = &o.kind else { return None };
+    if o.props.len() > 1 || o.props.get(&vm.keys.last_index).is_none() && !o.props.is_empty() {
         return None;
     }
-    let p = vm.obj(r).proto?;
+    let p = o.proto.filter(|p| Some(*p) == vm.intr.regexp_proto)?;
     let proto = &vm.obj(p).props;
-    let have = &data(vm, r)?.flags;
-    let mut out = String::new();
-    for (name, c) in FLAG_NAMES {
-        let ok = match proto.get(&vm.key(name)).map(|x| &x.slot) {
-            Some(Slot::Accessor { get: Some(g), set: None }) => matches!(vm.obj(*g).kind, Kind::Native { f, data: Value::Num(n), .. } if f as usize == proto_flag as NativeFn as usize && n == c as u32 as f64),
-            _ => false,
-        };
+    let held = |name: &'static str, i: usize| match proto.get_hinted(&vm.key(name), &vm.flag_places[i]).map(|x| &x.slot) {
+        Some(Slot::Accessor { get: Some(g), set: None }) => Some(&vm.obj(*g).kind),
+        _ => None,
+    };
+    if !matches!(held("flags", 0), Some(Kind::Native { f, .. }) if *f as usize == proto_flags as NativeFn as usize) {
+        return None;
+    }
+    let have = &d.flags;
+    let mut out = [0u16; 8];
+    let mut n = 0;
+    for (i, (name, c)) in FLAG_NAMES.into_iter().enumerate() {
+        let ok = matches!(held(name, i + 1), Some(Kind::Native { f, data: Value::Num(x), .. }) if *f as usize == proto_flag as NativeFn as usize && *x == c as u32 as f64);
         if !ok {
             return None;
         }
-        if flags_has(have, c) {
-            out.push(c);
+        if let (true, Some(x)) = (flags_has(have, c), out.get_mut(n)) {
+            *x = c as u16;
+            n += 1;
         }
     }
-    Some(JsStr::from_str(&out))
+    Some(JsStr::from_slice(out.get(..n)?))
 }
 
 fn set_last_index(vm: &mut Vm, r: ObjId, v: f64) -> Res<()> {
@@ -601,6 +609,10 @@ pub fn sym_match(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Re
         let m = vm.get(ro, &PropKey::index(0))?;
         let ms = vm.to_string(&m)?;
         vm.create_data(a, PropKey::index(n), Value::Str(ms.clone()))?;
+        // (Endless with a changed `exec` or `flags`: each kept match costs about 256 bytes, with what it leaves for the collector.)
+        if (n as usize + 1).saturating_mul(256) > vm.limits.max_memory_bytes {
+            return vm.fatal(crate::JsError::OutOfMemory);
+        }
         if ms.is_empty() {
             let li = get_last_index(vm, r)?;
             set_last_index(vm, r, advance(s.units(), li, full))?;
@@ -634,29 +646,59 @@ pub fn sym_replace(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> 
     let rv = arg(args, 1);
     let functional = vm.is_callable(&rv);
     let template = if functional { None } else { Some(vm.to_string(&rv)?) };
-    let flags = get_flags_string(vm, r)?;
+    let plain = plain_flags(vm, r);
+    let flags = match &plain {
+        Some(f) => f.clone(),
+        None => {
+            let f = vm.get(r, &vm.key("flags"))?;
+            vm.to_string(&f)?
+        }
+    };
     let global = flags_has(&flags, 'g');
     let full = flags_has(&flags, 'u') || flags_has(&flags, 'v');
+    if plain.is_some() {
+        if let Some(v) = replace_direct(vm, r, &s, &rv, template.as_ref(), global)? {
+            return Ok(v);
+        }
+    }
     if global {
         set_last_index(vm, r, 0.0)?;
     }
     let mut results = Vec::new();
+    let base = vm.roots.len();
     loop {
-        let res = regexp_exec(vm, r, &s)?;
+        // (A changed `exec` or `flags` can make this loop endless: each kept result costs about 1 KiB.)
+        if (results.len() + 1).saturating_mul(1024) > vm.limits.max_memory_bytes {
+            vm.roots.truncate(base);
+            return vm.fatal(crate::JsError::OutOfMemory);
+        }
+        let res = match regexp_exec(vm, r, &s) {
+            Ok(v) => v,
+            Err(e) => {
+                vm.roots.truncate(base);
+                return Err(e);
+            }
+        };
         let Value::Obj(ro) = res else { break };
         results.push(ro);
         vm.roots.push(Value::Obj(ro));
         if !global {
             break;
         }
-        let m = vm.get(ro, &PropKey::index(0))?;
-        let ms = vm.to_string(&m)?;
-        if ms.is_empty() {
-            let li = get_last_index(vm, r)?;
-            set_last_index(vm, r, advance(s.units(), li, full))?;
+        let step = (|| {
+            let m = vm.get(ro, &PropKey::index(0))?;
+            let ms = vm.to_string(&m)?;
+            if ms.is_empty() {
+                let li = get_last_index(vm, r)?;
+                set_last_index(vm, r, advance(s.units(), li, full))?;
+            }
+            Ok(())
+        })();
+        if let Err(e) = step {
+            vm.roots.truncate(base);
+            return Err(e);
         }
     }
-    let base = vm.roots.len() - results.len();
     let out = (|| {
         let mut acc: Vec<u16> = Vec::new();
         let mut next = 0usize;
@@ -708,6 +750,126 @@ pub fn sym_replace(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> 
     })();
     vm.roots.truncate(base);
     out
+}
+
+/// @@replace for a RegExp of the engine that nothing has changed (part 313): its flags plain (`plain_flags`), its `exec`
+/// the engine's own, `lastIndex` a writable Number, no named groups. Then no code can see the match results nor the
+/// writes of `lastIndex` between the matches: the matches are found directly (the steps of RegExpBuiltinExec, without
+/// the result arrays), then `lastIndex` and the legacy statics get their final values once, before the first call of
+/// the replacer (as in 22.2.6.11: all the matches first, then the replacements). `None`: nothing done, take the steps.
+fn replace_direct(vm: &mut Vm, r: ObjId, s: &JsStr, rv: &Value, template: Option<&JsStr>, global: bool) -> Res<Option<Value>> {
+    // (`plain_flags` has seen that `r` has only `lastIndex` and the realm's own prototype.)
+    let own_exec = vm.obj(r).proto.is_some_and(|p| {
+        matches!(vm.obj(p).props.get_hinted(&vm.key("exec"), &vm.flag_places[9]).map(|x| &x.slot),
+            Some(Slot::Data(Value::Obj(g))) if matches!(vm.obj(*g).kind, Kind::Native { f, .. } if f as usize == proto_exec as NativeFn as usize))
+    });
+    if !own_exec {
+        return Ok(None);
+    }
+    let start = match vm.obj(r).props.get(&vm.keys.last_index) {
+        Some(Prop { slot: Slot::Data(Value::Num(n)), writable: true, .. }) => *n,
+        _ => return Ok(None),
+    };
+    let Some(d) = data(vm, r) else { return Ok(None) };
+    if d.names.iter().any(|x| x.is_some()) {
+        return Ok(None);
+    }
+    let (prog, legacy) = (d.prog.clone(), d.legacy);
+    let sticky = flags_has(&d.flags, 'y');
+    let full = flags_has(&d.flags, 'u') || flags_has(&d.flags, 'v');
+    let u = s.units();
+    let len = u.len();
+    let none = regex_exec::none();
+    let mut last = if !global && sticky { vm.to_length(&Value::Num(start))? } else { 0.0 };
+    // (where the match was looked for, its captures)
+    let mut found: Vec<(usize, Vec<usize>)> = Vec::new();
+    loop {
+        let m = loop {
+            if last > len as f64 {
+                break None;
+            }
+            let at = last as usize;
+            let c = if regex_exec::may_start(&prog, u, at) { regex_exec::match_at(vm, &prog, u, at)? } else { None };
+            match c {
+                Some(c) => break Some((at, c)),
+                None if sticky => break None,
+                None => last = advance(u, last, full),
+            }
+        };
+        let Some((at, c)) = m else {
+            last = 0.0;
+            break;
+        };
+        let end = c.get(1).copied().unwrap_or(at);
+        last = end as f64;
+        let empty = c.first().is_none_or(|&b| b >= end);
+        found.push((at, c));
+        if !global {
+            break;
+        }
+        if empty {
+            last = advance(u, last, full);
+        }
+    }
+    if global || sticky {
+        set_last_index(vm, r, last)?;
+    }
+    let ncap = prog.ncap as usize;
+    let span = |c: &[usize], i: usize| match (c.get(2 * i), c.get(2 * i + 1)) {
+        (Some(&a), Some(&b)) if a != none && b != none => Some((a.min(len), b.min(len))),
+        _ => None,
+    };
+    if let Some((at, c)) = found.last() {
+        if legacy {
+            let end = c.get(1).copied().unwrap_or(*at);
+            let mut spans: Vec<Option<(usize, usize)>> = vec![Some((c.first().copied().unwrap_or(*at), end))];
+            spans.extend((1..=ncap.min(9)).map(|i| span(c, i)));
+            let last_paren = if ncap >= 1 { span(c, ncap) } else { None };
+            *vm.regexp_statics = Statics { subject: Some(s.clone()), input: None, spans, last_paren, invalid: false };
+        } else {
+            *vm.regexp_statics = Statics { invalid: true, ..Statics::default() };
+        }
+    }
+    let mut acc: Vec<u16> = Vec::new();
+    let mut next = 0usize;
+    for (at, c) in &found {
+        let pos = (*at).min(len);
+        let end = c.get(1).copied().unwrap_or(pos).clamp(pos, len);
+        let matched = &u[pos..end];
+        let mut caps = Vec::with_capacity(ncap);
+        for k in 1..=ncap {
+            vm.charge()?;
+            caps.push(match span(c, k) {
+                Some((a, b)) if a <= b => Value::Str(JsStr::from_slice(&u[a..b])),
+                Some(_) => Value::Str(JsStr::from_str("")),
+                None => Value::Undefined,
+            });
+        }
+        let rep: Vec<u16> = match template {
+            None => {
+                let mut ra = Vec::with_capacity(ncap + 3);
+                ra.push(Value::Str(JsStr::from_slice(matched)));
+                ra.extend(caps);
+                ra.push(Value::Num(pos as f64));
+                ra.push(Value::Str(s.clone()));
+                let v = vm.call(rv, Value::Undefined, &ra)?;
+                vm.to_string(&v)?.units().to_vec()
+            }
+            Some(tp) => crate::strings::get_substitution(vm, matched, u, pos, &caps, &Value::Undefined, tp.units())?,
+        };
+        if pos >= next {
+            acc.extend_from_slice(&u[next..pos]);
+            acc.extend(rep);
+            next = pos + matched.len();
+        }
+        if acc.len() > (1 << 29) {
+            return vm.throw("RangeError", "Invalid string length");
+        }
+    }
+    if next < len {
+        acc.extend_from_slice(&u[next..]);
+    }
+    Ok(Some(Value::Str(JsStr::from_units(acc))))
 }
 
 pub fn sym_split(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
