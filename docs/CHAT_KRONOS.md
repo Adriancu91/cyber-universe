@@ -57,4 +57,4 @@ Toate merg **doar pe procesor** (fără `--gpu`): placa video nu e atinsă de ch
 | Degradeuri | nu | mic |
 | Transparență | doar o culoare „cheie” la lipirea unei imagini (pixel complet transparent sau deloc); fără amestec | mic în fereastră; între ferestre (serverul de ferestre): mediu |
 | Pictograme | da: imagini lipite (`blit`), PNG / BMP citite de noi; lansatorul are pictograme | — |
-| Teme | două palete (întunecat / luminos) și text normal / mare în Setări > Aspect (`user/src/tema.rs`); fereastra de chat nu le folosește încă | mic: chatul pe paleta temei |
+| Teme | două palete (întunecat / luminos) și text normal / mare în Setări > Aspect (`user/src/tema.rs`); fereastra de chat le folosește (P6-708, 30 dec) | gata |

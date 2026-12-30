@@ -6076,6 +6076,30 @@ fn test_themes() {
     sched::sleep_ms(1500); // the harness saves the screen now
     proc::kill(desktop);
     proc::wait(desktop);
+    // P6-708 (C-215 (A), "chatul pe paleta temei"): Kronos's window follows the light theme too. Without a model it
+    // stays open with the reason (P6-566): its background is the light theme's, not a single pixel of the dark one.
+    let kronos = proc::spawn_path("/bin/kronos", &["kronos", "--dosar", "/disk/fara-model", "--fereastra"]).expect("test: /bin/kronos");
+    wait_for("fereastra lui Kronos nu se deschide", &|| ui::top_window().is_some_and(|(o, _)| o == kronos));
+    sched::sleep_ms(1500);
+    let (_, (wx, wy)) = ui::top_window().expect("test: fara fereastra");
+    let pixel = |x: usize, y: usize| gfx::console::with_console(|c| c.as_mut().and_then(|c| c.framebuffer().pixel(x, y)));
+    let (mut light, mut dark) = (0usize, 0usize);
+    for y in (wy + 4..wy + 596).step_by(4) {
+        for x in (wx + 4..wx + 956).step_by(4) {
+            match pixel(x, y) {
+                Some(0xD4DCE4) => light += 1,
+                Some(0x060B1A) => dark += 1,
+                _ => {}
+            }
+        }
+    }
+    serial_println!("kronos: fereastra pe tema luminoasa: {} puncte de fond luminos, {} de fond intunecat", light, dark);
+    assert!(light > 10_000 && dark == 0, "test teme: fereastra lui Kronos nu e pe tema luminoasa ({} / {})", light, dark);
+    serial_println!("TEME: kronos");
+    sched::sleep_ms(1500);
+    push_key(Key::Escape);
+    assert!(proc::wait(kronos) == 4, "test teme: fara model, fereastra lui Kronos trebuia codul 4");
+    serial_println!("test: teme: fereastra lui Kronos pe tema luminoasa OK");
     serial_println!("test: teme OK");
 }
 
