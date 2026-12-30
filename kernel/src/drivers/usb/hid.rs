@@ -112,18 +112,24 @@ impl Keyboard {
 
     /// Handles every finished report: new keys go to the keyboard queue; the next report is queued.
     pub fn poll(&mut self, x: &mut Xhci) {
-        while x.take_transfer(self.slot, self.dci).is_some() {
-            self.on_report(x);
+        while let Some(t) = x.take_transfer(self.slot, self.dci) {
+            // The transfer's last field is what was left of the 8 bytes asked for (a short report).
+            self.on_report(x, 8usize.saturating_sub(t.3 as usize));
         }
     }
 
-    fn on_report(&mut self, x: &mut Xhci) {
+    fn on_report(&mut self, x: &mut Xhci, got: usize) {
         // SAFETY: the report buffer frame belongs to this driver; the controller finished writing it.
         let report: [u8; 8] = unsafe { *(phys_to_virt(self.buffer) as *const [u8; 8]) };
         if self.mouse {
             MOUSE_REPORTS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             let e = crate::input::MouseEvent { dx: report[1] as i8 as i16, dy: report[2] as i8 as i16, buttons: report[0] & 7 };
             crate::input::push_mouse(e);
+            // P6-706: many mice send a fourth byte even in the boot protocol, the wheel (+ = away from the user, HID
+            // Usage Tables "Wheel"); a 3-byte report has none (the byte left in the buffer is an older one).
+            if got >= 4 {
+                crate::input::push_wheel(report[3] as i8 as i32);
+            }
             x.queue(self.slot, self.dci, &mut self.ring, self.buffer, 8);
             return;
         }

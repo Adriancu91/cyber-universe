@@ -90,6 +90,9 @@ pub enum Event {
     /// P6-688: a window opened with `open_resizable` has contents of `w` x `h` now (maximized, restored or dragged by
     /// its corner); the program puts them in `Window::width` / `height` and draws again.
     Resize { w: usize, h: usize },
+    /// P6-706: the mouse wheel turned `notches` (+ = away from the user: the page goes up, towards older text) with the
+    /// cursor at (x, y) inside the window; it comes to the window under the cursor even without the focus.
+    Wheel { x: usize, y: usize, notches: i8 },
 }
 
 pub struct Window {
@@ -196,6 +199,7 @@ impl Window {
             1 => Event::Key(char::from_u32((r & 0xFFFF_FFFF) as u32).unwrap_or('?')),
             3 => Event::Ctrl(char::from_u32((r & 0xFFFF_FFFF) as u32).unwrap_or('?')),
             4 => Event::Resize { w: ((r >> 16) & 0xFFFF) as usize, h: (r & 0xFFFF) as usize },
+            5 => Event::Wheel { x: ((r >> 16) & 0xFFFF) as usize, y: (r & 0xFFFF) as usize, notches: (r >> 32) as u8 as i8 },
             _ => Event::Click { x: ((r >> 16) & 0xFFFF) as usize, y: (r & 0xFFFF) as usize, buttons: (r >> 32) as u8 },
         }))
     }

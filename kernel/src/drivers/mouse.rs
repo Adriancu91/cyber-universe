@@ -1,13 +1,17 @@
-//! PS/2 mouse on the second port of the 8042 controller (IRQ 12): 3-byte packets -> `input::MouseEvent`.
-//! Written from the PS/2 mouse protocol description (OSDev Wiki "PS/2 Mouse", descriptions only).
+//! PS/2 mouse on the second port of the 8042 controller (IRQ 12): 3-byte packets -> `input::MouseEvent`; a mouse with a
+//! wheel (IntelliMouse, device ID 3 or 4 after the sample-rate knock 200, 100, 80) sends 4-byte packets, the fourth byte
+//! being the wheel -> `input::push_wheel` (P6-706).
+//! Written from the PS/2 mouse protocol description (OSDev Wiki "PS/2 Mouse", "Mouse Input"; descriptions only).
 
 use super::keyboard::{DATA, command, wait_read, wait_write};
 use crate::arch::x86_64::{apic, idt, inb, outb};
 use core::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
 const IRQ: u8 = 12;
-static PACKET: [AtomicU8; 3] = [AtomicU8::new(0), AtomicU8::new(0), AtomicU8::new(0)];
+static PACKET: [AtomicU8; 4] = [AtomicU8::new(0), AtomicU8::new(0), AtomicU8::new(0), AtomicU8::new(0)];
 static INDEX: AtomicUsize = AtomicUsize::new(0);
+/// 3, or 4 once the mouse said it has a wheel.
+static PACKET_LEN: AtomicUsize = AtomicUsize::new(3);
 
 /// Sends one byte to the mouse and waits for its acknowledgement (0xFA).
 fn send(byte: u8) -> bool {
@@ -28,7 +32,7 @@ extern "x86-interrupt" fn handler(_frame: idt::InterruptStackFrame) {
         return;
     }
     PACKET[i].store(byte, Ordering::Relaxed);
-    if i < 2 {
+    if i + 1 < PACKET_LEN.load(Ordering::Relaxed) {
         INDEX.store(i + 1, Ordering::Relaxed);
     } else {
         INDEX.store(0, Ordering::Relaxed);
@@ -38,6 +42,13 @@ extern "x86-interrupt" fn handler(_frame: idt::InterruptStackFrame) {
             let dx = PACKET[1].load(Ordering::Relaxed) as i16 - (((b0 as i16) << 4) & 0x100);
             let dy = PACKET[2].load(Ordering::Relaxed) as i16 - (((b0 as i16) << 3) & 0x100);
             crate::input::push_mouse(crate::input::MouseEvent { dx, dy: -dy, buttons: b0 & 0x07 });
+            if i == 3 {
+                // ID 3: the whole byte, two's complement; ID 4 keeps buttons 4 / 5 in the high half (sign-extend the low
+                // four bits). PS/2 counts a turn towards the user as +, `push_wheel` the other way round.
+                let z = PACKET[3].load(Ordering::Relaxed);
+                let z = if PACKET_LEN_ID.load(Ordering::Relaxed) == 4 { ((z << 4) as i8) >> 4 } else { z as i8 };
+                crate::input::push_wheel(-(z as i32));
+            }
         }
     }
     apic::eoi();
@@ -57,10 +68,41 @@ pub fn init() -> bool {
     ok
 }
 
+/// The device ID the mouse answered after the knock (0 = a plain mouse, 3 / 4 = with a wheel).
+static PACKET_LEN_ID: AtomicU8 = AtomicU8::new(0);
+
+/// The IntelliMouse knock: sample rates 200, 100, 80, then "get device ID". A plain mouse keeps answering 0 and 3-byte
+/// packets; a wheel mouse answers 3 (or 4) and from now on sends 4 bytes. Any missing answer = a plain mouse.
+fn knock_wheel() -> u8 {
+    for rate in [200u8, 100, 80] {
+        if !(send(0xF3) && send(rate)) {
+            return 0;
+        }
+    }
+    if !send(0xF2) || !wait_read() {
+        return 0;
+    }
+    // SAFETY: the byte after the acknowledgement of "get device ID" is the ID.
+    let id = unsafe { inb(DATA) };
+    // Back to the usual 100 samples a second (the knock left it at 80).
+    let _ = send(0xF3) && send(100);
+    id
+}
+
 fn setup() -> bool {
     command(0xA8); // enable port 2
-    if !(send(0xF6) && send(0xF4)) {
-        // defaults, then start sending packets
+    if !send(0xF6) {
+        crate::info!("mouse: niciun mouse PS/2");
+        return false;
+    }
+    let id = knock_wheel();
+    if id == 3 || id == 4 {
+        PACKET_LEN_ID.store(id, Ordering::Relaxed);
+        PACKET_LEN.store(4, Ordering::Relaxed);
+        crate::info!("mouse: PS/2 cu rotita (id {})", id);
+    }
+    if !send(0xF4) {
+        // start sending packets
         crate::info!("mouse: niciun mouse PS/2");
         return false;
     }

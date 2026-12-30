@@ -85,6 +85,9 @@ pub enum Event {
     /// P6-688: the contents of a resizable window are `w` x `h` now (maximized, restored or dragged by the corner);
     /// the program draws again at that size. Only the newest one waits in the queue.
     Resize { w: usize, h: usize },
+    /// P6-706 (C-215 (A), the wheel): the mouse wheel turned `notches` (+ = away from the user, the page goes up) with the
+    /// cursor at (x, y) of the window's contents. It goes to the window under the cursor, focused or not.
+    Wheel { x: usize, y: usize, notches: i8 },
 }
 
 /// P6-688 (C-215 (A) item 5): a window whose program asked to be resizable (and redraws on `Event::Resize`).
@@ -580,6 +583,23 @@ impl Server {
         self.size_to(cx, cy, moved, false);
     }
 
+    /// P6-706: the wheel turned; the window whose contents are under the cursor gets it (one event, the turns added up).
+    /// Nothing on the lock screen, over a frame, an overlay or the desktop's bare background.
+    fn handle_wheel(&mut self, notches: i32) {
+        if self.lock.is_some() {
+            return;
+        }
+        let (cx, cy) = self.cursor;
+        let Some(i) = self.windows.iter().rposition(|w| w.outer().contains(cx, cy)) else { return };
+        let w = &mut self.windows[i];
+        let (ox, oy) = w.client_origin();
+        if w.overlay || !Rect::new(ox, oy, w.client.width, w.client.height).contains(cx, cy) {
+            return;
+        }
+        let notches = notches.clamp(i8::MIN.into(), i8::MAX.into()) as i8;
+        w.events.push_back(Event::Wheel { x: cx - ox, y: cy - oy, notches });
+    }
+
     /// The left button went down over window `i` (raised already): close, start a drag, or a click for its program.
     fn press_in(&mut self, i: usize, cx: usize, cy: usize, buttons: u8) {
         let top = &mut self.windows[i];
@@ -746,6 +766,11 @@ impl Server {
         let mut any = false;
         while let Some(e) = input::read_mouse() {
             self.handle_mouse(e);
+            any = true;
+        }
+        let notches = input::take_wheel();
+        if notches != 0 {
+            self.handle_wheel(notches);
             any = true;
         }
         while let Some(k) = keyboard::read_key() {

@@ -1,7 +1,7 @@
 //! Mouse events from every pointing device (PS/2 and USB), in one queue. Key presses have their own
 //! queue in `drivers::keyboard` (read by the shell); the window server (P4-04) will read both.
 
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 
 /// A mouse movement and the state of the buttons after it. `dy` grows downwards (screen direction).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -32,6 +32,24 @@ pub fn push_mouse(e: MouseEvent) {
         WAIT.wake_all();
     }
     crate::sched::spin::unlock(&PUSH_LOCK, flags);
+}
+
+/// P6-706 (C-215 (A), the wheel): turns of the mouse wheel not yet taken by the window server, in notches; + = away
+/// from the user (the page goes up, towards older text), - = towards the user. Kept apart from the movements: a turn has
+/// no place of its own, it goes to the window under the cursor when the server takes it.
+static WHEEL: AtomicI32 = AtomicI32::new(0);
+
+/// Adds `notches` turns of the wheel (from an interrupt handler or a driver thread).
+pub fn push_wheel(notches: i32) {
+    if notches != 0 {
+        WHEEL.fetch_add(notches, Ordering::AcqRel);
+        WAIT.wake_all();
+    }
+}
+
+/// The wheel's turns since the last call (0 = none, at most 127 either way), and forgets them.
+pub fn take_wheel() -> i32 {
+    WHEEL.swap(0, Ordering::AcqRel).clamp(-127, 127)
 }
 
 /// The next mouse event, if there is one.

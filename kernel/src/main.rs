@@ -9794,6 +9794,24 @@ fn test_kronos_window() {
     push_key(Key::End);
     wait_for("End nu duce la cele noi (a doua oara)", 10, &|| !marked());
     serial_println!("test: kronos fereastra: Sus / Jos / Home / End deruleaza istoricul OK");
+    // P6-706 (C-215 (A), the wheel): with the cursor over the history, two notches away from the user bring two older
+    // bubbles (the cyan mark of the scroll), five towards the user go back to the newest (no mark); a turn over the
+    // desktop's bar (no window under the cursor) changes nothing.
+    {
+        let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+        assert!(ui::pointer(Some((wx + 600, wy + 300)), 0), "test kronos fereastra: cursorul pe istoric");
+        input::push_wheel(2);
+        wait_for("rotita spre inainte nu urca istoricul", 10, &|| marked());
+        input::push_wheel(-5);
+        wait_for("rotita spre tine nu duce la cele noi", 10, &|| !marked());
+        let (_, h) = ui::screen_size().expect("test kronos fereastra: ecranul");
+        assert!(ui::pointer(Some((wx + 600, h - 1)), 0), "test kronos fereastra: cursorul jos");
+        input::push_wheel(3);
+        sched::sleep_ms(400);
+        assert!(!marked(), "test kronos fereastra: rotita in afara ferestrei a urcat istoricul");
+        assert!(ui::pointer(Some((wx + 600, wy + 300)), 0), "test kronos fereastra: cursorul inapoi");
+    }
+    serial_println!("test: kronos fereastra: rotita mouse-ului deruleaza istoricul doar sub cursor OK");
     // "Sterge conversatia" (P6-660: x 16..248, y H-52..H-22 of the 960 x 600 window, at the bottom of the left column).
     let click = || {
         let (_, (sx, sy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
@@ -11944,6 +11962,17 @@ fn test_mouse() {
         }
     }
     assert!(got.len() == 2, "test: {} evenimente de mouse primite (asteptat 2)", got.len());
+    // P6-706: the harness turns the wheel once away from the user (`mouse_move 0 0 1`): PS/2 (4-byte packets after the
+    // IntelliMouse knock) and USB (the fourth byte of the report) both give +1.
+    let mut wheel = 0;
+    while wheel == 0 && arch::x86_64::apic::ticks() < deadline + 5 * arch::x86_64::apic::HZ {
+        wheel = input::take_wheel();
+        if wheel == 0 {
+            sched::sleep_ms(10);
+        }
+    }
+    info!("MOUSE: rotita={:+}", wheel);
+    assert!(wheel == 1, "test: rotita: {} (asteptat +1)", wheel);
     info!("test: mouse OK");
 }
 

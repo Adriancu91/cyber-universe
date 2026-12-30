@@ -484,7 +484,7 @@ fn main() -> i64 {
         let go_on = match e {
             Event::Key(k) => v.key(k),
             Event::Click { x, y, buttons } if buttons & 1 != 0 => v.click(x, y),
-            Event::Click { .. } | Event::Ctrl(_) | Event::Resize { .. } => true,
+            Event::Click { .. } | Event::Ctrl(_) | Event::Resize { .. } | Event::Wheel { .. } => true,
         };
         if !go_on {
             break;

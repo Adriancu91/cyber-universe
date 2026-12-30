@@ -37,7 +37,7 @@ Toate merg **doar pe procesor** (fără `--gpu`): placa video nu e atinsă de ch
 |---|---|---|---|
 | 1 | Formatul `Intrebare: … / Raspuns: …` | promptul și istoricul folosesc aceste etichete fără diacritice; modelul a învățat text obișnuit, nu dialog: răspunsul poate fi fără legătură (fereastra o spune sus). Un model antrenat pe dialog = treaba lui Kronos, nu a OS-ului | OS: mic (etichetele dintr-un singur loc); câștigul real: Kronos |
 | 2 | Oprirea răspunsului | se oprește la primul sfârșit de rând sau la `--n` simboluri (implicit 32); un răspuns lung e tăiat la 32 | mic: `--n` mai mare din fereastră / oprire la punct |
-| 3 | Derularea istoricului | **gata (P6-686, 30 dec):** Sus / Jos / Home / End urcă și coboară pe bule; rotița mouse-ului încă nu ajunge la programe | — |
+| 3 | Derularea istoricului | **gata (P6-686, 30 dec):** Sus / Jos / Home / End urcă și coboară pe bule; **rotița mouse-ului (P6-706, 30 dec):** o treaptă = o bulă, în fereastra de sub cursor (PS/2 și USB) | — |
 | 4 | Diacriticele la scris | tastatura română (KBDROST) dă ă, î, â, ș, ț, iar fontul le desenează; merge doar cu aranjamentul român ales; accentele „moarte” nu | nimic de făcut în fereastră; de verificat pe workstation |
 | 5 | Lățimea ferestrei | **gata (P6-688, 30 dec):** butonul „mărește” din bara de titlu (fereastra umple ecranul, a doua apăsare o pune înapoi) și colțul din dreapta-jos tras cu mouse-ul (cel puțin 640 × 400); bulele, câmpul de scris și „Trimite” urmează mărimea | — |
 | 6 | „Se gândește” | **gata (P6-687, 30 dec):** bula „KRONOS” apare la primul simbol și crește la cel mult 100 ms | — |

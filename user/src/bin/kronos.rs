@@ -1893,6 +1893,13 @@ mod chat_win {
         }
     }
 
+    /// P6-706 (C-215 (A), the wheel): the scroll after `notches` turns of the mouse wheel (+ = away from the user = older
+    /// bubbles come down), one bubble a notch, never past `top` nor below 0, like Up / Down.
+    pub fn wheeled(scroll: usize, notches: i8, top: usize) -> usize {
+        let to = if notches >= 0 { scroll.saturating_add(notches as usize) } else { scroll.saturating_sub(notches.unsigned_abs() as usize) };
+        to.min(top)
+    }
+
     /// The first free `<dir>/conversatie-vechi-N.txt` next to the history.
     pub fn aside_name(hist: &str) -> String {
         let base = hist.strip_suffix(".txt").unwrap_or(hist);
@@ -2525,6 +2532,17 @@ mod chat_win {
                             println!("kronos: fereastra: istoricul la inceput: {} bule mai sus din {}, cele mai vechi umplu fereastra (RO69-4)", to, count);
                         } else {
                             println!("kronos: fereastra: istoricul urcat: {} bule mai sus din {}", to, count);
+                        }
+                    }
+                }
+                Event::Wheel { notches, .. } => {
+                    let to = wheeled(chat.scroll, notches, chat.scroll_top());
+                    if to != chat.scroll {
+                        chat.scroll = to;
+                        if to == 0 {
+                            println!("kronos: fereastra: istoricul inapoi la cele noi (rotita)");
+                        } else {
+                            println!("kronos: fereastra: rotita: {} bule mai sus din {}", to, chat.bubble_count());
                         }
                     }
                 }
