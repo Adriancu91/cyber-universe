@@ -121,6 +121,9 @@ static PAUSED_UNTIL: AtomicU64 = AtomicU64::new(0);
 static SERVING: AtomicBool = AtomicBool::new(false);
 /// A board command running in a shell (set by `shell::run` around it): control is refused meanwhile.
 static BOARD: AtomicU32 = AtomicU32::new(0);
+/// The checks (`verifica`) answered so far: the scenario writes on the screen only after the first one.
+#[cfg(feature = "test-telecomanda")]
+pub static CHECKS: AtomicU32 = AtomicU32::new(0);
 /// Whether the open session controls the keyboard and the mouse now.
 static CONTROL: AtomicBool = AtomicBool::new(false);
 /// How long a one-time password is good for.
@@ -611,6 +614,7 @@ fn session(pipe: &mut dyn Pipe, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, u
     let started = now_ms();
     // The new frames, once the page asked for them; until then it has a moment to ask before the first old frame.
     let mut view: Option<View> = None;
+    let mut told = false;
     let mut next = started + cadre::GREET_MS;
     let mut line = Vec::new();
     let mut control = Control::default();
@@ -773,7 +777,8 @@ fn session(pipe: &mut dyn Pipe, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, u
                             None => return (frames, sent, "clientul nu mai primeste"),
                         }
                         frames += 1;
-                        if frames == 1 {
+                        // Not `frames == 1`: when `salut` came late an old frame has already left.
+                        if !core::mem::replace(&mut told, true) {
                             crate::info!("telecomanda: primul cadru CEC3: ecranul {}x{}, {} octeti", w, h, bytes);
                         }
                     }
@@ -812,6 +817,8 @@ fn session(pipe: &mut dyn Pipe, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, u
                     None => return (frames, sent, "clientul nu mai primeste"),
                 }
                 crate::info!("telecomanda: verificare ceruta: cadrul {} ({} placi schimbate)", frame.number, frame.tiles.len());
+                #[cfg(feature = "test-telecomanda")]
+                CHECKS.fetch_add(1, Ordering::Release);
             }
             drop(px);
         }

@@ -4818,7 +4818,12 @@ fn test_telecomanda() {
         assert!(arch::x86_64::apic::ticks() < deadline, "test: clientul nu s-a uitat ({})", t::status());
         sched::sleep_ms(50);
     }
-    sched::sleep_ms(1500);
+    // After its first check, not after a time: on a loaded machine the check may come later than any fixed pause.
+    while t::CHECKS.load(core::sync::atomic::Ordering::Acquire) == 0 {
+        assert!(arch::x86_64::apic::ticks() < deadline, "test: clientul nu a cerut verificarea ({})", t::status());
+        sched::sleep_ms(50);
+    }
+    sched::sleep_ms(300);
     for i in 0..5 {
         gfx::console::_print(format_args!("TELECOMANDA: rand nou pe ecran {} ABCDEFGHIJKLMNOPQRSTUVWXYZ\n", i));
     }

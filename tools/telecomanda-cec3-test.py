@@ -176,7 +176,7 @@ def main():
     ch = connect(20)
     ch.sendall(b"salut 1 cec3\n")
     scr = New()
-    state = {"confirm": True, "marks": [], "bytes": []}
+    state = {"greeted": False, "confirm": True, "marks": [], "bytes": []}
 
     def take(want, wait=30.0):
         """Messages until one that starts with `want`; frames meanwhile go to the copy and are confirmed. None = none came."""
@@ -186,8 +186,8 @@ def main():
                 m = tc.read_msg(ch, max(0.05, min(1.0, end - time.time())))
             except tc.socket.timeout:
                 continue
-            if m[:4] == b"CEC2":
-                check(False, "CEC2 dupa `salut`")
+            if m[:4] == b"CEC2" and state["greeted"]:
+                check(False, "CEC2 dupa raspunsul la `salut`")
             if m[:4] == b"CEC3":
                 marks, moves, tiles = scr.apply(m)
                 state["marks"].append(marks)
@@ -206,7 +206,9 @@ def main():
         number, h = struct.unpack("<IQ", m[4:16]) if m else (0, 0)
         check(m is not None and number == scr.number and h == scr.hash(), f"{tag}: copia = ecranul OS-ului dupa cadrul {number}")
 
-    m = take(b"")
+    # On a loaded machine `salut` may reach the OS after the second it waits for it: then one old frame comes first.
+    m = take(b"SAL ")
+    state["greeted"] = True
     check(m == SAL, f"raspunsul la salut: {m!r}")
     m = take(b"")
     check(m == b"MOD vedere", f"modul de la inceput: {m!r}")
@@ -262,8 +264,10 @@ def main():
 
     # 3. Look only: control refused before the OS shows any password; then silence, and the OS closes the session.
     ch, scr = connect(20), New()
+    state["greeted"] = False
     ch.sendall(b"salut 1 cec3 doar-vedere\n")
     check(take(b"SAL ") == SAL, "doar-vedere: raspunsul la salut")
+    state["greeted"] = True
     ch.sendall(b"salut 1 cec3\ncontrol\n")
     m = take(b"TXT ")
     check(m is not None and b"doar pentru privit" in m, f"doar-vedere: control refuzat, si dupa inca un salut ({m!r})")
