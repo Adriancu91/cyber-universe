@@ -5,6 +5,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-30 ~04:58 RO** — sesiune programată (pornită 04:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Navigator 85; PREDAREA Cyber-GPU 552 deja legată în P6-683;
+  CI pe `main`: rulări anulate de concurență, niciuna roșie). **P6-684, în `main`:** Navigator 85 (hub `4ce1f5600`) la octet — 8 fișiere (`js/src/object.rs`, `vm.rs`, `compiler.rs`, `tests/eval.rs`,
+  `js/PROGRES.md`, `PROVENIENTA.md`, `pagina/PROGRES.md`, `README.md`); `js` 67 de teste, `pagina` 252, test262 48 954 / 48 974 (267 s). RO67-1 (`js/src/value.rs`) nu e în ea: tot la Navigator.
 - **2026-12-30 ~03:50 RO** — sesiune programată (pornită 02:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Cyber-GPU 552: proba-24 a patra TRECE, P6-680 trebuie în
   candidatul nopții de 16 × 768 — un micro-lot al nopții trece de spațiul vechi 61 440 B de la 1 473 distincte; PREDAREA `e25-revizie-os` trecerea 67). **P6-683 `b976dc1` [candidat], în `main`:**
   RO67-2 — rândul de capăt al lui (A) numește „primul micro-lot 0-(n−3) (cu vecin dupa el)” = PRE-1 și separat „micro-lotul n−2 (fara vecin dupa el)”; QEMU `-513-q8-adunare-4` 119 / 119.
@@ -25,12 +28,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   încape în panou la orice cale (coada căii ≤ 93 de caractere la modelul în folosință); RO65-3 `ui::place`: fereastra nouă tot mutată 30 px pe fereastră deschisă,
   dar oprită la marginea din dreapta / de jos cât încape întreagă (Kronos 960 px pe 1024 × 768: „Trimite” rămâne pe ecran). QEMU `windows` 5 / 5 (test nou al locului),
   `kronos-fereastra` 12 / 12 (verificare pe ecran cât Kronos scrie), `desktop` TRECE. Nimic pentru placă. Plan: `docs/plans/P6-679.md`.
-- **2026-12-29 ~20:16 RO** — sesiune programată (pornită 19:37), fără Adrian (regula 5b). `am_treaba` = TREABA; nimic nou (CI fără roșu, fără predări / comenzi noi) →
-  lucrul aprobat rămas din C-215 (B) (nota centrului 28 dec 18:39). **P6-660 unit în `main` `e8a798c`:** chatul și desktopul în înfățișarea nouă, peste P6-664
-  (conflictul din `chat_win` rezolvat de mână: purtarea din `main` — Ctrl+S, Ctrl+L, Esc în răspuns, răspunsul pe rânduri, bula înaltă C215-2 — în desenul nou;
-  captura `kronos-fereastra` refăcută o dată). **P6-678 `b78f4f7`:** categoria „Kronos” în meniu (clepsidra): „Vorbeste cu Kronos”, „Modele Kronos”
-  (`kronos --fereastra-modele`, fereastra cu lista modelelor); „Claude” separat. QEMU `kronos-fereastra` 11 / 11, `desktop` 14 / 14, `teme`, `terminal`,
-  `lansator`, `prima-pornire`, `ajutor` TREC. Nimic pentru placă. Planuri: `docs/plans/P6-660.md`, `docs/plans/P6-678.md`.
+
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -51,7 +49,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
-- **Acum (30 dec 03:50):** (0000000) P6-683 `b976dc1` [candidat] gata: CERERE DE PROBĂ pentru candidatul nopții de 16 × 768 (I16, N-1 … N-3); RO67-1 = Navigatorul; **Acum (29 dec 20:16):** (000000) P6-660 unit + P6-678 (categoria Kronos) gata; din C-215 (B) rămân „Rezumă” / „Antrenare” în meniu și etichetele pe bară (mărimile în `docs/plans/P6-678.md`; Antrenare = „da” separat); (00000) P6-677 `10e4396` [candidat] gata: CERERE DE PROBĂ în hub pentru proba a doua R-4 (lista Cyber-GPU `b32bd62a…`, neschimbată), pe candidatul lui `10e4396`; dacă Cyber-GPU cere numele programului pe lansare în rândul de oprire (nota 18:30), aceea e următoarea; (0000) P6-674 `032deed` gata: CERERE DE PROBĂ în hub (proba-24 lămuritoare, aceeași listă `5d1531d6…`, înlocuiește `0d3c0ef` / `1446555`; cere „sigur” × 2); după probă: zona adresei din rândul nou, cu Cyber-GPU; (000) P6-672 gata; (00) P6-671 gata (Navigator 82; rândul „fără `acc`” al nopții: REFUZAT azi, aștept alegerea (a) / (b) din `docs/LISTA-NOPTII.md` §7); (0) P6-670 `579ea67` (R-4) gata, CERERE DE PROBĂ în hub (V-R4 și V-LN, rânduri separate); (1) proba-24 pe `951105d`
+- **Acum (30 dec 04:58):** P6-684 (Navigator 85) legat, nimic pentru placă; **(30 dec 03:50):** (0000000) P6-683 `b976dc1` [candidat] gata: CERERE DE PROBĂ pentru candidatul nopții de 16 × 768 (I16, N-1 … N-3); RO67-1 = Navigatorul; **Acum (29 dec 20:16):** (000000) P6-660 unit + P6-678 (categoria Kronos) gata; din C-215 (B) rămân „Rezumă” / „Antrenare” în meniu și etichetele pe bară (mărimile în `docs/plans/P6-678.md`; Antrenare = „da” separat); (00000) P6-677 `10e4396` [candidat] gata: CERERE DE PROBĂ în hub pentru proba a doua R-4 (lista Cyber-GPU `b32bd62a…`, neschimbată), pe candidatul lui `10e4396`; dacă Cyber-GPU cere numele programului pe lansare în rândul de oprire (nota 18:30), aceea e următoarea; (0000) P6-674 `032deed` gata: CERERE DE PROBĂ în hub (proba-24 lămuritoare, aceeași listă `5d1531d6…`, înlocuiește `0d3c0ef` / `1446555`; cere „sigur” × 2); după probă: zona adresei din rândul nou, cu Cyber-GPU; (000) P6-672 gata; (00) P6-671 gata (Navigator 82; rândul „fără `acc`” al nopții: REFUZAT azi, aștept alegerea (a) / (b) din `docs/LISTA-NOPTII.md` §7); (0) P6-670 `579ea67` (R-4) gata, CERERE DE PROBĂ în hub (V-R4 și V-LN, rânduri separate); (1) proba-24 pe `951105d`
   și reluarea „fără `acc`” cu `--rata-pe-pas` așteaptă reviziile și centrul; (2) [gata 29 dec: P6-660 unit, P6-678];
   (3) C-217 (C) după „fără acc” și unirea designului; A5 cu primul model de 16 straturi.
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
