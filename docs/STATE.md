@@ -5,6 +5,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-30 ~12:00 RO** — sesiune programată (pornită 11:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA `e25-revizie-os` trecerea 70; nota C-216 11:31; CI pe `main` fără roșu).
+  **P6-694 `29a13cb`, în `main`:** `RO70-1-3.diff` aplicat neschimbat — după o mărire cât Kronos scrie, istoricul nu se mai recitește la fiecare desen (RO70-1); fereastra mărită
+  nu se mai trage de bară (RO70-3). Proba nouă în `kronos-fereastra` (1 mărire în timpul răspunsului, 0 recitiri); QEMU `kronos-fereastra` 37 / 37, `windows` 5 / 5. Nimic pentru placă.
+  C-216 (20 × 768): răspuns scris în hub (lipsește cuvântul `--mareste-20`, ca `--mareste-24`); codul după regula Cyber-GPU și după candidatul de 5 ian. RO70-2 / RO70-4 în Coadă.
 - **2026-12-30 ~11:05 RO** — sesiune programată (pornită 10:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Navigator 86, PREDAREA Telecomanda T1-g; CI pe `main` fără roșu).
   **P6-692 `ff7c75c`:** Navigator 86 la octet (12 fișiere; RO67-1 inclus); `js` 70, `pagina` 252, test262 48 954 / 48 974. **P6-693 `a793a52`:** T1-g aplicat neschimbat — scenariile
   `telecomanda` și `telecomanda-cec3` nu mai depind de ceas (2 / 2 în QEMU). Nimic pentru placă. Următorul: C-215 (B) „Antrenare” (doar de citit) / etichetele pe bară; `avertizare/` după C-205 / C-210.
@@ -46,6 +50,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
+- **Acum (30 dec 12:00):** P6-694 (T70) gata. Următorul: C-215 (B) „Antrenare” în meniu (doar de citit) / etichetele pe bară; RO70-2 / RO70-4; C-216 `--mareste-20` doar după regula și lista Cyber-GPU și după candidatul de 5 ian.
 - **Acum (30 dec 10:05):** P6-691 („Rezuma un document” în meniu) gata. Din C-215 (B) rămân „Antrenare” în meniu (doar de citit: ce punct e pe disc; pornirea = „da” separat) și etichetele programelor pe bară; din C-215 (A) rotița mouse-ului pentru derulare (`gfx::Event` n-are rotiță, mediu) și chatul pe paleta temei; „fără `acc`” (C-216): alegerea (a) / (b) e a centrului. Candidatul de 5 ian: `b976dc1` sau urmașul lui (P6-680 TRECE; P6-690 intră dacă centrul ia `main`). Restul (din sesiunile de dinainte):
   și reluarea „fără `acc`” cu `--rata-pe-pas` așteaptă reviziile și centrul; (2) [gata 29 dec: P6-660 unit, P6-678];
   (3) C-217 (C) după „fără acc” și unirea designului; A5 cu primul model de 16 straturi.
