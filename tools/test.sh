@@ -118,14 +118,26 @@ while IFS='|' read -r name features ending expects screenshot qextra; do
     DISK_IMG=""
     if [[ "$qextra" =~ (^|[[:space:]])disk=([^[:space:]]+) ]]; then
         DISK_IMG="$BUILD/${BASH_REMATCH[2]}"
+        disk_name="${BASH_REMATCH[2]}"
         qextra="${qextra/disk=${BASH_REMATCH[2]}/}"
         cp "$BUILD/disk.img" "$DISK_IMG"
+        # P6-699: disk-mb=N = the same files on a bigger FAT32 disk of N MiB (the 38 MiB test disk is too small for a
+        # whole copy aside, which keeps 64 MiB free).
+        if [[ "$qextra" =~ (^|[[:space:]])disk-mb=([0-9]+) ]]; then
+            mb="${BASH_REMATCH[2]}"; qextra="${qextra/disk-mb=$mb/}"
+            rm -rf "$BUILD/disk-mb" && mkdir -p "$BUILD/disk-mb"
+            MTOOLS_SKIP_CHECK=1 mcopy -s -n -i "$BUILD/disk.img@@1M" "::/*" "$BUILD/disk-mb/" </dev/null 2>/dev/null
+            rm -f "$DISK_IMG" && truncate -s "$((mb + 2))M" "$DISK_IMG"
+            printf 'label: gpt\nstart=2048, size=%sM, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n' "$mb" | PATH="$PATH:/usr/sbin:/sbin" sfdisk -q "$DISK_IMG"
+            PATH="$PATH:/usr/sbin:/sbin" mkfs.fat -F 32 -s 1 -n CYBERDISK --offset 2048 "$DISK_IMG" $((mb * 1024)) >/dev/null 2>&1
+            MTOOLS_SKIP_CHECK=1 mcopy -s -i "$DISK_IMG@@1M" "$BUILD/disk-mb"/* ::/
+        fi
         echo "scriere permisa" > "$BUILD/cyber.rw"
         MTOOLS_SKIP_CHECK=1 mcopy -o -i "$DISK_IMG@@1M" "$BUILD/cyber.rw" ::/cyber.rw
         # tests/disk/<name>/ (if it exists) holds extra files for this disk, e.g. saved settings.
         # P6-TUF-95: links to folders (the K.G.B. test files of office/kgb, not copied twice) are followed: mcopy
         # skips them, so the folder goes through a copy with the links resolved first.
-        extra="$ROOT/tests/disk/${BASH_REMATCH[2]%.img}"
+        extra="$ROOT/tests/disk/${disk_name%.img}"
         if [[ -d "$extra" ]]; then
             if [[ -n "$(find "$extra" -type l -print -quit)" ]]; then
                 rm -rf "$BUILD/disk-extra" && cp -rL "$extra" "$BUILD/disk-extra" && extra="$BUILD/disk-extra"

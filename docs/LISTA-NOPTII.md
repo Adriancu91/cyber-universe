@@ -59,6 +59,8 @@ Bucățile listei sunt probate fiecare în QEMU, în SIMULARE pe modelul mic: `-
 ambele faze), `antrenare-513-punct-pazit` (acordul, T46-2 / T47-3), `-513-punct-esec` (Z4-2), `-513-lot-marit` (T51-1), `-513-bucati-garda`
 (cheile pazei), `kronos-note-mare-16` (A5). **Nu e rulată încă lista întreagă de mai sus într-o singură pornire QEMU** (cu A și B):
 în SIMULARE ar ține ~5–8 h fără KVM. Rămâne în coadă (`docs/TASKS.md`), de pus pe bancul TUF.
+**30 dec (P6-699):** lista întreagă (varianta A) e acum rulată într-o pornire QEMU, cu rândurile plăcii prin `test-placa-sim` (lanțul
+prefăcut, fără placă) — vezi §8. Antrenarea în SIMULARE a listei întregi (~5–8 h) rămâne pentru bancul TUF.
 
 ## 7. Rândul cu economia „fără `acc`” (C-216, nota centrului 29 dec 12:10) — PREGĂTIT, NU intră fără hotărârea lui Adrian (~3 ian)
 Proba la bit a trecut (reluarea cu rata pe pas, `cand-886c`: M16 = V16 la bit, +434 MiB liberi). Adăugat la rândul din §1:
@@ -73,3 +75,40 @@ lua punctul fazei pe bucăți scris fără el. **Azi rândul nu se poate pune î
   scrie întreg la fiecare pas, comentariul P6-435 g). Cere cod (`ciclu.rs` + verificarea semnăturii la trecere) + scenariu QEMU nou.
 - **(b)** fără schimbare de cod: lanțul nopții rămâne ca în §1, iar economia intră abia la o linie nouă pornită direct pe simboluri.
 Economia se vede doar pe placa de 8 GB ca loc liber (+434 MiB); numerele învățării sunt aceleași la bit.
+
+## 8. Lista nopții 1 a liniei noi (P6-699; C-216 nota centrului 30 dec 15:28; hotărârile lui Adrian 30 dec 15:27)
+Hotărârile care o privesc: **(7) varianta A** (punctul 117.064 copiat deoparte înainte de scriere); **16 straturi din prima** (rândul
+fără `--mareste-16`, dacă pachetul liniei noi are 16 straturi; cu un pachet de 12 rămâne `--mareste-16`, ca în §1); (2) economiile și
+paza de la primul pas (în rând: `--zone-comune --greutati-o-data --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250`).
+Cifrele `ceas` / `ore-max` / `reia` și `--pasi-513` le pune centrul cu Kronos (§8 al ciornei lui); aici exemplul din §2.
+```
+ceas 30
+ore-max 10
+reia 2
+antrenare punct-513
+antrenare punct-deoparte
+antrenare punct-nou 117064
+test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250
+<același rând>
+antrenare punct-513
+antrenare model-pe-stick
+```
+`tools/verifica-rand.py` pe `main` de azi: rândul fără `--mareste-16` **PRIMIT**, cel cu `--mareste-16` **PRIMIT**; același rând cu
+`--adunare-fara-acc` la capăt **REFUZAT** („fără `--faza-bucati`”, P6-671). 
+
+**Repetiția în QEMU (`auto-lista-noaptea-1`, ~25 s):** pe un disc de 160 MiB cu un `punct.ck` de forma nopții 2 (pasul 117.064 din
+170.000, 12 straturi, oprit la buget; doar antetul): `punct-513` îl citește; `punct-deoparte` = GATA, copia la octet (aceeași SHA-256);
+`punct-nou 117064` = ACORD pentru acest punct; cele două rânduri trec prin lista automată (lanțul prefăcut); `punct-513` de la capăt
+vede copia întreagă și acordul; `model-pe-stick` = REFUZAT (în test nu e niciun model pe disc; pe stație e `model_513_pas_117064.kgr`).
+`tools/after-auto-lista-noaptea-1.sh` citește discul: copia = punctul, acordul = pasul 117.064, punctul neatins, 7 / 7 rânduri o dată.
+**Fără loc pentru copie (`auto-lista-noaptea-1-fara-loc`, discul de 38 MiB):** `punct-deoparte` = NU, `punct-nou` = REFUZAT (T54-1),
+niciun acord, punctul neatins — A nu devine B pe tăcute. Pe stație copia cere ~1,4 GB + 64 MiB liberi.
+
+**Ce NU arată repetiția:** pașii (lanțul e prefăcut; antrenarea în SIMULARE e probată pe bucăți în scenariile `--lungi` din §6) și
+refuzul T46-2 al rândului de 16 straturi peste punctul de 12 fără acord (acela e în driver, la pornirea rândului adevărat; e în
+testele de pornire, `gpu_i14.rs`).
+
+**Întrebare (nu aleg singur, `REGULI.md` §2):** hotărârea (2) spune „fără `acc`” de la primul pas, dar rândul nopții cu
+`--faza-bucati` + `--adunare-fara-acc` e REFUZAT azi (adunarea fără `acc` doar pe faza pe simboluri, regula Cyber-GPU C-2). Variantele
+din §7: (a) cod nou — cuvântul primit lângă `--faza-bucati`, lucrează doar pe faza pe simboluri (~o sesiune + QEMU); (b) noaptea 1 fără
+cuvânt (economia intră la o linie pornită direct pe simboluri). Până la răspuns lista rămâne fără cuvânt (varianta mai strictă).
