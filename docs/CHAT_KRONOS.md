@@ -41,7 +41,7 @@ Toate merg **doar pe procesor** (fără `--gpu`): placa video nu e atinsă de ch
 | 4 | Diacriticele la scris | tastatura română (KBDROST) dă ă, î, â, ș, ț, iar fontul le desenează; merge doar cu aranjamentul român ales; accentele „moarte” nu | nimic de făcut în fereastră; de verificat pe workstation |
 | 5 | Lățimea ferestrei | **gata (P6-688, 30 dec):** butonul „mărește” din bara de titlu (fereastra umple ecranul, a doua apăsare o pune înapoi) și colțul din dreapta-jos tras cu mouse-ul (cel puțin 640 × 400); bulele, câmpul de scris și „Trimite” urmează mărimea | — |
 | 6 | „Se gândește” | **gata (P6-687, 30 dec):** bula „KRONOS” apare la primul simbol și crește la cel mult 100 ms | — |
-| 7 | Alegerea modelului din fereastră | nu există; doar `--model` din terminal | mediu: o listă cu modelele din `/usb/kronos` și `/disk/antrenare/punct-513` |
+| 7 | Alegerea modelului din fereastră | **gata:** Ctrl+L și „Modele Kronos” din meniu (P6-664, P6-678) deschid lista modelelor din dosarul folosit, `/disk/kronos`, `/usb/kronos` și `/disk/antrenare/*/`; **P6-711 (31 dec):** rotița mută alegerea câte un rând, clic = ales, clic pe cel ales = deschis, fiecare rând cu mărimea modelului | — |
 | 8 | Modelul lipsă | fereastra spune „Kronos nu a pornit” + motivul, Esc închide (cod 4) — probat în QEMU | gata |
 | 9 | Înfățișarea | culori proprii ale ferestrei (nu urmează tema din Setări), font bitmap 5 × 10 mărit de 2 ori, dreptunghiuri drepte | după propunerea de design (C-215 (B)) și „da”-ul lui Adrian |
 

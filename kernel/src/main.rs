@@ -10020,6 +10020,63 @@ fn test_kronos_window() {
         proc::wait(id);
     }
     serial_println!("test: kronos fereastra: Modele Kronos deschide lista, Esc inapoi la chat OK");
+    // P6-711 (C-215 (A) item 7): in the list of models, the wheel and the mouse choose. A copy of the tiny model in a folder
+    // of /disk/antrenare (the trained models, listed after /disk/kronos and /usb/kronos) makes sure the last row is not the
+    // model in use. The gold bar (x 280..283 of the window, rows 16 px from y 83) shows the chosen row: the wheel towards
+    // the user takes it to the last row, one notch away moves it up one row; a click on another row only chooses it (the
+    // window stays), a click on the chosen row opens it as Enter does (a new Kronos window, this one leaves with 0).
+    {
+        let copy = "/disk/antrenare/lista-proba/zz_q8_0.kgr";
+        let _ = fs::create_dirs("/disk/antrenare/lista-proba");
+        let _ = fs::remove(copy);
+        let bytes = fs::read_all("/disk/kronos/mic_q8_0.kgr").expect("test kronos fereastra: modelul mic");
+        fs::create(copy, fs::Kind::File).expect("test kronos fereastra: copia modelului");
+        fs::write(copy, 0, &bytes).expect("test kronos fereastra: copia modelului");
+        let list = proc::spawn_path("/bin/kronos", &["kronos", "--dosar", "/disk/kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--istoric", hist, "--fereastra-modele"]).expect("test kronos fereastra: /bin/kronos");
+        wait_for("fereastra cu lista de modele nu se deschide (P6-711)", 30, &|| ui::top_window().is_some_and(|(o, _)| o == list));
+        sched::sleep_ms(2500);
+        let gold_row = || {
+            let (_, (wx, wy)) = ui::top_window()?;
+            (0..18).find(|k| pixel(wx + 281, wy + 88 + 16 * k) == Some(0xF5B942))
+        };
+        wait_for("lista nu arata randul ales (bara aurie)", 10, &|| gold_row().is_some());
+        let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+        assert!(ui::pointer(Some((wx + 600, wy + 120)), 0), "test kronos fereastra: cursorul pe lista");
+        let first = gold_row().unwrap();
+        input::push_wheel(-20);
+        wait_for("rotita spre tine nu duce la ultimul model", 10, &|| gold_row().is_some_and(|r| r > first));
+        sched::sleep_ms(300);
+        let last = gold_row().unwrap();
+        input::push_wheel(1);
+        wait_for("o treapta a rotitei nu urca un rand", 10, &|| gold_row() == Some(last - 1));
+        input::push_wheel(-1);
+        wait_for("o treapta a rotitei nu coboara un rand", 10, &|| gold_row() == Some(last));
+        serial_println!("test: kronos fereastra: lista de modele: rotita muta modelul ales cate un rand OK");
+        let click_row = |k: usize| {
+            let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+            assert!(ui::pointer(Some((wx + 600, wy + 88 + 16 * k)), 0), "test kronos fereastra: cursorul pe rand");
+            sched::sleep_ms(80);
+            assert!(ui::pointer(Some((wx + 600, wy + 88 + 16 * k)), 1), "test kronos fereastra: apasarea");
+            assert!(ui::pointer(Some((wx + 600, wy + 88 + 16 * k)), 0), "test kronos fereastra: eliberarea");
+        };
+        click_row(last - 1);
+        wait_for("clicul pe alt rand nu il alege", 10, &|| gold_row() == Some(last - 1));
+        sched::sleep_ms(500);
+        assert!(ui::top_window().is_some_and(|(o, _)| o == list), "test kronos fereastra: clicul pe un rand neales a deschis modelul");
+        click_row(last);
+        wait_for("clicul pe ultimul rand nu il alege", 10, &|| gold_row() == Some(last));
+        sched::sleep_ms(300);
+        click_row(last);
+        assert!(proc::wait(list) == 0, "test kronos fereastra: clicul pe randul ales nu deschide modelul (fereastra nu iese cu 0)");
+        let opened = || proc::list().into_iter().find(|(id, n)| n == "kronos" && *id != list && *id != app).map(|(id, _)| id);
+        wait_for("modelul ales nu porneste o fereastra noua", 10, &|| opened().is_some());
+        let id = opened().unwrap();
+        sched::sleep_ms(2000);
+        proc::kill(id);
+        proc::wait(id);
+        let _ = fs::remove(copy);
+    }
+    serial_println!("test: kronos fereastra: lista de modele: clic alege, clic pe cel ales il deschide (P6-711) OK");
     // P6-691 (C-215 (B)): the menu's "Rezuma un document" (kronos-rezuma) asks for the document first: only the documents
     // Kronos reads are listed (the picture is not), the first one is chosen, Down chooses the next, Enter gives it to
     // `kronos --rezuma=` and the chooser leaves; Kronos's summary window opens and Esc closes it with 0 (summary made).

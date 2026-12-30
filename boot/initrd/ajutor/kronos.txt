@@ -9,7 +9,8 @@ Sterge conversatia cere Sigur? si muta istoricul deoparte (conversatie-vechi-1.t
 Modelul doar continua text: raspunsul poate fi fara legatura. Esc inchide fereastra.
 In meniul Start, categoria Kronos: Vorbeste cu Kronos (fereastra), Rezuma un document, Antrenare Kronos
 (doar de citit: ce punct de antrenare e pe disc; pornirea cere da-ul lui Adrian) si Modele Kronos (lista modelelor).
-In fereastra: Ctrl+L = alt model (Sus / Jos, Enter), Ctrl+S = scoate discutia intr-un fisier text.
+In fereastra: Ctrl+L = alt model (Sus / Jos sau rotita, Enter sau clic pe cel ales;
+langa fiecare model, marimea lui), Ctrl+S = scoate discutia intr-un fisier text.
 Din terminal: kronos <text> continua textul si arata cate simboluri pe secunda.
 Intrebare rapida din terminal: kronos intreaba "<intrebare>" raspunde pe procesor, fara placa video; schimbul ramane in istoric.
 Optiuni: --model <cale> (implicit kronos_513_q8_0.kgr din /usb/kronos), --n <simboluri>.

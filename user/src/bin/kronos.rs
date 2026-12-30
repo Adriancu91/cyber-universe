@@ -1805,6 +1805,35 @@ mod chat_win {
     fn pick_rows() -> usize {
         ((input_y() - 12 - (BAR + 12)).saturating_sub(40) / 16).clamp(1, 18)
     }
+    /// The first model drawn in the list: the chosen one (`at`) always among the `pick_rows()` rows.
+    fn pick_first(at: usize) -> usize {
+        (at + 1).saturating_sub(pick_rows())
+    }
+    /// The list's row `k` (0 = the first drawn) spans y `PICK_Y + 16 k - 3 .. + 16` and x `SIDE + 16 .. w() - 16`.
+    const PICK_Y: usize = BAR + 12 + 34;
+    /// P6-711 (C-215 (A) item 7): the model under a click at (x, y) of the window, when it is on one of the list's rows.
+    pub fn pick_at(x: usize, y: usize, at: usize, len: usize) -> Option<usize> {
+        if x < SIDE + 16 || x >= w() - 16 || y + 3 < PICK_Y {
+            return None;
+        }
+        let row = (y + 3 - PICK_Y) / 16;
+        let k = pick_first(at) + row;
+        (row < pick_rows() && k < len).then_some(k)
+    }
+    /// P6-711: the chosen model after `notches` of the wheel over the list (away from the user = up the list), within it.
+    pub fn pick_wheel(at: usize, notches: i8, len: usize) -> usize {
+        if notches >= 0 { at.saturating_sub(notches as usize) } else { (at + notches.unsigned_abs() as usize).min(len.saturating_sub(1)) }
+    }
+    /// P6-711: a model's size as the list shows it (`stat`): MiB from 1 MiB up, else KiB; empty when it cannot be read.
+    pub fn size_label(bytes: i64) -> String {
+        if bytes < 0 {
+            String::new()
+        } else if bytes >= 1 << 20 {
+            alloc::format!("{} MiB", (bytes + (1 << 19)) >> 20)
+        } else {
+            alloc::format!("{} KiB", (bytes + 512) >> 10)
+        }
+    }
     /// A bubble's room besides its lines, in rows of `LINE_H`: its padding (8 px) and the label above it (24 px).
     const BUBBLE_EXTRA: usize = 2;
     const HELP: &str = "Enter: intreaba  Sus/Jos: istoricul  Ctrl+S: scoate discutia  Ctrl+L: alt model  Esc: inchide";
@@ -2255,18 +2284,23 @@ mod chat_win {
                 c.fill(left - 4, top, right - left + 8, input_y() - 12 - top, pal().panel2);
                 outline(c, left - 4, top, right - left + 8, input_y() - 12 - top, pal().rule);
                 spaced(c, left + 6, top + 8, "ALEGE MODELUL", pal().gold, 1, 2);
-                let first = (at + 1).saturating_sub(pick_rows());
+                let first = pick_first(*at);
                 for (row, path) in models.iter().enumerate().skip(first).take(pick_rows()) {
-                    let y = top + 34 + (row - first) * 16;
+                    let y = PICK_Y + (row - first) * 16;
                     if row == *at {
                         c.fill(left, y - 3, right - left, 16, pal().pick);
                         c.fill(left, y - 3, 3, 16, pal().gold);
                     }
                     // RO65-2 (P6-679): the end of the path, so that it and "  (in folosinta)" (16 characters) stay
                     // inside the panel, 6 px a character from left + 10.
+                    // P6-711: the size at the right end of the row (as many characters fewer for the path, and 2 between).
+                    let size = size_label(cyber_user::stat(path));
+                    if !size.is_empty() {
+                        c.text(right - 10 - size.len() * 6, y, &size, if row == *at { pal().text } else { pal().dim }, 1);
+                    }
                     let used = path == self.model;
-                    let fits = (right - left - 10) / 6;
-                    let keep = if used { fits - 16 } else { fits.min(96) };
+                    let fits = (right - left - 10) / 6 - if size.is_empty() { 0 } else { size.len() + 2 };
+                    let keep = if used { fits.saturating_sub(16) } else { fits.min(96) };
                     let chars: Vec<char> = path.chars().collect();
                     let tail: String = chars[chars.len().saturating_sub(keep)..].iter().collect();
                     let label = if used { alloc::format!("{}  (in folosinta)", tail) } else { tail };
@@ -2413,7 +2447,10 @@ mod chat_win {
         } else {
             let at = models.iter().position(|p| p == chat.model).unwrap_or(0);
             println!("kronos: fereastra: lista de modele: {} gasite", models.len());
-            chat.status = String::from("Sus / Jos: alege   Enter: deschide cu modelul ales   Esc: inapoi");
+            for (i, p) in models.iter().enumerate() {
+                println!("kronos: fereastra: in lista {}: {} ({})", i + 1, p, size_label(cyber_user::stat(p)));
+            }
+            chat.status = String::from("Sus / Jos / rotita: alege   Enter sau clic pe cel ales: deschide   Esc: inapoi");
             chat.picking = Some((models, at));
         }
     }
@@ -2435,10 +2472,32 @@ mod chat_win {
             }
             if let Some((models, mut at)) = chat.picking.take() {
                 // The list of models is on the screen: the keys are its own until Enter or Esc.
+                // P6-711: a click on a row chooses that model; a click on the chosen one opens it, as Enter.
+                let clicked = match e {
+                    Event::Click { x, y, buttons } if buttons & 1 != 0 => Some(pick_at(x, y, at, models.len())),
+                    _ => None,
+                };
+                let open = matches!(e, Event::Key('\n')) || clicked == Some(Some(at));
+                if let Some(Some(k)) = clicked.filter(|_| !open) {
+                    at = k;
+                    println!("kronos: fereastra: lista: clic pe {} din {}", at + 1, models.len());
+                    chat.picking = Some((models, at));
+                    chat.draw(&mut c, &win);
+                    continue;
+                }
+                if let Event::Wheel { notches, .. } = e {
+                    let to = pick_wheel(at, notches, models.len());
+                    if to != at {
+                        println!("kronos: fereastra: lista: rotita la {} din {}", to + 1, models.len());
+                    }
+                    chat.picking = Some((models, to));
+                    chat.draw(&mut c, &win);
+                    continue;
+                }
                 match e {
                     Event::Key('\u{1b}') => chat.status = String::from(HELP),
-                    Event::Key('\n') if models[at] == model => chat.status = String::from("acelasi model: ramane fereastra aceasta"),
-                    Event::Key('\n') => {
+                    _ if open && models[at] == model => chat.status = String::from("acelasi model: ramane fereastra aceasta"),
+                    _ if open => {
                         // The model taken when nothing is chosen opens the usual way (the usual history).
                         let usual = default_model(dir).is_some_and(|(p, _)| p == models[at]);
                         let arg = if usual { String::from("--fereastra") } else { alloc::format!("--fereastra={}", models[at]) };
