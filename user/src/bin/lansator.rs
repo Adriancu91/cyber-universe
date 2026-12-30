@@ -105,6 +105,13 @@ fn fold(s: &str) -> String {
 
 /// How well `word` (lower case) matches the program; 0 = not at all.
 fn word_score(app: &App, word: &str) -> u32 {
+    let s = name_score(app, word);
+    // Telecomanda (30 dec): a program that only writes text comes after the windows that match as well ("kronos" + Enter
+    // = "Vorbeste cu Kronos", not the console tool); it still matches.
+    if s > 0 && programe::in_terminal(&app.name) { s.saturating_sub(40).max(1) } else { s }
+}
+
+fn name_score(app: &App, word: &str) -> u32 {
     let name = app.name.as_str();
     let title = fold(&app.title);
     if name == word {
@@ -348,6 +355,8 @@ impl Launcher {
     fn launch(&mut self, row: usize) -> bool {
         let Some(&h) = self.hits.get(row) else { return false };
         let (path, arg): (String, String) = match h.group {
+            // Like the Start menu: a program that only writes text opens in a terminal, else nobody sees what it says.
+            Group::App if programe::in_terminal(&self.apps[h.i].name) => (String::from("/bin/terminal"), format!("run {}", self.apps[h.i].name)),
             Group::App => (format!("/bin/{}", self.apps[h.i].name), String::new()),
             // Settings types the label into its search: the entry comes first, with its panel.
             Group::Setting => (String::from("/bin/settings"), ENTRIES[h.i].label.to_string()),

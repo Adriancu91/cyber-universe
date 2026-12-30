@@ -2336,7 +2336,7 @@ fn test_launcher() {
     wait_for("butonul Cauta nu deschide lansatorul", &|| top_named("lansator").is_some());
     let launcher = top_named("lansator").unwrap_or(0);
     sched::sleep_ms(300);
-    for word in ["fis", "proces", "setari", "stick", "zzz", "despre"] {
+    for word in ["fis", "proces", "setari", "stick", "zzz", "despre", "kronos"] {
         typed(word);
         clear();
     }
