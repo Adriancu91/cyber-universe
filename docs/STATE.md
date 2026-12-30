@@ -5,7 +5,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
-- **2026-12-30 ~17:45 RO** — sesiune programată (pornită 16:35), fără Adrian (regula 5b). `am_treaba` = TREABA (nota C-216 15:28; PREDAREA Cyber-GPU
+- **2026-12-30 ~17:15 RO** — sesiune programată (pornită 16:35), fără Adrian (regula 5b). `am_treaba` = TREABA (nota C-216 15:28; PREDAREA Cyber-GPU
   557 = regula probei lui `7cfb89d`; PREDAREA Navigator 87; CI pe `main` fără roșu: rulări în coadă / anulate). **Cererea de probă a lui `7cfb89d`** (`cand-908g`) scrisă
   în hub, cu lista P6-680 neschimbată și regula C7-0…C7-5 a Cyber-GPU. **P6-699 `d65c717`, în `main`:** lista nopții 1 a liniei noi (varianta A, 16 din prima) repetată
   într-o pornire QEMU (`auto-lista-noaptea-1`: copia deoparte la octet, acordul pentru 117.064, 7 / 7 rânduri; `-fara-loc`: acordul REFUZAT, T54-1); `docs/LISTA-NOPTII.md` §8.
@@ -55,7 +55,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
-- **Acum (30 dec 17:45):** P6-699 (lista nopții 1 în QEMU) + cererea `7cfb89d` + P6-700 (Navigator 87) gata. Următorul: răspunsul centrului la „fără `acc`” (a / b, `docs/LISTA-NOPTII.md` §8); RO70-2 / RO70-4; C-215 (A) rotița și chatul pe paleta temei; `--mareste-20` (+ R73) după candidatul de 5 ian.
+- **Acum (30 dec 17:15):** P6-699 (lista nopții 1 în QEMU) + cererea `7cfb89d` + P6-700 (Navigator 87) gata. Următorul: răspunsul centrului la „fără `acc`” (a / b, `docs/LISTA-NOPTII.md` §8); RO70-2 / RO70-4; C-215 (A) rotița și chatul pe paleta temei; `--mareste-20` (+ R73) după candidatul de 5 ian.
 - **Acum (30 dec 15:55):** P6-697 (T71) și P6-698 (Telecomanda „kronos”) gata. Următorul: RO70-2 / RO70-4 (Coada); C-215 (A) rotița și chatul pe paleta temei; C-216 `--mareste-20` (+ R73 de la `e25-revizie-motor`) după candidatul de 5 ian.
 - **Acum (30 dec 14:25):** P6-696 (etichetele pe bară) gata → C-215 (B) gata. Următorul: RO70-2 / RO70-4 (Coada); din C-215 (A) rotița mouse-ului și chatul pe paleta temei; C-216 `--mareste-20` după candidatul de 5 ian.
   și reluarea „fără `acc`” cu `--rata-pe-pas` așteaptă reviziile și centrul; (2) [gata 29 dec: P6-660 unit, P6-678];
