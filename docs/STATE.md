@@ -5,6 +5,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-30 ~18:10 RO** — sesiune programată (pornită 17:39), fără Adrian (regula 5b). `am_treaba` = TREABA (predările `e25-revizie-motor` R74-1 și `e25-revizie-os` T72; nota C-205 17:35:
+  WINDOWS OCUPAT de centru, proba `7cfb89d`; CI pe `main` fără roșu: în coadă / anulate). **P6-701 `b03fd08` [candidat], în `main`** (R74-1): la o reluare după pană, rândul tăiat
+  se ia din antetul `== [k/N]` al raportului, nu primul rând cu același text → lista nopții 1 tăiată în [5/7] se reia de la [5/7] (nu [4/7] + [5/7] REFUZAT + ESUAT). QEMU nou
+  `auto-reluare-dublu` (PICĂ fără reparație, TRECE cu ea), `auto-reluare`, `auto-reluare-alt` TREC. **P6-702 `2f1cb17`:** RO72-2 (180 s pe ceas, `Resize` redesenat), RO72-3 („+n” doar dacă
+  încape), §8 copia ~1,1 GiB; QEMU `kronos-fereastra` 48 / 48, `desktop` 19 / 19. RO72-1 (forma pachetului) = întrebare la centru. Nimic nou pentru placă în proba de azi.
 - **2026-12-30 ~17:15 RO** — sesiune programată (pornită 16:35), fără Adrian (regula 5b). `am_treaba` = TREABA (nota C-216 15:28; PREDAREA Cyber-GPU
   557 = regula probei lui `7cfb89d`; PREDAREA Navigator 87; CI pe `main` fără roșu: rulări în coadă / anulate). **Cererea de probă a lui `7cfb89d`** (`cand-908g`) scrisă
   în hub, cu lista P6-680 neschimbată și regula C7-0…C7-5 a Cyber-GPU. **P6-699 `d65c717`, în `main`:** lista nopții 1 a liniei noi (varianta A, 16 din prima) repetată
@@ -25,16 +30,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   rulării, pierderea, mărimea, proba); de aici nu pornește nimic. QEMU `kronos-fereastra` 47 / 47, `desktop`, `lansator`, `ajutor`. Nimic pentru placă.
   **Candidatul (răspuns la nota 12:10):** `main` după P6-695 = `b976dc1` (P6-680, proba TRECE) + P6-690 (B-007, `mem/frame.rs`) + fereastra / meniul lui Kronos; niciun fișier al plăcii
   (`drivers/`) schimbat de la `b976dc1`. Commit-ul acestui STATE are `[candidat]` → bancul TUF îl construiește. Așteaptă: alegerea centrului (`b976dc1` dovedit sau `main` cu B-007), bancul verde, „da”-ul pornirii.
-- **2026-12-30 ~12:00 RO** — sesiune programată (pornită 11:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA `e25-revizie-os` trecerea 70; nota C-216 11:31; CI pe `main` fără roșu).
-  **P6-694 `29a13cb`, în `main`:** `RO70-1-3.diff` aplicat neschimbat — după o mărire cât Kronos scrie, istoricul nu se mai recitește la fiecare desen (RO70-1); fereastra mărită
-  nu se mai trage de bară (RO70-3). Proba nouă în `kronos-fereastra` (1 mărire în timpul răspunsului, 0 recitiri); QEMU `kronos-fereastra` 37 / 37, `windows` 5 / 5. Nimic pentru placă.
-  C-216 (20 × 768): răspuns scris în hub (lipsește cuvântul `--mareste-20`, ca `--mareste-24`); codul după regula Cyber-GPU și după candidatul de 5 ian. RO70-2 / RO70-4 în Coadă.
-- **2026-12-30 ~11:05 RO** — sesiune programată (pornită 10:35), fără Adrian (regula 5b). `am_treaba` = TREABA (PREDAREA Navigator 86, PREDAREA Telecomanda T1-g; CI pe `main` fără roșu).
-  **P6-692 `ff7c75c`:** Navigator 86 la octet (12 fișiere; RO67-1 inclus); `js` 70, `pagina` 252, test262 48 954 / 48 974. **P6-693 `a793a52`:** T1-g aplicat neschimbat — scenariile
-  `telecomanda` și `telecomanda-cec3` nu mai depind de ceas (2 / 2 în QEMU). Nimic pentru placă. Următorul: C-215 (B) „Antrenare” (doar de citit) / etichetele pe bară; `avertizare/` după C-205 / C-210.
-- **2026-12-30 ~10:05 RO** — sesiune programată (pornită 09:35), fără Adrian (regula 5b). `am_treaba` = TREABA (C-215 (B); CI pe `main` fără roșu).
-  **P6-691 `070ea0a`, în `main`:** „Rezuma un document” în categoria Kronos a meniului Start — o fereastră de ales documentul (disc, Tab = stick; doar fișierele pe care Kronos le citește),
-  apoi rezumatul în fereastra lui Kronos (`kronos --rezuma=`). QEMU `kronos-fereastra` 32 / 32, `desktop`, `lansator`, `ajutor`. Nimic pentru placă.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -55,6 +50,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
+- **Acum (30 dec 18:10):** P6-701 (R74-1, reluarea) și P6-702 (RO72-2 / RO72-3) gata. Următorul: răspunsul centrului la RO72-1 (cuvânt de rând pentru numărul de straturi?) și la „fără `acc`” (a / b); RO70-2 / RO70-4; C-215 (A) rotița și paleta; `--mareste-20` (+ R73) după candidatul de 5 ian.
 - **Acum (30 dec 17:15):** P6-699 (lista nopții 1 în QEMU) + cererea `7cfb89d` + P6-700 (Navigator 87) gata. Următorul: răspunsul centrului la „fără `acc`” (a / b, `docs/LISTA-NOPTII.md` §8); RO70-2 / RO70-4; C-215 (A) rotița și chatul pe paleta temei; `--mareste-20` (+ R73) după candidatul de 5 ian.
 - **Acum (30 dec 15:55):** P6-697 (T71) și P6-698 (Telecomanda „kronos”) gata. Următorul: RO70-2 / RO70-4 (Coada); C-215 (A) rotița și chatul pe paleta temei; C-216 `--mareste-20` (+ R73 de la `e25-revizie-motor`) după candidatul de 5 ian.
 - **Acum (30 dec 14:25):** P6-696 (etichetele pe bară) gata → C-215 (B) gata. Următorul: RO70-2 / RO70-4 (Coada); din C-215 (A) rotița mouse-ului și chatul pe paleta temei; C-216 `--mareste-20` după candidatul de 5 ian.
