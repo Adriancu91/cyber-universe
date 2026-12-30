@@ -37,7 +37,7 @@ Toate merg **doar pe procesor** (fără `--gpu`): placa video nu e atinsă de ch
 |---|---|---|---|
 | 1 | Formatul `Intrebare: … / Raspuns: …` | promptul și istoricul folosesc aceste etichete fără diacritice; modelul a învățat text obișnuit, nu dialog: răspunsul poate fi fără legătură (fereastra o spune sus). Un model antrenat pe dialog = treaba lui Kronos, nu a OS-ului | OS: mic (etichetele dintr-un singur loc); câștigul real: Kronos |
 | 2 | Oprirea răspunsului | se oprește la primul sfârșit de rând sau la `--n` simboluri (implicit 32); un răspuns lung e tăiat la 32 | mic: `--n` mai mare din fereastră / oprire la punct |
-| 3 | Derularea istoricului | se văd doar ultimele bule care încap; nu se poate urca la cele vechi (istoricul e întreg în `/usb/kronos/conversatie.txt`) | mediu: săgeți / rotiță, ~1 sesiune |
+| 3 | Derularea istoricului | **gata (P6-686, 30 dec):** Sus / Jos / Home / End urcă și coboară pe bule; rotița mouse-ului încă nu ajunge la programe | — |
 | 4 | Diacriticele la scris | tastatura română (KBDROST) dă ă, î, â, ș, ț, iar fontul le desenează; merge doar cu aranjamentul român ales; accentele „moarte” nu | nimic de făcut în fereastră; de verificat pe workstation |
 | 5 | Lățimea ferestrei | fixă 720 × 480; 46 de caractere pe rândul bulei; câmpul de scris arată doar ultimele 55 | mic–mediu: fereastră redimensionabilă = mediu |
 | 6 | „Se gândește” | scrie „Kronos se gandeste...” și fereastra stă până vine tot răspunsul (nu apare cuvânt cu cuvânt) | mediu: răspunsul pe bucăți |

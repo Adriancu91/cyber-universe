@@ -1765,7 +1765,7 @@ mod chat_win {
     const PICK_ROWS: usize = 18;
     /// A bubble's room besides its lines, in rows of `LINE_H`: its padding (8 px) and the label above it (24 px).
     const BUBBLE_EXTRA: usize = 2;
-    const HELP: &str = "Enter: intreaba  Ctrl+S: scoate discutia  Ctrl+L: alt model  Esc: inchide";
+    const HELP: &str = "Enter: intreaba  Sus/Jos: istoricul  Ctrl+S: scoate discutia  Ctrl+L: alt model  Esc: inchide";
 
     // The palette of the proposal (the TUF panel's, SARCINA-02); no pink.
     const BG: u32 = 0x00_06_0B_1A;
@@ -1823,6 +1823,20 @@ mod chat_win {
             Some(len - (fit - 1))
         } else {
             None
+        }
+    }
+
+    /// P6-686 (C-215 (A) item 3): the scroll of the history, in bubbles. `scroll` = how many of the newest bubbles are
+    /// left out under the window; Up adds one, Down takes one, Home goes to the oldest, End back to the newest. It never
+    /// passes `count - 1` (the oldest bubble stays the lowest one shown), and an empty history has nothing to scroll.
+    pub fn scrolled(scroll: usize, key: char, count: usize) -> usize {
+        let top = count.saturating_sub(1);
+        match key {
+            cyber_user::gfx::KEY_UP => (scroll + 1).min(top),
+            cyber_user::gfx::KEY_DOWN => scroll.saturating_sub(1).min(top),
+            cyber_user::gfx::KEY_HOME => top,
+            cyber_user::gfx::KEY_END => 0,
+            _ => scroll.min(top),
         }
     }
 
@@ -1930,9 +1944,27 @@ mod chat_win {
         pub picking: Option<(Vec<String>, usize)>,
         /// The last answer's symbols and milliseconds, shown under it.
         pub last: Option<(usize, u64)>,
+        /// P6-686: how many of the newest bubbles are scrolled out under the window (0 = the newest at the bottom).
+        pub scroll: usize,
     }
 
     impl Chat<'_> {
+        /// The bubbles of the history: a question and its answer each (an answer keeps its own line ends, P6-664).
+        fn bubbles(turns: &[(String, String)]) -> Vec<(bool, Vec<String>)> {
+            let mut bubbles = Vec::new();
+            for (q, a) in turns {
+                bubbles.push((true, wrap(q, CHARS)));
+                let shown: &str = if a.is_empty() { "(fara raspuns)" } else { a };
+                bubbles.push((false, shown.lines().flat_map(|part| wrap(part, CHARS)).collect()));
+            }
+            bubbles
+        }
+
+        /// How many bubbles the history has now (for the scroll keys).
+        fn bubble_count(&self) -> usize {
+            2 * history_turns(&read_text(self.hist)).len()
+        }
+
         fn side(&self, c: &mut Canvas, turns: usize) {
             c.fill(0, BAR + 1, SIDE, H - BAR - 1, PANEL);
             c.fill(SIDE, BAR + 1, 1, H - BAR - 1, RULE);
@@ -1985,17 +2017,16 @@ mod chat_win {
                 }
                 c.text(left + 40, bottom - 12, "Kronos scrie...", GOLD, 1);
                 bottom -= 22;
+            } else if self.scroll > 0 {
+                // P6-686: scrolled up; a cyan square at the right end of this line marks it (the QEMU test looks at it).
+                c.text(left, bottom - 12, &alloc::format!("v {} mai noi dedesubt (Jos: inapoi, End: la cele noi)", self.scroll), CYAN, 1);
+                c.fill(right - 10, bottom - 12, 8, 8, CYAN);
+                bottom -= 22;
             } else if let Some((n, ms)) = self.last.filter(|_| !turns.is_empty()) {
                 c.text(left, bottom - 12, &alloc::format!("{} simboluri - {}.{} secunde", n, ms / 1000, (ms % 1000) / 100), GREY, 1);
                 bottom -= 22;
             }
-            // An answer keeps its own line ends (P6-664): each of its lines is wrapped on its own.
-            let mut bubbles: Vec<(bool, Vec<String>)> = Vec::new();
-            for (q, a) in &turns {
-                bubbles.push((true, wrap(q, CHARS)));
-                let shown: &str = if a.is_empty() { "(fara raspuns)" } else { a };
-                bubbles.push((false, shown.lines().flat_map(|part| wrap(part, CHARS)).collect()));
-            }
+            let mut bubbles = Self::bubbles(&turns);
             if self.busy {
                 if let Some(q) = Some(self.input.trim()).filter(|q| !q.is_empty()) {
                     bubbles.push((true, wrap(q, CHARS)));
@@ -2003,11 +2034,16 @@ mod chat_win {
             }
             // C215-2 in rows of LINE_H: a bubble takes its lines + BUBBLE_EXTRA; the newest one, taller than the room by
             // itself, shows its last lines.
-            let fit = (bottom - top) / LINE_H;
+            // P6-686: scrolled up, the newest `scroll` bubbles stay under the window (none while Kronos writes).
+            // The bubbles start 16 px lower than the list of models, for the "older above" line (the same 19 rows fit).
+            let fit = (bottom - (top + 16)) / LINE_H;
             let mut drawn = 0;
             let mut y = bottom;
-            for (mine, lines) in bubbles.iter().rev() {
+            let skipped = if self.busy { 0 } else { self.scroll.min(bubbles.len().saturating_sub(1)) };
+            let mut shown = 0;
+            for (mine, lines) in bubbles.iter().rev().skip(skipped) {
                 let Some(skip) = bubble_skip(lines.len() + BUBBLE_EXTRA, drawn, fit) else { break };
+                shown += 1;
                 let lines = &lines[skip.min(lines.len().saturating_sub(1))..];
                 drawn += lines.len() + BUBBLE_EXTRA;
                 let h = lines.len() * LINE_H + 8;
@@ -2030,6 +2066,11 @@ mod chat_win {
                     spaced(c, x, y, "KRONOS", GOLD, 1, 2);
                 }
                 y -= 10;
+            }
+            let older = bubbles.len() - skipped - shown;
+            if older > 0 && self.picking.is_none() {
+                // P6-686: older bubbles above; Up brings them down.
+                c.text(left, top, &alloc::format!("^ {} mai vechi deasupra (Sus: urca, Home: la inceput)", older), CYAN, 1);
             }
             if turns.is_empty() && !self.busy {
                 c.text(left, top + 20, "Scrie o intrebare si apasa Enter sau Trimite.", DIM, 2);
@@ -2090,6 +2131,7 @@ mod chat_win {
         pub fn clear(&mut self) {
             self.asking = false;
             self.last = None;
+            self.scroll = 0;
             if cyber_user::stat(self.hist) < 0 {
                 self.status = String::from("conversatia e deja goala");
                 return;
@@ -2157,7 +2199,7 @@ mod chat_win {
     /// `dir` = the folder of the models (for the list), `model` = the path of the one in use; `list` = open with the list
     /// of models on the screen (`--fereastra-modele`, the menu's "Modele Kronos").
     pub fn run(win: Window, mut c: Canvas, m: &mut Model, tok: &Tokenizer, hist: &str, n: usize, context: usize, info: &ModelInfo, dir: &str, model: &str, list: bool) -> i64 {
-        let mut chat = Chat { hist, info, input: String::new(), status: String::from(HELP), asking: false, busy: false, model, picking: None, last: None };
+        let mut chat = Chat { hist, info, input: String::new(), status: String::from(HELP), asking: false, busy: false, model, picking: None, last: None, scroll: 0 };
         println!("kronos: fereastra de conversatie cu {} (istoric {})", info.name, hist);
         if list {
             open_list(&mut chat, dir);
@@ -2244,6 +2286,7 @@ mod chat_win {
                         }
                         chat.input.clear();
                         chat.last = Some((a.tokens, a.ms));
+                        chat.scroll = 0;
                         chat.status = match (a.save_error, a.stopped) {
                             (Some(e), _) => alloc::format!("istoricul NU s-a salvat: {}", e),
                             (None, true) => alloc::format!("oprit din Esc dupa {} simboluri; ce a scris ramane", a.tokens),
@@ -2258,6 +2301,18 @@ mod chat_win {
                 continue;
             }
             match e {
+                Event::Key(k @ (cyber_user::gfx::KEY_UP | cyber_user::gfx::KEY_DOWN | cyber_user::gfx::KEY_HOME | cyber_user::gfx::KEY_END)) => {
+                    let count = chat.bubble_count();
+                    let to = scrolled(chat.scroll, k, count);
+                    if to != chat.scroll {
+                        chat.scroll = to;
+                        if to == 0 {
+                            println!("kronos: fereastra: istoricul inapoi la cele noi");
+                        } else {
+                            println!("kronos: fereastra: istoricul urcat: {} bule mai sus din {}", to, count);
+                        }
+                    }
+                }
                 Event::Ctrl('l') => open_list(&mut chat, dir),
                 Event::Key('\u{1b}') => break,
                 Event::Key('\u{8}') => {

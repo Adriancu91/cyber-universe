@@ -9723,6 +9723,30 @@ fn test_kronos_window() {
     sched::sleep_ms(500);
     serial_println!("KRONOS-FEREASTRA: captura");
     sched::sleep_ms(1500); // the harness saves the screen now
+    // P6-686 (C-215 (A) item 3): Up / Down / Home / End scroll the history by bubbles (2 exchanges = 4 bubbles: at most 3
+    // up); scrolled up, a cyan square at the right end of the line over the input (x 934..942, y 500..508) says so.
+    let marked = || {
+        let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+        pixel(wx + 937, wy + 503) == Some(0x22D3EE)
+    };
+    assert!(!marked(), "test kronos fereastra: semnul de derulare inainte de Sus");
+    for _ in 0..5 {
+        push_key(Key::Up);
+        sched::sleep_ms(150);
+    }
+    wait_for("Sus nu deruleaza istoricul", 10, &|| marked());
+    serial_println!("KRONOS-FEREASTRA: derulat");
+    sched::sleep_ms(1500); // the harness saves the screen now
+    push_key(Key::Down);
+    sched::sleep_ms(300);
+    assert!(marked(), "test kronos fereastra: un Jos dupa 3 Sus a ajuns deja jos");
+    push_key(Key::End);
+    wait_for("End nu duce la cele noi", 10, &|| !marked());
+    push_key(Key::Home);
+    wait_for("Home nu urca la inceput", 10, &|| marked());
+    push_key(Key::End);
+    wait_for("End nu duce la cele noi (a doua oara)", 10, &|| !marked());
+    serial_println!("test: kronos fereastra: Sus / Jos / Home / End deruleaza istoricul OK");
     // "Sterge conversatia" (P6-660: x 16..248, y H-52..H-22 of the 960 x 600 window, at the bottom of the left column).
     let click = || {
         let (_, (sx, sy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
