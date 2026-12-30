@@ -48,6 +48,19 @@ pub fn cut_command(report: &str) -> Option<String> {
     (!cmd.is_empty()).then(|| String::from(cmd))
 }
 
+/// R74-1: the number `k` (from 1) of the `== [k/N] … ==` header the report wrote before its last `in lucru (inceput):`.
+pub fn cut_row(report: &str) -> Option<usize> {
+    let (mut header, mut cut) = (None, None);
+    for l in report.lines() {
+        if let Some(rest) = l.strip_prefix("== [") {
+            header = rest.split_once('/').and_then(|(k, _)| k.parse::<usize>().ok());
+        } else if l.starts_with(STARTED) {
+            cut = header;
+        }
+    }
+    cut
+}
+
 /// P6-525: what a #513 row writes into the report (`auto::progress`) before its first step: the signature of the
 /// checkpoints it takes and writes.
 const SIGNED: &str = "#513: semnatura punctelor de control: ";
@@ -120,7 +133,13 @@ pub fn decide(report: &str, commands: &[String], max: usize, point: Option<Point
     }
     let cmd = cut_command(report).ok_or_else(|| String::from("raportul nu arata un test pe placa pornit (doar antrenarile #513 cu puncte se reiau)"))?;
     let (steps, _) = training_row(&cmd).ok_or_else(|| format!("`{}` nu e o antrenare #513 cu puncte de control (`--pasi-513 N … --punct-513 M`)", cmd))?;
-    let idx = commands.iter().position(|c| *c == cmd).ok_or_else(|| format!("`{}` nu mai e in lista", cmd))?;
+    // R74-1 (e25-revizie-motor): a list may hold the same row twice (the night list's [4/7] and [5/7]); the row cut is the
+    // one whose header the report wrote before its last start, not the first with the same text.
+    let idx = cut_row(report)
+        .and_then(|k| k.checked_sub(1))
+        .filter(|&i| commands.get(i) == Some(&cmd))
+        .or_else(|| commands.iter().position(|c| *c == cmd))
+        .ok_or_else(|| format!("`{}` nu mai e in lista", cmd))?;
     let done = resumes_done(report);
     if done >= max {
         return Err(format!("reluarile s-au terminat ({} din {})", done, max));
@@ -321,6 +340,23 @@ pub fn self_test() {
     ] {
         assert_eq!(row_phase(point, 400, false).0, tokens, "reluare: faza randului --faza-bucati cu amprenta (R4-1): {:?}", point);
     }
+    // R74-1 (e25-revizie-motor): the same row twice in the list, cut in the second: resumed from the second.
+    let twin = alloc::vec![String::from("uptime"), String::from(row), String::from(row), String::from("uptime")];
+    let cut_second = format!(
+        "== [1/4] uptime ==\n== [2/4] {r} ==\n{s}{r} (de la a)\npe parcurs a: {g}\n-- gata\n== [3/4] {r} ==\n{s}{r} (de la b)\npe parcurs b: {g}\n",
+        r = row,
+        s = STARTED,
+        g = signed("model; pasi 400")
+    );
+    assert_eq!(cut_row(&cut_second), Some(3), "reluare: randul taiat dupa antet (R74-1)");
+    assert!(matches!(decide(&cut_second, &twin, 2, Some(point(200))), Ok((2, _))), "reluare: al doilea din doua randuri identice (R74-1)");
+    let resumed_second = format!("{}== RELUARE 1 din 2: x ==\n== [3/4] {r} ==\n{s}{r} (de la c)\n", cut_second, r = row, s = STARTED);
+    assert!(matches!(decide(&resumed_second, &twin, 2, Some(point(300))), Ok((2, _))), "reluare: taiat a doua oara in al doilea (R74-1)");
+    let cut_first = String::from(cut_second.split("-- gata").next().unwrap_or(""));
+    assert!(matches!(decide(&cut_first, &twin, 2, Some(point(200))), Ok((1, _))), "reluare: taiat in primul din doua (R74-1)");
+    // A header that does not name the cut row (an older report, another list): the first row with that text, as before.
+    let moved = alloc::vec![String::from("uptime"), String::from("uptime"), String::from(row)];
+    assert!(matches!(decide(&report, &moved, 2, Some(point(200))), Ok((2, _))), "reluare: antetul nu se potriveste (R74-1)");
     let early = report.replace("semnatura", "-");
     assert!(decide(&early, &list, 2, Some(point(200))).is_err_and(|e| e.contains("inainte de primul pas")), "reluare: taiat devreme");
     let again = format!("{}{}{} (de la y)\n", report, STARTED, row);

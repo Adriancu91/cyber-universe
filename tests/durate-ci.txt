@@ -38,6 +38,7 @@ auto-placa 30
 auto-ramai 35
 auto-reluare 30
 auto-reluare-alt 30
+auto-reluare-dublu 30
 auto-lista-noaptea-1 30
 auto-lista-noaptea-1-fara-loc 30
 auto-telecomanda 20

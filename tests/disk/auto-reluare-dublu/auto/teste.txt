@@ -1,0 +1,7 @@
+# lista de test R74-1 (scenariul auto-reluare-dublu): doua randuri de antrenare identice, pana in al doilea; reia de la al doilea, nu de la primul
+ceas 5
+reia 2
+uptime
+test-placa-sim --baza --lot-513 6 --pasi-513 400 --punct-513 100
+test-placa-sim --baza --lot-513 6 --pasi-513 400 --punct-513 100
+uptime
