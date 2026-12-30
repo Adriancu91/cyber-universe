@@ -267,6 +267,8 @@ pub fn run_if_present() {
     LIST_LOOP.store(true, Ordering::Release);
     // T54-1 (e25-revizie-os): a refused copy aside counts only for the `antrenare punct-nou` of the same list.
     super::antrenare_model513::ASIDE_REFUSED.store(false, Ordering::SeqCst);
+    // P6-703 (RO72-1): likewise a package refused by `antrenare verifica-pachet` counts only for its own list.
+    super::antrenare_verifica_pachet::LIST_REFUSED.store(false, Ordering::SeqCst);
     for (i, cmd) in plan.commands.iter().enumerate().skip(first_row) {
         // P6-463 (C-200): a level-1 emergency stop from the hub: no further row; the list ends here.
         if super::urgenta::stop_asked() {
@@ -319,6 +321,17 @@ pub fn run_if_present() {
             say(&format!("auto: [{}/{}] {}\n", i + 1, total, cmd));
             crate::sched::sleep_ms(n.parse::<u64>().unwrap_or(1) * 1000);
             ran += 1;
+            continue;
+        }
+        // P6-703 (C-216 note 30 Dec 17:35 (3), RO72-1): the package was refused by `antrenare verifica-pachet` above (e.g.
+        // 12 layers where the list asks `--forma 16x768`): a row that reads it does not run; nothing goes to the board.
+        if super::antrenare_verifica_pachet::reads_package(cmd) && super::antrenare_verifica_pachet::LIST_REFUSED.load(Ordering::SeqCst) {
+            refused += 1;
+            let why = "antrenare #513 pe placa: NU A RULAT: pachetul noptii REFUZAT de `antrenare verifica-pachet` (randul de mai sus, RO72-1); nimic trimis";
+            say(&format!("auto: [{}/{}] {}\n", i + 1, total, why));
+            out.add(&format!("{}\n", why));
+            results.push(String::from(why));
+            board_refused_note(i + 1, total, cmd, None, why, &mut refused_notes);
             continue;
         }
         #[cfg(feature = "test-auto")]
@@ -403,6 +416,15 @@ pub fn run_if_present() {
         crate::serial_print!("{}", text);
         out.add(&text);
         results.extend(coada_lista::results_of(&text));
+        // P6-703 (RO72-1): a package check that did not end in BUN is a failed list and holds back the package's rows.
+        if full.split_whitespace().take(2).eq(["antrenare", "verifica-pachet"]) && !text.contains(super::antrenare_verifica_pachet::GOOD) {
+            super::antrenare_verifica_pachet::LIST_REFUSED.store(true, Ordering::SeqCst);
+            let last = text.lines().rev().find(|l| l.contains("REFUZAT")).unwrap_or("fara verdict").trim();
+            results.push(format!("antrenare verifica-pachet: NU TRECE: {}", last.chars().take(160).collect::<String>()));
+            let line = "auto: pachetul noptii NU e bun (RO72-1): randurile listei care il citesc nu ruleaza, `antrenare punct-nou` nu scrie acordul\n";
+            say(line);
+            out.add(line);
+        }
         out.add(&format!("-- gata in {} ms\n", ms));
         ran += 1;
     }
@@ -698,6 +720,9 @@ pub fn allowed(line: &str) -> Result<(), &'static str> {
         // may then write over it); nothing is deleted.
         // P6-627: the copy of the last #513 checkpoint aside (only reads it; never overwrites or removes).
         ["antrenare", "punct-deoparte"] => Ok(()),
+        // P6-703 (C-216 note 30 Dec 17:35 (3), RO72-1): is the night's package good (shape, sums, start)? Reads only, on the
+        // processor; a verdict other than BUN keeps the package's rows of the same list from running (see `run`).
+        ["antrenare", "verifica-pachet", ..] => Ok(()),
         ["antrenare", "punct-nou"] => Ok(()),
         // P6-623 (R31-1): the step of an unfinished checkpoint whose loss the list agrees to.
         ["antrenare", "punct-nou", pas] if pas.parse::<usize>().is_ok() => Ok(()),

@@ -1,0 +1,15 @@
+# P6-699 (C-216 nota centrului 30 dec 15:28): lista noptii 1 a liniei noi (16 x 768 din prima, varianta A: punctul 117.064
+# copiat deoparte inainte de scriere, hotararea 7 a lui Adrian 30 dec 15:27), repetata in QEMU; randurile placii = test-placa-sim
+# P6-703 (nota 30 dec 17:35 (3), RO72-1): randul adevarat `antrenare verifica-pachet --forma 16x768` pe un pachet de alta forma
+# (2 x 16): pachetul REFUZAT -> randurile noptii NU A RULAT, `punct-nou` fara acord, punctul neatins
+ceas 30
+ore-max 10
+reia 2
+antrenare verifica-pachet --forma 16x768
+antrenare punct-513
+antrenare punct-deoparte
+antrenare punct-nou 117064
+test-placa-sim --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250
+test-placa-sim --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250
+antrenare punct-513
+antrenare model-pe-stick

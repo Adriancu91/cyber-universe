@@ -85,6 +85,7 @@ Cifrele `ceas` / `ore-max` / `reia` și `--pasi-513` le pune centrul cu Kronos (
 ceas 30
 ore-max 10
 reia 2
+antrenare verifica-pachet --forma 16x768
 antrenare punct-513
 antrenare punct-deoparte
 antrenare punct-nou 117064
@@ -93,6 +94,14 @@ test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 
 antrenare punct-513
 antrenare model-pe-stick
 ```
+**Primul rând (P6-703; C-216 nota 30 dec 17:35 (3), RO72-1):** `antrenare verifica-pachet --forma 16x768` verifică pachetul de pe
+`/disk/antrenare/pachet` (sumele, ferestrele, rețeta, startul, forma 16 × 768, vocabularul 16.384), doar pe procesor. Dacă nu spune `BUN`
+(de ex. pachetul e tot de 12 straturi), rândurile listei care citesc pachetul **nu rulează** (`antrenare #513 pe placa: NU A RULAT:
+pachetul noptii REFUZAT …; nimic trimis`), `punct-nou` nu scrie acordul și lista se încheie ESUAT; motivele stau în raport, rând cu
+rând (`REFUZ  reteta.json: modelul e 12 x 768, noaptea cere 16 x 768`). Așteptat în primul minut: `…: BUN: pachetul se poate folosi
+pentru noapte`. QEMU: `auto-lista-noaptea-1` (BUN, 8 / 8) și `auto-lista-noaptea-1-alt-pachet` (alt pachet → cele două rânduri
+NU A RULAT, niciun acord, punctul neatins). „Fără `acc`”: pentru noaptea 1 rămâne (b), lista fără cuvânt (aceeași notă).
+
 `tools/verifica-rand.py` pe `main` de azi: rândul fără `--mareste-16` **PRIMIT**, cel cu `--mareste-16` **PRIMIT**; același rând cu
 `--adunare-fara-acc` la capăt **REFUZAT** („fără `--faza-bucati`”, P6-671). 
 
@@ -100,7 +109,7 @@ antrenare model-pe-stick
 170.000, 12 straturi, oprit la buget; doar antetul): `punct-513` îl citește; `punct-deoparte` = GATA, copia la octet (aceeași SHA-256);
 `punct-nou 117064` = ACORD pentru acest punct; cele două rânduri trec prin lista automată (lanțul prefăcut); `punct-513` de la capăt
 vede copia întreagă și acordul; `model-pe-stick` = REFUZAT (în test nu e niciun model pe disc; pe stație e `model_513_pas_117064.kgr`).
-`tools/after-auto-lista-noaptea-1.sh` citește discul: copia = punctul, acordul = pasul 117.064, punctul neatins, 7 / 7 rânduri o dată.
+`tools/after-auto-lista-noaptea-1.sh` citește discul: copia = punctul, acordul = pasul 117.064, punctul neatins, 8 / 8 rânduri o dată (cu `verifica-pachet` BUN pe pachetul de test de 2 × 16).
 **Fără loc pentru copie (`auto-lista-noaptea-1-fara-loc`, discul de 38 MiB):** `punct-deoparte` = NU, `punct-nou` = REFUZAT (T54-1),
 niciun acord, punctul neatins — A nu devine B pe tăcute. Pe stație copia cere ~1,1 GiB (punctul de 12 straturi, ca al lui 88.000) + 64 MiB liberi (RO72, `e25-revizie-os`).
 
@@ -108,7 +117,7 @@ niciun acord, punctul neatins — A nu devine B pe tăcute. Pe stație copia cer
 refuzul T46-2 al rândului de 16 straturi peste punctul de 12 fără acord (acela e în driver, la pornirea rândului adevărat; e în
 testele de pornire, `gpu_i14.rs`).
 
-**Întrebare (nu aleg singur, `REGULI.md` §2):** hotărârea (2) spune „fără `acc`” de la primul pas, dar rândul nopții cu
+**Întrebare (închisă de nota centrului 30 dec 17:35 (3): noaptea 1 = (b); (a) după pornire, pentru 20 de straturi):** hotărârea (2) spune „fără `acc`” de la primul pas, dar rândul nopții cu
 `--faza-bucati` + `--adunare-fara-acc` e REFUZAT azi (adunarea fără `acc` doar pe faza pe simboluri, regula Cyber-GPU C-2). Variantele
 din §7: (a) cod nou — cuvântul primit lângă `--faza-bucati`, lucrează doar pe faza pe simboluri (~o sesiune + QEMU); (b) noaptea 1 fără
 cuvânt (economia intră la o linie pornită direct pe simboluri). Până la răspuns lista rămâne fără cuvânt (varianta mai strictă).

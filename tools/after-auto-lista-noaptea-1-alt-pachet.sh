@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# After scenario `auto-lista-noaptea-1-alt-pachet` (P6-703, C-216 note of 30 Dec 17:35 (3), RO72-1): the night-1 list whose
+# first row `antrenare verifica-pachet --forma 16x768` refuses the package (another shape): the two night rows did not run,
+# no agreement was written, the checkpoint is untouched (the copy aside is allowed: it only reads), the list is renamed.
+set -uo pipefail
+IMG="${1:?disk image}"
+m() { MTOOLS_SKIP_CHECK=1 "$@"; }
+t="[after-auto-lista-noaptea-1-alt-pachet]"
+SHA=b1c288c4d0c51aa041fb8b9244ab0f9ab9aab9d3dc2054d516fa0dbc3345d8ce
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+m mcopy -n -i "$IMG@@1M" ::/antrenare/punct-513/punct.ck "$tmp/punct.ck" </dev/null || { echo "$t EȘUAT: punct.ck lipsește"; exit 1; }
+[[ "$(sha256sum < "$tmp/punct.ck" | cut -d' ' -f1)" == "$SHA" ]] || { echo "$t EȘUAT: punct.ck s-a schimbat"; exit 1; }
+m mdir -b -i "$IMG@@1M" ::/antrenare/punct-513 2>/dev/null | grep -q 'acord-punct-nou.txt' && { echo "$t EȘUAT: s-a scris un acord"; exit 1; }
+files="$(m mdir -b -i "$IMG@@1M" ::/auto 2>/dev/null)"
+echo "$files" | grep -q '/teste.txt$' && { echo "$t EȘUAT: teste.txt a rămas"; exit 1; }
+echo "$files" | grep -qE '/teste-facut-[0-9]{8}-[0-9]{4}\.txt$' || { echo "$t EȘUAT: lista nu e redenumită"; exit 1; }
+rap="$(echo "$files" | grep -E '/raport-[0-9]{8}-[0-9]{4}\.txt$' | head -1)"
+text="$(m mtype -i "$IMG@@1M" "::${rap#::}" 2>/dev/null)"
+for k in 1 2 3 4 5 6 7 8; do
+    [[ "$(grep -c "^== \[$k/8\]" <<<"$text")" == 1 ]] || { echo "$t EȘUAT: rândul $k nu apare o dată"; exit 1; }
+done
+[[ "$(grep -c "NU A RULAT: pachetul noptii REFUZAT de \`antrenare verifica-pachet\`" <<<"$text")" -ge 2 ]] || { echo "$t EȘUAT: rândurile nopții nu spun NU A RULAT"; exit 1; }
+grep -q "lant: toti pasii" <<<"$text" && { echo "$t EȘUAT: un rând al plăcii a rulat"; exit 1; }
+grep -qF "REZULTAT: 6 rulate, 2 refuzate" <<<"$text" || { echo "$t EȘUAT: rezumatul lipsește"; exit 1; }
+echo "$t ok: pachetul de altă formă REFUZAT, cele două rânduri ale nopții NU A RULAT, niciun acord, punctul neatins ($SHA), lista redenumită"

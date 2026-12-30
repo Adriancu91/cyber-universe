@@ -39,6 +39,22 @@ const HEAD_MAX: u64 = 64 << 20;
 const SMALL_MAX: u64 = 256 << 20;
 const USAGE: &str = "folosire: antrenare verifica-pachet [nume | dosar] [--minute M] [--forma LxE] [--start SHA] [--ferestre SHA] [--pasi N] [--vocabular V]   (e bun pachetul pentru o noapte? sumele, index.json <-> ferestre.bin, reteta, startul; implicit /disk/antrenare/pachet, un nume = /usb/antrenare/pachete/<nume>; doar citire, pe procesor)";
 
+/// P6-703 (C-216, the centre's note of 30 Dec 17:35 (3), RO72-1 of `e25-revizie-os`): the night-1 list starts with
+/// `antrenare verifica-pachet --forma 16x768`. Set by the automatic list (`auto.rs`) when such a row of the list did not end
+/// in `BUN`; cleared at each list's start. While set, the rows of the same list that read the package (`--start-pachet`,
+/// `--ferestre-pachet`) do not run (`NU A RULAT`, nothing sent to the board) and `antrenare punct-nou` writes no agreement,
+/// so a package of another shape (e.g. 12 layers instead of 16) never becomes a night on its own.
+pub static LIST_REFUSED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// P6-703: the verdict line `command` prints for a good package (what the list looks for).
+pub const GOOD: &str = ": BUN: pachetul se poate folosi pentru noapte";
+
+/// P6-703: a list row that reads the night's package (`/disk/antrenare/pachet`): the start or the windows of the package.
+pub fn reads_package(cmd: &str) -> bool {
+    let mut w = cmd.split_whitespace();
+    w.next().is_some_and(|f| f.starts_with("test-placa")) && w.any(|a| a == "--start-pachet" || a == "--ferestre-pachet")
+}
+
 /// `antrenare verifica-pachet ...`.
 pub fn command(args: &[&str]) -> Vec<String> {
     let mut folder: Option<String> = None;
@@ -61,7 +77,7 @@ pub fn command(args: &[&str]) -> Vec<String> {
     let folder = folder.unwrap_or_else(|| String::from(super::antrenare_copiaza_pachet::DEST));
     let mut out = Vec::new();
     match check(&folder, expect, &mut out) {
-        Ok(true) => out.push(format!("{}: {}: BUN: pachetul se poate folosi pentru noapte", P, folder)),
+        Ok(true) => out.push(format!("{}: {}{}", P, folder, GOOD)),
         Ok(false) => {}
         Err(e) => out.push(format!("{}: {}: REFUZAT: {}", P, folder, e)),
     }

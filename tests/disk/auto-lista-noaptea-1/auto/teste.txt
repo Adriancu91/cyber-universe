@@ -1,8 +1,11 @@
 # P6-699 (C-216 nota centrului 30 dec 15:28): lista noptii 1 a liniei noi (16 x 768 din prima, varianta A: punctul 117.064
 # copiat deoparte inainte de scriere, hotararea 7 a lui Adrian 30 dec 15:27), repetata in QEMU; randurile placii = test-placa-sim
+# P6-703 (nota 30 dec 17:35 (3), RO72-1): lista incepe cu `antrenare verifica-pachet --forma 16x768`; pachetul de test e de
+# 2 x 16 (vocabular 64), deci aici `--forma 2x16 --vocabular 64` = acelasi rand, pe un pachet BUN
 ceas 30
 ore-max 10
 reia 2
+antrenare verifica-pachet --forma 2x16 --vocabular 64
 antrenare punct-513
 antrenare punct-deoparte
 antrenare punct-nou 117064

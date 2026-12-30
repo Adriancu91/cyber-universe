@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # After scenario `auto-lista-noaptea-1` (P6-699, C-216 note of 30 Dec 15:28): the night-1 list (variant A) in one power-on:
 # the copy aside is the checkpoint byte for byte, the agreement names step 117064, the checkpoint is untouched, every row ran
-# once in order, the list is renamed.
+# once in order, the list is renamed. P6-703 (RO72-1): the list starts with `antrenare verifica-pachet` (here BUN).
 set -uo pipefail
 IMG="${1:?disk image}"
 m() { MTOOLS_SKIP_CHECK=1 "$@"; }
@@ -19,8 +19,9 @@ echo "$files" | grep -q '/teste.txt$' && { echo "$t EȘUAT: teste.txt a rămas";
 echo "$files" | grep -qE '/teste-facut-[0-9]{8}-[0-9]{4}\.txt$' || { echo "$t EȘUAT: lista nu e redenumită"; exit 1; }
 rap="$(echo "$files" | grep -E '/raport-[0-9]{8}-[0-9]{4}\.txt$' | head -1)"
 text="$(m mtype -i "$IMG@@1M" "::${rap#::}" 2>/dev/null)"
-for k in 1 2 3 4 5 6 7; do
-    [[ "$(grep -c "^== \[$k/7\]" <<<"$text")" == 1 ]] || { echo "$t EȘUAT: rândul $k nu a rulat o dată"; exit 1; }
+for k in 1 2 3 4 5 6 7 8; do
+    [[ "$(grep -c "^== \[$k/8\]" <<<"$text")" == 1 ]] || { echo "$t EȘUAT: rândul $k nu a rulat o dată"; exit 1; }
 done
-grep -qF "REZULTAT: 7 rulate, 0 refuzate" <<<"$text" || { echo "$t EȘUAT: rezumatul lipsește"; exit 1; }
-echo "$t ok: copia deoparte = punct.ck la octet ($SHA), acordul pentru pasul 117064, punctul neatins, 7 / 7 rânduri o dată, lista redenumită"
+grep -qF "antrenare verifica-pachet: /disk/antrenare/pachet: BUN" <<<"$text" || { echo "$t EȘUAT: verifica-pachet nu a spus BUN"; exit 1; }
+grep -qF "REZULTAT: 8 rulate, 0 refuzate" <<<"$text" || { echo "$t EȘUAT: rezumatul lipsește"; exit 1; }
+echo "$t ok: copia deoparte = punct.ck la octet ($SHA), acordul pentru pasul 117064, punctul neatins, pachetul BUN, 8 / 8 rânduri o dată, lista redenumită"
