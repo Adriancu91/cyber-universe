@@ -57,7 +57,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 ## Următoarea sarcină
 - **Acum (30 dec 14:25):** P6-696 (etichetele pe bară) gata → C-215 (B) gata. Următorul: RO70-2 / RO70-4 (Coada); din C-215 (A) rotița mouse-ului și chatul pe paleta temei; C-216 `--mareste-20` după candidatul de 5 ian.
 - **Acum (30 dec 13:20):** P6-695 („Antrenare Kronos” în meniu, doar de citit) gata. Următorul: etichetele programelor pe bară (ultimul din C-215 (B)); RO70-2 / RO70-4; C-216 `--mareste-20` după candidatul de 5 ian. Candidatul: commit-ul `[candidat]` al acestui STATE (= `main`), alegerea e a centrului.
-- **Acum (30 dec 12:00):** P6-694 (T70) gata. Următorul: C-215 (B) „Antrenare” în meniu (doar de citit) / etichetele pe bară; RO70-2 / RO70-4; C-216 `--mareste-20` doar după regula și lista Cyber-GPU și după candidatul de 5 ian.
 - **Acum (30 dec 10:05):** P6-691 („Rezuma un document” în meniu) gata. Din C-215 (B) rămân „Antrenare” în meniu (doar de citit: ce punct e pe disc; pornirea = „da” separat) și etichetele programelor pe bară; din C-215 (A) rotița mouse-ului pentru derulare (`gfx::Event` n-are rotiță, mediu) și chatul pe paleta temei; „fără `acc`” (C-216): alegerea (a) / (b) e a centrului. Candidatul de 5 ian: `b976dc1` sau urmașul lui (P6-680 TRECE; P6-690 intră dacă centrul ia `main`). Restul (din sesiunile de dinainte):
   și reluarea „fără `acc`” cu `--rata-pe-pas` așteaptă reviziile și centrul; (2) [gata 29 dec: P6-660 unit, P6-678];
   (3) C-217 (C) după „fără acc” și unirea designului; A5 cu primul model de 16 straturi.
