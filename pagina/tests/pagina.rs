@@ -1070,6 +1070,15 @@ fn worker_globals_only_their_own() {
     assert_eq!(lines(&mut p), ["undefined,undefined,false,object,object,function,undefined,number,9"]);
 }
 
+/// The names that most pages never use wait behind a getter and a setter of the engine (part 320): the same shape as
+/// before, the part made at the first read or write.
+#[test]
+fn lazy_names_made_by_the_engine() {
+    let mut p = open("<script>const d = Object.getOwnPropertyDescriptor(window, 'AudioContext'), l = [typeof d.get, d.get.name, d.get.length, d.set.name, d.set.length, d.enumerable, d.configurable, 'AudioContext' in window, Object.keys(window).includes('AudioContext')];\
+        l.push(typeof AudioContext, typeof Object.getOwnPropertyDescriptor(window, 'AudioContext').value, typeof OfflineAudioContext); window.WebGLBuffer = 5; l.push(WebGLBuffer, typeof WebGLTexture, typeof indexedDB, typeof IDBFactory); console.log(l.join())</script>");
+    assert_eq!(lines(&mut p), ["function,get,0,set,1,false,true,true,false,function,function,function,5,function,object,function"]);
+}
+
 /// The hash that an import map gives for a file counts for `import` too; each window has a map of its own.
 #[test]
 fn import_map_hashes() {

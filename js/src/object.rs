@@ -621,9 +621,15 @@ pub struct Object {
     /// Private names (`#x`): (name identity, value / accessor).
     pub private: Privates,
     /// A closure (or a function of the engine, part 315) whose own properties of its making (`length`, `name`, …) are
-    /// not in `props` yet: `BARE` and which of them it has (`Vm::unbare` puts them in, in front).
+    /// not in `props` yet: `BARE` and which of them it has (`Vm::unbare` puts them in, in front). A bare array (part 318)
+    /// has its `length` (writable, not enumerable, not configurable) in `alen`.
     pub bare: u8,
+    /// The `length` of a bare array (`bare != 0`, `Kind::Array`); unused otherwise.
+    pub alen: u32,
 }
+
+// `alen` sits in the room left beside the small fields (part 318).
+const _: () = assert!(core::mem::size_of::<Object>() <= 104);
 
 /// `Object::bare`: the properties of its making are not in `props` yet.
 pub const BARE: u8 = 1;
@@ -648,7 +654,7 @@ pub fn born_key(k: &JsStr) -> u8 {
 
 impl Object {
     pub fn new(proto: Option<ObjId>, kind: Kind) -> Object {
-        Object { proto, extensible: true, fixed: 0, props: PropMap::default(), kind, private: Privates::default(), bare: 0 }
+        Object { proto, extensible: true, fixed: 0, props: PropMap::default(), kind, private: Privates::default(), bare: 0, alen: 0 }
     }
     pub fn is_callable(&self) -> bool {
         matches!(self.kind, Kind::Function(_) | Kind::Native { .. } | Kind::Bound { .. } | Kind::Proxy { call: true, .. } | Kind::Wrapped { .. })

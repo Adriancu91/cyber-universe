@@ -17,7 +17,7 @@ function RangeError(message) { return new PlainRangeError(toldText(message)); }
 TypeError.prototype = PlainTypeError.prototype; RangeError.prototype = PlainRangeError.prototype;
 // (The engine's own.)
 delete win.print;
-const { tail, checkpoint, among, peek, weakly, collectSoon } = newRealm;
+const { tail, checkpoint, among, peek, weakly, collectSoon, lazy: lazyNames } = newRealm;
 X ??= {
   /* What transitions and animations of style sheets move now (89-miscari.js): */ moving: new Set(),
   /* Clocks of SVG pictures that have animations: */ clocks: new Set(), animates: false,
@@ -115,7 +115,8 @@ function idl(C, { constants, expose = true, name = C.name, unscopables } = {}) {
 function lazy(names, init) {
   let done = false;
   const run = () => { if (!done) { done = true; init(); } };
-  for (const k of names.split(' ')) if (!frame?.worker || WORKER_GLOBALS.has(k)) oDefine(win, k, { get() { run(); return win[k]; }, set(v) { run(); win[k] = v; }, configurable: true });
+  // (The engine makes the getter and setter of each name: `get() { run(); return win[k]; }`, `set(v) { run(); win[k] = v; }`; part 320.)
+  lazyNames(win, names.split(' '), run, frame?.worker ? WORKER_GLOBALS : undefined);
 }
 
 // ---- DOMException

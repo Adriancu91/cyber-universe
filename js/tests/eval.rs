@@ -767,3 +767,72 @@ fn sets_from_arrays_directly_and_by_the_steps() {
     "#;
     assert_eq!(run(src), "3,1,0,NaN,a/5;true;1,p,3/3;1,2,undefined/3;/0;undefined/1;5,6/2;3;7,8/2;3;11/1;1,2/2;true;1000;true;false");
 }
+
+#[test]
+fn new_arrays_keep_their_length_beside() {
+    // Part 318: a new array keeps its `length` in itself until something changes its kind; nothing of it shows.
+    // Also: `a.length = n` stopped by an element that cannot go keeps the dense elements below it.
+    let src = r#"
+        var out = [];
+        var d = (o, k) => JSON.stringify(Object.getOwnPropertyDescriptor(o, k));
+        var a = [1, 2, 3];
+        out.push(a.length, d(a, 'length'), a.hasOwnProperty('length'), 'length' in a, Object.getOwnPropertyNames(a).join());
+        a.x = 1; a.name = 'n'; out.push(Object.getOwnPropertyNames(a).join(), Reflect.ownKeys(a).length);
+        var b = [1, 2, 3, 4]; b.length = 2; out.push(b.length, b.join(), d(b, 'length'));
+        b.length = 6; out.push(b.length, JSON.stringify(b), 5 in b);
+        var c = [1, 2, 3]; Object.defineProperty(c, 1, { value: 9, configurable: false });
+        c.length = 0; out.push(c.length, c.join());
+        'use strict';
+        var e = [1, 2]; Object.defineProperty(e, 'length', { writable: false }); out.push(d(e, 'length'));
+        try { 'use strict'; e.push(3); } catch (x) { out.push(x.constructor.name); } out.push(e.length, e[2]);
+        var f = [1, 2]; Object.freeze(f); out.push(Object.isFrozen(f), d(f, 'length')); f[2] = 1; out.push(f.length);
+        var g = Object.create([1, 2, 3]); out.push(g.length, g.hasOwnProperty('length')); g.length = 7; out.push(g.length, g.hasOwnProperty('length'), Object.getPrototypeOf(g).length);
+        var h = []; h[5] = 1; out.push(h.length); h.pop(); out.push(h.length, JSON.stringify(h));
+        var i = [1, 2, , ]; out.push(i.length, i.pop(), i.length);
+        var j = new Array(4); out.push(j.length, d(j, 'length'), Object.keys(j).length);
+        class A extends Array {} var k = new A(3); out.push(k.length, k instanceof A, A.from([1, 2]).length, k.map(x => x).length);
+        var l = [1, 2, 3]; out.push(Object.defineProperty(l, 'length', { value: 1 }).join(), d(l, 'length'));
+        try { Object.defineProperty(l, 'length', { value: 2, enumerable: true }); } catch (x) { out.push(x.constructor.name); }
+        try { Object.defineProperty(l, 'length', { get() {} }); } catch (x) { out.push(x.constructor.name); }
+        try { l.length = -1; } catch (x) { out.push(x.constructor.name); }
+        var m = [1, 2]; Object.preventExtensions(m); m.length = 5; out.push(m.length); m.length = 1; out.push(m.join(), Object.isExtensible(m));
+        var n = [1, 2, 3]; Object.seal(n); out.push(d(n, 'length'), Object.isSealed(n));
+        var o = [3, 1, 2]; o.sort(); o.reverse(); o.splice(1, 1, 7, 8); o.unshift(0); o.shift(); out.push(o.join(), o.length);
+        var p = [1, 2, 3]; delete p.length; out.push(delete p.length, p.length);
+        var q = [1, 2]; var pr = new Proxy(q, {}); out.push(pr.length, Object.getOwnPropertyNames(pr).join()); pr.length = 1; out.push(q.length);
+        var r = [1, 2, 3]; out.push(Array.prototype.concat.call(r, [4]).length, [...r, ...r].length, Array.from({ length: 3 }).length, r.slice(1).length);
+        var s = 'a,b,c'.split(','); out.push(s.length, d(s, 'length'));
+        var t = [1, 2, 3]; t.length = 3.0; t.length = '2'; out.push(t.length);
+        var u = [1]; u[4294967294] = 2; out.push(u.length); try { u.push(1, 2); } catch (x) { out.push(x.constructor.name, u.length); }
+        var w = /(a)/.exec('xa'); out.push(w.length, Object.getOwnPropertyNames(w).join());
+        var fn = Object.create(function ff() {}); fn.name = 'x'; out.push(fn.name, fn.hasOwnProperty('name'));
+        var v = [1, 2]; Object.defineProperty(v, 'length', { value: 2, writable: true, enumerable: false, configurable: false }); out.push(d(v, 'length'));
+        var z = [1,2,3]; for (var key in z) out.push('k' + key); out.push(JSON.stringify(Object.entries(z)));
+        print(out.join(';'));
+    "#;
+    assert_eq!(run(src), "3;{\"value\":3,\"writable\":true,\"enumerable\":false,\"configurable\":false};true;true;0,1,2,length;0,1,2,length,x,name;6;2;1,2;{\"value\":2,\"writable\":true,\"enumerable\":false,\"configurable\":false};6;[1,2,null,null,null,null];false;2;1,9;{\"value\":2,\"writable\":false,\"enumerable\":false,\"configurable\":false};TypeError;2;;true;{\"value\":2,\"writable\":false,\"enumerable\":false,\"configurable\":false};2;3;false;7;true;3;6;5;[null,null,null,null,null];3;;2;4;{\"value\":4,\"writable\":true,\"enumerable\":false,\"configurable\":false};0;3;true;2;3;1;{\"value\":1,\"writable\":true,\"enumerable\":false,\"configurable\":false};TypeError;TypeError;RangeError;5;1;false;{\"value\":3,\"writable\":true,\"enumerable\":false,\"configurable\":false};true;3,7,8,1;4;false;3;2;0,1,length;1;4;6;3;2;3;{\"value\":3,\"writable\":true,\"enumerable\":false,\"configurable\":false};2;4294967295;RangeError;4294967295;2;0,1,length,index,input,groups;ff;false;{\"value\":2,\"writable\":true,\"enumerable\":false,\"configurable\":false};k0;k1;k2;[[\"0\",1],[\"1\",2],[\"2\",3]]");
+}
+
+#[test]
+fn species_of_plain_arrays_without_calls() {
+    // Part 319: a plain array of this realm gets its result array directly; anything changed goes by the standard.
+    let src = r#"
+        var out = [];
+        var a = [1, 2, 3];
+        out.push(a.map(x => x * 2).join(), a.filter(x => x > 1).length, a.slice(1).constructor === Array, Object.getPrototypeOf(a.map(x => x)) === Array.prototype);
+        class B extends Array {} var b = B.from([1, 2]); out.push(b.map(x => x) instanceof B, b.slice() instanceof B);
+        var c = [1, 2]; c.constructor = function () { return { length: 0 }; }; c.constructor[Symbol.species] = undefined; out.push(Array.isArray(c.map(x => x)));
+        var d = [1]; d.constructor = { [Symbol.species]: function (n) { this.n = n; } }; out.push(d.map(x => x).n);
+        var g = Object.getOwnPropertyDescriptor(Array, Symbol.species);
+        Object.defineProperty(Array, Symbol.species, { get() { return function (n) { this.made = n; }; }, configurable: true });
+        out.push([1, 2].map(x => x).made, [1, 2, 3].filter(x => x).made); Object.defineProperty(Array, Symbol.species, g);
+        var M = Object.getOwnPropertyDescriptor(Map, Symbol.species).get; Object.defineProperty(Array, Symbol.species, { get: M, configurable: true });
+        out.push(Array.isArray([1].map(x => x))); Object.defineProperty(Array, Symbol.species, g);
+        var ctor = Array.prototype.constructor; Array.prototype.constructor = Object; out.push(Array.isArray([1].map(x => x))); Array.prototype.constructor = ctor;
+        Object.defineProperty(Array.prototype, 'constructor', { get() { out.push('got'); return Array; }, configurable: true }); [1].map(x => x); Object.defineProperty(Array.prototype, 'constructor', { value: ctor, writable: true, configurable: true });
+        var e = [1, 2, 3]; Object.setPrototypeOf(e, Object.create(Array.prototype)); out.push(e.map(x => x).length);
+        var big = new Array(10000).fill(1).map((x, i) => i); out.push(big.length, big[9999], big.slice(5000).length, [1,[2,[3]]].flat(2).join(), [1,2].flatMap(x=>[x,x]).join(), [1,2,3].splice(1).join(), [].concat([1],[2]).join());
+        print(out.join(';'));
+    "#;
+    assert_eq!(run(src), "2,4,6;2;true;true;true;true;true;1;2;0;true;true;got;3;10000;9999;5000;1,2,3;1,1,2,2;2,3;1,2");
+}
