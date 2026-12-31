@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-719**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-720**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -14,6 +14,7 @@ Reguli:
 ---
 
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
+- [x] **P6-719** (C-216 nota 31 dec 09:54 (2)) `verifica-pachet` numește TOATE câmpurile lipsă din `reteta.json` deodată (+ rândul cu toate), nu doar primul; lista câmpurilor în hub `integrare/cyber-universe/C-216/CAMPURI-RETETA.md`. QEMU `verifica-pachet` (pas nou `fara-campuri`), `aduna-pachet`, `auto-lista-noaptea-1` TREC. Plan: `docs/plans/P6-719.md`.
 > `verificat` la C-191: centrul, 8 dec 14:10 — coada pornește de la nr. 2.
 
 > **Ordinea din C-203 (Adrian, 18 dec 22:35 „grăbim mutarea”):** (1) câte o cerere gata pentru fiecare noapte din cele 7; (2) 3.1 coada din hub;

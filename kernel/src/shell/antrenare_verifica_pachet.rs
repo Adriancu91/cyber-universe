@@ -319,7 +319,112 @@ pub(super) fn judge(files: &[FileOnDisk], subdirs: Vec<String>, expect: Asteptar
         start_nefinite: start.and_then(|f| f.non_finite),
         asteptari: expect,
     };
-    Ok(noapte::verifica(&input))
+    let mut r = noapte::verifica(&input);
+    if let Some(b) = recipe.as_deref() {
+        add_missing(&mut r, b, windows.is_some());
+    }
+    Ok(r)
+}
+
+/// P6-719 (C-216, the centre's note of 31 Dec 09:54 (2)): every field of `reteta.json` that the OS's checks read
+/// (`noapte::verifica`, `antrenare pachet` / `copiaza-pachet`, `pachet-refa`, the run's `--start-pachet`). The library
+/// stops at the first missing one (`?`), so a recipe without its fields cost one probe on the board per field; these are
+/// all listed at once. `(path, only on recipe 1, only with ferestre.bin)`.
+pub const RECIPE_FIELDS: [(&str, bool, bool); 37] = [
+    ("argumente", false, false),
+    ("argumente.reteta", false, false),
+    ("argumente.minute", false, false),
+    ("argumente.k", true, false),
+    ("argumente.minute_bucati", true, false),
+    ("argumente.samanta", false, false),
+    ("argumente.straturi", false, false),
+    ("argumente.capete", false, false),
+    ("argumente.n_emb", false, false),
+    ("argumente.context", false, false),
+    ("argumente.lot", false, false),
+    ("argumente.adunare", false, false),
+    ("argumente.rata", false, false),
+    ("argumente.incalzire_minute", false, false),
+    ("argumente.racire_minute", false, false),
+    ("comanda_windows", false, false),
+    ("setari_model", false, false),
+    ("setari_model.n_straturi", false, false),
+    ("setari_model.n_capete", false, false),
+    ("setari_model.n_emb", false, false),
+    ("setari_model.context", false, false),
+    ("setari_model.lot", false, false),
+    ("setari_model.rata_invatare", false, false),
+    ("setari_model.dropout", false, false),
+    ("setari_model.tokenizer", false, false),
+    ("setari_model.samanta", false, false),
+    ("setari_model.adunare_loturi", false, false),
+    ("setari_model.abatere_incorporari", false, false),
+    ("setari_model.incalzire_secunde", false, false),
+    ("setari_model.racire_secunde", false, false),
+    ("setari_model.k_bucata", false, false),
+    ("setari_model.minute_bucati", false, false),
+    ("faze", false, false),
+    ("faze.buget_secunde", false, false),
+    ("faze.k_bucata", false, false),
+    ("faze.bucati_secunde", true, false),
+    ("ferestre", false, true),
+];
+
+/// The other fields of the window list's entry (with `ferestre.bin` in the folder).
+const WINDOW_FIELDS: [&str; 3] = ["ferestre.fisier", "ferestre.pasi", "ferestre.ferestre"];
+
+/// P6-719: the fields asked of this recipe (recipe 1 is assumed when `argumente.reteta` is missing or not a number).
+fn asked(recipe: &pachet_kronos::json::Json, windows: bool) -> Vec<&'static str> {
+    let rt = recipe.cheie("argumente").and_then(|a| a.cheie("reteta")).and_then(|v| v.ca_f64());
+    let r1 = rt.is_none_or(|x| x == 1.0);
+    RECIPE_FIELDS
+        .iter()
+        .filter(|(_, a, b)| (r1 || !*a) && (windows || !*b))
+        .map(|(p, _, _)| *p)
+        .chain(WINDOW_FIELDS.iter().copied().filter(|_| windows))
+        .collect()
+}
+
+/// `child` is a key inside `parent` (`faze.k_bucata` in `faze`).
+fn inside(child: &str, parent: &str) -> bool {
+    child.len() > parent.len() && child.starts_with(parent) && child.as_bytes()[parent.len()] == b'.'
+}
+
+/// P6-719: the asked fields missing from this recipe, in the order of [`RECIPE_FIELDS`]; a missing object is named once
+/// (its keys are not repeated one by one).
+pub fn missing_fields(recipe: &pachet_kronos::json::Json, windows: bool) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for p in asked(recipe, windows) {
+        if p.split('.').try_fold(recipe, |v, k| v.cheie(k)).is_some() || out.iter().any(|m| inside(p, m)) {
+            continue;
+        }
+        out.push(String::from(p));
+    }
+    out
+}
+
+/// P6-719: one refusal per missing field (a missing object with the keys it must hold; the library's own line for the
+/// first one is replaced, not repeated), then one line with them all.
+fn add_missing(r: &mut Raport, recipe: &[u8], windows: bool) {
+    let Some(j) = core::str::from_utf8(recipe).ok().and_then(|t| pachet_kronos::json::citeste(t).ok()) else { return };
+    if !matches!(j, pachet_kronos::json::Json::Obiect(_)) {
+        return;
+    }
+    let missing = missing_fields(&j, windows);
+    if missing.is_empty() {
+        return;
+    }
+    let all = asked(&j, windows);
+    for m in &missing {
+        let lib = format!("reteta.json: lipsește {}", m);
+        let keys: Vec<&str> = all.iter().filter(|p| inside(p, m)).map(|p| &p[m.len() + 1..]).collect();
+        let text = if keys.is_empty() { format!("{} (P6-719)", lib) } else { format!("{} (P6-719; cu cheile {})", lib, keys.join(", ")) };
+        match r.refuzuri.iter().position(|x| *x == lib) {
+            Some(i) => r.refuzuri[i] = text,
+            None => r.refuzuri.push(text),
+        }
+    }
+    r.refuzuri.push(format!("reteta.json: lipsesc {} campuri cerute de OS (P6-719, toate deodata): {}", missing.len(), missing.join(", ")));
 }
 
 /// The report's lines, as `verifica_noapte` prints them (without the diacritics).
