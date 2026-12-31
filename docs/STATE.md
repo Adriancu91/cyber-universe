@@ -5,6 +5,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-31 ~12:40 RO** — sesiune programată (pornită 11:35), fără Adrian (regula 5b). `am_treaba` = TREABA: PREDAREA `e25-revizie-os` T78 (RO78-1) și PREDĂRILE telecomenzii T2-g / T3-c. CI fără roșu (rulări anulate de concurență / în coadă).
+  **P6-721 `f62e7ea` [candidat], în `main`:** RO78-1 — un câmp lipsă din `argumente` nu mai e numit de două ori în `verifica-pachet` (biblioteca scrie doar cheia, `lipseste straturi`); diff-ul revizorului neschimbat + pachet de test `fara-straturi` (`REFUZAT: 3 motive`, fără reparație 4). QEMU `verifica-pachet` (30), `aduna-pachet` TREC. Nimic nou pentru placă; poate ține locul lui `a50ee5f`.
+  **P6-722 `7d2dce0`:** `T2g-asteptare.diff` — `ui::wait_event` nu mai pierde trezirea când lacătul ferestrelor e luat. **P6-723 `343cc7a`:** `T2g-rotita.diff` — rotița de la telecomandă (`r` → `push_wheel`, `SAL ` spune `rotita`). **P6-724 `027f6cf`:** `T3c-meniu.diff` — meniul Start peste ferestre (Esc închide meniul), bara până la marginea de jos, `taskbar` op 2. QEMU `telecomanda-intrari`, `telecomanda-cec3`, `kronos-fereastra`, `desktop`, `windows`, `appwindow`, `lansator` TREC; `proba_t2g.py` și `proba_t3c.py --meniu` OK. Nimic pentru placă.
+  Rămase de la telecomandă: `avertizare/` (T2-c, nota `T2c-` / `T2d-cyber-universe.md`), `schimb/` T1-d, `legari/`, `plafon/` — nelegate.
 - **2026-12-31 ~11:20 RO** — sesiune programată (pornită 10:35), fără Adrian (regula 5b). `am_treaba` = TREABA: nota centrului la C-216 din 31 dec 09:54 (2) (proba de 200 de pași pe pachetul nou n-a rulat: `reteta.json` al lui Kronos fără `argumente` / `comanda_windows`), PREDAREA Navigator 90. CI fără roșu (rulări în coadă).
   **P6-719 `a50ee5f` [candidat], în `main`:** `verifica-pachet` (și `aduna-pachet`) numește TOATE câmpurile lipsă din `reteta.json` deodată (`RECIPE_FIELDS`; un obiect lipsă o dată, cu cheile lui; apoi un rând cu toate) — biblioteca se oprea la primul. Verdictul neschimbat; `pachet_kronos/` neatins. QEMU `verifica-pachet` (pas nou `fara-campuri`: 3 câmpuri + rândul, `REFUZAT: 4 motive`), `aduna-pachet`, `auto-lista-noaptea-1` TREC.
   **Hub `integrare/cyber-universe/C-216/CAMPURI-RETETA.md`:** lista întreagă (lista Kronos S264 §2 = întreagă), regulile de valori (fără `\`, fără spații în valori, cuvintele primite), cifrele pentru `linia_noua_16x768`, răspunsul despre ceas (secunde reale + ale punctului, fără scrierea punctelor). Fișierele lui Kronos (`integrare/kronos/C-216/pachet_linia_noua/`) încă nu sunt în hub → verificarea lor: sesiunea care le găsește.
@@ -21,9 +25,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 - **2026-12-31 ~04:05 RO** — sesiune programată (pornită 03:35), fără Adrian (regula 5b). `am_treaba` = TREABA (pasul din semn: numele pachetului de la Kronos — tot lipsește, „după S260 (b)”) → mărunțișurile T74.
   **P6-714 `9635fb8`, în `main`** (RO74-4 / RO74-5): rotița — PS/2 se prinde iar după o pauză de 100 ms și aruncă pachetele cu octetul rotiței greșit; USB ignoră valorile peste ±8 și oprește rotița când al 4-lea octet stă
   pe aceeași valoare 64 de rapoarte (un 0 o repornește); rotirile pentru o fereastră se adună într-un singur eveniment cât așteaptă în coada ei. QEMU `mouse`, `usb-mouse`, `windows`, `kronos-fereastra` (66), `appwindow`, `usb-hotplug` TREC. Atinge `drivers/` doar la mouse; nimic pentru placă.
-- **2026-12-31 ~03:00 RO** — sesiune programată (pornită 02:35), fără Adrian (regula 5b). `am_treaba` = TREABA: PREDAREA `e25-revizie-os` T75 (P6-709 … P6-712 „sigur”; RO75-1 reparat, RO75-2, RO75-3).
-  **P6-713 `98a4fcb`, în `main`:** lista de modele — calea lungă se oprește la 12 px de mărime într-o fereastră îngustă (RO75-1, diff-ul revizorului), mărimile se citesc o dată la deschidere (RO75-2),
-  `--test-pauza-simbol` cel mult 2000 ms (RO75-3). QEMU `kronos-fereastra` TRECUT (66 de verificări; pas nou la 640 × 400: 0 coloane de text în cele 11 px dinaintea mărimii); limita scenariului 180 → 240 s. Nimic pentru placă.
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -44,6 +45,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
+- **Acum (31 dec 12:40):** P6-721 … P6-724 gata. Următorul: verificarea `reteta.json` + `index.json` ale lui Kronos când apar în hub `integrare/kronos/C-216/pachet_linia_noua/` (`CAMPURI-RETETA.md` §4); predarea telecomenzii `avertizare/` (T2-c); `--mareste-20` (+ R73) după candidatul de 5 ian.
 - **Acum (31 dec 06:00):** P6-716 (RO76-1) gata. Următorul: numele pachetului de la Kronos (nota 20:31 (4)) → lista finală (+ `copiaza-pachet` înaintea verificării, suma nouă); `--mareste-20` (+ R73) după candidatul de 5 ian.
 - **Acum (31 dec 04:05):** P6-714 (RO74-4 / RO74-5) gata. Următorul: numele pachetului de la Kronos (nota 20:31 (4)) → lista finală (+ `copiaza-pachet` înaintea verificării, suma nouă); `--mareste-20` (+ R73) după candidatul de 5 ian.
 - **Acum (31 dec 03:00):** P6-713 (T75, lista de modele) gata. Următorul: numele pachetului de la Kronos (nota 20:31 (4)) → lista finală (+ `copiaza-pachet` înaintea verificării, suma nouă); `--mareste-20` (+ R73) după candidatul de 5 ian; RO74-4 / RO74-5 (rotița, mărunte).
@@ -129,6 +131,7 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   BIOS, antrenare lungă în OS, praguri de siguranță, scrieri pe placa laptopului, ștergeri, chei, conturi, bani.
 
 ## Avertismente pentru sesiunea următoare
+- Probele paginii telecomenzii (`telecomanda/simulator/proba_*.py --os <repo>`) cer un `tools/build.sh` simplu după `tools/test.sh`: un scenariu lasă în `build/disk.img` discul lui (cu `/kronos`) și `mmd ::/kronos` pică.
 - Fiecare sesiune cloud nouă: `tools/env-check.sh --install` întâi.
 - **Un push al cărui ULTIM commit are `[skip ci]` nu pornește CI-ul deloc** (nici pentru commit-urile de cod din el): împinge
   codul separat sau pornește CI-ul la cerere (`.../dispatches -f ref=main -f 'inputs[treapta]=oficiala' -F 'inputs[release]=false'`).
