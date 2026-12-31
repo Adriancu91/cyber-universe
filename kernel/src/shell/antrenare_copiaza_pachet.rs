@@ -23,6 +23,10 @@
 //! against the index's SHA-256 (the index itself is checked by `SHA256SUMS`), before `SHA256SUMS` is written; the others
 //! (W2's 27) are left where they are, in the data folder, and found there by the training (`package_data_513`).
 //!
+//! P6-717 (C-216, note of 31 Dec 07:17): a chunk that the package's `SHA256SUMS` lists too (every file of the folder in
+//! `SHA256SUMS`, the form `antrenare verifica-pachet` wants) is copied as a file of the package; its sum must be the same in
+//! `SHA256SUMS` and in `index.json`. Before, such a package was refused ("are numele unui fisier al pachetului").
+//!
 //! P6-569: started from the own disk, a package that is not on that disk is taken from the stick (`/usb2`, `fs::on_stick`).
 //!
 //! P6-554 (C-203 point 5): several packages wait on the stick, and a row of the hub's queue names the one its training
@@ -48,6 +52,8 @@ const BLOCK: usize = 1 << 20;
 /// Free space kept on the disk beyond the copy (at most a sixteenth of a small disk).
 const SPARE: u64 = 64 << 20;
 const P: &str = "antrenare copiaza-pachet";
+/// The package's own file names (`antrenare pachet`'s four + `index.json`): never the name of a chunk.
+const FILES_OF_PACKAGE: [&str; 5] = ["FORMAT.md", "ferestre.bin", "reteta.json", "start_f32.kgr", "index.json"];
 
 fn now_ms() -> u64 {
     crate::time::since_boot_us().unwrap_or(0) / 1000
@@ -175,6 +181,7 @@ fn copy(src: &str, rows: &mut Vec<String>) -> Result<(), String> {
     // P6-581: the package's own sequence: the chunks its index names that are next to it in the source.
     let mut stream: Vec<(String, u64, String)> = Vec::new();
     let mut away = 0usize;
+    let mut listed = 0usize;
     if let Some((want_ix, _)) = list.iter().find(|(_, n)| n == "index.json") {
         let ib = fs::read_all(&format!("{}/index.json", src)).map_err(|x| format!("sursa index.json: {}; nimic scris", x.message()))?;
         if &super::antrenare::sha256_hex(&ib) != want_ix {
@@ -182,8 +189,22 @@ fn copy(src: &str, rows: &mut Vec<String>) -> Result<(), String> {
         }
         let ix = super::date_bucati::read_index(src).map_err(|e| format!("sursa: {}; nimic scris", e))?;
         for c in &ix.chunks {
-            if list.iter().any(|(_, n)| n == &c.file) || c.file == "SHA256SUMS" || c.file.ends_with(".tmp") {
+            if c.file == "SHA256SUMS" || c.file.ends_with(".tmp") || FILES_OF_PACKAGE.contains(&c.file.as_str()) {
                 return Err(format!("sursa: bucata {} are numele unui fisier al pachetului; nimic scris", c.file));
+            }
+            // P6-717 (C-216, the centre's note of 31 Dec 07:17 (2)): a chunk that SHA256SUMS lists is a file of the package
+            // (Kronos's linia_noua_16x768: SHA256SUMS over every file, the form `antrenare verifica-pachet` wants); it is
+            // copied with the others, checked by SHA256SUMS, and its sum there must be the index's.
+            if let Some((want, _)) = list.iter().find(|(_, n)| n == &c.file) {
+                if !want.eq_ignore_ascii_case(&c.sha256) {
+                    return Err(format!("sursa: {}: suma din SHA256SUMS nu e cea din index.json; nimic scris", c.file));
+                }
+                match fs::size(&c.path) {
+                    Ok(sz) if sz == c.symbols * ix.width => listed += 1,
+                    Ok(sz) => return Err(format!("sursa: {}: {} octeti, indexul cere {}; nimic scris", c.file, sz, c.symbols * ix.width)),
+                    Err(_) => return Err(format!("sursa: {}: e in SHA256SUMS, dar nu e langa pachet; nimic scris", c.file)),
+                }
+                continue;
             }
             match fs::size(&c.path) {
                 Ok(sz) if sz == c.symbols * ix.width => stream.push((c.file.clone(), sz, c.sha256.clone())),
@@ -256,6 +277,9 @@ fn copy(src: &str, rows: &mut Vec<String>) -> Result<(), String> {
         copy_file(&from, &to, *size, want, &mut buf).map_err(|m| format!("{} (sirul pachetului, SHA-256 din index.json); copia oprita (fara SHA256SUMS pe disc)", m))?;
         let ms = now_ms().saturating_sub(t0).max(1);
         rows.push(format!("{}: sirul pachetului (P6-581): {}: {} octeti copiati, SHA-256 = index.json ({} MB/s)", P, n, size, size / 1000 / ms));
+    }
+    if listed > 0 {
+        rows.push(format!("{}: sirul pachetului (P6-717): {} bucati in SHA256SUMS, copiate cu pachetul (suma = index.json)", P, listed));
     }
     if !stream.is_empty() || away > 0 {
         rows.push(format!(

@@ -105,6 +105,13 @@ NU A RULAT, niciun acord, punctul neatins). „Fără `acc`”: pentru noaptea 1
 verdictului și ar rămâne pe disc după un pachet refuzat), nimic scris, lista ESUAT (QEMU `auto-lista-ordine`). Un rând refuzat pentru pachet nu mai
 arată întâi „PLACA VIDEO LUCREAZĂ” și `in lucru (inceput)` (RO73-2). Lista probei de 200 de pași pe pachetul nou: hub, `integrare/cyber-universe/C-216/LISTA-PROBA-200-PACHET-NOU.txt`.
 
+**P6-717 (C-216 nota centrului 31 dec 07:17 (2)) — pachetul liniei noi vine prin listă:** primele rânduri devin `antrenare copiaza-pachet linia_noua_16x768`
+și `antrenare verifica-pachet linia_noua_16x768 --forma 16x768` (verificarea dosarului **de pe stick**, după nume), apoi `punct-513`, `punct-deoparte`, `punct-nou 117064` …
+Motivul: pe `/disk/antrenare/pachet` stă `bucata_00027.bin` de la S218 (copia nu șterge nimic) și biblioteca cere ca orice fișier din dosar să fie în
+`SHA256SUMS` → pe disc verificarea ar spune REFUZ. Copia trece doar cu sumele aceluiași `SHA256SUMS`, deci octeții sunt aceiași. Pachetul are toate
+bucățile șirului lângă el, toate în `SHA256SUMS` (și cele 5 W2: `wikipedia-ro-w2` al rețetei nu e W2-ul vechi din `/disk/antrenare/date`); din P6-717
+`copiaza-pachet` le primește (înainte: REFUZAT). QEMU `auto-lista-pachet-bucati`. Lista probei: hub `integrare/cyber-universe/C-216/LISTA-PROBA-200-PACHET-NOU.txt` (`54262ede…fb54`).
+
 `tools/verifica-rand.py` pe `main` de azi: rândul fără `--mareste-16` **PRIMIT**, cel cu `--mareste-16` **PRIMIT**; același rând cu
 `--adunare-fara-acc` la capăt **REFUZAT** („fără `--faza-bucati`”, P6-671). 
 

@@ -1,0 +1,7 @@
+# P6-717 (C-216 nota centrului 31 dec 07:17 (2)): pachetul cu sirul lui langa el, toate fisierele in SHA256SUMS (forma lui
+# linia_noua_16x768); pe disc a ramas o bucata a unui pachet vechi (bucata_00027.bin, ca dupa S218)
+ceas 30
+ore-max 1
+antrenare copiaza-pachet cu_bucati
+antrenare verifica-pachet cu_bucati --forma 2x16 --vocabular 64
+antrenare verifica-pachet --forma 2x16 --vocabular 64
