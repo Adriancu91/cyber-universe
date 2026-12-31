@@ -20,7 +20,7 @@ tc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tc)
 
 WHOLE, MORE = 1, 2
-SAL = b"SAL 1 cec3 mouse,taste,text,copiere,fisiere"
+SAL = b"SAL 1 cec3 mouse,rotita,taste,text,copiere,fisiere"
 
 
 class New(tc.Screen):

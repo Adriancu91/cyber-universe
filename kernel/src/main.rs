@@ -4948,10 +4948,16 @@ fn test_telecomanda_intrari() {
         assert_eq!(next(A, wa), Event::Key(k), "test: tastele");
     }
     info!("test: telecomanda-intrari: tastele au ajuns ca de la tastatura OS-ului");
-    // A text and a click elsewhere right after it: the text belongs to the window it was written in.
+    // The wheel turns over B, behind A: B gets it and stays behind. Less than a step at a time is added up.
+    assert_eq!(next(B, wb), Event::Wheel { x: 295, y: 195, notches: 2 }, "test: rotita peste B");
+    assert_eq!(next(A, wa), Event::Wheel { x: 5, y: 5, notches: -1 }, "test: trei parti de rotita peste A");
+    assert_eq!(ui::top_window().map(|w| w.0), Some(A), "test: rotita nu ridica fereastra");
+    info!("test: telecomanda-intrari: rotita a ajuns la fereastra de sub mouse");
+    // A text, a turn and a click elsewhere right after them: the text and the turn belong to the window they were made in.
     for c in "Bună, ăîșț  1".chars() {
         assert_eq!(next(A, wa), Event::Key(Key::Char(c)), "test: textul in A");
     }
+    assert_eq!(next(A, wa), Event::Wheel { x: 5, y: 5, notches: 1 }, "test: rotita dinaintea clicului");
     assert_eq!(next(B, wb), Event::Click { x: 295, y: 195, buttons: 1 }, "test: clicul pe B");
     info!("test: telecomanda-intrari: textul inaintea clicului, fiecare la fereastra lui");
     // Dragged by the title: the window stays where it was left, the moves after that do not take it along.

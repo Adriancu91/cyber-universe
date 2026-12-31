@@ -84,8 +84,8 @@ def main():
     ch.sendall(b"salut 1 cec3\n")
     check(take(b"SAL ") == c3.SAL, "raspunsul la salut")
     ax, ay, bx, by = map(int, said("test: telecomanda-intrari: ferestrele ").split()[:4])
-    ch.sendall(f"m 1 {ax + 50} {ay + 50} 1\nt 2 x\nk 3 1 KeyA 0\nsus 4\n".encode())
-    for row in ("m", "t", "k", "sus"):
+    ch.sendall(f"m 1 {ax + 50} {ay + 50} 1\nt 2 x\nk 3 1 KeyA 0\nsus 4\nr 5 {bx + 50} {by + 50} 0 120\n".encode())
+    for row in ("m", "t", "k", "sus", "r"):
         check(take(b"TXT ") == "TXT CONTROL REFUZAT: intai `control` si `parola <cod>` (acum doar vedere)".encode(), f"fara control: `{row}` refuzat")
     control(1)
 
@@ -97,7 +97,7 @@ def main():
     check(take(lambda m: scr.input == want) is not None, f"cadrul spune ultimul rand facut ({scr.input}, asteptat {want})")
     # Rows that must change nothing.
     for row, answer in ((f"m {n} 1 1 0", "rand gresit"), (f"m {n + 1} 1 1", "rand gresit"), (f"m {n + 1} 1 1 8", "rand gresit"),
-                        (f"r {n + 1} 1 1 0 120", "OS-ul nu are inca rotita")):
+                        (f"r {n + 1} 1 1 120", "rand gresit"), (f"r {n + 1} 1 1 0 40000", "rand gresit")):
         ch.sendall(row.encode() + b"\n")
         m = take(b"TXT ") or b""
         check(m.decode().startswith("TXT REFUZAT: " + answer), f"`{row}`: {m.decode()!r}")
@@ -113,8 +113,11 @@ def main():
         check(m.decode() == f"NUT {n - 2} {code} {mod}", f"`{code}` {mod}: {m.decode()!r}")
     m = take((b"NUT ", b"TXT "), 1.5)
     check(m is None, f"nimic in plus dupa cele trei taste: {m!r}")
-    # 2. A text for A and at once a click on B.
-    rows(("t", "Bună, ăîșț  1"), ("m", bx + 295, by + 195, 1), ("m", bx + 295, by + 195, 0))
+    # The wheel: two steps up over B, which is behind; then a step down over A in three parts, as from a touchpad.
+    rows(("r", bx + 295, by + 195, 0, -240), *[("r", ax + 5, ay + 5, 0, 50)] * 3)
+    said("rotita a ajuns la fereastra de sub mouse")
+    # 2. A text for A, a step of the wheel up over it (what is left from the other way does not count) and at once a click on B.
+    rows(("t", "Bună, ăîșț  1"), ("r", ax + 5, ay + 5, 0, -120), ("m", bx + 295, by + 195, 1), ("m", bx + 295, by + 195, 0))
     said("fiecare la fereastra lui")
     # 3. B dragged by its title, left there; the mouse goes on.
     x, y = bx + 50, by - 10
