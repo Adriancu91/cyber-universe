@@ -10013,7 +10013,10 @@ fn test_kronos_window() {
     }
     // P6-678: the menu's "Modele Kronos" (kronos-modele) = `kronos --fereastra-modele`: the window opens with the list of the
     // models; Esc goes back to the chat, a second Esc closes it.
-    let list = proc::spawn_path("/bin/kronos", &["kronos", "--dosar", "/disk/kronos", "--istoric", hist, "--fereastra-modele"]).expect("test kronos fereastra: /bin/kronos");
+    // P6-734: the model is named (as the P6-711 part does). Without --model Kronos takes "the first .kgr" of /disk/kronos,
+    // and mcopy copies in the host's readdir order (P6-387): on the CI runner of run 53020147699 that was mini-f32.kgr (no
+    // real tokenizer), Kronos did not start and the list never came. The launcher's way (kronos-modele) is checked below.
+    let list = proc::spawn_path("/bin/kronos", &["kronos", "--dosar", "/disk/kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--istoric", hist, "--fereastra-modele"]).expect("test kronos fereastra: /bin/kronos");
     wait_for("fereastra cu lista de modele nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == list));
     // The model is read after the window opens, then the list is drawn. P6-731: wait for the list itself (its gold bar on
     // the chosen row) instead of a fixed 2.5 s: on the loaded TUF bench the model was still loading when Esc came.

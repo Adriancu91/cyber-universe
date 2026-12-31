@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-733**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-735**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -14,6 +14,7 @@ Reguli:
 ---
 
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
+- [x] **P6-734** (CI roșu pe `main`, rularea 53020147699, `teste-30`) `kronos-fereastra` lua „primul .kgr” din `/disk/kronos`, care pe mașina CI era `mini-f32.kgr` (fără tokenizer adevărat; ordinea lui `mcopy` = ordinea dosarului gazdei, ca la P6-387): Kronos nu pornea și lista de modele nu apărea. Discul de test al scenariului păstrează doar `mic_q8_0.kgr` acolo, iar lista pornită direct primește `--model`. Reprodus aici (PICA la fel), după reparație TRECE (66). Plan: `docs/plans/P6-734.md`.
 - [x] **P6-733** (PREDAREA `cyber-gpu` V80-1) răspuns: faza pe bucăți NU poate rula cu loturi sintetice fără cod nou (`--faza-bucati` cere `--ferestre-pachet`; driverul ia loturile fazei doar din pachet), deci proba V80P nu se face acum; în hub `C-216/raspuns_OS_V80-1_loturi_sintetice.md`. Plan: `docs/plans/P6-733.md`.
 - [x] **P6-732** (PREDAREA `e25-revizie-os` trecerea 81, RO81-1) testul `kronos-fereastra` ia auriul și culoarea textului din tema în vigoare (închisă / deschisă), nu mereu din cea închisă; cu tema deschisă ar fi așteptat 60 s și ar fi picat. QEMU `kronos-fereastra` TRECE (66). Plan: `docs/plans/P6-732.md`.
 - [x] **P6-731** (roșu pe bancul TUF, `rosu-main.md` 31 dec) `kronos-fereastra` pica la „Esc pe lista a inchis fereastra”: testul apăsa Esc după 2,5 s fixe, înainte ca lista de modele să apară pe TUF încărcat; acum așteaptă lista pe ecran (bara aurie, cel mult 60 s). QEMU `kronos-fereastra` TRECE (66); sub încărcare partea listei TRECE. Plan: `docs/plans/P6-731.md`.

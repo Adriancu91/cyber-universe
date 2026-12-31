@@ -174,7 +174,9 @@ if [[ ",$EXTRA_FEATURES," == *",test-kronos-"* ]]; then
     # P6-387: `kronos-rezumat` opens Kronos from the editor (Ctrl+R) without --model, so it takes "the first .kgr" of
     # /disk/kronos, and mcopy -s copies in the host's readdir order (ext4 hash order differs between machines): on the
     # CI runner of run 616 that was mini-f32.kgr (no real tokenizer) instead of mic_q8_0.kgr. Only one model there.
-    if [[ ",$EXTRA_FEATURES," == *",test-kronos-rezumat,"* ]]; then
+    # P6-734: the same for kronos-fereastra (its "Modele Kronos" launcher and "Rezuma un document" start Kronos without
+    # --model): on the CI runner of run 53020147699 mini-f32.kgr came first, Kronos did not start, the list never came.
+    if [[ ",$EXTRA_FEATURES," == *",test-kronos-rezumat,"* || ",$EXTRA_FEATURES," == *",test-kronos-fereastra,"* ]]; then
         find "$DISK_ROOT/kronos" -maxdepth 1 -iname '*.kgr' ! -name 'mic_q8_0.kgr' -delete
     fi
 fi
