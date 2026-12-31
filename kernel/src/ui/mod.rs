@@ -227,6 +227,17 @@ pub fn raise_window(id: WindowId) -> Result<(), UiError> {
     Ok(())
 }
 
+/// The desktop's menu (of the program on thread `owner`) open over the windows at (x, y), `w` x `h`; `w` = 0: closed.
+pub fn desktop_menu(owner: u64, x: usize, y: usize, w: usize, h: usize) -> Result<(), UiError> {
+    let mut guard = SERVER.lock();
+    let s = guard.as_mut().ok_or(UiError::NoWindow)?;
+    if !s.set_menu(owner, (w > 0 && h > 0).then(|| Rect::new(x, y, w, h))) {
+        return Err(UiError::NoWindow);
+    }
+    s.present();
+    Ok(())
+}
+
 /// Closes every window of a program that ended (called by `proc::on_exit`).
 pub fn close_owned(owner: u64) {
     if !RUNNING.load(Ordering::Acquire) {

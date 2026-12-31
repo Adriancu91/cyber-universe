@@ -958,4 +958,9 @@ pub mod taskbar {
     pub fn raise(id: u32) -> i64 {
         syscall3(SYS_TASKBAR, 1, id as u64, 0)
     }
+
+    /// The caller's desktop has its menu open at (x, y), `w` x `h`, above the windows and with the keys; `w` = 0: closed.
+    pub fn menu(x: usize, y: usize, w: usize, h: usize) -> i64 {
+        syscall3(SYS_TASKBAR, 2, (x | y << 16) as u64, (w | h << 16) as u64)
+    }
 }

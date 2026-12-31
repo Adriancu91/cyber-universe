@@ -174,6 +174,10 @@ pub fn taskbar(op: u64, a: u64, b: u64) -> i64 {
             Ok(()) => 0,
             Err(e) => ui_error(e),
         },
+        2 => match ui::desktop_menu(sched::current_id(), (a & 0xFFFF) as usize, (a >> 16 & 0xFFFF) as usize, (b & 0xFFFF) as usize, (b >> 16 & 0xFFFF) as usize) {
+            Ok(()) => 0,
+            Err(e) => ui_error(e),
+        },
         _ => E_INVALID,
     }
 }

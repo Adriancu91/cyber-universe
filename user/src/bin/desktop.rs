@@ -296,6 +296,7 @@ impl Desktop {
         self.draw_logo();
         if self.menu_open {
             self.draw_menu();
+            self.menu_on_top();
         }
         self.draw_bar();
     }
@@ -609,15 +610,23 @@ impl Desktop {
         self.win.draw(&c, x, y);
     }
 
+    /// The open menu above the windows, with the keys.
+    fn menu_on_top(&self) {
+        let (x, y, w, h) = self.menu_rect();
+        cyber_user::taskbar::menu(x, y, w, h);
+    }
+
     fn set_menu(&mut self, open: bool) {
         let was = self.menu_open;
         self.menu_open = open;
         if open {
             (self.item, self.in_items) = (0, false);
             self.draw_menu();
+            self.menu_on_top();
             println!("desktop: meniu deschis ({} categorii, {} programe): {}", programe::CATEGORIES.len(), self.apps.count(), programe::CATEGORIES[self.group].1);
         } else if was {
             let (x, y, w, h) = self.menu_rect();
+            cyber_user::taskbar::menu(0, 0, 0, 0);
             self.paint_bg(x, y, w, h);
             self.draw_logo(); // the menu is wide enough to cover a part of it
         }
@@ -680,7 +689,7 @@ impl Desktop {
         let (mx, my, mw, mh) = self.menu_rect();
         let l = self.lay();
         let label = self.labels.iter().find(|(_, from, to)| (*from..*to).contains(&x)).map(|t| t.0);
-        if let (true, Some(id)) = (y >= self.bar_y() + 4 && y < self.bar_y() + BAR_H - 4, label) {
+        if let (true, Some(id)) = (y >= self.bar_y() + 4, label) {
             // P6-696: the label's window comes in front (the menu closes first).
             if self.menu_open {
                 self.set_menu(false);
@@ -688,9 +697,9 @@ impl Desktop {
             let r = cyber_user::taskbar::raise(id);
             println!("desktop: eticheta -> fereastra in fata{}", if r < 0 { " (refuzat)" } else { "" });
             self.draw_bar();
-        } else if y >= self.bar_y() + 4 && y < self.bar_y() + BAR_H - 4 && (START_X..START_X + l.start_w).contains(&x) {
+        } else if y >= self.bar_y() + 4 && (START_X..START_X + l.start_w).contains(&x) {
             self.set_menu(!self.menu_open);
-        } else if y >= self.bar_y() + 4 && y < self.bar_y() + BAR_H - 4 && (l.search_x..l.search_x + l.search_w).contains(&x) {
+        } else if y >= self.bar_y() + 4 && (l.search_x..l.search_x + l.search_w).contains(&x) {
             self.set_menu(false);
             launcher("");
         } else if y >= self.bar_y() && x >= self.notice_at - 8 && self.crashes > self.crashes_seen {

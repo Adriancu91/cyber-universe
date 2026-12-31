@@ -188,6 +188,8 @@ pub struct Server {
     help_for: Option<u64>,
     /// P6-TUF-56: the lock screen, while the screen is locked.
     lock: Option<Lock>,
+    /// The desktop's open menu: this part of the desktop's window is drawn above the other windows and has the keys.
+    menu: Option<Rect>,
 }
 
 /// P6-TUF-56 (coada #54): the lock screen. While it is up no window is drawn or gets input; the vault's password
@@ -231,6 +233,7 @@ impl Server {
             sizing: None,
             help_for: None,
             lock: None,
+            menu: None,
             damage: Some(Rect::new(0, 0, w, h)),
         })
     }
@@ -371,6 +374,9 @@ impl Server {
         if let Some(i) = self.index(id) {
             let win = self.windows.remove(i);
             self.add_damage(win.outer());
+            if win.background {
+                self.menu = None;
+            }
             if let Some(top) = self.focus_index().map(|i| &self.windows[i]) {
                 self.add_damage(top.title_bar()); // gains the focus color
             }
@@ -381,6 +387,19 @@ impl Server {
                 self.sizing = None;
             }
         }
+    }
+
+    /// The desktop's menu opened over the other windows at `area` of its window, or closed (`None`). False = `owner` has no
+    /// desktop.
+    pub fn set_menu(&mut self, owner: u64, area: Option<Rect>) -> bool {
+        if !self.windows.iter().any(|w| w.background && w.owner == owner) {
+            return false;
+        }
+        for r in [self.menu, area].into_iter().flatten() {
+            self.add_damage(r);
+        }
+        self.menu = area;
+        true
     }
 
     fn index(&self, id: WindowId) -> Option<usize> {
@@ -558,7 +577,14 @@ impl Server {
         self.buttons = e.buttons;
         let (cx, cy) = self.cursor;
         if pressed {
-            if let Some(mut i) = self.windows.iter().rposition(|w| w.outer().contains(cx, cy)) {
+            let on_menu = self.menu.is_some_and(|m| m.contains(cx, cy));
+            if let Some(mut i) = self.windows.iter().rposition(|w| if on_menu { w.background || w.overlay && w.outer().contains(cx, cy) } else { w.outer().contains(cx, cy) }) {
+                if self.menu.is_some() && !self.windows[i].background && !self.windows[i].overlay {
+                    // A press on another window closes the menu, as Escape does.
+                    if let Some(d) = self.windows.iter_mut().find(|w| w.background) {
+                        d.events.push_back(Event::Key(Key::Escape));
+                    }
+                }
                 if self.windows[i].overlay {
                     // P6-451: an overlay is never raised or focused and gets no clicks; it can only be moved.
                     let w = &self.windows[i];
@@ -753,7 +779,9 @@ impl Server {
             self.help_for = self.focus_index().map(|i| self.windows[i].owner);
             return;
         }
-        if let Some(i) = self.focus_index() {
+        // The desktop's menu, while it is open, has the keys.
+        let menu = self.menu.and_then(|_| self.windows.iter().position(|w| w.background));
+        if let Some(i) = menu.or_else(|| self.focus_index()) {
             self.windows[i].events.push_back(Event::Key(k));
         }
     }
@@ -846,7 +874,7 @@ impl Server {
         }
         let s = &mut self.screen;
         s.set_clip(Some(area));
-        draw_windows(s, &self.windows, area);
+        draw_windows(s, &self.windows, self.menu, area);
         for (row, line) in CURSOR.iter().enumerate() {
             for (col, b) in line.bytes().enumerate() {
                 match b {
@@ -865,12 +893,16 @@ static LAST_OUT_US: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU6
 const PACED_FRAME_US: u64 = 100_000;
 
 /// Draws the desktop and `windows` (bottom to top; the topmost one that is not an overlay has the focus color) into `area`
-/// of `s`. P6-451: overlays have a yellow title bar.
-fn draw_windows<W: core::borrow::Borrow<Window>>(s: &mut Canvas, windows: &[W], area: Rect) {
+/// of `s`. P6-451: overlays have a yellow title bar. `menu`: the part of the desktop that is above every window but them.
+fn draw_windows<W: core::borrow::Borrow<Window>>(s: &mut Canvas, windows: &[W], menu: Option<Rect>, area: Rect) {
     let (desktop, frame, idle, idle_text) = look();
     s.fill(area, desktop);
     let top = windows.iter().rposition(|w| !w.borrow().overlay).unwrap_or(usize::MAX);
+    let mut menu = menu.and_then(|m| m.intersect(area));
     for (i, w) in windows.iter().map(|w| w.borrow()).enumerate() {
+        if w.overlay {
+            draw_menu(s, windows, menu.take(), area);
+        }
         let o = w.outer();
         if o.intersect(area).is_none() {
             continue;
@@ -921,6 +953,16 @@ fn draw_windows<W: core::borrow::Borrow<Window>>(s: &mut Canvas, windows: &[W], 
             }
         }
     }
+    draw_menu(s, windows, menu, area);
+}
+
+/// The desktop's own pixels in `menu`, again, over what was drawn there; then the clip is `area` as before.
+fn draw_menu<W: core::borrow::Borrow<Window>>(s: &mut Canvas, windows: &[W], menu: Option<Rect>, area: Rect) {
+    if let (Some(m), Some(d)) = (menu, windows.iter().map(|w| w.borrow()).find(|w| w.background)) {
+        s.set_clip(Some(m));
+        s.copy(d.x, d.y, d.client.width, d.client.height, d.client.pixels());
+        s.set_clip(Some(area));
+    }
 }
 
 impl Server {
@@ -941,7 +983,7 @@ impl Server {
         let mut s = Canvas::new(w, h, look().0);
         // P6-451: overlays (the one-time password) never go into a picture.
         let kept: Vec<&Window> = self.windows.iter().filter(|x| !x.overlay && !skip(x)).collect();
-        draw_windows(&mut s, &kept, Rect::new(0, 0, w, h));
+        draw_windows(&mut s, &kept, self.menu.filter(|_| !window), Rect::new(0, 0, w, h));
         let all = s.pixels();
         if !window {
             return Some((w, h, all.to_vec()));

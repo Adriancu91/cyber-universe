@@ -98,7 +98,9 @@ pub const SYS_FUTEX: u64 = 58;
 /// P6-696 (C-215 (B), the program labels on the desktop's bar): taskbar(op, a, b). op 0 = the open windows into `a`
 /// (at most `b` bytes) as `id<TAB>1|0<TAB>title` lines (1 = the one with the focus), in the order they were opened, without
 /// the desktop; returns the full length (call again with a bigger buffer if it is larger). op 1 = window `a` in front with
-/// the focus (E_NOT_FOUND: no such window, the desktop, or the screen is locked). Only the system's own programs: an
+/// the focus (E_NOT_FOUND: no such window, the desktop, or the screen is locked). op 2 = the menu of
+/// the caller's desktop is open at `a` = x | y << 16, `b` = width | height << 16, above the windows and with the keys
+/// (`b` = 0: closed). Only the system's own programs: an
 /// installed app may not read other programs' window titles or move them (E_DENIED).
 pub const SYS_TASKBAR: u64 = 59;
 

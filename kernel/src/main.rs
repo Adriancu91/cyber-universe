@@ -12433,8 +12433,19 @@ fn test_desktop() {
     wait_for("eticheta lui demo nu apare pe bara", &|| label(196, true));
     let other = ui::create_window(0, "Proba bara", 200, 100).expect("test desktop: a doua fereastra");
     wait_for("a doua eticheta nu apare (in fata)", &|| label(196, false) && label(376, true));
-    click(260, h - 16); // demo's label
+    click(260, h - 1); // demo's label, at the very edge of the screen
     wait_for("clicul pe eticheta nu aduce demo in fata", &|| ui::top_window().is_some_and(|(o, _)| o == demo) && label(196, true) && label(376, false));
+    // With a window over its place, the menu is above it and has the keys: Escape closes the menu, not the window in front.
+    let (sw, _) = ui::screen_size().unwrap();
+    // `ui::place` with three windows open: 244 / 2 + 3 * 30 from the top = its bottom edge is the bar's top edge.
+    let over = ui::create_window(0, "Peste meniu", sw - 2, h - 23 - 244).expect("test desktop: fereastra peste meniu");
+    assert!(screen(4, h - 32 - 60) == Some(0xF0F0F0) && screen(10, h - 16) == Some(START), "test desktop: fereastra nu acopera doar locul meniului");
+    click(46, h - 1);
+    wait_for("meniul nu e deasupra ferestrei", &|| screen(150, h - 32 - 6) == Some(MENU));
+    push_key(Key::Escape);
+    wait_for("Esc nu inchide meniul de deasupra ferestrei", &|| screen(150, h - 32 - 6) != Some(MENU));
+    assert!(ui::top_window().is_some_and(|(o, _)| o == 0), "test desktop: Esc a ajuns la fereastra din fata");
+    ui::close_window(0, over).expect("test desktop: inchid fereastra de peste meniu");
     ui::close_window(0, other).expect("test desktop: inchid a doua fereastra");
     wait_for("eticheta ferestrei inchise ramane", &|| label(196, true) && screen(376, h - 16) == Some(BAR));
     push_key(Key::Char('q'));
