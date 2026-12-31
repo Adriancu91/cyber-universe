@@ -10012,7 +10012,12 @@ fn test_kronos_window() {
     // models; Esc goes back to the chat, a second Esc closes it.
     let list = proc::spawn_path("/bin/kronos", &["kronos", "--dosar", "/disk/kronos", "--istoric", hist, "--fereastra-modele"]).expect("test kronos fereastra: /bin/kronos");
     wait_for("fereastra cu lista de modele nu se deschide", 30, &|| ui::top_window().is_some_and(|(o, _)| o == list));
-    sched::sleep_ms(2500); // the model is read after the window opens, then the list is drawn
+    // The model is read after the window opens, then the list is drawn. P6-731: wait for the list itself (its gold bar on
+    // the chosen row) instead of a fixed 2.5 s: on the loaded TUF bench the model was still loading when Esc came.
+    let list_shown = || {
+        ui::top_window().is_some_and(|(o, (wx, wy))| o == list && (0..18).any(|k| pixel(wx + 281, wy + 88 + 16 * k) == Some(0xF5B942)))
+    };
+    wait_for("lista de modele nu apare pe ecran (bara aurie)", 60, &list_shown);
     serial_println!("KRONOS-FEREASTRA: lista de modele");
     sched::sleep_ms(1500);
     push_key(Key::Escape);
