@@ -203,7 +203,8 @@ impl Film {
 
     /// The samples to give to the page engine now, at its rate: from where the sound was last given (or from `now`, after a
     /// jump) to a little ahead of `now`. `None` = nothing to give; `Some(true, …)` = what was given before must be forgotten.
-    pub fn sound_now(&mut self, now_ms: f64, out_rate: f64, ahead: f64) -> Option<(bool, Vec<Vec<f32>>)> {
+    /// `whole` = without the element's volume (what `captureStream()` hears); `volume()` gives it, to put it on after.
+    pub fn sound_now(&mut self, now_ms: f64, out_rate: f64, ahead: f64, whole: bool) -> Option<(bool, Vec<Vec<f32>>)> {
         let (ch, rate) = self.sound.as_ref()?;
         let (p, _) = self.state.as_ref()?;
         if !p.playing || p.rate <= 0.0 || !p.rate.is_finite() || !(out_rate > 0.0) {
@@ -228,7 +229,7 @@ impl Film {
         }
         let len = ch.first().map_or(0, Vec::len);
         let step = rate * p.rate / out_rate;
-        let gain = p.volume.clamp(0.0, 1.0) as f32;
+        let gain = if whole { 1.0 } else { p.volume.clamp(0.0, 1.0) as f32 };
         let out: Vec<Vec<f32>> = ch
             .iter()
             .map(|c| {
@@ -249,6 +250,10 @@ impl Film {
             .collect();
         self.sent = Some(from + n as f64 / out_rate * p.rate);
         Some((jumped, out))
+    }
+    /// The volume last told (0 … 1).
+    pub fn volume(&self) -> f32 {
+        self.state.as_ref().map_or(1.0, |(p, _)| p.volume.clamp(0.0, 1.0) as f32)
     }
     /// The state changed (played, paused, moved …).
     pub fn told(&mut self, p: Option<crate::media::Playing>, now_ms: f64) -> bool {

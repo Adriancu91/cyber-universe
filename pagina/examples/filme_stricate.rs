@@ -38,7 +38,7 @@ fn main() {
                 }
             }
             let _ = f.told(Some(cyber_pagina::media::Playing { playing: true, at: 0.0, rate: 1.5, volume: 0.5 }), 0.0);
-            let _ = f.sound_now(100.0, 44_100.0, 0.2);
+            let _ = f.sound_now(100.0, 44_100.0, 0.2, false);
         }
     }
     println!("{total} filme stricate: {opened} deschise, {pictures} poze, nicio cădere");

@@ -1,0 +1,39 @@
+<video id=v></video><script>
+// MediaRecorder on what is captured from a <video> (part 335): `start(0)` gives the data as it comes; the picture of the
+// element is written (VP8). FILE = mic.webm (48x32, our own film here: the page engine knows none).
+let ok = 0;
+const want = (name, got, good) => { if (JSON.stringify(got) === JSON.stringify(good)) ok++; else console.log(`${name}: ${JSON.stringify(got)} instead of ${JSON.stringify(good)}`); };
+const when = (o, type) => new Promise((r) => o.addEventListener(type, r, { once: true }));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const pixel = (el) => { const c = document.createElement('canvas'); c.width = 48; c.height = 32; const x = c.getContext('2d'); x.drawImage(el, 0, 0); return [...x.getImageData(5, 7, 1, 1).data.slice(0, 3)]; };
+(async () => {
+  const b = Uint8Array.from(atob(FILE), (c) => c.charCodeAt(0));
+  v.muted = true;
+  v.src = URL.createObjectURL(new Blob([b], { type: 'video/webm' }));
+  await when(v, 'loadedmetadata');
+  if (v.readyState < 2) await when(v, 'loadeddata');
+  const first = pixel(v);
+  const stream = v.captureStream();
+  want('tracks', stream.getTracks().map((t) => t.kind).sort(), ['audio', 'video']);
+  const r = new MediaRecorder(stream), parts = [];
+  let soon = null;
+  const t0 = performance.now();
+  r.ondataavailable = (e) => { if (soon === null && r.state === 'recording' && e.data.size > 0) soon = performance.now() - t0; parts.push(e.data); };
+  r.start(0);
+  await wait(100);
+  want('soon', soon !== null && soon <= 100, true);
+  await v.play();
+  await wait(500);
+  r.stop();
+  await when(r, 'stop');
+  want('type', r.mimeType, 'video/webm;codecs=vp8,opus');
+  const w = document.createElement('video');
+  w.src = URL.createObjectURL(new Blob(parts, { type: 'video/webm' }));
+  await when(w, 'loadedmetadata');
+  want('size', [w.videoWidth, w.videoHeight], [48, 32]);
+  if (w.readyState < 2) await when(w, 'loadeddata');
+  const p = pixel(w);
+  want('picture', p.every((x, i) => Math.abs(x - first[i]) <= 16) ? 'close' : [p, first], 'close');
+  console.log('ok ' + ok);
+})().catch((x) => console.log('greșeală ' + x));
+</script>

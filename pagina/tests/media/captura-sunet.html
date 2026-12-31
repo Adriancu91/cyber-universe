@@ -1,0 +1,81 @@
+<script>
+// The sound of captureStream() (part 334): who hears the captured sound track hears the element while it plays, whole
+// (its volume and `muted` do not count); paused, the track off or stopped: silence. A file (played by the page engine),
+// then an element that plays a MediaStream, then one that plays what is captured from that one.
+let ok = 0;
+const want = (name, got, good) => { if (JSON.stringify(got) === JSON.stringify(good)) ok++; else console.log(`${name}: ${JSON.stringify(got)} instead of ${JSON.stringify(good)}`); };
+const N = 8000 * 4, wav = new DataView(new ArrayBuffer(44 + 2 * N));
+const put = (at, s) => { for (let i = 0; i < s.length; i++) wav.setUint8(at + i, s.charCodeAt(i)); };
+put(0, 'RIFF'); wav.setUint32(4, 36 + 2 * N, true); put(8, 'WAVEfmt '); wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
+wav.setUint32(24, 8000, true); wav.setUint32(28, 16000, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true); put(36, 'data'); wav.setUint32(40, 2 * N, true);
+for (let i = 0; i < N; i++) wav.setInt16(44 + 2 * i, 16384, true);
+const ctx = new AudioContext({ sampleRate: 16000 });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/** The peaks of the last few blocks heard from `node`. */
+function listen(node) {
+  const sp = ctx.createScriptProcessor(1024, 1, 1), peaks = [];
+  sp.onaudioprocess = (e) => { const x = e.inputBuffer.getChannelData(0); peaks.push(x.reduce((m, v) => Math.max(m, Math.abs(v)), 0)); };
+  node.connect(sp); sp.connect(ctx.destination);
+  return () => peaks.slice(-3);
+}
+const near = (l, v) => l.length === 3 && l.every((p) => Math.abs(p - v) < 0.01);
+(async () => {
+  await ctx.resume();
+  const audio = document.createElement('audio');
+  audio.loop = true;
+  audio.src = URL.createObjectURL(new Blob([wav.buffer], { type: 'audio/wav' }));
+  await new Promise((r) => (audio.onloadedmetadata = r));
+  const stream = audio.captureStream(), [track] = stream.getAudioTracks();
+  const last = listen(ctx.createMediaStreamSource(stream));
+  await wait(300);
+  want('paused', last().every((p) => p === 0), true);
+  await audio.play();
+  await wait(400);
+  want('playing', near(last(), 0.5), true);
+  audio.volume = 0.2;
+  await wait(400);
+  want('volume', near(last(), 0.5), true);
+  audio.muted = true;
+  await wait(400);
+  want('muted', near(last(), 0.5), true);
+  audio.pause();
+  await wait(400);
+  want('stopped', last().every((p) => p === 0), true);
+  await audio.play();
+  track.enabled = false;
+  await wait(400);
+  want('off', last().every((p) => p === 0), true);
+  track.enabled = true;
+  await wait(400);
+  want('on again', near(last(), 0.5), true);
+  track.stop();
+  await wait(400);
+  want('track stopped', last().every((p) => p === 0), true);
+  audio.pause();
+  // An element that plays a MediaStream: what is captured from it is that stream, while it plays, whole.
+  const one = ctx.createConstantSource(), dest = ctx.createMediaStreamDestination();
+  one.offset.value = 0.8; one.connect(dest); one.start();
+  const el = document.createElement('video');
+  el.srcObject = dest.stream; el.volume = 0.3;
+  await new Promise((r) => (el.onloadedmetadata = r));
+  const s2 = el.captureStream();
+  const last2 = listen(ctx.createMediaStreamSource(s2));
+  await wait(300);
+  want('stream paused', last2().every((p) => p === 0), true);
+  await el.play();
+  await wait(400);
+  want('stream playing', near(last2(), 0.8), true);
+  // What is captured from the first one, played by a third.
+  const el3 = document.createElement('audio');
+  el3.srcObject = s2; el3.muted = true;
+  await new Promise((r) => (el3.onloadedmetadata = r));
+  const last3 = listen(ctx.createMediaStreamTrackSource(el3.captureStream().getAudioTracks()[0]));
+  await el3.play();
+  await wait(400);
+  want('captured again', near(last3(), 0.8), true);
+  el.pause();
+  await wait(400);
+  want('first paused', [last2().every((p) => p === 0), last3().every((p) => p === 0)], [true, true]);
+  console.log('ok ' + ok);
+})().catch((x) => console.log('greșeală ' + x));
+</script>

@@ -56,6 +56,7 @@ function mediaTurn(m, at = mediaAt(m)) {
   mediaPlan(m);
   if (m.calls?.list.size) frameCalls(m);
   tellOpen(m.s);
+  if (capEars.size) capsAgain();
 }
 /** A film we play ourselves (the page engine did not know it): its sound is given to the page engine bit by bit while it plays. */
 function ownSound(m) {
@@ -123,6 +124,8 @@ function mediaLook(m) {
 /** "When the current playback position reaches the end" and it does not begin again. */
 function mediaEnds(m) {
   m.ended = true;
+  // (Playing it again makes new captured tracks.)
+  if (m.captures) { captureEnd(m); m.capturedAgain = true; }
   mediaTurn(m);
   marchOn(m, false);
   mediaTask(m, () => {
@@ -167,6 +170,7 @@ function holdMedia(m) { m.letGo ??= holdLoad(m.s); }
 /** "The media element load algorithm". */
 function mediaLoad(s) {
   const m = mediaOf(s);
+  if (m.captures) { captureEnd(m); m.capturedAgain = false; }
   m.pick++; m.gen++;
   if (m.ms) X.leaveSource(m);
   for (const l of [m.audio, m.video]) if (l) for (const t of S(l).list.slice()) dropAv(l, t);
@@ -295,7 +299,7 @@ function mediaArrivedWhole(m, [duration, w, h, audio, video, own], url) {
       m.duration = duration;
       if (s.local === 'video' && video) { m.w = w; m.h = h; }
       m.shows = video;
-      for (const [what, any] of [['audio', audio], ['video', video]]) if (any) { addAv(avList(m, what), newAv(what, { name: `${++avNumber}`, kind: 'main', on: true })); for (const c of m.captures ?? []) captured(c, what, true); }
+      for (const [what, any] of [['audio', audio], ['video', video]]) if (any) { addAv(avList(m, what), newAv(what, { name: `${++avNumber}`, kind: 'main', on: true })); for (const c of m.captures ?? []) captured(m, c, what, true); }
       tellMedia(s, 'durationchange');
       if (m.w > 0) mediaEvent(m, 'resize');
       m.ready = 1;
@@ -327,19 +331,92 @@ function mediaReady(m) {
   if (m.autoplaying && m.paused && hAttr(s.id, 'autoplay') !== null && mayPlay(m)) { m.paused = false; tellOpen(s); mediaEvent(m, 'play'); playingNow(m); }
   mediaTurn(m);
 }
-/** A `MediaStream`: it has no end. */
-function captured(c, kind, tell) {
-  const t = soundKit().newTrack({ kind, label: '' });
+/** A `MediaStream`: it has no end. Its tracks know their element: who hears the sound one hears the element (`capsAgain`);
+ * a MediaRecorder writes the picture one from the element's picture (94-voce.js `elementFilm`). */
+function captured(m, c, kind, tell) {
+  const t = soundKit().newTrack({ kind, label: '', element: m });
   S(c).tracks.add(t);
   if (tell) addTimer(() => c.dispatchEvent(new win.MediaStreamTrackEvent('addtrack', { track: t })), 0, false, []);
 }
+/** A track in stream `c` for each that the element has now (of its file, or of the MediaStream it plays). */
+function captureAll(m, c, tell) {
+  if (m.source !== null && S(m.source).stream) { if (m.ready > 0) for (const t of S(m.source).tracks) captured(m, c, S(t).kind, tell); }
+  else for (const what of ['audio', 'video']) if (m[what]) for (const _ of S(m[what]).list) captured(m, c, what, tell);
+}
+/** Playback ended, or something else is loaded (part 336): each track captured from the element ends (its `ended` event),
+ * then, a task later, leaves its stream (`removetrack`). */
+function captureEnd(m) {
+  const gone = [];
+  for (const c of m.captures ?? []) for (const t of S(c).tracks) { const st = S(t); if (st.info?.element === m && st.state === 'live') { st.state = 'ended'; gone.push([c, t]); } }
+  if (gone.length === 0) return;
+  addTimer(() => {
+    for (const [, t] of gone) dispatch(S(t), t, makeEvent(Event, 'ended'));
+    addTimer(() => {
+      for (const [c, t] of gone) S(c).tracks.delete(t);
+      for (const [c, t] of gone) c.dispatchEvent(new win.MediaStreamTrackEvent('removetrack', { track: t }));
+    }, 0, false, []);
+  }, 0, false, []);
+  if (capEars.size) capsAgain();
+}
+
+// ---- the sound of captureStream() (Media Capture from DOM Elements, part 334): who hears a captured sound track hears the
+// element while it plays, whole: the element's `volume` and `muted` do not count ("muting the audio on a media element does
+// not cause the capture to produce silence"); paused, or the track stopped or off, it is silence.
+
+/** Those who hear a captured sound track: { c, n, track, send, gain }; `gain()` = how loud now (1 = whole), for a
+ * MediaElementAudioSourceNode whose element plays the captured stream (part 338). */
+const capEars = new Set();
+let capRoots = new Set();
+X.capEars = capEars;
+X.capHeard = (c, n, track, gain = null) => { const e = { c, n, track, send: null, gain }; capEars.add(e); capsAgain(); return e; };
+/** A listener hears no more. */
+X.capForget = (e) => { if (!capEars.delete(e)) return; if (e.send) soundKit().closeSend(e.send, e.c, e.n); capsAgain(); };
+const byUuid = (a, b) => (S(a).uuid < S(b).uuid ? -1 : 1);
+/** Where the sound of captured track `t` comes from: an element that plays a file (`root`) or a node of a context (`from`,
+ * when the element plays a MediaStream, also one captured from another element); `on` = whether it comes now (each element on
+ * the way plays, each track on the way lives and is on). */
+function capSource(t) {
+  let on = true;
+  for (let i = 0; i < 16; i++) {
+    const s = S(t), info = s.info ?? {};
+    on &&= s.state === 'live' && s.enabled;
+    if (info.from?.c) return { from: info.from, on: on && info.from.c.state !== 'closed' };
+    const m = info.element;
+    if (!m) return null;
+    on &&= m.runs && m.ready > 0;
+    const v = m.source;
+    if (v === null || !S(v).stream) return { root: m, on: on && !m.foreign };
+    const l = [...S(v).tracks].filter((x) => S(x).kind === 'audio').sort(byUuid);
+    if (l.length === 0) return null;
+    t = l[0];
+  }
+  return null;
+}
+/** Something that counts changed (an element, a track, a new listener): each listener is given again what it hears. */
+function capsAgain() {
+  const roots = new Map(), k = soundKit();
+  for (const e of capEars) {
+    const src = e.c.state === 'closed' ? null : capSource(e.track), from = src?.from ?? null;
+    if (e.send && e.from !== from) { k.closeSend(e.send, e.c, e.n); e.send = null; e.from = null; }
+    if (from && !e.send) { e.from = from; e.send = k.openSend(e.c, e.n, from, e.track, () => (capSource(e.track)?.on ? (e.gain ? e.gain() : 1) : 0)); }
+    if (src?.root) { const l = roots.get(src.root) ?? [], g = e.gain ? e.gain() : 1; roots.set(src.root, l); if (src.on && g > 0) l.push(e.c.cid, e.n, g); }
+  }
+  for (const m of capRoots) if (!roots.has(m)) hMedia('caps', m.s.id);
+  capRoots = new Set(roots.keys());
+  for (const [m, l] of roots) { capTwin(m); hMedia('caps', m.s.id, ...l); ownSound(m); }
+}
+X.capsAgain = capsAgain;
+X.capSource = capSource;
+/** A file the page engine plays: its sound is decoded here too (as for a MediaElementAudioSourceNode), to be given. */
+function capTwin(m) { if (!m.own && !m.twin && m.bytes) m.twin = !!hMedia('twin', m.s.id, m.bytes.slice().buffer); ownSound(m); }
+X.capTwin = capTwin;
 function streamArrived(m) {
   // A film of a canvas has nothing to show before its first picture.
   const pictures = S(m.source).tracks ? [...S(m.source).tracks].filter((t) => S(t).kind === 'video') : [];
   if (pictures.length > 0 && pictures.every((t) => S(t).canvasEl && !S(t).wanted)) { unholdMedia(m); (X.framesWanted ??= new Set()).add(() => { if (m.source !== null) streamCame(m); }); return; }
   streamCame(m);
 }
-function streamCame(m) { mediaTask(m, () => { m.duration = Infinity; tellMedia(m.s, 'durationchange'); m.ready = 1; mediaEvent(m, 'loadedmetadata'); mediaTurn(m, 0); mediaTask(m, () => { m.ready = 2; tellMedia(m.s, 'loadeddata'); unholdMedia(m); mediaReady(m); }); }); }
+function streamCame(m) { mediaTask(m, () => { m.duration = Infinity; tellMedia(m.s, 'durationchange'); m.ready = 1; if (m.source !== null && S(m.source).stream) for (const c of m.captures ?? []) captureAll(m, c, true); mediaEvent(m, 'loadedmetadata'); mediaTurn(m, 0); mediaTask(m, () => { m.ready = 2; tellMedia(m.s, 'loadeddata'); unholdMedia(m); mediaReady(m); }); }); }
 const mayPlay = (m) => silent(m) || m.volume === 0 || hSound(0, 'allowed') || !!X.everByUser || !!X.byUser;
 function playingNow(m) { marchOn(m, true); const l = takePromises(m); promiseTask(m, () => { if (m.ready > 0) tellMedia(m.s, 'playing'); for (const p of l) p.resolve(); }); }
 function mediaPause(m) {
@@ -415,11 +492,11 @@ member(HTMLMediaElement, {
     if (m.foreign) fail('SecurityError', 'The film comes from another site');
     const c = new win.MediaStream();
     (m.captures ??= []).push(c);
-    for (const what of ['audio', 'video']) if (m[what]) for (const _ of S(m[what]).list) captured(c, what, false);
+    captureAll(m, c, false);
     return c;
   },
   get srcObject() { return V_(this).source; },
-  set srcObject(v) { const m = V_(this); if (v === undefined) v = null; if (v !== null && (typeof v !== 'object' || !branded(v) || !(S(v).stream || S(v).mediaSource || v instanceof Blob))) throw new TypeError('not a MediaStream or a Blob'); m.source = v; mediaLoad(m.s); if (m.ear) soundKit().elementStream(m, () => streamGain(m)); },
+  set srcObject(v) { const m = V_(this); if (v === undefined) v = null; if (v !== null && (typeof v !== 'object' || !branded(v) || !(S(v).stream || S(v).mediaSource || v instanceof Blob))) throw new TypeError('not a MediaStream or a Blob'); m.source = v; mediaLoad(m.s); if (m.ear) soundKit().elementStream(m, () => streamGain(m)); if (capEars.size) capsAgain(); },
   get buffered() { const m = V_(this); return m.ms ? timeRanges(X.sourceBuffered(m.ms)) : timeRanges(m.ready > 0 && m.duration > 0 && m.duration < Infinity ? [[0, m.duration]] : []); },
   get seekable() { const m = V_(this); if (m.ms) { const d = m.ms.duration, l = X.sourceBuffered(m.ms), { live } = m.ms; return timeRanges(d !== d ? [] : d < Infinity ? [[0, d]] : live ? [[Math.min(live[0], l[0]?.[0] ?? live[0]), Math.max(live[1], l.at(-1)?.[1] ?? 0)]] : l.length ? [[0, l.at(-1)[1]]] : []); } return timeRanges(m.ready > 0 && m.duration < Infinity ? [[0, m.duration]] : []); },
   get played() { const m = V_(this), l = m.played.map((x) => [...x]); if (m.from !== null) { const now = mediaAt(m); if (now > m.from) addRange(l, m.from, now); } return timeRanges(l); },
@@ -443,6 +520,7 @@ member(HTMLMediaElement, {
     m.waiting.push(p);
     if (m.network === MEDIA_EMPTY) pickMedia(m);
     if (m.ended && m.rate > 0) seekTo(m, 0);
+    if (m.capturedAgain) { m.capturedAgain = false; for (const c of m.captures) captureAll(m, c, true); }
     if (m.paused) {
       m.paused = false;
       tellOpen(m.s);

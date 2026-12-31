@@ -307,3 +307,59 @@ fn many_worklets_one_after_another() {
 fn offline_worklets_go_after_rendering() {
     assert_eq!(run(include_str!("media/worklete-offline.html")), ["ok 4"]);
 }
+
+#[test]
+fn the_sound_captured_from_an_element() {
+    assert_eq!(run(include_str!("media/captura-sunet.html")), ["ok 12"]);
+}
+
+/// `mic.webm` as base64 (to put in a page).
+fn mic_b64() -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::new();
+    for c in include_bytes!("media/mic.webm").chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            s.push(if i <= c.len() { T[(n >> (18 - 6 * i)) as usize & 63] as char } else { '=' });
+        }
+    }
+    s
+}
+
+#[test]
+fn recording_what_is_captured_from_a_video() {
+    let html = include_str!("media/inregistrare-element.html").replace("atob(FILE)", &format!("atob('{}')", mic_b64()));
+    let work = move || {
+        let mut tree = Arbore::new(true);
+        tree.world.url = "https://exemplu.ro/film.html".into();
+        tree.world.all = true;
+        tree.world.no_films = true;
+        tree.world.now_ms = Some(|| CLOCK.get());
+        tree.open(&html);
+        let mut p = Page::new(tree, Limits { max_steps: 2_000_000_000, ..Limits::default() }).expect("the prelude runs");
+        p.load();
+        for _ in 0..5000 {
+            let Some(ms) = p.next_timer() else { break };
+            CLOCK.set(CLOCK.get() + ms);
+            p.run_timer();
+        }
+        p.page_mut().world.lines.drain(..).collect::<Vec<String>>()
+    };
+    let lines = std::thread::Builder::new().stack_size(16 << 20).spawn(work).unwrap().join().unwrap();
+    assert_eq!(lines, ["ok 5"]);
+}
+
+#[test]
+fn captured_tracks_follow_the_element() {
+    assert_eq!(run(include_str!("media/captura-capat.html")), ["ok 5"]);
+}
+
+#[test]
+fn recording_the_sound_captured_from_an_element() {
+    assert_eq!(run(include_str!("media/inregistrare-captura.html")), ["ok 3"]);
+}
+
+#[test]
+fn what_is_captured_heard_through_another_element() {
+    assert_eq!(run(include_str!("media/captura-auzita.html")), ["ok 3"]);
+}
