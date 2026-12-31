@@ -5,6 +5,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-31 ~04:55 RO** — sesiune programată (pornită 04:35), fără Adrian (regula 5b). `am_treaba` = TREABA: PREDAREA Navigator 89 (hub `70d2eb7f7`). CI fără roșu (rulările anulate de concurență).
+  **P6-715 `77aa696`, în `main`:** `js/` (`mix`, `PropMap::entry_at`) și preludiul + testele noi din `pagina/` la octet; teste 74 / 255, test262 48 954 / 48 974 (320 s) = cifra Navigatorului. Nimic pentru placă. Numele pachetului de la Kronos tot lipsește.
 - **2026-12-31 ~04:05 RO** — sesiune programată (pornită 03:35), fără Adrian (regula 5b). `am_treaba` = TREABA (pasul din semn: numele pachetului de la Kronos — tot lipsește, „după S260 (b)”) → mărunțișurile T74.
   **P6-714 `9635fb8`, în `main`** (RO74-4 / RO74-5): rotița — PS/2 se prinde iar după o pauză de 100 ms și aruncă pachetele cu octetul rotiței greșit; USB ignoră valorile peste ±8 și oprește rotița când al 4-lea octet stă
   pe aceeași valoare 64 de rapoarte (un 0 o repornește); rotirile pentru o fereastră se adună într-un singur eveniment cât așteaptă în coada ei. QEMU `mouse`, `usb-mouse`, `windows`, `kronos-fereastra` (66), `appwindow`, `usb-hotplug` TREC. Atinge `drivers/` doar la mouse; nimic pentru placă.
