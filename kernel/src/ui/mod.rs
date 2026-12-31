@@ -162,18 +162,28 @@ pub fn wait_event(owner: u64, id: WindowId, timeout_ms: u64) -> Result<Option<Ev
     use crate::arch::x86_64::apic;
     let deadline = if timeout_ms == 0 { 0 } else { apic::ticks() + (timeout_ms * apic::HZ).div_ceil(1000).max(1) };
     let mut result = None;
-    EVENTS.wait_until_or(deadline, || {
-        // Checked with interrupts off: take the lock only if it is free, never sleep here. If it is
-        // taken, whoever holds it wakes us when it adds an event or closes a window.
-        if let Some(mut guard) = SERVER.try_lock() {
+    loop {
+        let mut busy = false;
+        EVENTS.wait_until_or(deadline, || {
+            // Checked with interrupts off: take the lock only if it is free, never sleep here.
+            busy = false;
+            let Some(mut guard) = SERVER.try_lock() else {
+                busy = true;
+                return true;
+            };
             result = match guard.as_mut() {
                 Some(s) if s.window(id).is_some_and(|w| w.owner == owner) => s.next_event(id).map(Ok),
                 _ => Some(Err(UiError::NoWindow)),
             };
+            result.is_some()
+        });
+        if !busy {
+            return result.transpose();
         }
-        result.is_some()
-    });
-    result.transpose()
+        // The lock was taken, perhaps after the event came and its wake was spent on this look; most holders (a program that
+        // draws, the remote screen, the input thread with nothing new) wake nobody after them. So: wait for it, look again.
+        drop(SERVER.lock());
+    }
 }
 
 /// Closes a window of the program on thread `owner`.
