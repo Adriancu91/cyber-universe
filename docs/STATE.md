@@ -5,6 +5,8 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-31 ~22:55 RO** — sesiune programată (pornită 22:35), fără Adrian (regula 5b). `am_treaba` = TREABA: PREDAREA `cyber-gpu` V80-1 (întrebarea „faza pe bucăți cu loturi sintetice fără cod nou?”). CI fără roșu (`0f2a4ac` în lucru).
+  **P6-733 (doar documente):** NU fără cod nou (`--faza-bucati` cere `--ferestre-pachet`; loturile fazei pe bucăți vin doar din pachet) → proba V80P nu se face acum. Hub `integrare/cyber-universe/C-216/raspuns_OS_V80-1_loturi_sintetice.md`. Nimic pentru placă.
 - **2026-12-31 ~20:55 RO** — sesiune programată (pornită 20:35), fără Adrian (regula 5b). `am_treaba` = TREABA: PREDAREA `e25-revizie-os` trecerea 81 (P6-730 / P6-731 sigure; RO81-1 mărunt); `cyber-gpu` (P6-680, candidatul de 5 ian) și `e25-revizie-motor` (R80-1 / R80-2, după capătul nopții) așteaptă. CI fără roșu; `b2d9269` n-a avut rulare CI (împins împreună cu două commit-uri `[skip ci]` deasupra).
   **P6-732 `0f2a4ac`, în `main`:** RO81-1 — testul `kronos-fereastra` ia auriul și culoarea textului din tema în vigoare (`ui::server::light()` → culorile `LIGHT` / `DARK` din `user/src/tema.rs`), în toate cele 7 locuri; cu tema deschisă ar fi așteptat 60 s și ar fi picat. QEMU `kronos-fereastra` TRECE (66). Nimic pentru placă. CI pe `0f2a4ac` pornit (acoperă și `b2d9269`).
 - **2026-12-31 ~19:10 RO** — sesiune programată (pornită 18:35), fără Adrian (regula 5b). `am_treaba` = TREABA (pasul din semn); fișa: nimic nou. CI fără roșu.
@@ -52,11 +54,11 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
+- **Acum (31 dec 22:55):** P6-733 (V80-1) gata, doar răspuns. De urmărit: CI pe `0f2a4ac`, prima rulare întreagă a bancului TUF pe `b2d9269` / `0f2a4ac`. Textul „ATENTIE … 12 x 768”: aștept centrul. Apoi `--mareste-20` (+ R73) și P6-680 după candidatul de 5 ian; R80-1 / R80-2 după capătul nopții; `avertizare/` (T2-c).
 - **Acum (31 dec 20:55):** P6-732 (RO81-1) gata. De urmărit: CI pe `0f2a4ac` și prima rulare întreagă a bancului TUF după `b2d9269` / `0f2a4ac` (`laborator-tuf/teste-os.md`). Textul „ATENTIE … 12 x 768” (`pachet_kronos`, al `e25-pachete`): aștept centrul. Apoi `--mareste-20` (+ R73) și P6-680 după candidatul de 5 ian; R80-1 / R80-2 după capătul nopții; `avertizare/` (T2-c).
 - **Acum (31 dec 19:10):** P6-731 gata; de urmărit prima rulare întreagă a bancului TUF pe `b2d9269` (`laborator-tuf/teste-os.md`). Textul „ATENTIE … 12 x 768” e în `pachet_kronos` (al `e25-pachete`, oprit): aștept centrul. Apoi `--mareste-20` (+ R73) după candidatul de 5 ian; `avertizare/` (T2-c).
 - **Acum (31 dec 17:55):** P6-730 (RO80-1) gata în `main`. Noaptea 1 rulează (centrul); nimic de făcut pentru ea aici. Următorul: textul „ATENTIE … 12 x 768” din `verifica-pachet` (hub `CAMPURI-RETETA.md` §4); `--mareste-20` (+ R73) după candidatul de 5 ian; `avertizare/` (T2-c).
 - **Acum (31 dec 16:00):** P6-728 (T1-h) gata în `main`. Noaptea 1 rulează (centrul, de la 14:47, `cc24ac5`); nimic de făcut pentru ea aici. Următorul: textul „ATENTIE … 12 x 768” din `verifica-pachet` (de găsit rândul: hub `CAMPURI-RETETA.md` §4); `--mareste-20` (+ R73) după candidatul de 5 ian; `avertizare/` (T2-c).
-- **Acum (31 dec 13:05):** P6-725 (R78-1 / R78-2 / R78-3 în `LISTA-NOPTII.md` §8) gata. Următorul: repetarea probei pe pachetul nou (centrul alege candidatul; fișierele lui Kronos dau BUN pe procesor, revizorul §2); `avertizare/` (T2-c) după C-205 / C-210 și răspunsul centrului „cine leagă”; `--mareste-20` (+ R73) după candidatul de 5 ian.
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
