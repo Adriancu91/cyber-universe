@@ -2,10 +2,11 @@
 
 **Ce face:** `Encoder` ține minte ce ecran are pagina și scrie doar ce s-a schimbat; `Screen` reface ecranul. Forma octeților: `../PROTOCOL.md` §3.
 **Nou de la T4:** `look_at(x, y)` = la cadrul următor, bucățile de lângă locul acela pleacă primele; contează doar când bugetul taie cadrul. Octeții de mai jos ies la fel ca înainte.
+**Nou de la P6-730 (RO80-1):** textul derulat se caută și în cadrele cu o fereastră mutată (pe bucățile pe care mutarea nu le atinge). Fereastră trasă lângă un terminal care derulează: 16 153 → 1 771 octeți pe cadru (1280 × 720), 33 938 → 2 317 (1920 × 1080); celelalte scene ies la octet ca înainte.
 **De ce depinde:** de nimic. `no_std + alloc`, fără `unsafe`.
 **Cum se folosește în OS:** un `Encoder::new(lățime, înălțime)` pe sesiune, apoi `frame(pixeli, pas, mutări, ultimul rând făcut, buget, &mut octeți)` la fiecare cadru. `Ok(None)` = nimic de trimis. Mutările sunt doar indicii: una greșită costă octeți, nu strică imaginea.
 **Memoria:** o copie a ecranului (8,3 MB la 1920 × 1080).
-**Cum se verifică:** `cargo test --release` (9 probe); fără sistem: `cargo build --release --target x86_64-unknown-none`; cifrele: `cargo run --release --example masura`.
+**Cum se verifică:** `cargo test --release` (10 probe; `the_examples_in_the_document` cere `../PROTOCOL.md`, care stă în hub); fără sistem: `cargo build --release --target x86_64-unknown-none`; cifrele: `cargo run --release --example masura`.
 
 ## Rezultatele (24 dec 2026) — SIMULARE în cloud
 Un fir, procesor virtual de 2,1 GHz, ecrane făcute de program. **Nu** sunt cifre din OS sau de pe workstation. Octeții ies la fel la fiecare rulare; timpii sunt din 3 rulări.

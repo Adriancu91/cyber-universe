@@ -97,6 +97,16 @@ fn main() {
             s.print(if hinted { "fereastra trasa, cu indiciu" } else { "fereastra trasa, fara indiciu" }, false);
         }
 
+        // RO80-1: the editor dragged (with its hint) while the terminal scrolls, in the same frames.
+        let mut d = Desktop::new(w, h);
+        let mut s = Scene::new(&d);
+        for i in 0..60 {
+            d.scroll(1 + i % 2);
+            let m = d.drag(1, if i % 20 < 10 { 9 } else { -9 }, if i % 10 < 5 { -5 } else { 5 });
+            s.step(w, h, d.show(), std::slice::from_ref(&m));
+        }
+        s.print("fereastra trasa langa text derulat", false);
+
         let mut d = Desktop::new(w, h);
         let mut s = Scene::new(&d);
         for i in 0..20 {

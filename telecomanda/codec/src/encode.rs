@@ -39,6 +39,22 @@ pub struct Encoder {
 /// A rectangle: x, y, one past the right, one past the bottom.
 type Area = (usize, usize, usize, usize);
 
+/// The two rectangles share a pixel.
+fn meets(a: Area, b: Area) -> bool {
+    a.0 < b.2 && b.0 < a.2 && a.1 < b.3 && b.1 < a.3
+}
+
+impl Move {
+    fn from(&self) -> Area {
+        let (x, y) = (self.sx as usize, self.sy as usize);
+        (x, y, x + self.w as usize, y + self.h as usize)
+    }
+    fn to(&self) -> Area {
+        let (x, y) = (self.dx as usize, self.dy as usize);
+        (x, y, x + self.w as usize, y + self.h as usize)
+    }
+}
+
 impl Encoder {
     /// For a `w` x `h` screen. The first frame is a whole one.
     pub fn new(w: usize, h: usize) -> Result<Encoder, Error> {
@@ -90,11 +106,20 @@ impl Encoder {
             apply_moves(&mut self.sent, w, &moves);
         }
         let mut changed = self.changed(px, stride);
-        if !key && moves.is_empty() && changed.len() >= SCROLL_TILES {
-            moves = self.scrolled(px, stride, &changed);
-            if !moves.is_empty() {
-                apply_moves(&mut self.sent, w, &moves);
-                changed = self.changed(px, stride);
+        if !key && moves.len() < MAX_MOVES {
+            // Scrolled text is looked for also next to the moves given (RO80-1), on the tiles they do not touch. The other
+            // side applies the whole list at once, reading every source before writing: a scroll whose source is under a
+            // given move's place would read there another picture than ours, so it is dropped.
+            let hinted = |a: Area| moves.iter().any(|m| meets(a, m.from()) || meets(a, m.to()));
+            let left: Vec<(usize, Area)> = changed.iter().copied().filter(|&(_, a)| !hinted(a)).collect();
+            if left.len() >= SCROLL_TILES {
+                let given = moves.len();
+                let more: Vec<Move> = self.scrolled(px, stride, &left).into_iter().filter(|s| !moves.iter().any(|m| meets(s.from(), m.to()))).take(MAX_MOVES - given).collect();
+                moves.extend(more);
+                if moves.len() > given {
+                    apply_moves(&mut self.sent, w, &moves[given..]);
+                    changed = self.changed(px, stride);
+                }
             }
         }
         if changed.is_empty() && moves.is_empty() && !key {

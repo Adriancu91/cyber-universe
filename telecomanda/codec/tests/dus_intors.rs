@@ -251,3 +251,27 @@ fn the_examples_in_the_document() {
         assert!(doc.contains(&x), "exemplul {name} nu e in PROTOCOL.md: {x}");
     }
 }
+
+/// RO80-1: a window dragged while the terminal scrolls in the same frame: the scroll is still found, after the hint.
+#[test]
+fn scroll_is_found_next_to_a_dragged_window() {
+    for (w, h) in [(1280, 720), (1920, 1080)] {
+        let mut d = Desktop::new(w, h);
+        let mut p = Pair::new(w, h);
+        p.step(&d.show(), &[]);
+        let mut most = 0;
+        for i in 0..20 {
+            d.scroll(1 + i % 2);
+            // The pointer goes with the window, as when a person drags it.
+            let hints = [if i % 4 < 2 { d.drag(1, 17, -9) } else { d.drag(1, -15, 11) }];
+            let px = d.show();
+            let s = p.enc.frame(&px, w, &hints, 7, 0, &mut p.buf).unwrap().unwrap();
+            p.out.apply(&p.buf).unwrap();
+            assert!(p.out.pixels == px, "ecranul refacut difera");
+            assert_eq!(p.enc.sent(), (p.enc.number(), p.out.hash()));
+            assert!(s.moves > 1, "derularea nu e cautata dupa mutare: {s:?}");
+            most = most.max(s.bytes);
+        }
+        assert!(most < 12_000, "{w} x {h}: cel mai mare cadru {most} octeti");
+    }
+}

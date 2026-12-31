@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-727**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-731**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -14,6 +14,7 @@ Reguli:
 ---
 
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
+- [x] **P6-730** (PREDAREA `e25-revizie-os` trecerea 80, RO80-1) codorul telecomenzii caută textul derulat și lângă o fereastră trasă (după mutările date, pe bucățile pe care nu le ating; fără o sursă sub locul nou al unei mutări); fereastră trasă + terminal derulat: 16.153 → 1.771 o. pe cadru (1280 × 720), 33.938 → 2.317 (1920 × 1080); restul scenelor la octet ca înainte; `cargo test` 10 / 10, QEMU `telecomanda-cec3`, `telecomanda-intrari`, `windows` TREC. Plan: `docs/plans/P6-730.md`.
 - [x] **P6-729** (PREDAREA Navigator 91, hub `f35be1ef3`) `cyber_js` la octet: clasele își rezervă dinainte tabelele de metode și câmpuri (`class_table_sizes`, `PropMap::reserve_total`); `js` 76 + `pagina` 260 de teste verzi, test262 48 954 / 48 974, construirea pentru nucleu merge. Plan: `docs/plans/P6-729.md`.
 - [x] **P6-728** (PREDAREA telecomenzii T1-h, `T1h-mutare.diff` 336af558…) fereastra trasă vine la telecomandă ca o mutare: serverul de ferestre ține minte locurile ferestrelor din poza de pe ecran (`SHOWN`, sub lacătul consolei), iar `telecomanda_cadre` dă codorului mutările (aceeași fereastră, aceeași mărime, alt loc); un cadru al trasului ~900 de octeți în loc de ~9.600; QEMU `telecomanda-intrari` (14, pas nou), `telecomanda-cec3` (15), `windows` TREC; `proba_t1h.py --mutare` OK. Plan: `docs/plans/P6-728.md`.
 - [x] **P6-727** (predările `e25-revizie-os` RO79-2 / RO79-3 și `e25-revizie-motor` R79-1) §4 din hub `LISTA-NOAPTEA-1-PACHET-NOU.md` îndreptat: o pană în rândul 1 înaintea primului punct nu se reia → din nou lista nopții 1, nu (c); `.nou`-ul rămas după o pană în copie oprește noaptea până la o ștergere cu „da”; doar documente, `.txt` neschimbat. Plan: `docs/plans/P6-727.md`.
