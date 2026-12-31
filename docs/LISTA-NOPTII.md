@@ -85,7 +85,8 @@ Cifrele `ceas` / `ore-max` / `reia` și `--pasi-513` le pune centrul cu Kronos (
 ceas 30
 ore-max 10
 reia 2
-antrenare verifica-pachet --forma 16x768
+antrenare copiaza-pachet linia_noua_16x768
+antrenare verifica-pachet linia_noua_16x768 --forma 16x768
 antrenare punct-513
 antrenare punct-deoparte
 antrenare punct-nou 117064
@@ -110,7 +111,11 @@ arată întâi „PLACA VIDEO LUCREAZĂ” și `in lucru (inceput)` (RO73-2). Li
 Motivul: pe `/disk/antrenare/pachet` stă `bucata_00027.bin` de la S218 (copia nu șterge nimic) și biblioteca cere ca orice fișier din dosar să fie în
 `SHA256SUMS` → pe disc verificarea ar spune REFUZ. Copia trece doar cu sumele aceluiași `SHA256SUMS`, deci octeții sunt aceiași. Pachetul are toate
 bucățile șirului lângă el, toate în `SHA256SUMS` (și cele 5 W2: `wikipedia-ro-w2` al rețetei nu e W2-ul vechi din `/disk/antrenare/date`); din P6-717
-`copiaza-pachet` le primește (înainte: REFUZAT). QEMU `auto-lista-pachet-bucati`. Lista probei: hub `integrare/cyber-universe/C-216/LISTA-PROBA-200-PACHET-NOU.txt` (`54262ede…fb54`).
+`copiaza-pachet` le primește (înainte: REFUZAT). QEMU `auto-lista-pachet-bucati`.
+**P6-718 (R77-1 / RO77-1, revizorii T77 / P717):** blocul de mai sus are acum forma cu nume (`copiaza-pachet` + `verifica-pachet <nume>`); forma fără nume
+(pe disc) spune REFUZ cât timp stă acolo restul vechi. O copie care nu se încheie cu `GATA` sau `DEJA PE DISC` (sau un rând de copie refuzat de listă)
+închide și ea rândurile pachetului: `auto: copia pachetului NU s-a incheiat (RO77-1)`, rândurile plăcii `NU A RULAT`, `punct-nou` fără acord — altfel, la o
+dublă cădere (pachetul vechi cu `SHA256SUMS` lui rămas pe disc), ele ar fi rulat pe pachetul vechi de 12 straturi. QEMU `auto-lista-copie-refuzata`. Lista probei: hub `integrare/cyber-universe/C-216/LISTA-PROBA-200-PACHET-NOU.txt` (`54262ede…fb54`).
 
 `tools/verifica-rand.py` pe `main` de azi: rândul fără `--mareste-16` **PRIMIT**, cel cu `--mareste-16` **PRIMIT**; același rând cu
 `--adunare-fara-acc` la capăt **REFUZAT** („fără `--faza-bucati`”, P6-671). 

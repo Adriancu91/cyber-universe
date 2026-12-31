@@ -52,6 +52,9 @@ const BLOCK: usize = 1 << 20;
 /// Free space kept on the disk beyond the copy (at most a sixteenth of a small disk).
 const SPARE: u64 = 64 << 20;
 const P: &str = "antrenare copiaza-pachet";
+/// RO77-1: what a whole copy prints (read by the automatic list, `auto.rs`): copied and checked, or already there.
+pub const DONE: &str = ": GATA: ";
+pub const THERE: &str = ": DEJA PE DISC: ";
 /// The package's own file names (`antrenare pachet`'s four + `index.json`): never the name of a chunk.
 const FILES_OF_PACKAGE: [&str; 5] = ["FORMAT.md", "ferestre.bin", "reteta.json", "start_f32.kgr", "index.json"];
 

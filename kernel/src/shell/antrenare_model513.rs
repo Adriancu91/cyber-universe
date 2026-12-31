@@ -634,9 +634,10 @@ pub fn punct_nou(step: Option<usize>) -> Vec<String> {
     if ASIDE_REFUSED.load(core::sync::atomic::Ordering::SeqCst) {
         return vec![String::from("antrenare punct-nou: REFUZAT (T54-1): `antrenare punct-deoparte` de mai sus a spus NU, deci copia intreaga nu e deoparte; fara ea acordul nu se scrie (punctul ramane neatins, randul care ar scrie peste el e refuzat); o lista fara copie = fara `antrenare punct-deoparte`")];
     }
-    // P6-703 (RO72-1): after a package refused by `antrenare verifica-pachet` in the same list, no agreement either.
+    // P6-703 (RO72-1): after a package refused by `antrenare verifica-pachet` in the same list, no agreement either
+    // (P6-718, RO77-1: nor after a package copy of the list that did not end whole).
     if super::antrenare_verifica_pachet::LIST_REFUSED.load(core::sync::atomic::Ordering::SeqCst) {
-        return vec![String::from("antrenare punct-nou: REFUZAT (RO72-1): `antrenare verifica-pachet` de mai sus nu a spus BUN, deci noaptea nu ruleaza pe acest pachet; acordul nu se scrie (punctul ramane neatins)")];
+        return vec![String::from("antrenare punct-nou: REFUZAT (RO72-1): `antrenare verifica-pachet` de mai sus nu a spus BUN sau `antrenare copiaza-pachet` nu s-a incheiat (RO77-1), deci noaptea nu ruleaza pe acest pachet; acordul nu se scrie (punctul ramane neatins)")];
     }
     let path = if fs::kind(CKPT_513_PATH).is_ok() || !cfg!(feature = "test-gpu-sim") { CKPT_513_PATH } else { CKPT_513_PATH_SIM };
     punct_nou_at(path, step)

@@ -316,10 +316,11 @@ pub fn run_if_present() {
             continue;
         }
         // P6-703 (C-216 note 30 Dec 17:35 (3), RO72-1): the package was refused by `antrenare verifica-pachet` above (e.g.
-        // 12 layers where the list asks `--forma 16x768`): a row that reads it does not run; nothing goes to the board.
+        // 12 layers where the list asks `--forma 16x768`), or its copy did not end whole (RO77-1): a row that reads it does not
+        // run; nothing goes to the board.
         if super::antrenare_verifica_pachet::reads_package(cmd) && super::antrenare_verifica_pachet::LIST_REFUSED.load(Ordering::SeqCst) {
             refused += 1;
-            let why = "antrenare #513 pe placa: NU A RULAT: pachetul noptii REFUZAT de `antrenare verifica-pachet` (randul de mai sus, RO72-1); nimic trimis";
+            let why = "antrenare #513 pe placa: NU A RULAT: pachetul noptii REFUZAT de `antrenare verifica-pachet` sau copia lui neincheiata de `antrenare copiaza-pachet` (un rand de mai sus, RO72-1 / RO77-1); nimic trimis";
             say(&format!("auto: [{}/{}] {}\n", i + 1, total, why));
             out.add(&format!("{}\n", why));
             results.push(String::from(why));
@@ -402,6 +403,13 @@ pub fn run_if_present() {
             refused += 1;
             say(&format!("auto: [{}/{}] REFUZAT: {} ({})\n", i + 1, total, cmd, why));
             out.add(&format!("REFUZAT: {} (modul automat doar citeste; nimic nu s-a rulat)\n", why));
+            // P6-718 (RO77-1): a package copy refused here did not run, so the package on the disk is not the list's either.
+            if cmd.split_whitespace().take(2).eq(["antrenare", "copiaza-pachet"]) {
+                super::antrenare_verifica_pachet::LIST_REFUSED.store(true, Ordering::SeqCst);
+                let line = "auto: copia pachetului NU s-a incheiat (RO77-1): randurile listei care citesc pachetul nu ruleaza, `antrenare punct-nou` nu scrie acordul\n";
+                say(line);
+                out.add(line);
+            }
             continue;
         }
         say(&format!("auto: [{}/{}] {}\n", i + 1, total, cmd));
@@ -436,6 +444,19 @@ pub fn run_if_present() {
             let last = text.lines().rev().find(|l| l.contains("REFUZAT")).unwrap_or("fara verdict").trim();
             results.push(format!("antrenare verifica-pachet: NU TRECE: {}", last.chars().take(160).collect::<String>()));
             let line = "auto: pachetul noptii NU e bun (RO72-1): randurile listei care il citesc nu ruleaza, `antrenare punct-nou` nu scrie acordul\n";
+            say(line);
+            out.add(line);
+        }
+        // RO77-1 (hub e25-revizie-os T77): a package copy of the list that did not end whole (`GATA: ... PACHET BUN` or
+        // `DEJA PE DISC`) holds back the package's rows too. The list may check the package on the stick by name, while the
+        // board rows read /disk/antrenare/pachet; if the copy failed and the old package kept its SHA256SUMS (its removal
+        // failed too), the rows would run on the old package and `punct-nou` would write the agreement for it.
+        if full.split_whitespace().take(2).eq(["antrenare", "copiaza-pachet"])
+            && !(text.contains(super::antrenare_copiaza_pachet::DONE) || text.contains(super::antrenare_copiaza_pachet::THERE))
+        {
+            super::antrenare_verifica_pachet::LIST_REFUSED.store(true, Ordering::SeqCst);
+            results.push(String::from("antrenare copiaza-pachet: NU TRECE: copia pachetului nu s-a incheiat (RO77-1)"));
+            let line = "auto: copia pachetului NU s-a incheiat (RO77-1): randurile listei care citesc pachetul nu ruleaza, `antrenare punct-nou` nu scrie acordul\n";
             say(line);
             out.add(line);
         }

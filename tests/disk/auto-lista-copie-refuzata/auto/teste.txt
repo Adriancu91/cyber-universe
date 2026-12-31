@@ -1,0 +1,11 @@
+# P6-718 (hub e25-revizie-os T77, RO77-1): copia pachetului de pe stick e REFUZATA (start_f32.kgr lipseste din SHA256SUMS,
+# nimic scris), iar pe disc a ramas pachetul vechi intreg (cu SHA256SUMS lui) => randurile care citesc pachetul NU A RULAT,
+# `punct-nou` fara acord, punctul neatins (inainte de P6-718 randul placii rula pe pachetul vechi)
+ceas 30
+ore-max 10
+antrenare copiaza-pachet lipsa
+antrenare punct-513
+antrenare punct-deoparte
+antrenare punct-nou 117064
+test-placa-sim --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250
+antrenare punct-513

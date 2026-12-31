@@ -44,6 +44,7 @@ auto-lista-noaptea-1-fara-loc 30
 auto-lista-noaptea-1-alt-pachet 30
 auto-lista-ordine 25
 auto-lista-pachet-bucati 30
+auto-lista-copie-refuzata 30
 auto-telecomanda 20
 auto-telecomanda-fara-cheie 11
 auto-urgenta 40
