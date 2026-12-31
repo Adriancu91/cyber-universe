@@ -154,3 +154,8 @@ testele de pornire, `gpu_i14.rs`).
 `--faza-bucati` + `--adunare-fara-acc` e REFUZAT azi (adunarea fără `acc` doar pe faza pe simboluri, regula Cyber-GPU C-2). Variantele
 din §7: (a) cod nou — cuvântul primit lângă `--faza-bucati`, lucrează doar pe faza pe simboluri (~o sesiune + QEMU); (b) noaptea 1 fără
 cuvânt (economia intră la o linie pornită direct pe simboluri). Până la răspuns lista rămâne fără cuvânt (varianta mai strictă).
+
+**P6-726 (C-216 nota centrului 31 dec 13:44 (2)) — lista de pe stick, ca fișier:** hub `integrare/cyber-universe/C-216/LISTA-NOAPTEA-1-PACHET-NOU.txt`
+(795 o., `5a8c6d76…d201`) = blocul de mai sus, pe `cc24ac5`; lângă ea `.md` (copia 117.064: comanda, locul, verificarea cu suma `20a67755…1c8c`) și lista
+nopții a doua după o tăiere `ore-max`: `LISTA-NOAPTEA-2-RELUARE.txt` (743 o., `f9f48844…bcbd`) = aceeași fără `punct-deoparte` și fără `punct-nou`
+(un acord ar porni o rulare nouă de la pasul 1, peste punctul nopții 1). Pană în timpul rândului: `reia 2`, fără listă nouă. Noapte terminată la buget: notele (§5).

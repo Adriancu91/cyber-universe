@@ -5,6 +5,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-31 ~14:25 RO** — sesiune pornită de centru (Adrian 13:49 „Da pornește acum”, doar pentru listă), fără Adrian în sesiune (regula 5b). `am_treaba` = TREABA: C-216 nota 13:44 (2). CI fără roșu (`c7e78b4` în coadă).
+  **P6-726 (doar documente, niciun cod):** hub `integrare/cyber-universe/C-216/LISTA-NOAPTEA-1-PACHET-NOU.txt` (795 o., `5a8c6d76…d201`, pe `cc24ac5`) + `.md`: copia 117.064 = `antrenare punct-deoparte` → `/disk/antrenare/deoparte/punct-513-pas117064.ck`, verificată prin suma `20a67755…1c8c` la `punct-513` și la `GATA`; noaptea a doua: buget atins → notele; pană → `reia 2`; tăiere `ore-max` → `LISTA-NOAPTEA-2-RELUARE.txt` (743 o., `f9f48844…bcbd`, fără `punct-deoparte` / `punct-nou`).
+  `verifica-rand.py` 7 / 7 PRIMIT (cc24ac5 și main); QEMU `auto-lista-noaptea-1` (21), `auto-lista-pachet-bucati` (10) TREC.
 - **2026-12-31 ~13:05 RO** — sesiune programată (pornită 12:35), fără Adrian (regula 5b). `am_treaba` = TREABA: PREDAREA `e25-revizie-motor` sesiunea 78 (`P200-RAPORT.md`: R78-1, R78-3, §1). CI fără roșu (rulări anulate de concurență / în coadă).
   **P6-725 `c7e78b4`, în `main`:** `docs/LISTA-NOPTII.md` §8 — exemplul listei nopții 1 cu `--pasi-513 196607` (= `ferestre.pasi`; cu 170000 noaptea s-ar opri la ~478 min din 625, cu rata la ~94 % din vârf, fără nicio eroare) și `ore-max 12` (625 min + ~50 min de puncte + ~15 min); cele două refuzuri diferite din 31 dec explicate; R78-3 (paza „pași pe oră” nu vede rândurile listei) în document și ca notă la `watch_limits` (doar comentariu). `verifica-rand.py` PRIMIT; construire; QEMU `auto-lista-noaptea-1` TRECE (21). Nimic pentru placă.
   **Fișierele lui Kronos** (`integrare/kronos/C-216/pachet_linia_noua/`, `reteta.json` `2e86d0a4…` + `index.json` `e54b86c8…`): BUN, 0 refuzuri pe ambele citiri ale OS-ului (proba `sim-p78` a revizorului refăcută pe `main`, ieșirea la octet); scris în hub `CAMPURI-RETETA.md` §4.
@@ -46,11 +49,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
+- **Acum (31 dec 14:25):** P6-726 (lista nopții 1 + reluarea) gata; așteaptă reviziile, verdictul Cyber-GPU, Kronos și „da”-ul lui Adrian. Următorul: predarea telecomenzii T1-h (`T1h-mutare.diff`); textul vechi „ATENTIE … 12 x 768” din `verifica-pachet` DUPĂ pornire; `--mareste-20` (+ R73) după candidatul de 5 ian.
 - **Acum (31 dec 13:05):** P6-725 (R78-1 / R78-2 / R78-3 în `LISTA-NOPTII.md` §8) gata. Următorul: repetarea probei pe pachetul nou (centrul alege candidatul; fișierele lui Kronos dau BUN pe procesor, revizorul §2); `avertizare/` (T2-c) după C-205 / C-210 și răspunsul centrului „cine leagă”; `--mareste-20` (+ R73) după candidatul de 5 ian.
 - **Acum (31 dec 12:40):** P6-721 … P6-724 gata. Următorul: verificarea `reteta.json` + `index.json` ale lui Kronos când apar în hub `integrare/kronos/C-216/pachet_linia_noua/` (`CAMPURI-RETETA.md` §4); predarea telecomenzii `avertizare/` (T2-c); `--mareste-20` (+ R73) după candidatul de 5 ian.
 - **Acum (31 dec 06:00):** P6-716 (RO76-1) gata. Următorul: numele pachetului de la Kronos (nota 20:31 (4)) → lista finală (+ `copiaza-pachet` înaintea verificării, suma nouă); `--mareste-20` (+ R73) după candidatul de 5 ian.
-- **Acum (31 dec 01:55):** P6-712 (testul ferestrei lui Kronos pe KVM) gata; de văzut verde pe următoarea rulare TUF. Următorul: numele pachetului de la Kronos (nota 20:31 (4)) → lista finală (+ `copiaza-pachet` înaintea verificării, suma nouă); `--mareste-20` (+ R73) după candidatul de 5 ian; RO74-4 / RO74-5 (rotița, mărunte).
-- **Acum (31 dec 00:58):** P6-711 (alegerea modelului cu mouse-ul) gata; C-215 (A) are toate punctele mici gata. Următorul: numele pachetului de la Kronos (nota 20:31 (4)) → lista finală (+ `copiaza-pachet` înaintea verificării, suma nouă); `--mareste-20` (+ R73) după candidatul de 5 ian; RO74-4 / RO74-5 (rotița, mărunte).
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
