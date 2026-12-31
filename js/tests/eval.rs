@@ -844,3 +844,38 @@ fn source_text_with_ascii_runs_and_other_letters() {
     assert_eq!(run("print('abcdefg')"), "abcdefg");
     assert_eq!(run("print(1)//ß"), "1");
 }
+
+/// Classes with many members and object literals with accessors (parts 339–340): the tables made at once and the
+/// methods put directly give the same properties, attributes and order as the whole way.
+#[test]
+fn class_and_literal_members_put_directly() {
+    let src = r#"
+        var d = (o, k) => { var x = Object.getOwnPropertyDescriptor(o, k); return [typeof x.value, typeof x.get, typeof x.set, x.writable, x.enumerable, x.configurable].join(); };
+        class A { a() {} b() {} c() {} get g() { return 1; } set g(v) {} d() {} e() {} f() {} h() {} i() {} j() {} k() {} static s() {} static get t() { return 2; } static u = 3; 'q'() {} 7() {} a() { return 'again'; } get b() { return 'now a getter'; } }
+        var out = [Object.getOwnPropertyNames(A.prototype).join(), Object.getOwnPropertyNames(A).join()];
+        out.push(d(A.prototype, 'a'), d(A.prototype, 'g'), d(A.prototype, 'b'), new A().a(), new A().b, A.t, A.u);
+        var o = { x: 1, get x() { return 2; }, set y(v) { this.z = v; }, get y() { return 'y'; }, m() {}, set x(v) {} };
+        out.push(Object.keys(o).join(), d(o, 'x'), d(o, 'y'), d(o, 'm'), o.y, (o.y = 5, o.z));
+        var p = { get w() { return 1; }, w: 9 }; out.push(d(p, 'w'), p.w);
+        print(out.join(';'));
+    "#;
+    assert_eq!(
+        run(src),
+        "7,constructor,a,b,c,g,d,e,f,h,i,j,k,q;length,name,prototype,s,t,u;function,undefined,undefined,true,false,true;undefined,function,function,,false,true;undefined,function,undefined,,false,true;again;now a getter;2;3;x,y,m;undefined,function,function,,true,true;undefined,function,function,,true,true;function,undefined,undefined,true,true,true;y;5;number,undefined,undefined,true,true,true;9"
+    );
+}
+
+/// Array literals put their elements as own data properties, whatever the prototypes say (part 342), with holes and
+/// spreads between.
+#[test]
+fn array_literal_elements_ignore_prototype_setters() {
+    let src = r#"
+        Object.defineProperty(Array.prototype, '1', { set(v) { throw new Error('setter ' + v); }, configurable: true });
+        var a = [1, 2, , 4, ...'xy', ...[5, , 6]], b = [...a.slice(0, 2), 9];
+        var own = (x, i) => Object.prototype.hasOwnProperty.call(x, i);
+        print(a.length, own(a, 1), own(a, 2), a[1], a[4], own(a, 8), a.join(), b.join());
+        delete Array.prototype[1];
+        var f = Object.freeze([1]); print(f.length, [...f, 2].length);
+    "#;
+    assert_eq!(run(src), "9 true false 2 x true 1,2,,4,x,y,5,,6 1,2,9\n1 2");
+}

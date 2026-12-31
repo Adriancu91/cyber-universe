@@ -223,7 +223,9 @@ pub enum Op {
     Arguments,
     /// Creates a class: [heritage] ctor -> F proto. The name is constant `name`, or the property key on the
     /// stack under the operands when `name_from_stack`.
-    MakeClass { has_heritage: bool, name: u32, name_from_stack: bool },
+    /// `proto_n` / `static_n`: how many methods the class body puts on the prototype / the constructor, at most 255
+    /// (their tables are made that big at once, part 339).
+    MakeClass { has_heritage: bool, name: u32, name_from_stack: bool, proto_n: u8, static_n: u8 },
     /// obj fn -> obj (class method / getter / setter: non-enumerable; `kind` 0 method, 1 get, 2 set)
     DefineMethod { name: u32, kind: u8 },
     /// obj key fn -> obj
@@ -4776,7 +4778,8 @@ impl Compiler {
         let fidx = (fs.funcs.len() - 1) as u32;
         self.emit(Op::Closure(fidx));
         let nk = self.konst(Value::str(cname));
-        self.emit(Op::MakeClass { has_heritage: derived, name: nk, name_from_stack });
+        let (proto_n, static_n) = class_table_sizes(&c.members);
+        self.emit(Op::MakeClass { has_heritage: derived, name: nk, name_from_stack, proto_n, static_n });
         // Stack: F proto. Elements in order.
         for (mi, m) in c.members.iter().enumerate() {
             match m {
@@ -5158,4 +5161,38 @@ fn has_using(body: &[Stmt]) -> bool {
 
 fn has_await_using(body: &[Stmt]) -> bool {
     body.iter().any(|s| matches!(s, Stmt::Var(VarKind::AwaitUsing, _)))
+}
+
+/// How many public properties a class body puts on the prototype and on the constructor (part 339): methods,
+/// accessors (a getter and a setter with the same written key count once), `accessor` members, static fields.
+/// Only a hint for the size of the tables: a computed key may repeat another one.
+fn class_table_sizes(members: &[ClassMember]) -> (u8, u8) {
+    let (mut proto, mut stat) = (0usize, 0usize);
+    let mut pairs: Vec<(&PropKey, bool)> = Vec::new();
+    for m in members {
+        let (key, is_static) = match m {
+            ClassMember::Method { key, kind, is_static, .. } => {
+                if matches!(kind, PropKind::Get | PropKind::Set) && matches!(key, PropKey::Ident(_) | PropKey::Str(_)) {
+                    let same = |k: &PropKey| match (k, key) {
+                        (PropKey::Ident(a), PropKey::Ident(b)) => a == b,
+                        (PropKey::Str(a), PropKey::Str(b)) => a == b,
+                        _ => false,
+                    };
+                    if pairs.iter().any(|(k, s)| *s == *is_static && same(k)) {
+                        continue;
+                    }
+                    pairs.push((key, *is_static));
+                }
+                (key, *is_static)
+            }
+            ClassMember::Accessor { key, is_static, .. } => (key, *is_static),
+            ClassMember::Field { key, is_static: true, .. } => (key, true),
+            _ => continue,
+        };
+        if matches!(key, PropKey::Private(_)) {
+            continue;
+        }
+        if is_static { stat += 1 } else { proto += 1 }
+    }
+    (proto.min(255) as u8, stat.min(255) as u8)
 }

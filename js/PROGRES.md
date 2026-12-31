@@ -5,7 +5,7 @@ Comanda: `cargo run --release --example test262 -- <copia test262>` (din `naviga
 
 ## Ultima măsurătoare
 2026-12-31 · **48 954 / 48 974 = 100,0 %** · language 23 959 / 23 979 (99,9 %) · built-ins 23 909 / 23 909 (100,0 %) · annexB 1 086 / 1 086 (100,0 %)
-(100,0 % e rotunjit: 99,96 %; 0 căderi, 0 teste peste bugetul de pași; măsurată din nou întreagă în sesiunea 93, la sfârșit (491 s))
+(100,0 % e rotunjit: 99,96 %; 0 căderi, 0 teste peste bugetul de pași; măsurată din nou întreagă în sesiunea 94, la sfârșit (365 s))
 (ce lipsește, 20 de teste: toate cer decoratorii `@nume`, o propunere care nu e în standard)
 Separat, nenumărat: `test/intl402/Temporal` 204 / 2 066 — cele picate cer `Intl` sau alte calendare; dintre cele care țin doar de fusuri pică unul, unde baza IANA 2026f spune altceva decât testul (`CST6CDT`).
 
@@ -186,3 +186,4 @@ Testul vechi de viteză (`--example viteza`, fixat la J4): 1 342 → ≈ 600–8
 | 2026-12-30 | N3b: B6, părțile 324–329 (păstrate 324 și 325: numele din codul preludiului și cheile motorului aceeași bucată de memorie, prin tabelul de nume legat de mașină; textul preludiului făcut litere dintr-o trecere; scoase 326 — obiectul ar fi trecut de 104 octeți —, 327, 328 — ținte ratate — și 329 — mai rău); pe o pagină cu multe lumi −1,3 % instrucțiuni, pe ceas la fel (în zgomot) | 48 954 / 48 974 | 100,0 % |
 | 2026-12-31 | N3b: B6, părțile 330–333 (păstrate 331, 332, 333: lumile worklet ale contextelor la care pagina nu mai ajunge se eliberează; un element cu `srcObject` se aude în Web Audio; `mix` din preludiu copiază direct; scoasă 330 — constructorul clasei lăsat „bare”, mai rău); pe o pagină cu multe lumi −0,67 % instrucțiuni, pe ceas la fel (în zgomot); motorul schimbat în `src/vm.rs`, `src/object.rs` | 48 954 / 48 974 | 100,0 % |
 | 2026-12-31 | N3b: B6, părțile 334–338 (toate păstrate, doar în `cyber_pagina`: sunetul din `captureStream()` auzit în Web Audio; `MediaRecorder` pe fluxul prins de la un `<video>`, cu imagine și sunet, și `start(0)`; pistele prinse se termină la capăt și vin din nou la repornire; pistele din alt site `muted`; WPT `mediacapture-fromelement` 3 / 12 → 9 / 12); motorul neschimbat, măsurat întreg la sfârșit | 48 954 / 48 974 | 100,0 % |
+| 2026-12-31 | N3b: B6, părțile 339–343 (păstrate 339–342: tabelele claselor de mărimea lor; metodele, getter-ele și câmpurile obiectelor scrise puse direct; elementele tablourilor scrise puse la capăt dintr-o privire; scoasă 343 — țintă ratată; pe o pagină cu multe lumi 6,6775 → 6,4761 miliarde de instrucțiuni, −3,0 %, pe ceas în zgomot); motorul schimbat în `src/compiler.rs`, `src/object.rs`, `src/vm.rs`; două teste noi — sesiunea 94 | 48 954 / 48 974 | 100,0 % |

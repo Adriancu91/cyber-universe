@@ -158,6 +158,17 @@ impl PropMap {
     pub fn reserve(&mut self, n: usize) {
         self.entries.reserve_exact(n);
     }
+    /// Room for `n` places in all, made at once; a big table gets its index ready too (part 339).
+    pub fn reserve_total(&mut self, n: usize) {
+        if let Some(more) = n.checked_sub(self.entries.len()) {
+            self.entries.reserve_exact(more);
+        }
+        if n > SMALL {
+            if self.index.is_none() {
+                self.reindex_for(n);
+            }
+        }
+    }
     /// The property at place `i`, if its key is the string `k`.
     #[inline]
     pub fn at(&self, i: usize, k: &JsStr) -> Option<&Prop> {
@@ -249,8 +260,17 @@ impl PropMap {
         }
     }
     fn reindex(&mut self) {
-        self.index = (self.entries.len() > SMALL).then(|| {
+        if self.entries.len() > SMALL {
+            self.reindex_for(self.entries.len());
+        } else {
+            self.index = None;
+        }
+    }
+    /// A new index over the places there are, with room for `n` keys.
+    fn reindex_for(&mut self, n: usize) {
+        self.index = Some({
             let mut ix = HashIndex::default();
+            ix.reserve(n);
             for (i, e) in self.entries.iter().enumerate() {
                 if let Some((k, _)) = e {
                     ix.insert(k.hash(), i);
