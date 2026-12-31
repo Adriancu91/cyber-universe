@@ -83,18 +83,36 @@ paza de la primul pas (în rând: `--zone-comune --greutati-o-data --fara-zone-m
 Cifrele `ceas` / `ore-max` / `reia` și `--pasi-513` le pune centrul cu Kronos (§8 al ciornei lui); aici exemplul din §2.
 ```
 ceas 30
-ore-max 10
+ore-max 12
 reia 2
 antrenare copiaza-pachet linia_noua_16x768
 antrenare verifica-pachet linia_noua_16x768 --forma 16x768
 antrenare punct-513
 antrenare punct-deoparte
 antrenare punct-nou 117064
-test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250
+test-placa --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 196607 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250
 <același rând>
 antrenare punct-513
 antrenare model-pe-stick
 ```
+**P6-725 (PREDAREA `e25-revizie-motor` sesiunea 78, hub `echipa-25/e25-revizie-motor/P200-RAPORT.md`) — două cifre ale exemplului, schimbate:**
+- **`--pasi-513 196607`, nu 170000 (R78-1; cod sigur, cifrele CALCUL ale revizorului).** 196.607 = `ferestre.pasi` al rețetei noi (625 min). Cu 170.000
+  rândul se oprește la pasul 170.000, pe la minutul ~478 din 625, cu rata la ~94 % din vârf (răcirea începe la 468,75 min) — modelul ar ieși practic fără
+  răcire, **și nimic nu arată greșeala**: lista GATA, doar rândul opririi spune „bugetul NU a fost atins, toti cei … pasi ceruti au rulat … randul cere mai
+  multi pasi”. Un `--pasi-513` peste 196.607 e REFUZAT înainte de primul pas. La citirea raportului nopții, rândul opririi trebuie să spună „oprita la
+  bugetul retetei dupa pasul …” (afară de cazul plăcii mai iuți decât ceasul, când se oprește curat după ultimul pas, cu rata aproape de 0).
+  Listele de test din `tests/disk/auto-lista-noaptea-1*` păstrează 170000: acolo lanțul e prefăcut și punctul e cel al nopții 2.
+- **`ore-max 12`, nu 10 (R78-2; probabil).** `ore-max` se numără de la începutul listei, iar ceasul rețetei nu numără scrierea punctelor: 625 min + ~50 min
+  de puncte (~49 × ~61 s la 16 × 768) + ~15 min (copia, verificarea, rândurile `punct-*`, pornirile, `model-pe-stick`) ≈ 690 min ≈ 11,5 h. Cu 10, oprirea
+  de urgență ar veni în mijlocul răcirii. Cifra finală o pun centrul și Kronos (12 sau 13).
+- **De ce copia și verificarea au numit câmpuri diferite la proba din 31 dec 09:35 (§1 al raportului):** copia se încheie cu verificarea lui
+  `antrenare pachet`, care caută întâi `comanda_windows`; `verifica-pachet` citește întâi `argumente`. Fiecare se oprea la primul câmp lipsă; din P6-719
+  `verifica-pachet` le numește pe toate. Când cad amândouă rândurile, poarta listei (RO72-1) oprește rândul plăcii înainte să citească pachetul (pe
+  `82ebfc8` / `a50ee5f` se adaugă și rândul RO77-1); nimic trimis, punctul neatins.
+- **De știut (R78-3, nimic de făcut pentru noaptea 1):** paza „pași pe oră sub jumătate” (C-201 b) **nu supraveghează rândurile listei** (`board_busy`
+  se ia doar pe drumul comenzii din `shell/mod.rs`); oprirea de urgență din hub merge. Dacă cineva o face să vadă lista, trebuie să-și reia socoteala la
+  trecerea bucăți → simboluri (pașii pe oră scad de ~3 ori), altfel ar opri o noapte bună la ~45 min după trecere. Nota stă și în cod, la `watch_limits`
+  (`shell/urgenta.rs`).
 **Primul rând (P6-703; C-216 nota 30 dec 17:35 (3), RO72-1):** `antrenare verifica-pachet --forma 16x768` verifică pachetul de pe
 `/disk/antrenare/pachet` (sumele, ferestrele, rețeta, startul, forma 16 × 768, vocabularul 16.384), doar pe procesor. Dacă nu spune `BUN`
 (de ex. pachetul e tot de 12 straturi), rândurile listei care citesc pachetul **nu rulează** (`antrenare #513 pe placa: NU A RULAT:

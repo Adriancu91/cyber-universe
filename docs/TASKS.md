@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-725**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-726**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -14,6 +14,7 @@ Reguli:
 ---
 
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
+- [x] **P6-725** (PREDAREA `e25-revizie-motor` s. 78, `P200-RAPORT.md`) exemplul listei nopții 1 din `LISTA-NOPTII.md` §8 cu `--pasi-513 196607` (R78-1; cu 170000 noaptea ar ieși fără răcire, fără nicio eroare) și `ore-max 12` (R78-2); cele două refuzuri din 31 dec explicate; nota R78-3 (paza „pași pe oră” nu vede rândurile listei) în document și la `watch_limits`; `verifica-rand.py` PRIMIT, QEMU `auto-lista-noaptea-1` TRECE. Plan: `docs/plans/P6-725.md`.
 - [x] **P6-724** (PREDAREA telecomenzii T3-c, `T3c-meniu.diff`) meniul Start se desenează peste ferestre și primește clicurile și tastele (Esc închide meniul, nu fereastra), bara răspunde până la marginea de jos; `taskbar` operația 2 (doar desktopul); QEMU `desktop` (19), `windows`, `appwindow`, `lansator` TREC; `proba_t3c.py --meniu` OK. Plan: `docs/plans/P6-724.md`.
 - [x] **P6-723** (PREDAREA telecomenzii T2-g, `T2g-rotita.diff`) rotița de la distanță: rândul `r` ajunge la `input::push_wheel` (părțile de treaptă adunate, restul uitat la schimbarea sensului), `SAL ` spune `rotita`; QEMU `telecomanda-intrari` (14), `telecomanda-cec3` (15), `kronos-fereastra` (66) TREC; `proba_t2g.py` OK (după un `tools/build.sh` simplu: `test.sh` lasă în `build/disk.img` discul unui scenariu). Plan: `docs/plans/P6-723.md`.
 - [x] **P6-722** (PREDAREA telecomenzii T2-g, `T2g-asteptare.diff`) `ui::wait_event` nu mai pierde trezirea când lacătul ferestrelor e luat (îl așteaptă și se uită din nou); QEMU `telecomanda-intrari` (13), `telecomanda-cec3` (15), `kronos-fereastra` (66) TREC. Plan: `docs/plans/P6-722.md`.

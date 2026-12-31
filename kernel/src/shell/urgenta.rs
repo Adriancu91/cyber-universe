@@ -822,6 +822,11 @@ fn watch_limits() {
             continue;
         }
         // (b) only while a board command runs and its steps move (a run ended / another row: the series starts again).
+        // NOTE (P6-725, R78-3 of e25-revizie-motor): `board_running()` follows `board_busy`, which on the production path is
+        // taken only by `dispatch` in `shell/mod.rs`; a `test-placa` row of the automatic list (`auto.rs` -> `ciclu::board_test`)
+        // does not go through it, so this guard does not watch list rows (the hub's emergency stop still does). Before making
+        // it watch them: restart the series at the bucati -> simboluri switch (steps per hour drop ~3x there), otherwise it
+        // would stop a good night ~45 min after the switch. Test: `test-placa-sim --faza-bucati` with sparser steps after it.
         let step = LAST_STEP.load(Ordering::Acquire);
         let fresh = now_ms().saturating_sub(LAST_STEP_MS.load(Ordering::Acquire)) < 2 * HOUR_MS;
         if !crate::net::telecomanda::board_running() || !fresh || samples.last().is_some_and(|&(_, s)| step < s) {
