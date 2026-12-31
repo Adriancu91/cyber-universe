@@ -9733,6 +9733,9 @@ fn test_kronos_window() {
     let hist = "/disk/kronos-fereastra.txt";
     let text = || alloc::string::String::from_utf8(fs::read_all(hist).unwrap_or_default()).unwrap_or_default();
     let _ = fs::remove(hist);
+    // RO81-1 (hub e25-revizie-os T81): the window's gold marks and text colour are the theme's in force (`tema::DARK` /
+    // `tema::LIGHT` in user/src/tema.rs: highlight, text), not always the dark theme's; the kernel keeps the same choice.
+    let (gold, ink): (u32, u32) = if ui::server::light() { (0x10_60_A0, 0x20_30_40) } else { (0xF5_B9_42, 0xE6_F1_FF) };
     let _ = fs::remove("/disk/kronos-fereastra-vechi-1.txt");
     // P6-685 (C-215 (A) item 2): an answer cut at the budget ends at its last whole sentence; the cut on fixed texts.
     let cut = proc::spawn_path("/bin/kronos", &["kronos", "--test-taiere"]).expect("test kronos fereastra: /bin/kronos");
@@ -9753,10 +9756,10 @@ fn test_kronos_window() {
     while !text().contains("Raspuns: ") {
         assert!(arch::x86_64::apic::ticks() < deadline, "test kronos fereastra: primul raspuns nu ajunge in istoric");
         let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
-        if pixel(wx + 282, wy + 504) == Some(0xF5B942) {
+        if pixel(wx + 282, wy + 504) == Some(gold) {
             for y in (wy + 528..wy + 560).step_by(2) {
                 for x in (wx + 314..wx + 760).step_by(2) {
-                    assert!(pixel(x, y) != Some(0xE6F1FF), "test kronos fereastra: cat Kronos scrie, intrebarea e si in randul de scris ({}, {})", x - wx, y - wy);
+                    assert!(pixel(x, y) != Some(ink), "test kronos fereastra: cat Kronos scrie, intrebarea e si in randul de scris ({}, {})", x - wx, y - wy);
                 }
             }
             busy_frames += 1;
@@ -9779,7 +9782,7 @@ fn test_kronos_window() {
         }
     };
     wait_for("n-am prins al doilea raspuns cat Kronos scrie", 60, &|| {
-        ui::top_window().is_some_and(|(_, (wx, wy))| pixel(wx + 282, wy + 504) == Some(0xF5B942))
+        ui::top_window().is_some_and(|(_, (wx, wy))| pixel(wx + 282, wy + 504) == Some(gold))
     });
     press_max();
     wait_for("butonul de marire nu mareste fereastra cat Kronos scrie", 10, &|| ui::top_window_size().is_some_and(|s| s.2));
@@ -10015,7 +10018,7 @@ fn test_kronos_window() {
     // The model is read after the window opens, then the list is drawn. P6-731: wait for the list itself (its gold bar on
     // the chosen row) instead of a fixed 2.5 s: on the loaded TUF bench the model was still loading when Esc came.
     let list_shown = || {
-        ui::top_window().is_some_and(|(o, (wx, wy))| o == list && (0..18).any(|k| pixel(wx + 281, wy + 88 + 16 * k) == Some(0xF5B942)))
+        ui::top_window().is_some_and(|(o, (wx, wy))| o == list && (0..18).any(|k| pixel(wx + 281, wy + 88 + 16 * k) == Some(gold)))
     };
     wait_for("lista de modele nu apare pe ecran (bara aurie)", 60, &list_shown);
     serial_println!("KRONOS-FEREASTRA: lista de modele");
@@ -10050,7 +10053,7 @@ fn test_kronos_window() {
         sched::sleep_ms(2500);
         let gold_row = || {
             let (_, (wx, wy)) = ui::top_window()?;
-            (0..18).find(|k| pixel(wx + 281, wy + 88 + 16 * k) == Some(0xF5B942))
+            (0..18).find(|k| pixel(wx + 281, wy + 88 + 16 * k) == Some(gold))
         };
         wait_for("lista nu arata randul ales (bara aurie)", 10, &|| gold_row().is_some());
         let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
@@ -10111,7 +10114,7 @@ fn test_kronos_window() {
         wait_for("coltul tras nu face lista 640 x 400 (RO75-1)", 10, &|| size() == (640, 400, false));
         let gold_row = || {
             let (_, (wx, wy)) = ui::top_window()?;
-            (0..13).find(|k| pixel(wx + 281, wy + 88 + 16 * k) == Some(0xF5B942))
+            (0..13).find(|k| pixel(wx + 281, wy + 88 + 16 * k) == Some(gold))
         };
         wait_for("lista mica nu arata randul ales (RO75-1)", 10, &|| gold_row().is_some());
         let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
@@ -10123,7 +10126,7 @@ fn test_kronos_window() {
         let k = gold_row().unwrap();
         let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
         let size_x = 640 - 16 - 10 - 6 * label.len();
-        let lit = |from: usize, to: usize| (from..to).filter(|&x| (0..8).any(|dy| pixel(wx + x, wy + 86 + 16 * k + dy) == Some(0xE6F1FF))).count();
+        let lit = |from: usize, to: usize| (from..to).filter(|&x| (0..8).any(|dy| pixel(wx + x, wy + 86 + 16 * k + dy) == Some(ink))).count();
         let gap = lit(size_x - 11, size_x);
         let tail = lit(size_x - 40, size_x - 11);
         let size_lit = lit(size_x, size_x + 6 * label.len());

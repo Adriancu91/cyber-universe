@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-731**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-733**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -14,6 +14,7 @@ Reguli:
 ---
 
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
+- [x] **P6-732** (PREDAREA `e25-revizie-os` trecerea 81, RO81-1) testul `kronos-fereastra` ia auriul și culoarea textului din tema în vigoare (închisă / deschisă), nu mereu din cea închisă; cu tema deschisă ar fi așteptat 60 s și ar fi picat. QEMU `kronos-fereastra` TRECE (66). Plan: `docs/plans/P6-732.md`.
 - [x] **P6-731** (roșu pe bancul TUF, `rosu-main.md` 31 dec) `kronos-fereastra` pica la „Esc pe lista a inchis fereastra”: testul apăsa Esc după 2,5 s fixe, înainte ca lista de modele să apară pe TUF încărcat; acum așteaptă lista pe ecran (bara aurie, cel mult 60 s). QEMU `kronos-fereastra` TRECE (66); sub încărcare partea listei TRECE. Plan: `docs/plans/P6-731.md`.
 - [x] **P6-730** (PREDAREA `e25-revizie-os` trecerea 80, RO80-1) codorul telecomenzii caută textul derulat și lângă o fereastră trasă (după mutările date, pe bucățile pe care nu le ating; fără o sursă sub locul nou al unei mutări); fereastră trasă + terminal derulat: 16.153 → 1.771 o. pe cadru (1280 × 720), 33.938 → 2.317 (1920 × 1080); restul scenelor la octet ca înainte; `cargo test` 10 / 10, QEMU `telecomanda-cec3`, `telecomanda-intrari`, `windows` TREC. Plan: `docs/plans/P6-730.md`.
 - [x] **P6-729** (PREDAREA Navigator 91, hub `f35be1ef3`) `cyber_js` la octet: clasele își rezervă dinainte tabelele de metode și câmpuri (`class_table_sizes`, `PropMap::reserve_total`); `js` 76 + `pagina` 260 de teste verzi, test262 48 954 / 48 974, construirea pentru nucleu merge. Plan: `docs/plans/P6-729.md`.
