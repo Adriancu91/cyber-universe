@@ -87,8 +87,11 @@ function elementHeard(s, cid, n, bytes = undefined) {
   m.bytes = null;
   if (!m.own && b) m.twin = !!hMedia('twin', s.id, b.slice().buffer);
   ownSound(m);
+  if (m.source !== null && S(m.source).stream) soundKit().elementStream(m, () => streamGain(m));
 }
 X.elementHeard = elementHeard;
+/** How much of its stream an element heard by Web Audio lets through now (part 332): while it plays, its volume. */
+const streamGain = (m) => (m.runs && m.ready > 0 && !silent(m) ? m.volume : 0);
 function addRange(l, a, b) {
   l.push([a, b]);
   l.sort((x, y) => x[0] - y[0]);
@@ -416,7 +419,7 @@ member(HTMLMediaElement, {
     return c;
   },
   get srcObject() { return V_(this).source; },
-  set srcObject(v) { const m = V_(this); if (v === undefined) v = null; if (v !== null && (typeof v !== 'object' || !branded(v) || !(S(v).stream || S(v).mediaSource || v instanceof Blob))) throw new TypeError('not a MediaStream or a Blob'); m.source = v; mediaLoad(m.s); },
+  set srcObject(v) { const m = V_(this); if (v === undefined) v = null; if (v !== null && (typeof v !== 'object' || !branded(v) || !(S(v).stream || S(v).mediaSource || v instanceof Blob))) throw new TypeError('not a MediaStream or a Blob'); m.source = v; mediaLoad(m.s); if (m.ear) soundKit().elementStream(m, () => streamGain(m)); },
   get buffered() { const m = V_(this); return m.ms ? timeRanges(X.sourceBuffered(m.ms)) : timeRanges(m.ready > 0 && m.duration > 0 && m.duration < Infinity ? [[0, m.duration]] : []); },
   get seekable() { const m = V_(this); if (m.ms) { const d = m.ms.duration, l = X.sourceBuffered(m.ms), { live } = m.ms; return timeRanges(d !== d ? [] : d < Infinity ? [[0, d]] : live ? [[Math.min(live[0], l[0]?.[0] ?? live[0]), Math.max(live[1], l.at(-1)?.[1] ?? 0)]] : l.length ? [[0, l.at(-1)[1]]] : []); } return timeRanges(m.ready > 0 && m.duration < Infinity ? [[0, m.duration]] : []); },
   get played() { const m = V_(this), l = m.played.map((x) => [...x]); if (m.from !== null) { const now = mediaAt(m); if (now > m.from) addRange(l, m.from, now); } return timeRanges(l); },

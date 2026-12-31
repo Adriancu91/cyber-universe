@@ -150,6 +150,11 @@ impl PropMap {
     pub fn places(&self) -> usize {
         self.entries.len()
     }
+    /// The property at place `i` (`places`), if one is there.
+    #[inline]
+    pub fn entry_at(&self, i: usize) -> Option<&(PropKey, Prop)> {
+        self.entries.get(i)?.as_ref()
+    }
     pub fn reserve(&mut self, n: usize) {
         self.entries.reserve_exact(n);
     }

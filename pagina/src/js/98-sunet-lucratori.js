@@ -37,15 +37,23 @@ const newWorklet = (ctx) => brand(oCreate(AudioWorklet.prototype), { audioWorkle
 // (Made out here, so that what the page keeps at its end holds only the world, not the context.)
 const ender = (w) => () => killWindow(w);
 const workletReport = (m) => hLog(m);
+// A context that the page can no longer reach (an offline one, say, rendered long ago) lets its worklet world go too
+// (part 331): `box` holds only the world, never the context.
+const workletRegistry = new win.FinalizationRegistry((box) => { if (box.end) S(win).ending.delete(box.end); if (!S(box.w).dead) killWindow(box.w); });
 /** The worker of a context: made when its first module is asked for. */
 function open(s) {
   return (s.opening ??= new Promise((ok, no) => {
-    const url = win.URL.createObjectURL(new win.Blob([''], { type: 'text/javascript' })), c = s.ctx;
+    // (The job is kept by the world it makes: it holds the worklet, and so the context, only weakly, part 331.)
+    const url = win.URL.createObjectURL(new win.Blob([''], { type: 'text/javascript' })), ref = new win.WeakRef(s);
     const job = { ours: true, url, type: 'module', name: '', credentials: 'same-origin', kind: 'dedicated', stopped: false, report: workletReport,
       failed() { no(new DOMException('The worklet cannot be made', 'AbortError')); },
       ready(w) {
-        if (s.ended) { killWindow(w); no(new DOMException('The context is closed', 'InvalidStateError')); return; }
-        s.w = w; s.channel ??= new win.MessageChannel(); S(w).api.becomeWorklet({ id: c.cid, rate: c.rate, quantum: c.quantum, m: cloneMessage(s.channel.port2, [s.channel.port2]) }); s.end = ender(w); S(win).ending.add(s.end); ok(w);
+        const s = ref.deref();
+        if (s === undefined || s.ended) { killWindow(w); no(new DOMException('The context is closed', 'InvalidStateError')); return; }
+        const c = s.ctx;
+        s.w = w; s.channel ??= new win.MessageChannel(); S(w).api.becomeWorklet({ id: c.cid, rate: c.rate, quantum: c.quantum, m: cloneMessage(s.channel.port2, [s.channel.port2]) }); s.end = ender(w); S(win).ending.add(s.end);
+        workletRegistry.register(c.self, { w, end: s.end }, s);
+        ok(w);
       } };
     startWorker(job);
   }));
@@ -99,6 +107,7 @@ function endWorklet(c) {
   // (The promise of the opening holds the world; one that is still on its way is stopped when it comes, in `ready`.)
   if (w) s.opening = null;
   if (s.end) { S(win).ending.delete(s.end); s.end = null; }
+  workletRegistry.unregister(s);
   if (w && !S(w).dead) killWindow(w);
 }
 function broken(s, e, at) {

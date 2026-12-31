@@ -8584,6 +8584,28 @@ pub fn waiting(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res
 /// `mix(target, source)`: gives `target` all own properties of `source`, as they are.
 pub fn mix(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     if let (Some(to), Some(from)) = (args.first().and_then(slot_obj), args.get(1).and_then(slot_obj)) {
+        // An ordinary source without index keys, an ordinary target: the source's properties straight from its table, in
+        // their order (part 333). The strings keep their order, the symbols theirs, which is all [[OwnPropertyKeys]] of the
+        // target shows. No code of the page runs on the way (both are ordinary), so the source's table stays as it is.
+        if to != from
+            && matches!(vm.obj(from), Object { kind: Kind::Ordinary, bare: 0, .. })
+            && vm.obj(from).props.index_count() == 0
+            && matches!(vm.obj(to).kind, Kind::Ordinary)
+        {
+            for i in 0..vm.obj(from).props.places() {
+                let Some((k, p)) = vm.obj(from).props.entry_at(i).cloned() else { continue };
+                // A new key of an extensible target goes in as it is: what OrdinaryDefineOwnProperty would put.
+                let t = vm.obj(to);
+                if t.bare == 0 && t.fixed != 2 && t.extensible && t.props.find(&k).is_none() {
+                    if let Some(t) = vm.obj_mut(to) {
+                        t.props.insert_new(k, p);
+                    }
+                } else {
+                    vm.define_own_property(to, k, Desc::from_prop(&p))?;
+                }
+            }
+            return Ok(Value::Undefined);
+        }
         for k in vm.own_keys(from)? {
             vm.lazy_proto(from, &k);
             if let Some(d) = vm.get_own_property(from, &k) {

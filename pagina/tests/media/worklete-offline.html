@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script>
+// Many offline contexts with a worklet, one after another, each rendered to its end: their worklet worlds must go
+// (part 331), and a node made after the rendering is still made, with its parameters.
+(async () => {
+  let ok = 0;
+  const want = (what, got, wanted) => { if (JSON.stringify(got) === JSON.stringify(wanted)) ok++; else console.log(`wrong ${what}: ${JSON.stringify(got)}`); };
+  const code = 'registerProcessor("one", class extends AudioWorkletProcessor { static get parameterDescriptors() { return [{ name: "gain", defaultValue: 0.5, minValue: 0, maxValue: 2, automationRate: "k-rate" }]; } process(i, [o], p) { o[0].fill(p.gain[0] * 2); return true; } })';
+  const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+  let rendered = 0, last = null;
+  try {
+    for (let k = 0; k < 200; k++) {
+      const c = new OfflineAudioContext(1, 128, 8000);
+      await c.audioWorklet.addModule(url);
+      new AudioWorkletNode(c, 'one').connect(c.destination);
+      const b = await c.startRendering();
+      if (b.getChannelData(0)[5] === 1) rendered++;
+      last = c;
+    }
+  } catch (e) { console.log(`stopped offline: ${e.name} ${e.message}`); }
+  want('rendered', rendered, 200);
+  // After its rendering: the node is made, it knows its parameters; a name never registered is still refused.
+  const n = new AudioWorkletNode(last, 'one', { parameterData: { gain: 1.5 } });
+  const g = n.parameters.get('gain');
+  want('after', [last.state, n.port instanceof MessagePort, n.parameters.size, g.defaultValue, g.minValue, g.maxValue, g.value, g.automationRate], ['closed', true, 1, 0.5, 0, 2, 1.5, 'k-rate']);
+  let refused = null;
+  try { new AudioWorkletNode(last, 'two'); } catch (e) { refused = e.name; }
+  want('unknown', refused, 'InvalidStateError');
+  const again = await last.audioWorklet.addModule(url).then(() => 'added', (e) => e.name);
+  want('module after', ['added', 'InvalidStateError'].includes(again), true);
+  console.log(`ok ${ok}`);
+})();
+</script>

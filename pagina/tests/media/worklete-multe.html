@@ -15,7 +15,7 @@
     }
   } catch (e) { console.log(`stopped: ${e.name} ${e.message}`); }
   want('closed', made, 300);
-  // Offline ones keep their world while the page lives (known): still, after the 300 above, there is room for many.
+  // Offline ones let their world go once the page can no longer reach them (part 331).
   let rendered = 0;
   try {
     for (let k = 0; k < 100; k++) {

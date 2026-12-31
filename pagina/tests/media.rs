@@ -289,6 +289,11 @@ fn sound_from_another_context() {
 }
 
 #[test]
+fn an_element_with_a_stream_heard_by_web_audio() {
+    assert_eq!(run(include_str!("media/element-flux.html")), ["ok 7"]);
+}
+
+#[test]
 fn audio_encoder() {
     assert_eq!(run(include_str!("media/codor-sunet.html")), ["ok 6"]);
 }
@@ -296,4 +301,9 @@ fn audio_encoder() {
 #[test]
 fn many_worklets_one_after_another() {
     assert_eq!(run(include_str!("media/worklete-multe.html")), ["ok 4"]);
+}
+
+#[test]
+fn offline_worklets_go_after_rendering() {
+    assert_eq!(run(include_str!("media/worklete-offline.html")), ["ok 4"]);
 }

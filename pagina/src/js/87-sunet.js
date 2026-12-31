@@ -638,13 +638,36 @@ function sendOn(c) {
   for (const [key, l] of c.sends) {
     if (l.c.state === 'closed') { c.sends.delete(key); hSound(c.cid, 'send', l.from, key, false); continue; }
     const got = hSound(c.cid, 'sent', l.from, key);
-    const t = S(l.track);
-    if (t.state === 'live' && t.enabled) { if (got && got.length && got[0].byteLength) hSound(l.c.cid, 'feed', l.n, c.rate, ...got); }
+    const t = S(l.track), g = l.gain ? l.gain() : 1;
+    if (t.state === 'live' && t.enabled && g > 0) { if (got && got.length && got[0].byteLength) hSound(l.c.cid, 'feed', l.n, c.rate, ...(g === 1 ? got : got.map((b) => { const f = new Float32Array(b); for (let i = 0; i < f.length; i++) f[i] *= g; return b; }))); }
     // (A track stopped or turned off is silence at once: what was on its way is forgotten.)
     else hSound(l.c.cid, 'unfeed', l.n);
   }
 }
 /** A context closes: those that heard it hear nothing more, at once. */
+/** A MediaElementAudioSourceNode whose element plays a `MediaStream` (part 332): it hears the stream's first sound track
+ * (as a MediaStreamAudioSourceNode would), from its context or from another, while the element plays, with its volume.
+ * Called again when the element's `srcObject` changes. `m` is the element's film state (87-media.js), `gain` what the
+ * element lets through now (0 = silence). */
+function elementStream(m, gain) {
+  const o = m.s.heardBy, s = o ? S(o) : null;
+  if (!s) return;
+  const c = s.ctx;
+  if (s.sendKey) {
+    const { c: fc, from } = s.sendFrom;
+    if (fc.sends?.delete(s.sendKey) && fc.state !== 'closed') hSound(fc.cid, 'send', from, s.sendKey, false);
+    if (c.state !== 'closed') hSound(c.cid, 'unfeed', s.n);
+    s.sendKey = 0; s.sendFrom = null;
+  }
+  const v = m.source, l = v !== null && S(v).stream ? [...S(v).tracks].filter((x) => S(x).kind === 'audio').sort((a, b) => (S(a).uuid < S(b).uuid ? -1 : 1)) : [];
+  const from = l.length ? S(l[0]).info?.from : null;
+  if (!from?.c || from.c.state === 'closed' || c.state === 'closed') return;
+  const key = ++sendKeys;
+  (from.c.sends ??= new Map()).set(key, { c, n: s.n, from: from.n, track: l[0], gain });
+  if (from.c !== c) (c.hears ??= new Set()).add(from.c);
+  hSound(from.c.cid, 'send', from.n, key, true);
+  s.sendKey = key; s.sendFrom = { c: from.c, from: from.n };
+}
 function unsend(c) { for (const l of c.sends?.values() ?? []) { l.c.hears?.delete(c); if (l.c.state !== 'closed') hSound(l.c.cid, 'unfeed', l.n); } c.sends?.clear(); c.hears = null; }
 class MediaStreamAudioSourceNode extends AudioNode {
   constructor(context, options) {
@@ -938,5 +961,5 @@ function goOn(s) {
 
 const worklets = makeWorkletKit({ contextArg, prepare, adopt, channelOptions, newParam, word, count, single, real, listOf, floatsOf, later, fireAt, N_, AudioNode, TOP, now });
 const { newWorklet, runWorklet, endWorklet } = worklets;
-return { newTrack, MediaStreamTrack };
+return { newTrack, MediaStreamTrack, elementStream };
 }
