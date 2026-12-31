@@ -12154,11 +12154,15 @@ fn test_mouse() {
     // until the byte is 0 again.
     use drivers::usb::hid::WheelFilter;
     let mut f = WheelFilter::default();
-    assert!(f.take(1) == 1 && f.take(0xFF) == -1 && f.take(9) == 0 && f.take(0xF7) == 0 && f.take(8) == 8, "test: rotita USB, valorile");
+    assert!(f.take(1, true) == 1 && f.take(0xFF, true) == -1 && f.take(9, true) == 0 && f.take(0xF7, true) == 0 && f.take(8, true) == 8, "test: rotita USB, valorile");
     let mut f = WheelFilter::default();
-    let ghost: i32 = (0..WheelFilter::SAME_MAX + 20).map(|_| f.take(3)).sum();
+    let ghost: i32 = (0..WheelFilter::SAME_MAX + 20).map(|_| f.take(3, true)).sum();
     assert!(f.off() && ghost == 3 * (WheelFilter::SAME_MAX as i32 - 1), "test: octetul 3 fix: {} trepte, oprita {}", ghost, f.off());
-    assert!(f.take(0) == 0 && !f.off() && f.take(1) == 1, "test: rotita USB nu revine dupa 0");
+    assert!(f.take(0, false) == 0 && !f.off() && f.take(1, false) == 1, "test: rotita USB nu revine dupa 0");
+    // RO76-1: a long steady scroll with the mouse at rest (one report per notch, +1 each, no 0 between) is not a ghost.
+    let mut f = WheelFilter::default();
+    let steady: i32 = (0..200).map(|_| f.take(1, false)).sum();
+    assert!(!f.off() && steady == 200, "test: rotita USB oprita la o derulare lunga: {} din 200 trepte", steady);
     info!("MOUSE: rotita verificata (PS/2 {} pachete, USB: fantoma oprita dupa {} rapoarte)", ps2.len(), WheelFilter::SAME_MAX);
     info!("test: mouse OK");
 }

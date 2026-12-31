@@ -28,6 +28,10 @@ pub struct Keyboard {
 /// fourth, some put something else there. A turn is taken only if it is small (|n| <= 8 per report: a fast flick gives
 /// 1-3 at 125 reports a second) and the wheel is switched off once the same non-zero value came in `SAME_MAX` reports in
 /// a row (a byte that never goes back to 0 is not a wheel); a 0 in that byte switches it on again.
+/// RO76-1 (hub e25-revizie-os T76): only reports that also move the mouse count towards `SAME_MAX`. A real wheel turned
+/// with the mouse at rest sends one report per notch with the same value (+1, +1, ...) and no 0 between them; counted,
+/// a long steady scroll switched the wheel off after 64 notches. A byte that is not a wheel stays the same while the
+/// mouse moves too, so it is still switched off.
 #[derive(Clone, Copy, Default)]
 pub struct WheelFilter {
     last: i8,
@@ -38,12 +42,15 @@ pub struct WheelFilter {
 impl WheelFilter {
     pub const SAME_MAX: u16 = 64;
 
-    /// The turn this report's fourth byte stands for (0 = none or not believed).
-    pub fn take(&mut self, byte: u8) -> i32 {
+    /// The turn this report's fourth byte stands for (0 = none or not believed); `moved` = the report's dx or dy is not 0.
+    pub fn take(&mut self, byte: u8, moved: bool) -> i32 {
         let n = byte as i8;
         if n == 0 {
             self.off = false;
             self.same = 0;
+        } else if !moved {
+            // RO76-1: a turn with the mouse at rest neither counts nor breaks the run.
+            return if self.off || !(-8..=8).contains(&n) { 0 } else { n as i32 };
         } else if n == self.last {
             self.same = self.same.saturating_add(1);
         } else {
@@ -170,7 +177,7 @@ impl Keyboard {
             // P6-706: many mice send a fourth byte even in the boot protocol, the wheel (+ = away from the user, HID
             // Usage Tables "Wheel"); a 3-byte report has none (the byte left in the buffer is an older one).
             if got >= 4 {
-                crate::input::push_wheel(self.wheel.take(report[3]));
+                crate::input::push_wheel(self.wheel.take(report[3], e.dx != 0 || e.dy != 0));
             }
             x.queue(self.slot, self.dci, &mut self.ring, self.buffer, 8);
             return;
