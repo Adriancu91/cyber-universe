@@ -159,3 +159,6 @@ cuvânt (economia intră la o linie pornită direct pe simboluri). Până la ră
 (795 o., `5a8c6d76…d201`) = blocul de mai sus, pe `cc24ac5`; lângă ea `.md` (copia 117.064: comanda, locul, verificarea cu suma `20a67755…1c8c`) și lista
 nopții a doua după o tăiere `ore-max`: `LISTA-NOAPTEA-2-RELUARE.txt` (743 o., `f9f48844…bcbd`) = aceeași fără `punct-deoparte` și fără `punct-nou`
 (un acord ar porni o rulare nouă de la pasul 1, peste punctul nopții 1). Pană în timpul rândului: `reia 2`, fără listă nouă. Noapte terminată la buget: notele (§5).
+**P6-727 (RO79-2, R79-1):** o pană în rândul 1 **înaintea primului lui punct** nu se reia (pe disc e tot punctul 117.064, al altui rând) → se pune
+**din nou lista nopții 1, neschimbată** (copia spune „deja deoparte … aceeasi suma”, acordul se scrie iar), nu lista de reluare (fără acord, ambele rânduri
+REFUZAT, T46-2). O pană chiar în copie lasă `punct-513-pas117064.ck.nou`: noaptea nu pornește până ce un om îl șterge (cu „da”). Tabelul: hub `.md` §4 (b).
