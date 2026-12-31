@@ -202,6 +202,9 @@ fn append(path: &str, data: &[u8]) -> Result<(), String> {
 
 /// The most the kernel's `write` takes in one call (`kernel/src/syscall/mod.rs`, `write`).
 const WRITE_MAX: usize = 64 * 1024;
+/// RO75-3 (hub e25-revizie-os T75): the largest `--test-pauza-simbol` (ms after each symbol; the window does not see Esc
+/// while it waits).
+const TEST_PAUSE_MAX_MS: u64 = 2000;
 
 fn now_ms() -> u64 {
     cyber_user::mem_info().map(|m| m.uptime_ms).unwrap_or(0)
@@ -681,7 +684,8 @@ fn parse_args() -> Result<Opts, String> {
             "--bloc" => o.block = true,
             "--echipe" => o.team = Some(val()?.parse().map_err(|_| String::from("--echipe cere un numar"))?),
             "--test-taiere" => o.cut_test = true,
-            "--test-pauza-simbol" => o.test_pause_ms = val()?.parse().map_err(|_| String::from("--test-pauza-simbol cere un numar"))?,
+            // RO75-3 (hub e25-revizie-os T75): at most 2000 ms, so a wrong value cannot keep each symbol (and Esc) waiting minutes.
+            "--test-pauza-simbol" => o.test_pause_ms = val()?.parse::<u64>().map_err(|_| String::from("--test-pauza-simbol cere un numar"))?.min(TEST_PAUSE_MAX_MS),
             "--test-fire" => o.pool_test = Some(val()?.parse().map_err(|_| String::from("--test-fire cere un numar"))?),
             "--suma" => o.sum = Some(val()?.into()),
             "--reglaj" => o.tuning = Some(val()?.into()),
@@ -2086,8 +2090,9 @@ mod chat_win {
         pub busy: bool,
         /// The path of the model in use.
         pub model: &'a str,
-        /// Ctrl+L: the list of models on the screen and the row chosen in it.
-        pub picking: Option<(Vec<String>, usize)>,
+        /// Ctrl+L: the list of models on the screen, their sizes as shown (read once when the list opens, RO75-2) and
+        /// the row chosen in it.
+        pub picking: Option<(Vec<String>, Vec<String>, usize)>,
         /// The last answer's symbols and milliseconds, shown under it.
         pub last: Option<(usize, u64)>,
         /// P6-686: how many of the newest bubbles are scrolled out under the window (0 = the newest at the bottom).
@@ -2105,6 +2110,7 @@ mod chat_win {
     static BUSY_READS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
     /// P6-712: `--test-pauza-simbol MS` (0 = none, the default): the wait after each symbol, for the QEMU test only.
+    /// RO75-3: at most `TEST_PAUSE_MAX_MS` (the option is capped when it is read).
     pub static TEST_PAUSE_MS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
     /// RO69-3 (hub `echipa-25/e25-revizie-os/RUNDA-5.md`, trecerea 69): the bubbles of the history while Kronos writes,
@@ -2287,7 +2293,7 @@ mod chat_win {
                     c.text(left, top + 20 + i * LINE_H, l, pal().dim, 2);
                 }
             }
-            if let Some((models, at)) = &self.picking {
+            if let Some((models, sizes, at)) = &self.picking {
                 // The list of models, over the bubbles: pick_rows() rows at a time, the chosen one always among them.
                 c.fill(left - 4, top, right - left + 8, input_y() - 12 - top, pal().panel2);
                 outline(c, left - 4, top, right - left + 8, input_y() - 12 - top, pal().rule);
@@ -2302,12 +2308,16 @@ mod chat_win {
                     // RO65-2 (P6-679): the end of the path, so that it and "  (in folosinta)" (16 characters) stay
                     // inside the panel, 6 px a character from left + 10.
                     // P6-711: the size at the right end of the row (as many characters fewer for the path, and 2 between).
-                    let size = size_label(cyber_user::stat(path));
+                    // RO75-2 (hub e25-revizie-os T75): the size read once in open_list, not a `stat` per row at every draw.
+                    let size = &sizes[row];
+                    let size_x = right - 10 - size.len() * 6;
                     if !size.is_empty() {
-                        c.text(right - 10 - size.len() * 6, y, &size, if row == *at { pal().text } else { pal().dim }, 1);
+                        c.text(size_x, y, size, if row == *at { pal().text } else { pal().dim }, 1);
                     }
                     let used = path == self.model;
-                    let fits = (right - left - 10) / 6 - if size.is_empty() { 0 } else { size.len() + 2 };
+                    // RO75-1 (hub e25-revizie-os T75): the path ends 2 characters (12 px) left of where the size starts;
+                    // counted from `right` it ran up to 2 px from the size (the size sits 10 px in from `right`).
+                    let fits = if size.is_empty() { (right - left - 10) / 6 } else { size_x.saturating_sub(left + 10 + 12) / 6 };
                     let keep = if used { fits.saturating_sub(16) } else { fits.min(96) };
                     let chars: Vec<char> = path.chars().collect();
                     let tail: String = chars[chars.len().saturating_sub(keep)..].iter().collect();
@@ -2455,11 +2465,12 @@ mod chat_win {
         } else {
             let at = models.iter().position(|p| p == chat.model).unwrap_or(0);
             println!("kronos: fereastra: lista de modele: {} gasite", models.len());
-            for (i, p) in models.iter().enumerate() {
-                println!("kronos: fereastra: in lista {}: {} ({})", i + 1, p, size_label(cyber_user::stat(p)));
+            let sizes: Vec<String> = models.iter().map(|p| size_label(cyber_user::stat(p))).collect();
+            for (i, (p, s)) in models.iter().zip(&sizes).enumerate() {
+                println!("kronos: fereastra: in lista {}: {} ({})", i + 1, p, s);
             }
             chat.status = String::from("Sus / Jos / rotita: alege   Enter sau clic pe cel ales: deschide   Esc: inapoi");
-            chat.picking = Some((models, at));
+            chat.picking = Some((models, sizes, at));
         }
     }
 
@@ -2478,7 +2489,7 @@ mod chat_win {
                 chat.draw(&mut c, &win);
                 continue;
             }
-            if let Some((models, mut at)) = chat.picking.take() {
+            if let Some((models, sizes, mut at)) = chat.picking.take() {
                 // The list of models is on the screen: the keys are its own until Enter or Esc.
                 // P6-711: a click on a row chooses that model; a click on the chosen one opens it, as Enter.
                 let clicked = match e {
@@ -2489,7 +2500,7 @@ mod chat_win {
                 if let Some(Some(k)) = clicked.filter(|_| !open) {
                     at = k;
                     println!("kronos: fereastra: lista: clic pe {} din {}", at + 1, models.len());
-                    chat.picking = Some((models, at));
+                    chat.picking = Some((models, sizes, at));
                     chat.draw(&mut c, &win);
                     continue;
                 }
@@ -2498,7 +2509,7 @@ mod chat_win {
                     if to != at {
                         println!("kronos: fereastra: lista: rotita la {} din {}", to + 1, models.len());
                     }
-                    chat.picking = Some((models, to));
+                    chat.picking = Some((models, sizes, to));
                     chat.draw(&mut c, &win);
                     continue;
                 }
@@ -2522,7 +2533,7 @@ mod chat_win {
                             Event::Key(cyber_user::gfx::KEY_DOWN) => at = (at + 1).min(models.len() - 1),
                             _ => {}
                         }
-                        chat.picking = Some((models, at));
+                        chat.picking = Some((models, sizes, at));
                     }
                 }
                 chat.draw(&mut c, &win);

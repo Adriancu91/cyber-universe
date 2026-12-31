@@ -10079,6 +10079,54 @@ fn test_kronos_window() {
         let _ = fs::remove(copy);
     }
     serial_println!("test: kronos fereastra: lista de modele: clic alege, clic pe cel ales il deschide (P6-711) OK");
+    // RO75-1 (hub e25-revizie-os T75): in a narrow window a long path is cut so that it ends 2 characters (12 px) left of
+    // the model's size. A copy of the tiny model with a 60-character name is the last row; the window is brought to
+    // 640 x 400 with its corner (right = 624, the size at 614 - 6 n); on the chosen row (text colour) no point of text
+    // in the 11 px left of the size (before: the path ran up to 2 px from it), and the cut path reaches close to them.
+    {
+        let copy = "/disk/antrenare/lista-proba/model_antrenat_cu_un_nume_foarte_lung_pentru_proba_RO75.kgr";
+        let _ = fs::create_dirs("/disk/antrenare/lista-proba");
+        let _ = fs::remove(copy);
+        let bytes = fs::read_all("/disk/kronos/mic_q8_0.kgr").expect("test kronos fereastra: modelul mic");
+        fs::create(copy, fs::Kind::File).expect("test kronos fereastra: copia cu nume lung");
+        fs::write(copy, 0, &bytes).expect("test kronos fereastra: copia cu nume lung");
+        // The size label as the list writes it (`size_label`): its characters, 6 px each.
+        let n = bytes.len() as u64;
+        let label = if n >= 1 << 20 { alloc::format!("{} MiB", (n + (1 << 19)) >> 20) } else { alloc::format!("{} KiB", (n + 512) >> 10) };
+        let list = proc::spawn_path("/bin/kronos", &["kronos", "--dosar", "/disk/kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--istoric", hist, "--fereastra-modele"]).expect("test kronos fereastra: /bin/kronos");
+        wait_for("fereastra cu lista de modele nu se deschide (RO75-1)", 30, &|| ui::top_window().is_some_and(|(o, _)| o == list));
+        sched::sleep_ms(2500);
+        drag_corner(-400, -300);
+        wait_for("coltul tras nu face lista 640 x 400 (RO75-1)", 10, &|| size() == (640, 400, false));
+        let gold_row = || {
+            let (_, (wx, wy)) = ui::top_window()?;
+            (0..13).find(|k| pixel(wx + 281, wy + 88 + 16 * k) == Some(0xF5B942))
+        };
+        wait_for("lista mica nu arata randul ales (RO75-1)", 10, &|| gold_row().is_some());
+        let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+        assert!(ui::pointer(Some((wx + 400, wy + 120)), 0), "test kronos fereastra: cursorul pe lista");
+        let first = gold_row().unwrap();
+        input::push_wheel(-20);
+        wait_for("rotita spre tine nu duce la ultimul model (RO75-1)", 10, &|| gold_row().is_some_and(|r| r > first));
+        sched::sleep_ms(500);
+        let k = gold_row().unwrap();
+        let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+        let size_x = 640 - 16 - 10 - 6 * label.len();
+        let lit = |from: usize, to: usize| (from..to).filter(|&x| (0..8).any(|dy| pixel(wx + x, wy + 86 + 16 * k + dy) == Some(0xE6F1FF))).count();
+        let gap = lit(size_x - 11, size_x);
+        let tail = lit(size_x - 40, size_x - 11);
+        let size_lit = lit(size_x, size_x + 6 * label.len());
+        serial_println!("kronos: fereastra: lista la 640 x 400, randul {}: marimea \"{}\" la x {}; coloane cu text: {} in cele 11 px dinainte, {} in cele 29 dinaintea lor, {} in marime (RO75-1)", k + 1, label, size_x, gap, tail, size_lit);
+        assert!(size_lit > 0, "test kronos fereastra: marimea modelului nu e la x {} (RO75-1)", size_x);
+        assert!(tail > 0, "test kronos fereastra: calea lunga nu ajunge langa marime (RO75-1)");
+        assert!(gap == 0, "test kronos fereastra: calea lunga ajunge la {} coloane de marime (RO75-1)", gap);
+        push_key(Key::Escape);
+        sched::sleep_ms(300);
+        push_key(Key::Escape);
+        assert!(proc::wait(list) == 0, "test kronos fereastra: lista mica nu iese cu 0 (RO75-1)");
+        let _ = fs::remove(copy);
+    }
+    serial_println!("test: kronos fereastra: lista de modele la 640 x 400: calea lunga se opreste la 12 px de marime (RO75-1) OK");
     // P6-691 (C-215 (B)): the menu's "Rezuma un document" (kronos-rezuma) asks for the document first: only the documents
     // Kronos reads are listed (the picture is not), the first one is chosen, Down chooses the next, Enter gives it to
     // `kronos --rezuma=` and the chooser leaves; Kronos's summary window opens and Esc closes it with 0 (summary made).
