@@ -310,9 +310,14 @@ pub fn capture_gray(scale: usize) -> Option<(usize, usize, alloc::vec::Vec<u8>)>
 
 /// P6-399 (the remote screen): the whole screen in full color (width, height, pixels row-major). `None` = no screen.
 pub fn capture_rgb() -> Option<(usize, usize, alloc::vec::Vec<u32>)> {
+    capture_rgb_with(|| ()).map(|(w, h, px, ())| (w, h, px))
+}
+
+/// `capture_rgb`, and what `also` says while nobody can draw on the screen: the two belong together.
+pub fn capture_rgb_with<T>(also: impl FnOnce() -> T) -> Option<(usize, usize, alloc::vec::Vec<u32>, T)> {
     with_console(|slot| {
         let fb = &slot.as_ref()?.fb;
-        Some((fb.width, fb.height, fb.copy_out()))
+        Some((fb.width, fb.height, fb.copy_out(), also()))
     })
 }
 

@@ -8,7 +8,8 @@
 //! and who has control stay in `telecomanda.rs`; control is only read here (to tell the page), never given.
 
 use alloc::{format, string::String, vec::Vec};
-use cyber_telecomanda::Encoder;
+use crate::ui::server::Place;
+use cyber_telecomanda::{Encoder, Move};
 
 /// How long a new session waits for `salut` before the first old frame (a whole screen the new page could not use).
 pub const GREET_MS: u64 = 1_000;
@@ -39,7 +40,28 @@ pub struct View {
     heard: u64,
     /// The last `MOD ` told.
     mode: &'static str,
+    /// Where the windows were in the last picture the encoder saw.
+    places: Vec<Place>,
     out: Vec<u8>,
+}
+
+/// The windows that only changed their place between two pictures of a `w` x `h` screen, each cut to what was and still is on
+/// the screen (a frame hangs over the right and the bottom edge only). A hint for the encoder: a wrong one (another window
+/// was above it) costs bytes, never the picture.
+fn moved(before: &[Place], now: &[Place], w: usize, h: usize) -> Vec<Move> {
+    let side = |n: usize| u16::try_from(n).ok();
+    let one = |(id, new): &Place| {
+        let old = before.iter().find(|(i, _)| i == id)?.1;
+        if (old.w, old.h) != (new.w, new.h) || (old.x, old.y) == (new.x, new.y) {
+            return None;
+        }
+        let (mw, mh) = (new.w.min(w.checked_sub(old.x.max(new.x))?), new.h.min(h.checked_sub(old.y.max(new.y))?));
+        if mw == 0 || mh == 0 {
+            return None;
+        }
+        Some(Move { sx: side(old.x)?, sy: side(old.y)?, dx: side(new.x)?, dy: side(new.y)?, w: side(mw)?, h: side(mh)? })
+    };
+    now.iter().filter_map(one).collect()
 }
 
 impl View {
@@ -70,6 +92,7 @@ impl View {
                 budget: BYTES,
                 heard: now,
                 mode: "",
+                places: Vec::new(),
                 out: Vec::new(),
             });
             answers.push(format!("SAL 1 cec3 {}", super::telecomanda_intrari::KNOWS).into_bytes());
@@ -130,7 +153,8 @@ impl View {
 
     /// The message that brings the page from the frame before to `px` (`w` x `h`). `Ok(None)` = nothing changed. `hand` =
     /// the number of the last mouse / text row done before the picture was taken, and where the page's mouse was then.
-    pub fn frame(&mut self, px: &[u32], w: usize, h: usize, hand: (u32, (usize, usize)), now: u64) -> Result<Option<&[u8]>, &'static str> {
+    /// `places` = the windows in this picture.
+    pub fn frame(&mut self, px: &[u32], w: usize, h: usize, places: Vec<Place>, hand: (u32, (usize, usize)), now: u64) -> Result<Option<&[u8]>, &'static str> {
         if self.enc.is_none() || self.size != (w, h) {
             self.enc = Some(Encoder::new(w, h).map_err(|_| "ecran prea mare pentru CEC3")?);
             self.size = (w, h);
@@ -146,8 +170,10 @@ impl View {
         if now < self.look_until {
             enc.look_at(x, y);
         }
-        // No moves told: the encoder finds scrolled text by itself.
-        match enc.frame(px, w, &[], input, self.budget, &mut self.out) {
+        // Scrolled text the encoder finds by itself; a window dragged sideways it cannot.
+        let moves = moved(&self.places, &places, w, h);
+        self.places = places;
+        match enc.frame(px, w, &moves, input, self.budget, &mut self.out) {
             Ok(Some(_)) => {
                 self.sent = enc.number();
                 Ok(Some(&self.out))

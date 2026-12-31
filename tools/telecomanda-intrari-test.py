@@ -7,6 +7,7 @@ number of the last row in the frames.
 """
 import importlib.util
 import os
+import struct
 import sys
 import time
 
@@ -45,6 +46,7 @@ def main():
     ch = tc.connect("127.0.0.1", 12324, key, 90)
     check(tc.read_msg(ch).startswith(b"TXT OK"), "salutul OS-ului")
     scr = c3.New()
+    moves = []  # how many moves each frame had
 
     def take(want, wait=30.0):
         """Messages until one that starts with `want` (or for which it is true); frames go to the copy and are confirmed."""
@@ -55,7 +57,7 @@ def main():
             except tc.socket.timeout:
                 continue
             if m[:4] == b"CEC3":
-                scr.apply(m)
+                moves.append(scr.apply(m)[1])
                 ch.sendall(b"primit %d\n" % scr.number)
             if want(m) if callable(want) else m.startswith(want):
                 return m
@@ -123,6 +125,13 @@ def main():
     x, y = bx + 50, by - 10
     rows(("m", x, y, 1), *[("m", x + 123 * i // 15, y + 77 * i // 15, 1) for i in range(1, 16)], ("m", x + 123, y + 77, 0), ("m", x + 200, y + 200, 0), ("t", "3"))
     said("e unde a fost lasata")
+    # The window went down and to the right: the frame says so, instead of drawing it again (text scrolled up or down the
+    # encoder finds by itself; this it cannot).
+    moves.clear()
+    check(take(lambda m: any(moves)) is not None, f"fereastra trasa vine ca o mutare ({moves})")
+    ch.sendall(b"verifica\n")
+    m = take(b"HSH ")
+    check(m is not None and struct.unpack("<IQ", m[4:16]) == (scr.number, scr.hash()), "dupa mutare: copia = ecranul OS-ului")
     # 4. The page loses its window while it holds the button.
     x, y = x + 123, y + 77
     rows(("m", x, y, 1), ("m", x + 10, y, 1), ("sus",), ("m", x + 90, y + 90, 0), ("t", "4"))

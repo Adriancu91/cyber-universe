@@ -76,6 +76,19 @@ const CURSOR_H: usize = 16;
 
 pub type WindowId = u32;
 
+/// A window with a frame, and where its frame is on the screen.
+pub type Place = (WindowId, Rect);
+
+/// The windows as the screen shows them (bottom to top): written when the back buffer is copied to the screen and read when
+/// the screen is captured, both under the console's lock, so they always belong to the picture. For the remote screen: a
+/// window that only moved is told as a move (hub `telecomanda/PROTOCOL.md` §3).
+static SHOWN: crate::sched::Mutex<Vec<Place>> = crate::sched::Mutex::new(Vec::new());
+
+/// The screen's picture (width, height, pixels) and where the windows are in it. `None` = no screen.
+pub fn capture() -> Option<(usize, usize, Vec<u32>, Vec<Place>)> {
+    crate::gfx::console::capture_rgb_with(|| SHOWN.lock().clone())
+}
+
 /// Something that happened to a window, for the program that owns it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
@@ -853,10 +866,13 @@ impl Server {
             }
             LAST_OUT_US.store(now, core::sync::atomic::Ordering::Relaxed);
         }
-        let screen = &mut self.screen;
+        let (screen, windows) = (&mut self.screen, &self.windows);
         crate::gfx::console::with_console(|slot| {
             if let Some(c) = slot {
                 screen.present(c.framebuffer(), 0, 0);
+                let mut shown = SHOWN.lock();
+                shown.clear();
+                shown.extend(windows.iter().filter(|w| !w.background && !w.full).map(|w| (w.id, w.outer())));
             }
         });
     }

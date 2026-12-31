@@ -766,10 +766,10 @@ fn session(pipe: &mut dyn Pipe, ch: &mut Channel, mut inbox: Vec<u8>) -> (u32, u
                 next = now_ms() + v.period(floor);
                 // Taken before the picture: the page measures its delay by it.
                 let hand = control.hand.as_ref().map_or((0, (0, 0)), Hand::last);
-                let Some((w, h, px)) = crate::gfx::console::capture_rgb() else {
+                let Some((w, h, px, places)) = crate::ui::server::capture() else {
                     return (frames, sent, "ecranul a disparut");
                 };
-                match v.frame(&px, w, h, hand, now_ms()) {
+                match v.frame(&px, w, h, places, hand, now_ms()) {
                     Ok(Some(body)) => {
                         let bytes = body.len();
                         match send_msg(pipe, ch, body) {
