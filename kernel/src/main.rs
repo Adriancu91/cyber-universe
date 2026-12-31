@@ -12143,6 +12143,23 @@ fn test_mouse() {
     }
     info!("MOUSE: rotita={:+}", wheel);
     assert!(wheel == 1, "test: rotita: {} (asteptat +1)", wheel);
+    // RO74-4: the checks on the wheel byte. PS/2 ID 3: -8..=7, else the packet is out of step; ID 4: bits 6 / 7 are 0.
+    use drivers::mouse::ps2_wheel;
+    let ps2 = [(0x01, 3, Some(1)), (0xFF, 3, Some(-1)), (0xF8, 3, Some(-8)), (0x07, 3, Some(7)), (0x08, 3, None), (0x80, 3, None),
+        (0x0F, 4, Some(-1)), (0x31, 4, Some(1)), (0x40, 4, None), (0x8F, 4, None)];
+    for (z, id, want) in ps2 {
+        assert!(ps2_wheel(z, id) == want, "test: ps2_wheel({:#x}, id {}) = {:?}, asteptat {:?}", z, id, ps2_wheel(z, id), want);
+    }
+    // USB: a large value is not a turn; the same non-zero byte in SAME_MAX reports in a row switches the wheel off
+    // until the byte is 0 again.
+    use drivers::usb::hid::WheelFilter;
+    let mut f = WheelFilter::default();
+    assert!(f.take(1) == 1 && f.take(0xFF) == -1 && f.take(9) == 0 && f.take(0xF7) == 0 && f.take(8) == 8, "test: rotita USB, valorile");
+    let mut f = WheelFilter::default();
+    let ghost: i32 = (0..WheelFilter::SAME_MAX + 20).map(|_| f.take(3)).sum();
+    assert!(f.off() && ghost == 3 * (WheelFilter::SAME_MAX as i32 - 1), "test: octetul 3 fix: {} trepte, oprita {}", ghost, f.off());
+    assert!(f.take(0) == 0 && !f.off() && f.take(1) == 1, "test: rotita USB nu revine dupa 0");
+    info!("MOUSE: rotita verificata (PS/2 {} pachete, USB: fantoma oprita dupa {} rapoarte)", ps2.len(), WheelFilter::SAME_MAX);
     info!("test: mouse OK");
 }
 
@@ -12272,6 +12289,28 @@ fn test_windows() {
     click(&mut s, r.x + r.w - 3 - 8 - BORDER, r.y + TITLE_H / 2);
     assert!(s.window(a).is_none() && s.focused() == Some(b), "butonul de inchidere nu a inchis fereastra 1");
     assert!(screen(cx - 100, cy - 100) == Some(DESKTOP) && screen(cx + 100, cy + 100) == Some(ORANGE), "dupa inchidere");
+    // RO74-5: turns for a window that does not read its events are added up in one event, not queued one per turn
+    // (at most 127 either way: 500 up = 127, then 3 down = 124).
+    while s.next_event(b).is_some() {}
+    let rb = s.window(b).unwrap().outer();
+    s.point(Some((rb.x + 40, rb.y + TITLE_H + 30)), 0);
+    for _ in 0..500 {
+        s.handle_wheel(1);
+    }
+    s.handle_wheel(-3);
+    let first = s.next_event(b);
+    assert!(matches!(first, Some(ui::server::Event::Wheel { notches: 124, .. })) && s.next_event(b).is_none(), "rotita: {:?} (asteptat un singur eveniment, 127 - 3 = 124)", first);
+    s.handle_wheel(2);
+    s.handle_key(Key::Char('z'));
+    s.handle_wheel(1);
+    s.handle_wheel(-1);
+    s.handle_wheel(1);
+    let got: alloc::vec::Vec<_> = core::iter::from_fn(|| s.next_event(b)).collect();
+    assert!(matches!(got[..], [ui::server::Event::Wheel { notches: 2, .. }, ui::server::Event::Key(Key::Char('z')), ui::server::Event::Wheel { notches: 1, .. }]), "rotita cu o tasta la mijloc: {:?}", got);
+    s.handle_wheel(2);
+    s.handle_wheel(-2);
+    assert!(s.next_event(b).is_none(), "rotita dusa si intoarsa: a ramas un eveniment");
+    info!("FERESTRE: rotita adunata (501 trepte = un eveniment)");
     info!("test: ferestre OK (mutare cu mouse-ul, focus, taste, inchidere; pixeli verificati)");
     test_window_place();
 }

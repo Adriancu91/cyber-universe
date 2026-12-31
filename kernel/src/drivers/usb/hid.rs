@@ -1,6 +1,6 @@
 //! USB keyboards and mice through the HID "boot protocol". Keyboards: 8-byte reports (modifiers, reserved,
 //! up to six keys), key presses go into the same queue as the PS/2 keyboard. Mice: 3-byte reports
-//! (buttons, dx, dy), into the same queue as the PS/2 mouse. Written from the USB HID 1.11
+//! (buttons, dx, dy), into the same queue as the PS/2 mouse; a fourth byte, if it looks like one, is the wheel (P6-706, RO74-4). Written from the USB HID 1.11
 //! specification (appendix B, boot protocol; SET_CONFIGURATION, SET_PROTOCOL) and the HID Usage Tables
 //! (keyboard page).
 
@@ -20,6 +20,48 @@ pub struct Keyboard {
     ring: Ring,
     buffer: u64,
     previous: [u8; 8],
+    /// RO74-4: the mouse's fourth byte, checked before it counts as the wheel.
+    wheel: WheelFilter,
+}
+
+/// RO74-4: in the boot protocol only the first three bytes of a mouse report are defined; many mice put the wheel in the
+/// fourth, some put something else there. A turn is taken only if it is small (|n| <= 8 per report: a fast flick gives
+/// 1-3 at 125 reports a second) and the wheel is switched off once the same non-zero value came in `SAME_MAX` reports in
+/// a row (a byte that never goes back to 0 is not a wheel); a 0 in that byte switches it on again.
+#[derive(Clone, Copy, Default)]
+pub struct WheelFilter {
+    last: i8,
+    same: u16,
+    off: bool,
+}
+
+impl WheelFilter {
+    pub const SAME_MAX: u16 = 64;
+
+    /// The turn this report's fourth byte stands for (0 = none or not believed).
+    pub fn take(&mut self, byte: u8) -> i32 {
+        let n = byte as i8;
+        if n == 0 {
+            self.off = false;
+            self.same = 0;
+        } else if n == self.last {
+            self.same = self.same.saturating_add(1);
+        } else {
+            self.same = 1;
+        }
+        self.last = n;
+        if !self.off && self.same >= Self::SAME_MAX {
+            self.off = true;
+            crate::warn!("usb: rotita mouse-ului oprita (al 4-lea octet = {} in {} rapoarte la rand: nu e rotita)", n, Self::SAME_MAX);
+        }
+        if self.off || !(-8..=8).contains(&n) { 0 } else { n as i32 }
+    }
+
+    /// Whether the wheel of this mouse is switched off now (for the self-test).
+    #[cfg(feature = "test-mouse")]
+    pub fn off(&self) -> bool {
+        self.off
+    }
 }
 
 /// Keyboard page usages 0x04.. -> characters (US layout), without and with Shift.
@@ -87,7 +129,7 @@ impl Keyboard {
         let mut out = alloc::vec::Vec::new();
         for ((_, protocol, _), (dci, ring)) in hids.into_iter().zip(rings) {
             let buffer = frame::alloc_frame()?;
-            let mut k = Keyboard { mouse: protocol == 2, slot: dev.slot, dci, ring, buffer, previous: [0; 8] };
+            let mut k = Keyboard { mouse: protocol == 2, slot: dev.slot, dci, ring, buffer, previous: [0; 8], wheel: WheelFilter::default() };
             x.queue(k.slot, k.dci, &mut k.ring, k.buffer, 8);
             out.push(k);
         }
@@ -128,7 +170,7 @@ impl Keyboard {
             // P6-706: many mice send a fourth byte even in the boot protocol, the wheel (+ = away from the user, HID
             // Usage Tables "Wheel"); a 3-byte report has none (the byte left in the buffer is an older one).
             if got >= 4 {
-                crate::input::push_wheel(report[3] as i8 as i32);
+                crate::input::push_wheel(self.wheel.take(report[3]));
             }
             x.queue(self.slot, self.dci, &mut self.ring, self.buffer, 8);
             return;

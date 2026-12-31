@@ -5,13 +5,29 @@
 
 use super::keyboard::{DATA, command, wait_read, wait_write};
 use crate::arch::x86_64::{apic, idt, inb, outb};
-use core::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering};
 
 const IRQ: u8 = 12;
 static PACKET: [AtomicU8; 4] = [AtomicU8::new(0), AtomicU8::new(0), AtomicU8::new(0), AtomicU8::new(0)];
 static INDEX: AtomicUsize = AtomicUsize::new(0);
 /// 3, or 4 once the mouse said it has a wheel.
 static PACKET_LEN: AtomicUsize = AtomicUsize::new(3);
+/// The timer tick of the last byte (RO74-4: a packet whose bytes are far apart in time is a broken one).
+static LAST_TICK: AtomicU64 = AtomicU64::new(0);
+/// RO74-4: bytes of one packet arrive within ~1 ms; after a pause this long the next byte starts a new packet.
+const RESYNC_TICKS: u64 = apic::HZ / 10;
+
+/// RO74-4: the wheel byte of a finished 4-byte packet, or `None` if it cannot be one (the packet is then out of step,
+/// e.g. after a lost byte, and is dropped whole). ID 3: the byte is the turn, -8..=7 (IntelliMouse); ID 4: the low four
+/// bits are the turn (sign-extended), bits 4 / 5 are buttons 4 / 5 and bits 6 / 7 are always 0. + = towards the user.
+pub fn ps2_wheel(z: u8, id: u8) -> Option<i8> {
+    if id == 4 {
+        (z & 0xC0 == 0).then(|| ((z << 4) as i8) >> 4)
+    } else {
+        let z = z as i8;
+        (-8..=7).contains(&z).then_some(z)
+    }
+}
 
 /// Sends one byte to the mouse and waits for its acknowledgement (0xFA).
 fn send(byte: u8) -> bool {
@@ -26,8 +42,14 @@ fn send(byte: u8) -> bool {
 extern "x86-interrupt" fn handler(_frame: idt::InterruptStackFrame) {
     // SAFETY: IRQ 12 means the controller has a byte from the mouse.
     let byte = unsafe { inb(DATA) };
-    let i = INDEX.load(Ordering::Relaxed);
+    let now = apic::ticks();
+    let mut i = INDEX.load(Ordering::Relaxed);
+    if i > 0 && now.wrapping_sub(LAST_TICK.load(Ordering::Relaxed)) > RESYNC_TICKS {
+        i = 0; // RO74-4: the rest of the last packet never came; this byte may start a new one
+    }
+    LAST_TICK.store(now, Ordering::Relaxed);
     if i == 0 && byte & 0x08 == 0 {
+        INDEX.store(0, Ordering::Relaxed);
         apic::eoi(); // not the first byte of a packet: wait for one that is (resynchronise)
         return;
     }
@@ -37,16 +59,15 @@ extern "x86-interrupt" fn handler(_frame: idt::InterruptStackFrame) {
     } else {
         INDEX.store(0, Ordering::Relaxed);
         let b0 = PACKET[0].load(Ordering::Relaxed);
-        if b0 & 0xC0 == 0 {
+        // RO74-4: with a wheel, the fourth byte must look like one too, or the packet is out of step and dropped.
+        let wheel = if i == 3 { ps2_wheel(PACKET[3].load(Ordering::Relaxed), PACKET_LEN_ID.load(Ordering::Relaxed)) } else { Some(0) };
+        if b0 & 0xC0 == 0 && wheel.is_some() {
             // 9-bit two's complement values; PS/2 counts y upwards, the screen downwards.
             let dx = PACKET[1].load(Ordering::Relaxed) as i16 - (((b0 as i16) << 4) & 0x100);
             let dy = PACKET[2].load(Ordering::Relaxed) as i16 - (((b0 as i16) << 3) & 0x100);
             crate::input::push_mouse(crate::input::MouseEvent { dx, dy: -dy, buttons: b0 & 0x07 });
-            if i == 3 {
-                // ID 3: the whole byte, two's complement; ID 4 keeps buttons 4 / 5 in the high half (sign-extend the low
-                // four bits). PS/2 counts a turn towards the user as +, `push_wheel` the other way round.
-                let z = PACKET[3].load(Ordering::Relaxed);
-                let z = if PACKET_LEN_ID.load(Ordering::Relaxed) == 4 { ((z << 4) as i8) >> 4 } else { z as i8 };
+            // PS/2 counts a turn towards the user as +, `push_wheel` the other way round.
+            if let Some(z) = wheel {
                 crate::input::push_wheel(-(z as i32));
             }
         }

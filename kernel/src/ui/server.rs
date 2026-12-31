@@ -584,8 +584,10 @@ impl Server {
     }
 
     /// P6-706: the wheel turned; the window whose contents are under the cursor gets it (one event, the turns added up).
-    /// Nothing on the lock screen, over a frame, an overlay or the desktop's bare background.
-    fn handle_wheel(&mut self, notches: i32) {
+    /// Nothing on the lock screen, over a frame, an overlay or the desktop's bare background. RO74-5: the window need not
+    /// have the focus, so a program that never reads its events must not collect one per turn: turns that follow a wheel
+    /// event still waiting in its queue are added to that event (the place = the last one), at most one per other event.
+    pub fn handle_wheel(&mut self, notches: i32) {
         if self.lock.is_some() {
             return;
         }
@@ -596,8 +598,18 @@ impl Server {
         if w.overlay || !Rect::new(ox, oy, w.client.width, w.client.height).contains(cx, cy) {
             return;
         }
+        let (x, y) = (cx - ox, cy - oy);
+        if let Some(Event::Wheel { x: lx, y: ly, notches: n }) = w.events.back_mut() {
+            let sum = (*n as i32 + notches).clamp(i8::MIN.into(), i8::MAX.into()) as i8;
+            if sum == 0 {
+                w.events.pop_back(); // turned back to where it was: nothing for the program
+            } else {
+                (*lx, *ly, *n) = (x, y, sum);
+            }
+            return;
+        }
         let notches = notches.clamp(i8::MIN.into(), i8::MAX.into()) as i8;
-        w.events.push_back(Event::Wheel { x: cx - ox, y: cy - oy, notches });
+        w.events.push_back(Event::Wheel { x, y, notches });
     }
 
     /// The left button went down over window `i` (raised already): close, start a drag, or a click for its program.

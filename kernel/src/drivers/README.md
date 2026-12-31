@@ -14,7 +14,7 @@ Aici stau doar driverele fără de care nucleul nu pornește sau nu poate fi dep
   `tastatura ro|us` în shell sau din aplicația Setări (aplicat la pornire din `/disk/config/settings.toml`).
   Sursa: datele aranjamentului KBDROST publicate de Microsoft (fișierul KLC, prin kbdlayout.info) — doar date publice.
   Test: scenariile `keyboard-ro`, `keyboard-ro-usb` (taste trimise de QEMU), `layout-boot` (setarea salvată).
-- `mouse.rs` — mouse PS/2 pe portul 2 al controlerului 8042 (IRQ 12), pachete de 3 octeți → `input::MouseEvent` (P4-01); cu rotiță (IntelliMouse, id 3 / 4) 4 octeți, al patrulea → `input::push_wheel` (P6-706).
+- `mouse.rs` — mouse PS/2 pe portul 2 al controlerului 8042 (IRQ 12), pachete de 3 octeți → `input::MouseEvent` (P4-01); cu rotiță (IntelliMouse, id 3 / 4) 4 octeți, al patrulea → `input::push_wheel` (P6-706); după o pauză de 100 ms între octeți pachetul începe din nou, iar unul cu octetul rotiței greșit e aruncat (P6-714).
   Pornirea se face cu întreruperile oprite (altfel răspunsurile controlerului ar fi luate de handler-ul tastaturii).
 - `rtc.rs` — ceasul calculatorului (CMOS, compatibil MC146818, P4-06): data și ora, citite de două ori până coincid
   (o actualizare la mijloc nu le poate amesteca), BCD sau binar, 12 sau 24 de ore. La pornire: `rtc: AAAA-LL-ZZ hh:mm:ss`
