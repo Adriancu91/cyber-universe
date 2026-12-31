@@ -419,7 +419,9 @@ fn add_missing(r: &mut Raport, recipe: &[u8], windows: bool) {
         let lib = format!("reteta.json: lipsește {}", m);
         let keys: Vec<&str> = all.iter().filter(|p| inside(p, m)).map(|p| &p[m.len() + 1..]).collect();
         let text = if keys.is_empty() { format!("{} (P6-719)", lib) } else { format!("{} (P6-719; cu cheile {})", lib, keys.join(", ")) };
-        match r.refuzuri.iter().position(|x| *x == lib) {
+        // RO78-1: inside `argumente` the library names the key alone (`int(a, "straturi")` -> "lipsește straturi").
+        let short = m.strip_prefix("argumente.").map(|k| format!("reteta.json: lipsește {}", k));
+        match r.refuzuri.iter().position(|x| *x == lib || short.as_deref() == Some(x.as_str())) {
             Some(i) => r.refuzuri[i] = text,
             None => r.refuzuri.push(text),
         }
