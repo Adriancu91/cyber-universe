@@ -5,6 +5,9 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
 > `docs/jurnal/AAAA-LL.md` (cele mai noi sus), nu aici. Notițele despre teste și mediu: `docs/NOTITE-TESTE.md`.
 
 ## Ultima sesiune
+- **2026-12-31 ~03:00 RO** — sesiune programată (pornită 02:35), fără Adrian (regula 5b). `am_treaba` = TREABA: PREDAREA `e25-revizie-os` T75 (P6-709 … P6-712 „sigur”; RO75-1 reparat, RO75-2, RO75-3).
+  **P6-713 `98a4fcb`, în `main`:** lista de modele — calea lungă se oprește la 12 px de mărime într-o fereastră îngustă (RO75-1, diff-ul revizorului), mărimile se citesc o dată la deschidere (RO75-2),
+  `--test-pauza-simbol` cel mult 2000 ms (RO75-3). QEMU `kronos-fereastra` TRECUT (66 de verificări; pas nou la 640 × 400: 0 coloane de text în cele 11 px dinaintea mărimii); limita scenariului 180 → 240 s. Nimic pentru placă.
 - **2026-12-31 ~01:55 RO** — sesiune programată (pornită 01:35), fără Adrian (regula 5b). `am_treaba` = TREABA (pasul din semn: numele pachetului de la Kronos — tot lipsește, „după S260 (b)”).
   Găsit: `kronos-fereastra` **roșu pe bancul TUF în 6 rulări la rând** (`9798637` … `103cfa4`, „n-am prins fereastra cat Kronos scrie”, ~5,5 s). CI: ultima rulare terminată (`72f9ec5`, programată) roșie la `telecomanda-cec3` = reparată deja în P6-693; `0edcbda` în coadă.
   **P6-712 `6128592`, în `main`:** cu KVM răspunsul de 12 simboluri al modelului mic se termina între două priviri ale testului; opțiunea de test `--test-pauza-simbol MS` (implicit 0) în `kronos.rs`, testul cu 150 ms → ≥ 1,8 s de „Kronos scrie”.
@@ -22,10 +25,6 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   (nota 20:31 (4); `stare/kronos.md` nu-l are încă) → comanda C-215 (A), rotița. **P6-706 `103cfa4`, în `main`:** rotița mouse-ului ajunge la programe (PS/2 cu rotiță = pachete de 4 octeți; USB = al patrulea octet
   al raportului; `Event::Wheel` la fereastra de sub cursor); în fereastra lui Kronos o treaptă = o bulă. QEMU `mouse`, `usb-mouse` (`rotita=+1`), `kronos-fereastra` 53 / 53, `log`, `usb-hotplug`, `windows`, `appwindow`,
   `desktop` TREC. Atinge `drivers/` doar la mouse (nimic din placa video); fără cerere de probă. Din C-215 (A) rămân: chatul pe paleta temei, alegerea modelului din fereastră.
-- **2026-12-30 ~21:05 RO** — sesiune programată (pornită 20:35), fără Adrian (regula 5b). `am_treaba` = TREABA: nota C-216 20:31 (3) (centrul: candidatul nopții 1 = `c00fdea` /
-  `cand-908i`; lista probei de 200 de pași ca fișier în hub) + PREDĂRILE `e25-revizie-os` T73 (RO73-2 / RO73-3) și `e25-revizie-motor` P703 (P6-701 / P6-703 „sigur”). **P6-705 `08988c7` [candidat], în `main`:**
-  ecranul și `in lucru (inceput)` doar după refuzurile `ore-max` / pachet (RO73-2); `punct-nou` înaintea lui `verifica-pachet` = REFUZAT, nimic scris (RO73-3). QEMU nou `auto-lista-ordine`, `auto-lista-noaptea-1`
-  / `-alt-pachet` / `-fara-loc`, `auto-reluare-dublu` TREC. Hub: `integrare/cyber-universe/C-216/LISTA-PROBA-200-PACHET-NOU.txt` (`40351365…`; rândul martor fără `--mareste-16`, `verifica-rand` PRIMIT).
 ## Unde suntem (8 dec 2026)
 - `main` se construiește; **CI 656** (programată) roșu la `calculator` = captura citită pe jumătate (P6-430), partea reluată; **CI 657** (`9fe7f77`) = verificarea. **CI 653** (`5202c53`, P6-427) VERDE (după reluarea lui `teste-40`); **CI 654** (la cerere, `03c5c41`) VERDE → ultimul Release **`os-654`** (10 dec 10:51 RO; treptele C191-7 1–4 + N2). Înainte: **`os-647`** (`ae4b728`, E10 + paznicul + F7), `os-631` (`91cdc64`). CI 632–637 anulate
   de concurență; CI 638 teste verzi dar Release refuzat 403 (os-638 NU există); CI 639 roșu (`prima-pornire`, reparat în
@@ -46,11 +45,10 @@ Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/STATE.md` (copia întreag�
   `wip/tuf-navigator-n2` a fost UNITĂ (P6-424, 9 dec 23:20; ramura rămâne). Inventarul tuturor: `docs/RAMURI.md`.
 
 ## Următoarea sarcină
+- **Acum (31 dec 03:00):** P6-713 (T75, lista de modele) gata. Următorul: numele pachetului de la Kronos (nota 20:31 (4)) → lista finală (+ `copiaza-pachet` înaintea verificării, suma nouă); `--mareste-20` (+ R73) după candidatul de 5 ian; RO74-4 / RO74-5 (rotița, mărunte).
 - **Acum (31 dec 01:55):** P6-712 (testul ferestrei lui Kronos pe KVM) gata; de văzut verde pe următoarea rulare TUF. Următorul: numele pachetului de la Kronos (nota 20:31 (4)) → lista finală (+ `copiaza-pachet` înaintea verificării, suma nouă); `--mareste-20` (+ R73) după candidatul de 5 ian; RO74-4 / RO74-5 (rotița, mărunte).
 - **Acum (31 dec 00:58):** P6-711 (alegerea modelului cu mouse-ul) gata; C-215 (A) are toate punctele mici gata. Următorul: numele pachetului de la Kronos (nota 20:31 (4)) → lista finală (+ `copiaza-pachet` înaintea verificării, suma nouă); `--mareste-20` (+ R73) după candidatul de 5 ian; RO74-4 / RO74-5 (rotița, mărunte).
 - **Acum (30 dec 23:05):** P6-707 (Navigator 88) și P6-708 (chatul pe paleta temei) gata. Următorul: numele pachetului de la Kronos (nota 20:31 (4)) → lista finală (+ `copiaza-pachet` înaintea verificării, suma nouă); C-215 (A) (7) alegerea modelului din fereastră; `--mareste-20` (+ R73) după candidatul de 5 ian.
-- **Acum (30 dec 22:20):** P6-706 (rotița) gata. Următorul: numele pachetului de la Kronos (nota 20:31 (4)) → lista finală (+ `copiaza-pachet` înaintea verificării, suma nouă); C-215 (A) chatul pe paleta temei; `--mareste-20` (+ R73) după candidatul de 5 ian.
-- **Acum (30 dec 21:05):** P6-705 (RO73-2 / RO73-3) + lista probei de 200 de pași gata. Următorul: numele pachetului de la Kronos (nota 20:31 (4)) → lista finală (+ `copiaza-pachet` înaintea verificării, suma nouă); C-215 (A) rotița și chatul pe paleta temei; `--mareste-20` (+ R73) după candidatul de 5 ian.
 - **Prima prioritate (Adrian 9 dec 19:04; C-197 pasul 1): C191-7 în trepte.** Toate cele 4 trepte sunt în cod și în
   **`os-654`** (GATA DE TEST); probele le pornește centrul, pe rând, fiecare doar după cea dinainte curată. **În „Coada”
   C-191 nu mai e niciun rând liber de cod**: C191-9 așteaptă vizita lui Adrian, C191-10 proba E10 pe placă.
