@@ -89,10 +89,110 @@ fn link_port_facts<C: ConfigSpace + ?Sized>(facts: &mut Vec<nvidia_ga104::read_t
         None => String::from("negasit"),
     };
     let d = link::diagnose(&board, port.as_ref().map(|(_, l)| l));
-    let gbps = |x: Option<f64>| x.map_or(String::from("?"), |g| format!("{}.{:02}", g as u64, ((g * 100.0) as u64) % 100));
     let cause = format!("{:?}: {}; plafon azi {} GB/s, cel mai bun comun {} GB/s", d.verdict, d.verdict.text(), gbps(d.now_gbps), gbps(d.best_gbps));
     facts.insert(at + 1, Fact::new("pci.legatura.port", port_value));
     facts.insert(at + 2, Fact::new("pci.legatura.cauza", cause));
+    // P6-745 (C-221 D, P-1): the packet sizes of the board and of the same port, reads only.
+    let board_sizes = gpu_pci::payload::pcie_sizes(cfg);
+    let port_sizes = port.and_then(|(i, _)| gpu_pci::payload::pcie_sizes(&mut bridges[i]));
+    for (k, f) in payload_facts(board_sizes.as_ref(), port_sizes.as_ref(), board.speed, board.width).into_iter().enumerate() {
+        facts.insert(at + 3 + k, f);
+    }
+}
+
+/// GB/s with two decimals, rounded (13.6296 -> 13.63, as the study writes it; no float formatting in the tour lines).
+fn gbps(x: Option<f64>) -> String {
+    x.map_or(String::from("?"), |g| {
+        let c = (g * 100.0 + 0.5) as u64;
+        format!("{}.{:02}", c / 100, c % 100)
+    })
+}
+
+/// P6-745 (C-221 D, P-1; cyber-gpu `9478559`, note `integrare/cyber-gpu/C-221/raspuns_C-221_D_studiul_adrian.md` §4):
+/// the facts `pci.pachet` (board), `pci.pachet.port` and `pci.pachet.cauza` from the sizes already read (no board here,
+/// so the QEMU test runs the same code). `speed` / `width` = the board's current link (for the ceilings).
+fn payload_facts(
+    board: Option<&gpu_pci::payload::PcieSizes>,
+    port: Option<&gpu_pci::payload::PcieSizes>,
+    speed: u8,
+    width: u8,
+) -> Vec<nvidia_ga104::read_tour::Fact> {
+    use nvidia_ga104::read_tour::Fact;
+    let sizes = |s: &gpu_pci::payload::PcieSizes| {
+        format!("stie {} o., setat {} o., cerere de citire {} o., RCB {} o.", s.mps_supported, s.mps_set, s.read_request, s.rcb)
+    };
+    let Some(b) = board else { return vec![Fact::new("pci.pachet", "necitit (fara capabilitatea PCIe)")] };
+    let d = gpu_pci::payload::diagnose(b, port, speed, width);
+    vec![
+        Fact::new("pci.pachet", sizes(b)),
+        Fact::new("pci.pachet.port", port.map_or(String::from("necitit"), sizes)),
+        Fact::new(
+            "pci.pachet.cauza",
+            format!(
+                "{:?}: {}; cel mai mare comun {} o.; plafon azi {} GB/s, cu cel mai mare comun {} GB/s (plafoane, nu viteze masurate)",
+                d.verdict,
+                d.verdict.text(),
+                d.best_common,
+                gbps(d.now_gbps),
+                gbps(d.best_gbps)
+            ),
+        ),
+    ]
+}
+
+/// P6-745: a configuration model with only a PCIe capability at 0x40 (Gen3 x16 link), for `gpu tur --sim`. Counts writes.
+#[cfg(feature = "test-gpu-sim")]
+struct PayloadCfg {
+    regs: [u32; 32],
+    writes: usize,
+}
+
+#[cfg(feature = "test-gpu-sim")]
+impl PayloadCfg {
+    /// `sup` / `set` = the size codes (0 = 128 B, 1 = 256 B, ...); read request 512 B (code 2).
+    fn new(sup: u32, set: u32, rcb128: bool) -> Self {
+        let mut regs = [0u32; 32];
+        regs[0] = 0x2482_10de;
+        regs[1] = 0x0010_0000; // status: capability list
+        regs[0x34 / 4] = 0x40;
+        regs[0x40 / 4] = 0x0002_0010; // PCIe capability, version 2, endpoint
+        regs[0x44 / 4] = sup;
+        regs[0x48 / 4] = set << 5 | 2 << 12;
+        regs[0x4c / 4] = 0x0000_0103; // link capabilities: gen3, x16
+        regs[0x50 / 4] = (if rcb128 { 0x8 } else { 0 }) | 0x0103 << 16; // link control RCB; link status gen3 x16
+        PayloadCfg { regs, writes: 0 }
+    }
+}
+
+#[cfg(feature = "test-gpu-sim")]
+impl ConfigSpace for PayloadCfg {
+    fn read32(&mut self, offset: u16) -> u32 {
+        self.regs.get(offset as usize / 4).copied().unwrap_or(0)
+    }
+    fn write32(&mut self, _offset: u16, _value: u32) {
+        self.writes += 1;
+    }
+}
+
+/// P6-745: the three P-1 verdicts on throw-away models (reads only), for `gpu tur --sim`.
+#[cfg(feature = "test-gpu-sim")]
+fn payload_sim_lines(lines: &mut Vec<String>) {
+    for (what, board, port) in [
+        ("model P-1 placa 256 / setat 128, port 256", (1, 0, false), Some((1, 1, true))),
+        ("model P-1 port doar 128", (1, 0, false), Some((0, 0, true))),
+        ("model P-1 fara port", (1, 1, false), None),
+    ] {
+        let mut b = PayloadCfg::new(board.0, board.1, board.2);
+        let mut p = port.map(|(s, t, r)| PayloadCfg::new(s, t, r));
+        let link = gpu_pci::caps::pcie_link(&mut b);
+        let bs = gpu_pci::payload::pcie_sizes(&mut b);
+        let ps = p.as_mut().and_then(|c| gpu_pci::payload::pcie_sizes(c));
+        let (speed, width) = link.map_or((0, 0), |l| (l.speed, l.width));
+        for f in payload_facts(bs.as_ref(), ps.as_ref(), speed, width) {
+            lines.push(format!("{}: {}", what, f));
+        }
+        lines.push(format!("{}: {} scrieri in configuratie", what, b.writes + p.map_or(0, |c| c.writes)));
+    }
 }
 
 /// C-72 (Adrian, 5 nov): the library's fact `i6.trece` is the I6 *pre-check* ("WPR2 down, I6 may run"), so after a
@@ -2704,6 +2804,7 @@ pub fn tour_sim() -> Vec<String> {
         }
         Err(e) => lines.push(format!("{}: zona VRAM golden: aranjamentul: {}", p, e)),
     }
+    payload_sim_lines(&mut lines);
     // C-72: the fact `i6.trece` after I6, on the register values the board gave on 5 nov (os-242), on a cold board
     // and on a WPR2 that is not the FRTS region. Reads only, on throw-away models.
     // C-75: and after I7, WPR2 widened by Booter as on the board (0x1f4100000..0x1ffee0000).
