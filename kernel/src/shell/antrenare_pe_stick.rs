@@ -3,6 +3,9 @@
 //!
 //!   antrenare model-pe-stick               every /disk/antrenare/punct-513/model_513_pas_<N>.kgr -> /usb/kgr-din-os/
 //!   antrenare model-pe-stick <N> [<N>...]  only the models of those steps
+//!   antrenare model-pe-stick ultimul       P6-737: only the model of the last finished #513 run (the one `run kronos
+//!                                          ... ultimul-513` takes), so a list written in the evening need not know
+//!                                          its step; `ultimul-513` is the same word
 //!
 //! Writes only under `/usb/kgr-din-os`; nothing on the own disk is changed, nothing is sent to the board:
 //! - every model goes to `<nume>.part` while its SHA-256 is computed from the bytes read; then the copy is read back
@@ -47,10 +50,40 @@ pub fn steps(args: &[&str]) -> Option<Vec<u64>> {
     args.iter().map(|a| if a.bytes().all(|b| b.is_ascii_digit()) { a.parse().ok() } else { None }).collect()
 }
 
-/// `antrenare model-pe-stick [<N>...]`.
+/// P6-737: the words that stand for the model of the last finished #513 run.
+pub fn is_last(args: &[&str]) -> bool {
+    matches!(args, ["ultimul"]) || args == [super::coada_lista::LAST_MODEL]
+}
+
+/// `antrenare model-pe-stick [<N>... | ultimul]`.
 pub fn command(args: &[&str]) -> Vec<String> {
+    if is_last(args) {
+        // Found by the checkpoint's signature (`antrenare_model513::last_model`), so a model of the same step from
+        // another run is never taken; the file must be in SOURCE, the only folder this command copies from.
+        let name = super::antrenare_model513::last_model().and_then(|path| match path.strip_prefix(SOURCE).and_then(|r| r.strip_prefix('/')) {
+            Some(n) if !n.contains('/') && step_of(n).is_some() => Ok(String::from(n)),
+            _ => Err(format!("{} nu e in {}", path, SOURCE)),
+        });
+        return match name {
+            Err(why) => vec![format!("{}: REFUZAT: ultimul model: {}; nimic scris", P, why)],
+            Ok(n) => {
+                let mut rows = vec![format!("{}: ultimul model = {}/{} (al ultimei rulari terminate)", P, SOURCE, n)];
+                match copy(&n) {
+                    Ok(row) => {
+                        rows.push(format!("{}: {}", P, row));
+                        rows.push(format!("{}: GATA: 1 modele bune in {}, 0 nereusite", P, DEST));
+                    }
+                    Err(e) => {
+                        rows.push(format!("{}: {}: NU E PE STICK: {}", P, n, e));
+                        rows.push(format!("{}: INCOMPLET: 0 modele bune in {}, 1 nereusite", P, DEST));
+                    }
+                }
+                rows
+            }
+        };
+    }
     let Some(want) = steps(args) else {
-        return vec![format!("folosire: {} [<pas>...] (modelele {}/model_513_pas_<pas>.kgr, toate sau doar cele spuse, pe stick in {})", P, SOURCE, DEST)];
+        return vec![format!("folosire: {} [<pas>... | ultimul] (modelele {}/model_513_pas_<pas>.kgr, toate, doar cele spuse sau doar al ultimei rulari terminate, pe stick in {})", P, SOURCE, DEST)];
     };
     let mut rows = Vec::new();
     let mut names: Vec<(u64, String)> = match fs::list(SOURCE) {
