@@ -994,3 +994,19 @@ fn declared_twice_among_many_names() {
     "#);
     assert_eq!(out, "SyntaxError SyntaxError ok SyntaxError SyntaxError ok SyntaxError SyntaxError ok\ntrue");
 }
+
+/// A block with its own names that takes an environment given back before (part 368): its places start empty each
+/// time (in the dead zone until declared), whatever the block before it held, bigger or smaller.
+#[test]
+fn block_environments_used_again_start_fresh() {
+    let out = run(r#"
+        const seen = [];
+        for (let i = 0; i < 3; i++) {
+            { let a, b, c, d; seen.push([a, b, c, d].every((x) => x === undefined)); a = b = c = d = i; }
+            { let x; seen.push(x === undefined); x = 'kept?'; const f = () => x; seen.push(f()); }
+            { try { y; seen.push('no'); } catch (e) { seen.push(e.name); } let y = i; seen.push(y); }
+        }
+        print(seen.join(' '));
+    "#);
+    assert_eq!(out.trim_end(), "true true kept? ReferenceError 0 true true kept? ReferenceError 1 true true kept? ReferenceError 2");
+}

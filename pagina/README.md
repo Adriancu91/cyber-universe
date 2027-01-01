@@ -332,6 +332,12 @@ Model de urmat: `src/arbore.rs` (arborele de probă) și `examples/pagina.rs`.
 - Locurile din `@keyframes` pot fi scrise cu `calc()` (`calc(10%)`, `entry calc(10%)`).
 - `cyber_js` **nu s-a schimbat** în sesiunea asta.
 
+### Sesiunea 99 (1 ian 2027)
+- **Schimbat doar `cyber_js`** (preludiul și puntea `cyber_pagina` neschimbate), un lot păstrat (partea 368), două scoase (366, 367): `src/vm.rs` (`run_simple`, `Op::PushEnv`: locurile mediului păstrat puse pe rând, fără `Vec::resize`); un test nou în `tests/eval.rs` (`block_environments_used_again_start_fresh`).
+- **Mai repede, la fel de văzut din JavaScript** (pe pagina cu multe lumi, în `callgrind`: **6,0283 → 6,0188 miliarde** de instrucțiuni, **−0,16 %**; pe ceas în zgomot): la intrarea într-un bloc cu `let` / `const` proprii, locurile mediului luat din nou se pun cu `undefined` pe rând, fără copiile lui `clone`.
+- **Încercat și scos:** tabelele de proprietăți crescute în pași mai mari (366: −0,28 %, sub țintă); obiectele și mediile noi fără pașii degeaba (367: **−0,49 %**, dar o țintă secundară socotită greșit — de luat din nou).
+- **De știut pentru gazdă:** nimic nou de legat.
+
 ### Sesiunea 98 (1 ian 2027)
 - **Schimbat doar `cyber_js`** (preludiul și puntea `cyber_pagina` neschimbate), două loturi păstrate (363, 365), unul scos (364): `src/ast.rs` (`LazyBody::arrow`, `ArrowCtx`), `src/parser_expr.rs` (corpul unei săgeți sărit în codul nostru), `src/parser.rs` (`skip_arrow_body`; `lazy_body_in` citește și săgețile; `declare` se uită prin listă doar când indexul are numele), `src/lexer.rs` (`skip_body` spune dacă a văzut `arguments` / `eval`; `skip_trivia_plain`; semnele simple fără tabel); teste noi: `prelude_arrows_read_at_first_call` în `tests/host.rs`, `declared_twice_among_many_names` în `tests/eval.rs`.
 - **Mai repede, la fel de văzut din JavaScript** (pe pagina cu multe lumi, în `callgrind`: **6,1494 → 6,0277 miliarde** de instrucțiuni, **−1,98 %**; citirea preludiului **344,6 → 242,8 milioane**; pe ceas în zgomot): corpurile funcțiilor-săgeată ale preludiului se citesc abia la prima chemare (cele cu `arguments` sau `eval` se citesc întregi, ca funcția din jur să știe de ele); sărirea corpurilor trece mai repede peste spații, comentarii și semne simple; un nume declarat nu mai e căutat prin toate numele de dinainte (un script mare cu mii de nume într-o funcție nu se mai citește în timp pătratic: cu 40 000 de grupuri de nume, 1 768 → 217 ms).

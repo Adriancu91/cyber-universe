@@ -4433,7 +4433,16 @@ impl Vm {
                     let Some(&at) = free_envs.last() else { break };
                     let Some(Some(e)) = envs.get_mut(at as usize) else { break };
                     let scope = code.scopes.get(i as usize).cloned();
-                    e.slots.resize(scope.as_ref().map_or(0, |s| s.nslots) as usize, Value::Undefined);
+                    // (Its places one by one, without `clone`: part 368. Given back, it was emptied.)
+                    let n = scope.as_ref().map_or(0, |s| s.nslots) as usize;
+                    if e.slots.len() > n {
+                        e.slots.truncate(n);
+                    } else {
+                        // (Kept memory: there is room nearly always.)
+                        while e.slots.len() < n {
+                            e.slots.push(Value::Undefined);
+                        }
+                    }
                     e.parent = Some(*env);
                     e.scope = scope;
                     e.free = false;
