@@ -252,7 +252,7 @@ pub fn lazy_body(f: &Function) -> R<Rc<Function>> {
     lazy_body_in(f, false)
 }
 
-fn lazy_body_in(f: &Function, materialize: bool) -> R<Rc<Function>> {
+pub(crate) fn lazy_body_in(f: &Function, materialize: bool) -> R<Rc<Function>> {
     let Some(lb) = f.lazy else { return Ok(Rc::new(f.clone())) };
     let fail = |msg: &str| ParseError { msg: msg.into(), pos: lb.pos, unsupported: false };
     let mut p = Parser::from_lexer(Lexer { src: f.text.clone(), pos: lb.pos, module: lb.module }, lb.max_depth)?;
@@ -270,6 +270,9 @@ fn lazy_body_in(f: &Function, materialize: bool) -> R<Rc<Function>> {
         module: lb.module,
         in_params: false,
     };
+    if let Some(a) = lb.arrow {
+        (p.f.super_prop, p.f.super_call, p.f.new_target, p.f.no_arguments) = (a.super_prop, a.super_call, a.new_target, a.no_arguments);
+    }
     p.push_scope(true);
     for q in &f.params {
         p.declare_pattern(&q.pattern, DeclKind::Param, lb.pos)?;
@@ -596,8 +599,9 @@ impl Parser {
                 while i > 0 {
                     i -= 1;
                     let sc = &mut self.scopes[i];
+                    // (The list is looked through only when the index has the name, part 365.)
                     let there = sc.known[0].has(sc.names.len(), |i| &sc.names[i].0, name);
-                    for (m, k) in sc.names.iter().filter(|_| there) {
+                    for (m, k) in sc.names.iter().take(if there { usize::MAX } else { 0 }) {
                         if m != name {
                             continue;
                         }
@@ -611,11 +615,14 @@ impl Parser {
                             _ => {}
                         }
                     }
-                    if !sc.known[1].has(sc.var_through.len(), |i| &sc.var_through[i], name) {
+                    // (A function declared at the top of its function is in `names`, which a later declaration of
+                    // the same name meets first: it need not pass through there too, part 365.)
+                    let top_fn = sc.is_function && kind == DeclKind::TopFn;
+                    if !top_fn && !sc.known[1].has(sc.var_through.len(), |i| &sc.var_through[i], name) {
                         sc.var_through.push(name.to_string());
                     }
                     if sc.is_function {
-                        if kind == DeclKind::TopFn {
+                        if top_fn {
                             sc.names.push((name.to_string(), DeclKind::TopFn));
                         }
                         break;
@@ -626,7 +633,7 @@ impl Parser {
             _ => {
                 let sc = &mut self.scopes[n - 1];
                 let there = sc.known[0].has(sc.names.len(), |i| &sc.names[i].0, name);
-                for (m, k) in sc.names.iter().filter(|_| there) {
+                for (m, k) in sc.names.iter().take(if there { usize::MAX } else { 0 }) {
                     if m != name {
                         continue;
                     }
@@ -1579,12 +1586,32 @@ impl Parser {
         }
         let (pos, after) = (self.tok.start, self.lex.pos);
         self.lex.pos = pos;
-        if self.lex.skip_body(self.f.strict).is_none() {
+        let mut names = false;
+        if self.lex.skip_body(self.f.strict, &mut names).is_none() {
             self.lex.pos = after;
             return Ok(None);
         }
         self.tok = self.lex.next()?;
-        Ok(Some(LazyBody { pos, module: self.f.module, max_depth: self.max_depth }))
+        Ok(Some(LazyBody { pos, module: self.f.module, max_depth: self.max_depth, arrow: None }))
+    }
+
+    /// The body of an arrow function in the browser's own code (its `{` just read), as `skip_body` (part 363); also
+    /// not when the body holds `arguments` or `eval`: the function around it must know of those.
+    pub(crate) fn skip_arrow_body(&mut self) -> R<Option<LazyBody>> {
+        if !self.lex.src.native.get() || self.is("}") || matches!(self.tok.tok, Tok::Str { .. } | Tok::Eof) {
+            return Ok(None);
+        }
+        let (pos, after) = (self.tok.start, self.lex.pos);
+        self.lex.pos = pos;
+        let mut names = false;
+        if self.lex.skip_body(self.f.strict, &mut names).is_none() || names {
+            self.lex.pos = after;
+            return Ok(None);
+        }
+        self.tok = self.lex.next()?;
+        let f = &self.f;
+        let arrow = Some(ArrowCtx { super_prop: f.super_prop, super_call: f.super_call, new_target: f.new_target, no_arguments: f.no_arguments });
+        Ok(Some(LazyBody { pos, module: f.module, max_depth: self.max_depth, arrow }))
     }
 
     pub(crate) fn check_params(&self, params: &[Param], rest: &Option<Pattern>, unique: bool, strict: bool, pos: usize) -> R<()> {

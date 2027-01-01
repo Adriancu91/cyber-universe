@@ -369,6 +369,54 @@ impl Lexer {
         Ok(nl)
     }
 
+    /// `skip_trivia` for the skipping of a body (its answer is not needed): the usual spaces and comments looked at
+    /// here; anything else (letters past ASCII, `<` and `-`, which may begin HTML-like comments) by `skip_trivia`,
+    /// from where this began (part 363).
+    fn skip_trivia_plain(&mut self) -> Option<()> {
+        let from = self.pos;
+        let s: &[char] = &self.src.chars;
+        let mut i = from;
+        loop {
+            match s.get(i) {
+                Some(' ' | '\t' | '\n' | '\r') => i += 1,
+                Some('/') if s.get(i + 1) == Some(&'/') => {
+                    i += 2;
+                    loop {
+                        match s.get(i) {
+                            None | Some('\n' | '\r') => break,
+                            Some(c) if !c.is_ascii() => return self.trivia_from(from),
+                            Some(_) => i += 1,
+                        }
+                    }
+                }
+                Some('/') if s.get(i + 1) == Some(&'*') => {
+                    i += 2;
+                    loop {
+                        match s.get(i) {
+                            None => return None,
+                            Some('*') if s.get(i + 1) == Some(&'/') => {
+                                i += 2;
+                                break;
+                            }
+                            Some(c) if !c.is_ascii() => return self.trivia_from(from),
+                            Some(_) => i += 1,
+                        }
+                    }
+                }
+                Some(c) if c.is_ascii() && !matches!(c, '<' | '-' | '\u{000B}' | '\u{000C}' | '#') => break,
+                None => break,
+                Some(_) => return self.trivia_from(from),
+            }
+        }
+        self.pos = i;
+        Some(())
+    }
+
+    fn trivia_from(&mut self, from: usize) -> Option<()> {
+        self.pos = from;
+        self.skip_trivia().ok().map(|_| ())
+    }
+
     fn skip_line(&mut self) {
         while let Some(c) = self.peek(0) {
             if is_line_terminator(c) {
@@ -803,12 +851,13 @@ impl Lexer {
     /// its tests): it is read for real at the first call (`parser::lazy_body`), which checks that it ends here.
     /// Returns the place of the closing `}` (and stops there); `None` = not skipped (something it does not pass
     /// over: private names, legacy literals in strict code, an invalid escape in a template), `pos` is then anywhere.
-    pub fn skip_body(&mut self, strict: bool) -> Option<usize> {
+    /// `names` becomes true when the body holds the word `arguments` or `eval` (or a name written with escapes).
+    pub fn skip_body(&mut self, strict: bool, names: &mut bool) -> Option<usize> {
         // Open braces: true = a template substitution `${`.
         let mut open: Vec<bool> = alloc::vec![false];
         let mut operand = true;
         loop {
-            self.skip_trivia().ok()?;
+            self.skip_trivia_plain()?;
             let start = self.pos;
             let c = self.peek(0)?;
             if c.is_ascii_alphabetic() || c == '_' || c == '$' || (!c.is_ascii() && is_id_start(c)) || c == '\\' {
@@ -819,8 +868,12 @@ impl Lexer {
                     self.pos += n;
                 } else {
                     self.ident_name().ok()?;
+                    *names = true;
                 }
                 let w = self.src.get(start..self.pos).unwrap_or(&[]);
+                if matches!(w.len(), 4 | 9) && (w.iter().copied().eq("eval".chars()) || w.iter().copied().eq("arguments".chars())) {
+                    *names = true;
+                }
                 operand = word_wants_operand(w);
                 continue;
             }
@@ -875,6 +928,15 @@ impl Lexer {
                     operand = tail.then_some(false).unwrap_or(true);
                 }
                 '#' | '@' => return None,
+                // (Always one sign alone, whatever follows.)
+                '(' | '[' | ',' | ';' | ':' | '~' => {
+                    self.pos += 1;
+                    operand = true;
+                }
+                ')' | ']' => {
+                    self.pos += 1;
+                    operand = false;
+                }
                 '{' => {
                     self.pos += 1;
                     open.push(false);

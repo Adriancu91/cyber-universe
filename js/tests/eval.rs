@@ -971,3 +971,26 @@ fn split_keeps_pieces_of_a_cut() {
     "#);
     assert_eq!(out.trim_end(), "true a|bb||ccc 4 a|bb a,bb|ccc a|bb||ccc true 1 a|b|c abc");
 }
+
+/// A name declared twice is found among thousands of names by the index, and the list is looked through only then
+/// (part 365): the errors are the same, with few names or many, for functions at the top and lexical names.
+#[test]
+fn declared_twice_among_many_names() {
+    let out = run(r#"
+        const many = (k) => Array.from({ length: k }, (_, i) => 'const n' + i + ' = ' + i + ';').join('');
+        const tries = [
+            'function f() {} let f;', 'let f; function f() {}', 'function f() {} var f; function f() {}',
+            'var f; let f;', 'let f; var f;', 'function g(a) { function a() {} var a; return typeof a } g(1)',
+            '{ function h() {} let h; }', 'try {} catch (e) { let e; }', 'try {} catch (e) { var e; }',
+        ];
+        const seen = [];
+        for (const k of [0, 3000]) for (const t of tries) {
+            let r;
+            try { (0, eval)('(function () {' + many(k) + t + '})'); r = 'ok'; } catch (e) { r = e.name; }
+            seen.push(r);
+        }
+        print(seen.slice(0, 9).join(' '));
+        print(seen.slice(0, 9).join() === seen.slice(9).join());
+    "#);
+    assert_eq!(out, "SyntaxError SyntaxError ok SyntaxError SyntaxError ok SyntaxError SyntaxError ok\ntrue");
+}

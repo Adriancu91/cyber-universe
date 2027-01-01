@@ -1062,9 +1062,11 @@ impl Parser {
         }
         let mut body = Vec::new();
         let expression_body;
+        let mut lazy = None;
         if self.is("{") {
             self.advance()?;
-            let became_strict = self.directives(&mut body)?;
+            lazy = self.skip_arrow_body()?;
+            let became_strict = if lazy.is_some() { false } else { self.directives(&mut body)? };
             if became_strict && !simple {
                 return self.err_at("\"use strict\" not allowed in a function with non-simple parameters", start);
             }
@@ -1085,7 +1087,11 @@ impl Parser {
         let strict = self.f.strict;
         self.check_params(&params, &rest, true, strict, start)?;
         let end = self.prev_end;
-        Ok(Rc::new(Function { name: None, kind: FnKind::Arrow, is_async, is_generator: false, params, rest, body, expression_body, strict, start, end, lazy: None, text: self.lex.src.clone() }))
+        let f = Function { name: None, kind: FnKind::Arrow, is_async, is_generator: false, params, rest, body, expression_body, strict, start, end, lazy, text: self.lex.src.clone() };
+        if self.materialize && f.lazy.is_some() {
+            return crate::parser::lazy_body_in(&f, true);
+        }
+        Ok(Rc::new(f))
     }
 
     fn array_literal(&mut self) -> R<Expr> {

@@ -117,6 +117,17 @@ pub struct LazyBody {
     pub pos: usize,
     pub module: bool,
     pub max_depth: u32,
+    /// For an arrow function: what the function around it allowed (`super`, `new.target`), read with its body.
+    pub arrow: Option<ArrowCtx>,
+}
+
+/// What an arrow function's body may use from the function around it (part 363).
+#[derive(Clone, Copy, Debug)]
+pub struct ArrowCtx {
+    pub super_prop: bool,
+    pub super_call: bool,
+    pub new_target: bool,
+    pub no_arguments: bool,
 }
 
 #[derive(Clone, Debug)]

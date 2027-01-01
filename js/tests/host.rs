@@ -121,3 +121,38 @@ fn prelude_names_shared_with_the_engine() {
     assert_eq!(first.host().out, want);
     assert_eq!(second.host().out, want);
 }
+
+/// The bodies of arrow functions in the prelude are only skipped, and read at their first call (part 363): they see
+/// `super`, `new.target`, `this` and the names around them as when read at once; those with `arguments` or `eval`
+/// are read at once. The spaces and comments skipped quickly (part 363) end where the slow way ends.
+#[test]
+fn prelude_arrows_read_at_first_call() {
+    let prelude = r#"(function (make, part) { 'use strict';
+        class B { m() { return 'b'; } }
+        class C extends B { m() { const f = () => { /* é */ return super.m() + 'c'; }; return f(); }
+          constructor() { super(); const g = () => { return new.target === C; }; this.t = g(); } }
+        function N() { const h = () => { // ü
+            return new.target === N; }; return h(); }
+        function A() { const k = () => { return arguments.length; }; return k(); }
+        function E() { const x = 3; const k = () => { return eval('x + 1'); }; return k(); }
+        const o = { v: 5, get w() { const a = () => { return this.v; }; return a(); } };
+        let n = 0; const inc = () => { n++; const deep = (y) => { return `${y}${/}/.source}`; }; return deep(n); };
+        const as = async () => { await null; return 'async'; };
+        const lines = () => {
+          const z = 1
+          --> not code
+          return z;
+        };
+        const r = [new C().m(), new C().t, new N(), N(), A(1, 2, 3), E(), o.w, inc(), inc(), n, lines()].join(' ');
+        globalThis.later = as;
+        if (part) return r; globalThis.outerResult = r; })"#;
+    let (whole, skipped) = cyber_js::parser::check_lazy_reading(prelude, Limits::default().max_nesting).expect("the same tree");
+    assert!(skipped < whole, "{skipped} {whole}");
+    let mut e = Engine::new(Dom::default(), Limits::default());
+    let p = e.compile_prelude(prelude).expect("the prelude compiles");
+    e.set_prelude(&p);
+    e.run_prelude(&[]).expect("the prelude runs");
+    assert_eq!(e.eval_script("print(outerResult); later().then(print)", "t.js"), Ok(()));
+    assert_eq!(e.run_jobs(), Ok(()));
+    assert_eq!(e.host().out, "bc true [object Object] false 3 4 5 1} 2} 2 1\nasync\n");
+}
