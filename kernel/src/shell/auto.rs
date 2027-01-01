@@ -325,6 +325,16 @@ pub fn run_if_present() {
             ran += 1;
             continue;
         }
+        // P6-756, test builds only: `uita-semnul-test` = the restart of RO55-1: the memory of the list (the NU of
+        // `antrenare punct-deoparte`) is lost, the disk is not.
+        #[cfg(feature = "test-auto")]
+        if cmd.trim() == "uita-semnul-test" {
+            super::antrenare_model513::ASIDE_REFUSED.store(false, Ordering::SeqCst);
+            say(&format!("auto: [{}/{}] uita-semnul-test: semnul NU al copiei sters din memorie (ca dupa o repornire)\n", i + 1, total));
+            out.add("semnul NU al copiei sters din memorie (ca dupa o repornire)\n");
+            ran += 1;
+            continue;
+        }
         // P6-703 (C-216 note 30 Dec 17:35 (3), RO72-1): the package was refused by `antrenare verifica-pachet` above (e.g.
         // 12 layers where the list asks `--forma 16x768`), or its copy did not end whole (RO77-1): a row that reads it does not
         // run; nothing goes to the board.
@@ -364,6 +374,25 @@ pub fn run_if_present() {
             say(&format!("auto: [{}/{}] {}\n", i + 1, total, why));
             out.add(&format!("{}\n", why));
             continue;
+        }
+        // P6-756 (RO55-1, e25-revizie-os trecerea 55): in a list with `antrenare punct-deoparte` above, the agreement is
+        // written only if the copy is on the disk, whole (same size, same SHA-256 as the checkpoint, both read now). The NU of
+        // the copy lives only in memory (`ASIDE_REFUSED`): a restart forgets it, the disk does not. When the NU is still
+        // remembered, `punct-nou` refuses in its own words (T54-1), so the disk is read only when it is not.
+        if cmd.split_whitespace().take(2).eq(["antrenare", "punct-nou"])
+            && plan.commands[..i].iter().any(|c| c.split_whitespace().take(2).eq(["antrenare", "punct-deoparte"]))
+            && !super::antrenare_model513::ASIDE_REFUSED.load(Ordering::SeqCst)
+        {
+            if let Err(e) = super::antrenare_model513::aside_on_disk() {
+                refused += 1;
+                let why = format!(
+                    "antrenare punct-nou: REFUZAT (RO55-1): lista are `antrenare punct-deoparte`, dar copia punctului nu e pe disc intreaga ({}); acordul nu se scrie, punctul ramane neatins",
+                    e
+                );
+                say(&format!("auto: [{}/{}] {}\n", i + 1, total, why));
+                out.add(&format!("{}\n", why));
+                continue;
+            }
         }
         // P6-96 (C-143): the board test, with Adrian's keys instead of the allow-list. P6-139 (C-158 point 5): up to
         // `MAX_BOARD_TESTS` of them in one power-on, each with its own report.

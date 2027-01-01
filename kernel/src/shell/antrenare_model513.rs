@@ -954,6 +954,17 @@ pub fn punct_deoparte() -> Vec<String> {
 /// T54-1 (e25-revizie-os): the last `antrenare punct-deoparte` of this list said `NU`; cleared at each list's start.
 pub static ASIDE_REFUSED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// P6-756 (RO55-1, e25-revizie-os trecerea 55): the copy aside of the list's checkpoint, looked for on the disk (not in
+/// memory, which a restart clears): `Ok` = it is there whole (`kept_aside`) or there is no checkpoint to keep; `Err` = why
+/// not. Reads only.
+pub fn aside_on_disk() -> Result<(), String> {
+    let path = if fs::kind(CKPT_513_PATH).is_ok() || !cfg!(feature = "test-gpu-sim") { CKPT_513_PATH } else { CKPT_513_PATH_SIM };
+    if fs::kind(path).is_err() {
+        return Ok(());
+    }
+    kept_aside(path).map(|_| ())
+}
+
 /// P6-627: where `antrenare punct-deoparte` puts the copy of the checkpoint at `path` written after step `step`
 /// (`<parent of its folder>/deoparte/punct-513-pas<step>.ck`).
 pub fn aside_path(path: &str, step: usize) -> String {

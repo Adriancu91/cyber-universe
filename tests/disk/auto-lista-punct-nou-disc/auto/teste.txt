@@ -1,0 +1,11 @@
+# P6-756 (RO55-1, e25-revizie-os trecerea 55): lista A dupa o copie taiata (un `.nou` ramas in deoparte/) => `antrenare
+# punct-deoparte` NU; `uita-semnul-test` sterge semnul NU din memorie, ca o repornire; `antrenare punct-nou` se uita pe disc:
+# copia nu e acolo => REFUZAT (RO55-1), niciun acord, punct.ck neatins
+ceas 30
+ore-max 10
+antrenare verifica-pachet --forma 2x16 --vocabular 64
+antrenare punct-513
+antrenare punct-deoparte
+uita-semnul-test
+antrenare punct-nou 117064
+antrenare punct-513
