@@ -58,3 +58,23 @@ Toate merg **doar pe procesor** (fără `--gpu`): placa video nu e atinsă de ch
 | Transparență | doar o culoare „cheie” la lipirea unei imagini (pixel complet transparent sau deloc); fără amestec | mic în fereastră; între ferestre (serverul de ferestre): mediu |
 | Pictograme | da: imagini lipite (`blit`), PNG / BMP citite de noi; lansatorul are pictograme | — |
 | Teme | două palete (întunecat / luminos) și text normal / mare în Setări > Aspect (`user/src/tema.rs`); fereastra de chat le folosește (P6-708, 30 dec) | gata |
+
+## 5. Originalul și îndreptarea (C-220 (A), P6-735, 1 ian 2027)
+
+- **Singur, fără nicio tastă:** fiecare răspuns din fereastra de chat intră în fișierul „original” al zilei, în forma din hub
+  `echipa-25/e25-chat-unelte/FORMA.md`: un rând de titlu (`Discuții cu Kronos · data · de la HH:MM · model <nume>_<8 semne din
+  suma SHA-256> · originalul, scris de fereastra`), apoi `Întrebare: …` / `Răspuns: …`, perechile unei discuții una sub alta, o
+  linie goală înaintea unei discuții noi (fereastra deschisă din nou sau „Șterge conversația”).
+- **Lângă fiecare răspuns** din fereastra deschisă, în dreapta etichetei „KRONOS”: **lasa** · **indreapta** · **scoate** (clic),
+  sau tastele **Ctrl+D** (lasă), **Ctrl+E** (îndreaptă), **Ctrl+X** (scoate) pe cel mai vechi răspuns nehotărât.
+  „lasa” = perechea intră neschimbată în fișierul „îndreptat”; „indreapta” = răspunsul vine în rândul de scris, îl rescrii
+  (Ctrl+U golește rândul), Enter îl păstrează, Esc renunță; „scoate” = nu intră nimic. După hotărâre scrie în gri ce ai ales.
+  **Un răspuns neatins nu intră în fișierul îndreptat.**
+- **Unde:** lângă istoric, în dosarul `discutii/`: de obicei pe stick, `/usb/kronos/discutii/`; pe un disc propriu cu
+  `cyber.rw` și model, `/disk/kronos/discutii/`. Un fișier pe zi și pe model:
+  `AAAA-LL-ZZ_<model>_<suma8>-original.txt` și, alături, `AAAA-LL-ZZ_<model>_<suma8>-indreptat.txt`. Ambele doar cresc
+  (nimic șters, nimic rescris); istoricul ferestrei (`conversatie.txt`) rămâne cum era.
+- **Cum pleacă de pe stație:** doar cu stick-ul (scos și pus în laptop / TUF, unde `compara_chat` le citește). De pe `/disk`,
+  aplicația Fișiere le copiază pe stick. Nimic nu le trimite prin rețea, în hub sau în vreun repo.
+- **Probat:** QEMU `kronos-fereastra` (cinci răspunsuri, o discuție nouă, lasă + clic pe scoate + îndreaptă). Pe workstation:
+  neprobat.

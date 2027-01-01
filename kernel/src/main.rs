@@ -9877,6 +9877,58 @@ fn test_kronos_window() {
     let old = fs::read_all("/disk/kronos-fereastra-vechi-1.txt").unwrap_or_default();
     assert!(old == h.as_bytes(), "test kronos fereastra: istoricul mutat deoparte nu e acelasi");
     serial_println!("test: kronos fereastra: Sterge cere Sigur?, apoi muta istoricul deoparte OK");
+    // P6-735 (C-220 (A)): every answer went by itself into the day's original file (`/disk/discutii/..-original.txt`);
+    // after "Sterge", three new questions are a new discussion there (an empty line before them). Then: Ctrl+D leaves the
+    // oldest undecided answer ("Unu?"), a click on "scoate" next to the newest ("Trei?") keeps it out, Ctrl+E + Ctrl+U +
+    // a new answer corrects "Doi?". The corrected file holds exactly those two pairs, in the form of the hub's FORMA.md.
+    {
+        let dir = "/disk/discutii";
+        for q in ["Unu?\n", "Doi?\n", "Trei?\n"] {
+            let before = text().matches("Raspuns: ").count();
+            typed(q);
+            wait_for("raspunsul dupa Sterge nu ajunge in istoric", 60, &|| text().matches("Raspuns: ").count() == before + 1);
+            sched::sleep_ms(400);
+        }
+        let names: alloc::vec::Vec<alloc::string::String> = fs::list(dir).expect("test kronos fereastra: /disk/discutii lipseste").into_iter().map(|(n, _)| n).collect();
+        let orig = names.iter().find(|n| n.ends_with("-original.txt")).expect("test kronos fereastra: fara fisierul original");
+        assert!(names.len() == 1 && orig.contains("_mic_q8_0_"), "test kronos fereastra: in /disk/discutii: {:?}", names);
+        let read = |name: &str| alloc::string::String::from_utf8(fs::read_all(&alloc::format!("{}/{}", dir, name)).unwrap_or_default()).unwrap_or_default();
+        let o = read(orig);
+        let qs: alloc::vec::Vec<&str> = o.lines().filter_map(|l| l.strip_prefix("Întrebare: ")).collect();
+        assert!(o.starts_with("Discuții cu Kronos · ") && qs == ["Ce faci?", "Spune ceva despre mere", "Unu?", "Doi?", "Trei?"], "test kronos fereastra: originalul: {:?}", o);
+        assert!(o.matches("\n\n").count() == 1 && o.contains("\n\nÎntrebare: Unu?\nRăspuns:"), "test kronos fereastra: originalul nu are o linie goala doar inaintea discutiei noi: {:?}", o);
+        serial_println!("test: kronos fereastra: fiecare raspuns e singur in originalul zilei, o discutie noua dupa Sterge (P6-735) OK");
+        push_key(Key::Ctrl('d'));
+        sched::sleep_ms(600);
+        // The newest answer's gold "KRONOS" label is the lowest gold in x 280..330 above the input; "scoate" starts
+        // 204 px right of the label, on its line.
+        let (_, (wx, wy)) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+        let label = (52..500).rev().find(|&y| (280..330).any(|x| pixel(wx + x, wy + y) == Some(gold))).expect("test kronos fereastra: eticheta KRONOS");
+        let (cx, cy) = ui::cursor().expect("test kronos fereastra: serverul grafic nu merge");
+        let (x, y) = (wx + 280 + 204 + 12, wy + label - 3);
+        push_mouse(MouseEvent { dx: (x as isize - cx as isize) as i16, dy: (y as isize - cy as isize) as i16, buttons: 0 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 1 });
+        push_mouse(MouseEvent { dx: 0, dy: 0, buttons: 0 });
+        sched::sleep_ms(600);
+        push_key(Key::Ctrl('e'));
+        sched::sleep_ms(300);
+        push_key(Key::Ctrl('u'));
+        sched::sleep_ms(200);
+        typed("Doi e un numar.\n");
+        sched::sleep_ms(600);
+        let names: alloc::vec::Vec<alloc::string::String> = fs::list(dir).unwrap_or_default().into_iter().map(|(n, _)| n).collect();
+        let fixed = names.iter().find(|n| n.ends_with("-indreptat.txt")).expect("test kronos fereastra: fara fisierul indreptat");
+        assert!(*fixed == orig.replace("-original.txt", "-indreptat.txt"), "test kronos fereastra: numele: {:?}", names);
+        let h = text();
+        let a1 = h.split("Intrebare: Unu?\nRaspuns: ").nth(1).and_then(|r| r.split("\n\n").next()).unwrap_or("");
+        let f = read(fixed);
+        let body = f.split_once('\n').map(|(_, b)| b).unwrap_or("");
+        let want = alloc::format!("Întrebare: Unu?\n{}\nÎntrebare: Doi?\nRăspuns: Doi e un numar.\n", alloc::format!("Răspuns: {}", a1).trim_end());
+        assert!(f.starts_with("Discuții cu Kronos · ") && f.lines().next().is_some_and(|l| l.ends_with("indreptat de Adrian")) && body == want, "test kronos fereastra: fisierul indreptat: {:?} (astept dupa titlu {:?})", f, want);
+        // The original was only added to: still the same five pairs.
+        assert!(read(orig) == o, "test kronos fereastra: originalul s-a schimbat dupa indreptare");
+        serial_println!("test: kronos fereastra: Ctrl+D lasa, clic pe scoate, Ctrl+E indreapta: fisierul indreptat are doar ce a hotarat omul (P6-735) OK");
+    }
     // P6-688 (C-215 (A) item 5): the window is resizable. The maximize button (left of the close one) fills the screen
     // and Kronos draws again at that size ("Trimite" at the new bottom-right); a second press puts it back at 960 x 600;
     // the bottom-right corner dragged by (-200, -100) gives 760 x 500, and further down it stops at 2/3 = 640 x 400.

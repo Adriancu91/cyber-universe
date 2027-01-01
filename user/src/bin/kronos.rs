@@ -1576,6 +1576,147 @@ fn export_history(hist: &str) -> Result<(String, usize), String> {
     Ok((to, turns.len()))
 }
 
+// ---- P6-735 (C-220 (A), Adrian 1 Jan 02:04 / 02:08): the day's conversation, original and corrected ----------------
+//
+// Step 1: every answer of the chat window goes, by itself, into the day's "original" file (the form of the hub's
+// `echipa-25/e25-chat-unelte/FORMA.md`: `Întrebare:` / `Răspuns:` lines, the pairs of one discussion one under the other,
+// an empty line between two discussions, a title line before the first pair). Step 2: next to each answer of the
+// window, "lasa" (the pair goes into the day's "corrected" file as it is), "indreapta" (Adrian writes the answer again;
+// the pair goes there with his answer) and "scoate" (nothing goes there). An answer he did not touch goes nowhere.
+// Both files are only ever added to (`append`): nothing is removed or written again. They sit next to the history, in
+// `<folder of the history>/discutii/` (usually `/usb/kronos/discutii/`, on the stick), one pair of files a day and a
+// model: `AAAA-LL-ZZ_<model>_<first 8 of its SHA-256>-original.txt` and `…-indreptat.txt`.
+
+/// The clock's date and time moved by `zone` hours, the days of the months counted (23:30 UTC + 2 is the next day).
+fn shift_hours(t: cyber_user::DateTime, zone: i32) -> cyber_user::DateTime {
+    let days_in = |y: u16, m: u8| match m {
+        2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    let mut t = t;
+    let mut h = t.hour as i32 + zone;
+    while h >= 24 {
+        h -= 24;
+        t.day += 1;
+        if t.day > days_in(t.year, t.month) {
+            t.day = 1;
+            t.month += 1;
+            if t.month > 12 {
+                t.month = 1;
+                t.year += 1;
+            }
+        }
+    }
+    while h < 0 {
+        h += 24;
+        if t.day > 1 {
+            t.day -= 1;
+        } else {
+            if t.month > 1 {
+                t.month -= 1;
+            } else {
+                t.month = 12;
+                t.year -= 1;
+            }
+            t.day = days_in(t.year, t.month);
+        }
+    }
+    t.hour = h as u8;
+    t
+}
+
+/// The local date and time (the computer's clock and the time zone of the settings), if the computer has a clock.
+fn local_now() -> Option<cyber_user::DateTime> {
+    let mut buf = [0u8; 512];
+    let zone = cyber_user::settings::display_zone(cyber_user::settings::read(&mut buf));
+    cyber_user::time().map(|t| shift_hours(t, zone))
+}
+
+/// One pair in the form of `FORMA.md` (an answer of several lines keeps them; an empty answer is `Răspuns:` alone).
+fn pair_text(q: &str, a: &str) -> String {
+    alloc::format!("{}{}\n{}\n", OUT_Q, q, alloc::format!("{}{}", OUT_A, a).trim_end())
+}
+
+/// The day's two files of the chat window for one model (P6-735).
+pub struct DayFiles {
+    /// `<folder of the history>/discutii`.
+    dir: String,
+    /// `<model file without .kgr>_<first 8 hex of its SHA-256>`.
+    model: String,
+    /// The file written last in the discussion under way, one per kind (empty = a new discussion begins).
+    last: [String; 2],
+}
+
+/// Which of the day's files: the original (written by the window) or the corrected one (Adrian's decisions).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Original = 0,
+    Corrected = 1,
+}
+
+impl DayFiles {
+    pub fn new(hist: &str, model: &str, sum: &str) -> Self {
+        let folder = match hist.rfind('/') {
+            Some(0) => "",
+            Some(i) => &hist[..i],
+            None => ".",
+        };
+        let stem = model_file(model);
+        let stem = stem.strip_suffix(".kgr").unwrap_or(stem);
+        let short: String = sum.chars().take(8).collect();
+        DayFiles { dir: alloc::format!("{}/discutii", folder), model: alloc::format!("{}_{}", stem, short), last: [String::new(), String::new()] }
+    }
+
+    /// The file of `kind` for the day of `t` (`fara-data` when the computer has no clock).
+    pub fn path(&self, kind: Kind, t: Option<cyber_user::DateTime>) -> String {
+        let day = t.map(|t| alloc::format!("{:04}-{:02}-{:02}", t.year, t.month, t.day)).unwrap_or_else(|| String::from("fara-data"));
+        alloc::format!("{}/{}_{}-{}.txt", self.dir, day, self.model, if kind == Kind::Original { "original" } else { "indreptat" })
+    }
+
+    /// The next pair begins a new discussion (the window opened, or "Sterge conversatia"): an empty line goes first.
+    pub fn new_discussion(&mut self) {
+        self.last = [String::new(), String::new()];
+    }
+
+    /// Adds the pair `q` / `a` to the day's file of `kind`: the folder and the file are made when missing (the file
+    /// then begins with its title line), an empty line goes first when a new discussion begins in a file already there.
+    /// Returns the file's path.
+    pub fn add(&mut self, kind: Kind, q: &str, a: &str) -> Result<String, String> {
+        let t = local_now();
+        let path = self.path(kind, t);
+        let d = cyber_user::stat(&self.dir);
+        if d == cyber_user::E_NOT_FOUND {
+            let r = cyber_user::create(&self.dir, true);
+            if r < 0 {
+                return Err(alloc::format!("{}: {}", self.dir, cyber_user::error_text(r)));
+            }
+        } else if d < 0 && d != cyber_user::E_IS_DIR {
+            // (`stat` on a folder answers "is a folder": it is there.)
+            return Err(alloc::format!("{}: {}", self.dir, cyber_user::error_text(d)));
+        }
+        let mut piece = String::new();
+        let there = cyber_user::stat(&path);
+        if there == cyber_user::E_NOT_FOUND {
+            let (day, at) = match t {
+                Some(t) => (alloc::format!("{:04}-{:02}-{:02}", t.year, t.month, t.day), alloc::format!("{:02}:{:02}", t.hour, t.minute)),
+                None => (String::from("fara data"), String::from("--:--")),
+            };
+            let what = if kind == Kind::Original { "originalul, scris de fereastra" } else { "indreptat de Adrian" };
+            piece += &alloc::format!("Discuții cu Kronos · {} · de la {} · model {} · {}\n", day, at, self.model, what);
+        } else if there < 0 {
+            return Err(alloc::format!("{}: {}", path, cyber_user::error_text(there)));
+        } else if self.last[kind as usize] != path {
+            piece.push('\n');
+        }
+        piece += &pair_text(q, a);
+        append(&path, piece.as_bytes())?;
+        self.last[kind as usize] = path.clone();
+        Ok(path)
+    }
+}
+
 /// The prompt: as many of the latest exchanges as fit in about 3/4 of the context, then the question.
 fn ask_prompt(tok: &Tokenizer, turns: &[(String, String)], question: &str, context: usize) -> (String, usize) {
     // C215-3 (hub `echipa-25/e25-revizie-os/CHAT-KRONOS.md`): from the newest exchange backwards, one more while the
@@ -2071,6 +2212,8 @@ mod chat_win {
         pub emb: usize,
         pub context: usize,
         pub vocab: usize,
+        /// P6-735: the SHA-256 of the model file (hex), for the names of the day's files.
+        pub sum: String,
     }
 
     impl ModelInfo {
@@ -2104,7 +2247,40 @@ mod chat_win {
         /// RO69-5: the exchanges whose history did not save, with the number of saved exchanges before each; they stay
         /// on the screen where they were written (not in the history on disk, so not in the next prompts either).
         pub unsaved: Vec<(usize, String, String)>,
+        /// P6-735 (C-220 (A)): the day's original and corrected files.
+        pub day: DayFiles,
+        /// P6-735: the answers of this window written to the day's original, each with Adrian's decision (if any).
+        pub review: Vec<Review>,
+        /// P6-735: the answer of `review` being written again in the input ("indreapta"), if any.
+        pub editing: Option<usize>,
+        /// P6-735: where the last draw put the "lasa / indreapta / scoate" of each answer (for the clicks).
+        pub hits: core::cell::RefCell<Vec<(usize, Act, (usize, usize, usize, usize))>>,
     }
+
+    /// P6-735: what Adrian does with one answer.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum Act {
+        /// "lasa": the pair goes into the corrected file as it is.
+        Keep,
+        /// "indreapta": he writes the answer again; the pair goes there with his answer.
+        Fix,
+        /// "scoate": nothing goes there.
+        Drop,
+    }
+
+    /// P6-735: one answer of this window in the day's original.
+    pub struct Review {
+        /// Its exchange among `Chat::turns()` (None after "Sterge conversatia": it is no longer on the screen).
+        pub turn: Option<usize>,
+        pub q: String,
+        pub a: String,
+        pub done: Option<Act>,
+    }
+
+    /// P6-735: the words next to an answer not decided yet, and where they start right of the "KRONOS" label.
+    const ACTS: [(Act, &str, usize); 3] = [(Act::Keep, "lasa", 90), (Act::Fix, "indreapta", 132), (Act::Drop, "scoate", 204)];
+    /// P6-735: the longest answer written again (more than the 400 of a question: an answer can be ~450 characters).
+    const MAX_FIX: usize = 2000;
 
     /// RO70-1: how many times a draw read the whole history from the disk while Kronos wrote (0 after a resize too).
     static BUSY_READS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
@@ -2182,6 +2358,7 @@ mod chat_win {
             }
             c.text(16, BAR + 150, "alt model: Ctrl+L (lista de pe disc)", pal().grey, 1);
             c.text(16, BAR + 164, "scoate discutia: Ctrl+S", pal().grey, 1);
+            c.text(16, BAR + 178, "Ctrl+D lasa, E indreapta, X scoate", pal().grey, 1);
             let y = BAR + 200;
             spaced(c, 16, y, "CONVERSATII", pal().grey, 1, 2);
             c.fill(8, y + 18, SIDE - 16, 28, pal().pick);
@@ -2256,7 +2433,9 @@ mod chat_win {
             let mut y = bottom;
             let skipped = if self.busy { 0 } else { self.scroll.min(total.saturating_sub(1)) };
             let mut shown = 0;
-            for (mine, lines) in base.iter().chain(extra.iter()).rev().skip(skipped) {
+            self.hits.borrow_mut().clear();
+            let all: Vec<&(bool, Vec<String>)> = base.iter().chain(extra.iter()).collect();
+            for (i, (mine, lines)) in all.into_iter().enumerate().rev().skip(skipped) {
                 let Some(skip) = bubble_skip(lines.len() + BUBBLE_EXTRA, drawn, fit) else { break };
                 shown += 1;
                 let lines = &lines[skip.min(lines.len().saturating_sub(1))..];
@@ -2279,6 +2458,11 @@ mod chat_win {
                     spaced(c, right - 14, y, "TU", pal().grey, 1, 2);
                 } else {
                     spaced(c, x, y, "KRONOS", pal().gold, 1, 2);
+                    // P6-735: right of the label, what Adrian can do with this answer, or what he did.
+                    let r = (i < base.len()).then_some(i / 2).and_then(|t| self.review.iter().position(|r| r.turn == Some(t)));
+                    if let Some(k) = r {
+                        self.marks(c, k, x, y);
+                    }
                 }
                 y -= 10;
             }
@@ -2354,12 +2538,123 @@ mod chat_win {
             win.present_all(c);
         }
 
+        /// P6-735: right of an answer's "KRONOS" label (at `x`, `y`): "lasa  indreapta  scoate" in blue while it is not
+        /// decided (each remembered for the clicks), what he decided in grey after, "se indreapta..." while he writes.
+        fn marks(&self, c: &mut Canvas, k: usize, x: usize, y: usize) {
+            let r = &self.review[k];
+            match r.done {
+                Some(done) => {
+                    let said = match done {
+                        Act::Keep => "lasat (in fisierul indreptat)",
+                        Act::Fix => "indreptat de tine",
+                        Act::Drop => "scos (nu intra)",
+                    };
+                    c.text(x + ACTS[0].2, y, said, pal().grey, 1);
+                }
+                None if self.editing == Some(k) => {
+                    c.text(x + ACTS[0].2, y, "se indreapta: scrie raspunsul jos, Enter", pal().gold, 1);
+                }
+                None if !self.busy => {
+                    for (act, word, dx) in ACTS {
+                        c.text(x + dx, y, word, pal().link, 1);
+                        c.fill(x + dx, y + 10, word.len() * 6 - 1, 1, pal().link);
+                        self.hits.borrow_mut().push((k, act, (x + dx - 4, y - 4, word.len() * 6 + 8, 18)));
+                    }
+                }
+                None => {}
+            }
+        }
+
+        /// P6-735: the answer of `review` a click at (x, y) falls on, and what it asks.
+        pub fn hit(&self, x: usize, y: usize) -> Option<(usize, Act)> {
+            self.hits.borrow().iter().find(|(_, _, b)| inside(*b, x, y)).map(|(k, a, _)| (*k, *a))
+        }
+
+        /// P6-735: the oldest answer of this window not decided yet (the keys Ctrl+D / Ctrl+E / Ctrl+X work on it).
+        pub fn undecided(&self) -> Option<usize> {
+            self.review.iter().position(|r| r.done.is_none() && r.turn.is_some())
+        }
+
+        /// P6-735: an answer Kronos just gave (exchange `turn` of `turns()`) goes into the day's original file.
+        pub fn record(&mut self, turn: usize, q: &str, a: &str) -> Result<String, String> {
+            let path = self.day.add(Kind::Original, q, a)?;
+            self.review.push(Review { turn: Some(turn), q: String::from(q), a: String::from(a), done: None });
+            Ok(path)
+        }
+
+        /// P6-735: "lasa", "indreapta" or "scoate" on answer `k`. "indreapta" puts the answer in the input to be
+        /// written again (`fixed` ends it); the other two are done at once.
+        pub fn act(&mut self, k: usize, act: Act) {
+            self.asking = false;
+            if self.editing.is_some() {
+                self.status = String::from("intai termina indreptarea: Enter o pastreaza, Esc renunta");
+                return;
+            }
+            let Some(r) = self.review.get(k).filter(|r| r.done.is_none()) else { return };
+            let q: String = r.q.chars().take(40).collect();
+            let n = k + 1;
+            let of = self.review.len();
+            match act {
+                Act::Keep => match self.day.add(Kind::Corrected, &self.review[k].q.clone(), &self.review[k].a.clone()) {
+                    Ok(path) => {
+                        self.review[k].done = Some(Act::Keep);
+                        self.status = alloc::format!("lasat: raspunsul la \"{}\" e in {}", q, path);
+                        println!("kronos: fereastra: indreptare: lasat raspunsul {} din {} ({})", n, of, path);
+                    }
+                    Err(e) => self.status = alloc::format!("NU s-a scris in fisierul indreptat: {}", e),
+                },
+                Act::Drop => {
+                    self.review[k].done = Some(Act::Drop);
+                    self.status = alloc::format!("scos: raspunsul la \"{}\" nu intra in fisierul indreptat", q);
+                    println!("kronos: fereastra: indreptare: scos raspunsul {} din {}", n, of);
+                }
+                Act::Fix => {
+                    self.editing = Some(k);
+                    self.input = self.review[k].a.replace('\n', " ");
+                    self.scroll = 0;
+                    self.status = String::from("rescrie raspunsul si apasa Enter (Ctrl+U: goleste randul, Esc: renunta)");
+                    println!("kronos: fereastra: indreptare: rescriu raspunsul {} din {}", n, of);
+                }
+            }
+        }
+
+        /// P6-735: Enter while an answer is written again: his answer goes into the corrected file.
+        pub fn fixed(&mut self) {
+            let Some(k) = self.editing else { return };
+            let text = String::from(self.input.trim());
+            if text.is_empty() {
+                self.status = String::from("raspunsul e gol: scrie-l, sau Esc (ori \"scoate\" daca nu-l vrei deloc)");
+                return;
+            }
+            let q = self.review[k].q.clone();
+            match self.day.add(Kind::Corrected, &q, &text) {
+                Ok(path) => {
+                    self.review[k].done = Some(Act::Fix);
+                    self.editing = None;
+                    self.input.clear();
+                    let short: String = q.chars().take(40).collect();
+                    self.status = alloc::format!("indreptat: raspunsul tau la \"{}\" e in {}", short, path);
+                    println!("kronos: fereastra: indreptare: indreptat raspunsul {} din {} ({})", k + 1, self.review.len(), path);
+                }
+                Err(e) => self.status = alloc::format!("NU s-a scris in fisierul indreptat: {}", e),
+            }
+        }
+
         /// The second press of "Sterge conversatia": the history goes aside.
         pub fn clear(&mut self) {
             self.asking = false;
             self.last = None;
             self.scroll = 0;
             self.unsaved.clear();
+            // P6-735: the answers go off the screen (an undecided one stays out of the corrected file); what Kronos
+            // says next is a new discussion in the day's files (an empty line before it).
+            for r in self.review.iter_mut() {
+                r.turn = None;
+            }
+            if self.editing.take().is_some() {
+                self.input.clear();
+            }
+            self.day.new_discussion();
             if cyber_user::stat(self.hist) < 0 {
                 self.status = String::from("conversatia e deja goala");
                 return;
@@ -2477,7 +2772,7 @@ mod chat_win {
     /// `dir` = the folder of the models (for the list), `model` = the path of the one in use; `list` = open with the list
     /// of models on the screen (`--fereastra-modele`, the menu's "Modele Kronos").
     pub fn run(mut win: Window, mut c: Canvas<'static>, m: &mut Model, tok: &Tokenizer, hist: &str, n: usize, context: usize, info: &ModelInfo, dir: &str, model: &str, list: bool) -> i64 {
-        let mut chat = Chat { hist, info, input: String::new(), status: String::from(HELP), asking: false, busy: false, model, picking: None, last: None, scroll: 0, partial: String::new(), held: None, unsaved: Vec::new() };
+        let mut chat = Chat { hist, info, input: String::new(), status: String::from(HELP), asking: false, busy: false, model, picking: None, last: None, scroll: 0, partial: String::new(), held: None, unsaved: Vec::new(), day: DayFiles::new(hist, model, &info.sum), review: Vec::new(), editing: None, hits: core::cell::RefCell::new(Vec::new()) };
         println!("kronos: fereastra de conversatie cu {} (istoric {})", info.name, hist);
         if list {
             open_list(&mut chat, dir);
@@ -2545,6 +2840,12 @@ mod chat_win {
                 Event::Click { x, y, buttons } if buttons & 1 != 0 && inside(send_button(), x, y) => true,
                 _ => false,
             };
+            if send && chat.editing.is_some() {
+                // P6-735: Enter while an answer is written again keeps Adrian's answer; nothing is asked.
+                chat.fixed();
+                chat.draw(&mut c, &win);
+                continue;
+            }
             if send {
                 let q = String::from(chat.input.trim());
                 if q.is_empty() {
@@ -2614,6 +2915,7 @@ mod chat_win {
                     stop
                 };
                 let answer = answer_one(m, tok, hist, &q, n, context, ANSWER_LINES, &mut tick);
+                let mut kept_error: Option<String> = None;
                 match answer {
                     Ok(a) => {
                         println!("kronos: fereastra: Kronos: {}", a.text.replace('\n', " / "));
@@ -2628,6 +2930,20 @@ mod chat_win {
                             let at = history_turns(&read_text(hist)).len();
                             chat.unsaved.push((at, q.clone(), a.text.clone()));
                         }
+                        // P6-735 (C-220 (A) step 1): the pair goes into the day's original file by itself.
+                        let turn = chat.turns().len().saturating_sub(1);
+                        kept_error = match chat.record(turn, &q, &a.text) {
+                            Ok(path) => {
+                                if chat.review.len() == 1 {
+                                    println!("kronos: fereastra: originalul zilei: {}", path);
+                                }
+                                None
+                            }
+                            Err(e) => {
+                                println!("kronos: fereastra: originalul NU s-a scris: {}", e);
+                                Some(e)
+                            }
+                        };
                         chat.status = match (a.save_error, a.stopped) {
                             (Some(e), _) => alloc::format!("istoricul NU s-a salvat: {}", e),
                             (None, true) => alloc::format!("oprit din Esc dupa {} simboluri; ce a scris ramane", a.tokens),
@@ -2636,6 +2952,9 @@ mod chat_win {
                         };
                     }
                     Err(e) => chat.status = e,
+                }
+                if let Some(e) = kept_error.take() {
+                    chat.status = alloc::format!("{}; originalul zilei NU s-a scris: {}", chat.status, e);
                 }
                 if resizes > 0 {
                     let reads = BUSY_READS.load(core::sync::atomic::Ordering::Relaxed);
@@ -2674,9 +2993,30 @@ mod chat_win {
                     }
                 }
                 Event::Ctrl('l') => open_list(&mut chat, dir),
+                Event::Key('\u{1b}') if chat.editing.is_some() => {
+                    // P6-735: Esc while an answer is written again gives it up; the answer stays undecided.
+                    chat.editing = None;
+                    chat.input.clear();
+                    chat.status = String::from("indreptarea lasata; raspunsul ramane nehotarat");
+                    println!("kronos: fereastra: indreptare: renuntat");
+                }
                 Event::Key('\u{1b}') => break,
                 Event::Key('\u{8}') => {
                     chat.input.pop();
+                }
+                Event::Ctrl('u') if chat.editing.is_some() => chat.input.clear(),
+                Event::Ctrl(k @ ('d' | 'e' | 'x')) => {
+                    // P6-735: the keys work on the oldest answer of this window not decided yet.
+                    let act = match k {
+                        'd' => Act::Keep,
+                        'e' => Act::Fix,
+                        _ => Act::Drop,
+                    };
+                    match chat.undecided() {
+                        Some(i) => chat.act(i, act),
+                        None if chat.editing.is_some() => chat.status = String::from("intai termina indreptarea: Enter o pastreaza, Esc renunta"),
+                        None => chat.status = String::from("niciun raspuns de hotarat in fereastra aceasta"),
+                    }
                 }
                 Event::Ctrl('s') => {
                     chat.asking = false;
@@ -2686,12 +3026,15 @@ mod chat_win {
                     };
                     println!("kronos: fereastra: {}", chat.status);
                 }
-                Event::Key(ch) if !ch.is_control() && (ch as u32) < 0xF700 && chat.input.chars().count() < MAX_INPUT => {
+                Event::Key(ch) if !ch.is_control() && (ch as u32) < 0xF700 && chat.input.chars().count() < if chat.editing.is_some() { MAX_FIX } else { MAX_INPUT } => {
                     chat.input.push(ch);
                     chat.asking = false;
                 }
                 Event::Click { x, y, buttons } if buttons & 1 != 0 => {
-                    if inside(clear_button(), x, y) {
+                    if let Some((k, act)) = chat.hit(x, y) {
+                        println!("kronos: fereastra: indreptare: clic pe \"{}\"", match act { Act::Keep => "lasa", Act::Fix => "indreapta", Act::Drop => "scoate" });
+                        chat.act(k, act);
+                    } else if inside(clear_button(), x, y) {
                         if chat.asking {
                             chat.clear();
                         } else {
@@ -3707,6 +4050,7 @@ fn run(held: &mut Held) -> i64 {
             emb: c.emb,
             context: c.context,
             vocab: c.vocab,
+            sum: sum.clone(),
         };
         chat_win::TEST_PAUSE_MS.store(o.test_pause_ms, core::sync::atomic::Ordering::Relaxed);
         if o.test_pause_ms > 0 {
