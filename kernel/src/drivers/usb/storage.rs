@@ -193,7 +193,9 @@ pub struct UsbDisk {
 impl Bot {
     /// One bulk transfer of `len` bytes from/to `buf` (physical). A failure is logged with the SCSI command and
     /// the stage; after a STALL the endpoint is cleared so the next command can run (BOT 1.0 §5.3, §6.7).
-    fn bulk(&mut self, x: &mut Xhci, input: bool, buf: u64, len: u32, op: u8, stage: &str) -> Result<(), u32> {
+    /// RO86-1: `Ok(left)` = the bytes of `len` the controller did not move (the event's TRB Transfer Length, xHCI 1.2
+    /// §6.4.2.1; 0 = all moved, > 0 after a short packet).
+    fn bulk(&mut self, x: &mut Xhci, input: bool, buf: u64, len: u32, op: u8, stage: &str) -> Result<u32, u32> {
         let (dci, ep) = if input { (self.dci_in, self.ep_in) } else { (self.dci_out, self.ep_out) };
         let stale = x.drop_stale(self.slot, dci);
         if stale > 0 {
@@ -201,9 +203,10 @@ impl Bot {
         }
         let ring = if input { &mut self.ring_in } else { &mut self.ring_out };
         x.queue(self.slot, dci, ring, buf, len);
-        let code = x.wait_transfer(self.slot, dci).map_or(CC_TIMEOUT, |t| t.2);
+        let t = x.wait_transfer(self.slot, dci);
+        let code = t.map_or(CC_TIMEOUT, |t| t.2);
         if code == CC_SUCCESS || code == CC_SHORT_PACKET {
-            return Ok(());
+            return Ok(t.map_or(0, |t| t.3.min(len)));
         }
         crate::warn!(
             "usb: port {}: SCSI {:02x}, {}: cod {} ({})",
@@ -239,9 +242,11 @@ impl Bot {
         unsafe { core::ptr::copy_nonoverlapping(cbw.as_ptr(), phys_to_virt(self.cmd), cbw.len()) };
         let op = cb[0];
         self.bulk(x, false, self.cmd, 31, op, "comanda (CBW)").map_err(|_| BlockError::OutOfRange)?;
+        // RO86-1: what the controller itself moved in the data stage (Err = the stage failed), for the verdict below.
+        let mut moved = Ok(0);
         if len > 0 {
             // A stalled data stage still ends with a status block (BOT 1.0 §6.7.2, §6.7.3).
-            let _ = self.bulk(x, !out, data, len, op, if out { "date spre stick" } else { "date de la stick" });
+            moved = self.bulk(x, !out, data, len, op, if out { "date spre stick" } else { "date de la stick" }).map(|left| len - left);
         }
         let mut status = self.bulk(x, true, self.cmd + 64, 13, op, "stare (CSW)");
         if status == Err(CC_STALL) {
@@ -259,8 +264,14 @@ impl Bot {
         }
         self.last_csw = Some(csw[12]);
         let residue = u32::from_le_bytes(csw[8..12].try_into().unwrap());
-        match csw_verdict(op, csw[12], residue, len) {
-            Ok(()) => Ok(()),
+        match csw_verdict(op, csw[12], residue, len, moved) {
+            Ok(None) => Ok(()),
+            Ok(Some(why)) => {
+                if !RESIDUE_NOTED.swap(true, core::sync::atomic::Ordering::Relaxed) {
+                    crate::warn!("usb: port {}: SCSI {:02x}: {} (scris o singura data)", self.port, op, why);
+                }
+                Ok(())
+            }
             Err(Some(why)) => {
                 crate::warn!("usb: port {}: SCSI {:02x}: {}", self.port, op, why);
                 Err(BlockError::OutOfRange)
@@ -569,33 +580,52 @@ impl BlockDevice for UsbDisk {
     }
 }
 
-/// RO85-1 (hub `echipa-25/e25-revizie-os/RUNDA-5.md`, trecerea 85): the verdict of one Bulk-Only command from its CSW
-/// status and `dCSWDataResidue` (BOT 1.0 §5.2). `Ok` = done whole; `Err(None)` = failed (status != 0, the caller asks
-/// REQUEST SENSE as before); `Err(Some(why))` = the stick said "passed" but moved fewer bytes than asked on a READ(10) /
-/// WRITE(10): a hole that nothing else would see (only `model-pe-stick` reads back and compares). A residue on the other
-/// commands (REQUEST SENSE, INQUIRY: a shorter answer than the buffer) is normal and stays `Ok`.
-pub fn csw_verdict(op: u8, status: u8, residue: u32, len: u32) -> Result<(), Option<alloc::string::String>> {
+/// RO86-1: the "stick's residue disagrees with the controller" line goes to the log once per boot, not per command.
+static RESIDUE_NOTED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// RO85-1 / RO86-1 (hub `echipa-25/e25-revizie-os/RUNDA-5.md`, trecerile 85 și 86): the verdict of one Bulk-Only command
+/// from its CSW status, `dCSWDataResidue` (BOT 1.0 §5.2) and what the controller itself moved in the data stage (`moved`:
+/// bytes, or `Err(code)` when the stage failed). `Ok(None)` = done whole; `Ok(Some(why))` = done whole by the
+/// controller's count while the stick claims a residue (some sticks report it wrong: their data is whole, a log line);
+/// `Err(None)` = failed (status != 0, the caller asks REQUEST SENSE as before); `Err(Some(why))` = CSW 0 on a READ(10) /
+/// WRITE(10) whose data stage failed or moved fewer bytes than asked: a hole that nothing else would see. On the other
+/// commands (REQUEST SENSE, INQUIRY: a shorter answer than the buffer) both counts are normal and stay `Ok(None)`.
+pub fn csw_verdict(op: u8, status: u8, residue: u32, len: u32, moved: Result<u32, u32>) -> Result<Option<alloc::string::String>, Option<alloc::string::String>> {
     if status != 0 {
         return Err(None);
     }
-    if residue != 0 && (op == 0x28 || op == 0x2A) {
-        let what = if op == 0x2A { "WRITE(10)" } else { "READ(10)" };
-        return Err(Some(alloc::format!(
-            "{} cu stare reusita (CSW 0), dar {} din {} octeti nemutati (dCSWDataResidue); tratat ca eroare (RO85-1)",
-            what, residue.min(len), len
-        )));
+    if op != 0x28 && op != 0x2A {
+        return Ok(None);
     }
-    Ok(())
+    let what = if op == 0x2A { "WRITE(10)" } else { "READ(10)" };
+    match moved {
+        Err(code) => Err(Some(alloc::format!(
+            "{} cu stare reusita (CSW 0), dar etapa de date a cazut (cod {}: {}); tratat ca eroare (RO86-1)",
+            what, code, cc_name(code)
+        ))),
+        Ok(m) if m < len => Err(Some(alloc::format!(
+            "{} cu stare reusita (CSW 0), dar controlerul a mutat {} din {} octeti (rest spus de stick: {}); tratat ca eroare (RO85-1, RO86-1)",
+            what, m, len, residue.min(len)
+        ))),
+        Ok(_) if residue != 0 => Ok(Some(alloc::format!(
+            "{}: stick-ul spune {} din {} octeti nemutati (dCSWDataResidue), dar controlerul i-a mutat pe toti: datele sunt intregi, restul lui se ignora (RO86-1)",
+            what, residue.min(len), len
+        ))),
+        Ok(_) => Ok(None),
+    }
 }
 
 /// RO85-1: the verdict's cases, checked in the QEMU test `usb-disk` (QEMU's stick always answers whole, so a residue
 /// cannot be made there).
 #[cfg(feature = "test-usbdisk")]
 pub fn self_test_csw_verdict() {
-    assert!(csw_verdict(0x2A, 0, 0, 65536).is_ok(), "RO85-1: WRITE(10) intreg");
-    assert!(matches!(csw_verdict(0x2A, 0, 4096, 65536), Err(Some(_))), "RO85-1: WRITE(10) cu rest");
-    assert!(matches!(csw_verdict(0x28, 0, 512, 4096), Err(Some(_))), "RO85-1: READ(10) cu rest");
-    assert!(csw_verdict(0x03, 0, 4, 18).is_ok(), "RO85-1: REQUEST SENSE cu rest e firesc");
-    assert!(csw_verdict(0x12, 0, 0x20, 36).is_ok(), "RO85-1: INQUIRY cu rest e firesc");
-    assert!(matches!(csw_verdict(0x2A, 1, 0, 65536), Err(None)), "RO85-1: stare 1 = esec ca inainte");
+    assert!(matches!(csw_verdict(0x2A, 0, 0, 65536, Ok(65536)), Ok(None)), "RO85-1: WRITE(10) intreg");
+    assert!(matches!(csw_verdict(0x2A, 0, 4096, 65536, Ok(61440)), Err(Some(_))), "RO85-1: WRITE(10) cu rest");
+    assert!(matches!(csw_verdict(0x28, 0, 512, 4096, Ok(3584)), Err(Some(_))), "RO85-1: READ(10) cu rest");
+    assert!(matches!(csw_verdict(0x28, 0, 0, 4096, Ok(0)), Err(Some(_))), "RO86-1: READ(10) scurt la controler, rest 0 la stick");
+    assert!(matches!(csw_verdict(0x28, 0, 0, 4096, Err(4)), Err(Some(_))), "RO86-1: etapa de date cazuta, CSW 0");
+    assert!(matches!(csw_verdict(0x28, 0, 512, 4096, Ok(4096)), Ok(Some(_))), "RO86-1: rest gresit al stick-ului, date intregi");
+    assert!(matches!(csw_verdict(0x03, 0, 4, 18, Ok(14)), Ok(None)), "RO85-1: REQUEST SENSE cu rest e firesc");
+    assert!(matches!(csw_verdict(0x12, 0, 0x20, 36, Ok(4)), Ok(None)), "RO85-1: INQUIRY cu rest e firesc");
+    assert!(matches!(csw_verdict(0x2A, 1, 0, 65536, Ok(0)), Err(None)), "RO85-1: stare 1 = esec ca inainte");
 }
