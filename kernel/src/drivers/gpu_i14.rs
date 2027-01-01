@@ -24680,6 +24680,12 @@ fn row_phase_513(board: bool, lines: &mut Vec<String>, p: &str) -> bool {
     let s_now = super::gpu_tur::TRAIN_513_PATCH_END_PROBE_S.load(SeqCst);
     let (tokens, why) = if tokens && probe && point.is_some_and(|(sig, _, _)| probe_end_of(sig) != (s_now > 0).then(|| f64::from(s_now))) {
         (false, "punctul probei e al altei probe (alt `--trecere-proba`, T54-2): pornesc pe bucati de la pasul 1, punct-proba.ck se rescrie")
+    } else if tokens && probe && steps > 0 && point.is_some_and(|(sig, _, _)| row_shape_513(board, probe).is_some_and(|a| !probe_point_of_shape(sig, &ckpt_513_shape(&a, steps)))) {
+        // RO55-2 (e25-revizie-os): nor is one of a probe of another shape or length with the same S (a 24-layer probe,
+        // then a 16-layer one, both `--trecere-proba 600`): the token phase would be refused before its first step
+        // (`ckpt_513_find`: "al altui rand"), with no list to clear `punct-proba.ck`. A probe of the same shape and length
+        // that differs further on (another `--lot-513`, other words) is still refused there, as before.
+        (false, "punctul probei e al altei probe (alta forma sau alt numar de pasi, RO55-2): pornesc pe bucati de la pasul 1, punct-proba.ck se rescrie")
     } else {
         (tokens, why)
     };
@@ -24788,9 +24794,43 @@ fn ckpt_513_signature(a: &gpu_compute::train::Arch, steps: usize, bsz: usize, tl
         rate.push_str("; start pachet");
     }
     format!(
-        "vocabular {} E {} capete {} straturi {} context {}; pasi {}; lot {} x {}; date {}; mixt {}; F7 {}{}",
-        a.vocab, a.n_emb, a.heads, a.layers, a.ctx, steps, bsz, tl, if real { "reale S141" } else { "sintetice" }, mixed as u8, fa as u8, rate
+        "{}lot {} x {}; date {}; mixt {}; F7 {}{}",
+        ckpt_513_shape(a, steps), bsz, tl, if real { "reale S141" } else { "sintetice" }, mixed as u8, fa as u8, rate
     )
+}
+
+/// RO55-2 (e25-revizie-os): the head of a #513 checkpoint's signature (the model's shape and the steps), the same text in
+/// both phases (`ckpt_513_after_patches` changes only `lot`'s tail); one place, so the probe's early look at
+/// `punct-proba.ck` (`row_phase_513`) and the signature can never differ.
+fn ckpt_513_shape(a: &gpu_compute::train::Arch, steps: usize) -> String {
+    format!("vocabular {} E {} capete {} straturi {} context {}; pasi {}; ", a.vocab, a.n_emb, a.heads, a.layers, a.ctx, steps)
+}
+
+/// RO55-2 (e25-revizie-os): the shape a `--faza-bucati` row will run with, known before its phase is picked: #513 (or the
+/// package's recipe, `--start-pachet`) on the board, the small model of both phases in SIMULARE, then the growth
+/// (`--mareste-16` / `--mareste-24`, as `grow_to_513`). `None` = the recipe cannot be read now (the run says why later).
+fn row_shape_513(board: bool, probe: bool) -> Option<gpu_compute::train::Arch> {
+    use crate::shell::antrenare_mini as am;
+    use core::sync::atomic::Ordering::SeqCst;
+    use gpu_compute::train;
+    let base = if !board {
+        train::Arch { n_emb: 128, heads: 2, ..am::arch(am::VOCAB, 64) }
+    } else if super::gpu_tur::TRAIN_513_START_PACKAGE.load(SeqCst) {
+        am::package_arch_513(&train::M513, probe).ok()?.0
+    } else {
+        train::M513
+    };
+    let grow24 = super::gpu_tur::TRAIN_513_GROW24.load(SeqCst);
+    if grow24 || super::gpu_tur::TRAIN_513_GROW16.load(SeqCst) {
+        return Some(train::Arch { layers: grow_to_513(base.layers, grow24), ..base });
+    }
+    Some(base)
+}
+
+/// RO55-2 (e25-revizie-os): is a probe's checkpoint signed `sig` one of a row of this shape (`ckpt_513_shape`)? The data
+/// fingerprint (K5) sits at the end, so the head is read as it is.
+fn probe_point_of_shape(sig: &str, shape: &str) -> bool {
+    sig.starts_with(shape)
 }
 
 /// P6-435 f: the `oprit` value of the last checkpoint of a run stopped at the recipe's budget.
@@ -24921,6 +24961,22 @@ pub fn ckpt_513_start_self_test() {
         assert!(tokens.contains("; trecere proba 600") && tokens.ends_with("; dupa bucati 4") && tokens.contains("; lot 6 x 512;"), "trecere proba: {}", tokens);
         // T54-2 (e25-revizie-os): the moved end is read back from both phases' signatures; none without the words.
         assert!(probe_end_of(&sig) == Some(600.0) && probe_end_of(&tokens) == Some(600.0) && probe_end_of(&plain).is_none(), "T54-2: S din semnatura");
+        // RO55-2 (e25-revizie-os): the probe's early look compares the head of the signature (shape + steps) with the row
+        // of now: both phases of the same probe match it (with and without the data fingerprint), a probe of 24 layers
+        // (same S) or of other steps does not.
+        let shape = ckpt_513_shape(&a, 8000);
+        let fp = nvidia_ga104::ckpt_guard::with_data(&tokens, &"a".repeat(64), &"b".repeat(64)).expect("RO55-2: amprenta");
+        assert!(probe_point_of_shape(&sig, &shape) && probe_point_of_shape(&tokens, &shape) && probe_point_of_shape(&fp, &shape), "RO55-2: aceeasi proba: {}", tokens);
+        let a24 = gpu_compute::train::Arch { layers: grow_to_513(a.layers, true), ..a };
+        let t24 = ckpt_513_after_patches(&format!("{}; bucati 4", ckpt_513_signature(&a24, 8000, 6, 128, false, false, false, Some(&c), true))).expect("RO55-2: proba de 24");
+        assert!(probe_end_of(&t24) == Some(600.0) && !probe_point_of_shape(&t24, &shape), "RO55-2: proba de 24 de straturi, acelasi S: {}", t24);
+        let t200 = ckpt_513_after_patches(&format!("{}; bucati 4", ckpt_513_signature(&a, 200, 6, 128, false, false, false, Some(&c), true))).expect("RO55-2: alti pasi");
+        assert!(!probe_point_of_shape(&t200, &shape) && !probe_point_of_shape(&tokens, &ckpt_513_shape(&a, 800)), "RO55-2: alt numar de pasi: {}", t200);
+        // The small model of both SIMULARE phases, grown as `--mareste-16` (the PF-4 probe: pornirea 2 resumes pornirea 1).
+        let sim = gpu_compute::train::Arch { n_emb: 128, heads: 2, ..crate::shell::antrenare_mini::arch(crate::shell::antrenare_mini::VOCAB, 64) };
+        let sim4 = gpu_compute::train::Arch { layers: grow_to_513(sim.layers, false), ..sim };
+        let ts = ckpt_513_after_patches(&format!("{}; marit {} -> {} printre; bucati 4", ckpt_513_signature(&sim4, 2, 2, 16, false, false, false, Some(&c), false), sim.layers, sim4.layers)).expect("RO55-2: SIMULARE");
+        assert!(probe_point_of_shape(&ts, &ckpt_513_shape(&sim4, 2)) && !probe_point_of_shape(&ts, &ckpt_513_shape(&sim, 2)), "RO55-2: SIMULARE marit: {}", ts);
         c.probe_end_s = Some(9000.0);
         assert_eq!(c.end_s(true), 7296.0, "trecere proba: S dupa capatul retetei nu il muta mai tarziu");
     }
