@@ -1,0 +1,13 @@
+# P6-757 (RO89-1, e25-revizie-os T89): lista noptii 1 cu `timp` in fata lui `antrenare punct-deoparte`: randul e REFUZAT,
+# deci copia nu s-a facut (ca un NU): `punct-nou` fara acord (T54-1), randurile noptii NU A RULAT (RO84-2), punctul neatins
+ceas 30
+ore-max 10
+reia 2
+antrenare verifica-pachet --forma 2x16 --vocabular 64
+antrenare punct-513
+timp antrenare punct-deoparte
+antrenare punct-nou 117064
+test-placa-sim --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250
+test-placa-sim --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250
+antrenare punct-513
+antrenare model-pe-stick

@@ -459,9 +459,23 @@ pub fn run_if_present() {
             say(&format!("auto: [{}/{}] REFUZAT: {} ({})\n", i + 1, total, cmd, why));
             out.add(&format!("REFUZAT: {} (modul automat doar citeste; nimic nu s-a rulat)\n", why));
             // P6-718 (RO77-1): a package copy refused here did not run, so the package on the disk is not the list's either.
-            if cmd.split_whitespace().take(2).eq(["antrenare", "copiaza-pachet"]) {
+            // P6-757 (RO89-1): the same words behind `timp` (refused above) count as the row itself: a check of the package
+            // that did not run is no verdict, and a copy aside that did not run is a NU.
+            let words: Vec<&str> = cmd.split_whitespace().collect();
+            let row = if words.first() == Some(&"timp") { &words[1..] } else { &words[..] };
+            if matches!(row, ["antrenare", "copiaza-pachet", ..] | ["antrenare", "verifica-pachet", ..]) {
                 super::antrenare_verifica_pachet::LIST_REFUSED.store(true, Ordering::SeqCst);
-                let line = "auto: copia pachetului NU s-a incheiat (RO77-1): randurile listei care citesc pachetul nu ruleaza, `antrenare punct-nou` nu scrie acordul\n";
+                let line = if row[1] == "copiaza-pachet" {
+                    "auto: copia pachetului NU s-a incheiat (RO77-1): randurile listei care citesc pachetul nu ruleaza, `antrenare punct-nou` nu scrie acordul\n"
+                } else {
+                    "auto: verificarea pachetului NU a rulat (RO89-1): randurile listei care citesc pachetul nu ruleaza, `antrenare punct-nou` nu scrie acordul\n"
+                };
+                say(line);
+                out.add(line);
+            }
+            if matches!(row, ["antrenare", "punct-deoparte", ..]) {
+                super::antrenare_model513::ASIDE_REFUSED.store(true, Ordering::SeqCst);
+                let line = "auto: copia punctului deoparte NU s-a facut (RO89-1): `antrenare punct-nou` nu scrie acordul, randurile pachetului nu scriu peste punct\n";
                 say(line);
                 out.add(line);
             }
@@ -781,6 +795,11 @@ pub fn allowed(line: &str) -> Result<(), &'static str> {
         ["usb", "citire" | "scriere", "mare" | "mica"] | ["usb", "timp"] => Ok(()),
         ["usb", ..] => Err("usb in lista doar `usb citire mare|mica`, `usb scriere mare|mica` sau `usb timp`"),
         ["timp", "timp" | "exit", ..] => Err("timp masoara o singura comanda obisnuita"),
+        // RO89-1 (hub e25-revizie-os, trecerea 89): the list's guards (RO72-1, RO73-3, RO77-1, RO55-1, RO88-1) look at the row's
+        // first two words; behind `timp` they would not see these rows, so `timp` is not put in front of them.
+        ["timp", "antrenare", "verifica-pachet" | "punct-nou" | "punct-deoparte" | "copiaza-pachet", ..] => {
+            Err("timp nu se pune in fata randurilor care pazesc pachetul si acordul (RO89-1); scrie randul fara timp")
+        }
         ["timp", rest @ ..] if !rest.is_empty() => allowed(&rest.join(" ")),
         ["cpu", ..] => Ok(()),
         ["wifi"] | ["wifi", "identifica"] => Ok(()), // P6-88: read only
@@ -1458,7 +1477,7 @@ pub fn self_test() {
     for ok in ["hw", "gpu", "gpu identifica", "gpu pregatire-i6", "gpu tur", "gpu plan", "gpu stare", "run kronos --profil --n 64 Buna", "run kronos-calcul --cauta", "cpu porneste", "raport", "log gpu 40", "compara /usb/a.txt /usb/b.txt", "log --sumar", "log --avertismente 50", "timp uptime", "timp run kronos --n 16 Buna", "agent ping", "agent cheltuieli", "agent Ce memorie e libera?", "agent veghe 0 1", "panou 5", "panou opreste", "panou stare", "help", "test-unelte", "test-unelte --capturi", "paznic", "paznic proba", "paznic proba-nucleu", "antrenare copiaza-date", "antrenare copiaza-pachet", "antrenare copiaza-pachet S181_R0_t152_s1163_start", "instaleaza-os firmware", "instaleaza-os kronos", "antrenare model-513", "antrenare model-pe-stick", "antrenare model-pe-stick 32990 66480", "antrenare model-pe-stick ultimul", "antrenare model-pe-stick ultimul-513", "antrenare punct-513", "antrenare punct-nou", "antrenare punct-nou 88000", "antrenare roteste", "antrenare roteste --pastreaza 2", "instaleaza-os", "instaleaza-os scrie", "usb scriere mare", "usb scriere mica", "usb citire mare", "usb timp"] {
         assert!(allowed(ok).is_ok(), "auto: `{}` trebuia permis", ok);
     }
-    for bad in ["instaleaza-os /disk", "instaleaza-os firmware /disk", "instaleaza-os kronos /usb", "antrenare copiaza-date /usb/altceva", "antrenare copiaza-pachet /usb/altceva", "antrenare copiaza-pachet ..", "antrenare copiaza-pachet a/b", "antrenare copiaza-pachet --x", "antrenare copiaza-pachet a b", "antrenare model-513 /tmp/x.ck", "antrenare model-513 --referinta", "antrenare model-pe-stick /usb/altceva", "antrenare model-pe-stick 4 --x", "antrenare model-pe-stick ultimul 4", "antrenare model-pe-stick ultima", "antrenare punct-513 /disk/x.ck", "antrenare punct-nou /disk/x.ck", "antrenare punct-nou 88000 x", "antrenare punct-nou -1", "antrenare roteste /disk", "antrenare roteste --pastreaza", "antrenare date", "test-placa", "test-placa --i9 c135", "gpu i6 --scrie", "gpu i6", "gpu lant", "gpu recupereaza", "gpu recupereaza --sim", "gpu lant --sim", "gpu pregatire-i6 --scrie", "reboot", "run fetch https://x", "http get x", "rtl", "run editor", "mod incarca x", "exit", "test-gata", "timp", "timp reboot", "timp gpu i6 --scrie", "timp timp uptime", "timp run editor", "run kronos --gpu Ana", "run kronos --n 3 --gpu-sim x", "timp run kronos --gpu", "run kronos --conversatie", "agent", "agent veghe", "agent veghe 10", "agent veghe 10 0", "gpu tur --trezire", "timp gpu tur --trezire", "gpu tur --trezire --sim", "panou", "panou porneste", "porneste vechi", "timp porneste vechi", "paznic arma", "paznic proba acum", "paznic proba-nucleu acum", "punte porneste", "punte", "usb", "usb scriere", "usb scriere enorma", "usb timp 5"] {
+    for bad in ["instaleaza-os /disk", "instaleaza-os firmware /disk", "instaleaza-os kronos /usb", "antrenare copiaza-date /usb/altceva", "antrenare copiaza-pachet /usb/altceva", "antrenare copiaza-pachet ..", "antrenare copiaza-pachet a/b", "antrenare copiaza-pachet --x", "antrenare copiaza-pachet a b", "antrenare model-513 /tmp/x.ck", "antrenare model-513 --referinta", "antrenare model-pe-stick /usb/altceva", "antrenare model-pe-stick 4 --x", "antrenare model-pe-stick ultimul 4", "antrenare model-pe-stick ultima", "antrenare punct-513 /disk/x.ck", "antrenare punct-nou /disk/x.ck", "antrenare punct-nou 88000 x", "antrenare punct-nou -1", "antrenare roteste /disk", "antrenare roteste --pastreaza", "antrenare date", "test-placa", "test-placa --i9 c135", "gpu i6 --scrie", "gpu i6", "gpu lant", "gpu recupereaza", "gpu recupereaza --sim", "gpu lant --sim", "gpu pregatire-i6 --scrie", "reboot", "run fetch https://x", "http get x", "rtl", "run editor", "mod incarca x", "exit", "test-gata", "timp", "timp reboot", "timp gpu i6 --scrie", "timp timp uptime", "timp run editor", "run kronos --gpu Ana", "run kronos --n 3 --gpu-sim x", "timp run kronos --gpu", "run kronos --conversatie", "agent", "agent veghe", "agent veghe 10", "agent veghe 10 0", "gpu tur --trezire", "timp gpu tur --trezire", "gpu tur --trezire --sim", "panou", "panou porneste", "porneste vechi", "timp porneste vechi", "paznic arma", "paznic proba acum", "paznic proba-nucleu acum", "punte porneste", "punte", "usb", "usb scriere", "usb scriere enorma", "usb timp 5", "timp antrenare verifica-pachet", "timp antrenare punct-nou 117064", "timp antrenare punct-deoparte", "timp antrenare copiaza-pachet"] {
         assert!(allowed(bad).is_err(), "auto: `{}` trebuia refuzat", bad);
     }
     // P6-754 (RO88-1): the recipe of the check against the night rows.
