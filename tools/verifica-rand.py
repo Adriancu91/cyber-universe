@@ -31,6 +31,7 @@ GOLDEN = os.path.join(ROOT, "kernel/src/drivers/gpu_golden.rs")
 AUTO = os.path.join(ROOT, "kernel/src/shell/auto.rs")
 ARATA = os.path.join(ROOT, "kernel/src/shell/arata.rs")
 PE_STICK = os.path.join(ROOT, "kernel/src/shell/antrenare_pe_stick.rs")
+COADA_LISTA = os.path.join(ROOT, "kernel/src/shell/coada_lista.rs")
 PACHET = os.path.join(ROOT, "kernel/src/shell/antrenare_copiaza_pachet.rs")
 # P6-TUF-69 (centre, 5 Dec 19:52): rows other than `test-placa` that the tool checks too, with the allow-list of the
 # automatic mode (`auto.rs::allowed`, copied the same way).
@@ -107,7 +108,15 @@ def build_source():
     arata = "mod arata {\n%s\n}" % a.group(0)
     # P6-542: `allowed` also asks `super::antrenare_pe_stick::steps` (P6-537); copied the same way.
     with open(PE_STICK, encoding="utf-8") as f:
-        pe_stick = "mod antrenare_pe_stick {\n%s\n}" % top_fn(f.read().split("\n"), "steps")
+        pe_lines = f.read().split("\n")
+    # P6-752 (CI red on 807e2da, `stick`): P6-737 made `allowed` ask `antrenare_pe_stick::is_last` too, which reads
+    # `super::coada_lista::LAST_MODEL`; both copied the same way.
+    with open(COADA_LISTA, encoding="utf-8") as f:
+        lm = re.search(r'^pub const LAST_MODEL: &str = ".*";$', f.read(), re.M)
+    if not lm:
+        die("LAST_MODEL nu se gaseste in coada_lista.rs")
+    pe_stick = "mod antrenare_pe_stick {\n%s\n\n%s\n}\n\nmod coada_lista {\n%s\n}" % (
+        top_fn(pe_lines, "steps"), top_fn(pe_lines, "is_last"), lm.group(0))
     # P6-554: and `super::antrenare_copiaza_pachet::is_name` (a package by its name).
     with open(PACHET, encoding="utf-8") as f:
         pachet = "mod antrenare_copiaza_pachet {\n%s\n}" % top_fn(f.read().split("\n"), "is_name")
