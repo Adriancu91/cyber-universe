@@ -734,7 +734,8 @@ fn help() {
     out!("  punte porneste|opreste|stare  puntea Claude: OS-ul suna releul de pe TUF si raspunde la cereri (cheia punte.cheie; oprita implicit)\n");
     out!("  cpu [porneste]   nucleele procesorului (porneste = porneste-le pe celelalte)\n");
     out!("  usb citire [mare|mica]  citirea de pe stick: 64 KiB pe comanda (varianta noua) sau 4 KiB (implicit)\n");
-    out!("  usb timp                cat au durat scrierile si sincronizarile pe stick de la pornire\n");
+    out!("  usb scriere [mare|mica] scrierea pe stick: 64 KiB pe comanda (varianta noua) sau 4 KiB (implicit)\n");
+    out!("  usb timp                cat au durat scrierile si sincronizarile pe stick de la pornire (si viteza lor)\n");
     out!("  porneste [windows|os [--o-data|--fara-garda]|vechi]  ce porneste stick-ul data viitoare (fara: arata; vechi = schimba cu versiunea de rezerva)\n");
     out!("  reboot [acpi|cf9|8042|triplu]  reporneste (implicit: toate metodele, pe rand)\n");
     out!("  exit             inchide terminalul (doar in fereastra Terminal)\n");
@@ -4135,7 +4136,8 @@ fn cpu(args: &[&str]) {
     }
 }
 
-/// `usb citire [mare|mica]` (P6-29): the size of one stick read; without an argument, the current one.
+/// `usb citire [mare|mica]` (P6-29) / `usb scriere [mare|mica]` (P6-740): the size of one stick read / write; without
+/// an argument, the current one.
 fn usb(args: &[&str]) {
     match args {
         ["citire"] => out!(
@@ -4150,9 +4152,22 @@ fn usb(args: &[&str]) {
             crate::drivers::usb::storage::set_big_reads(false);
             out!("usb: citire 4 KiB pe comanda (ca pana acum)\n");
         }
+        // P6-740 (C-221 (B)): the size of one stick write.
+        ["scriere"] => out!(
+            "usb: scriere {} pe comanda (`usb scriere mare` = 64 KiB, `usb scriere mica` = 4 KiB)\n",
+            if crate::drivers::usb::storage::big_writes() { "64 KiB" } else { "4 KiB" }
+        ),
+        ["scriere", "mare"] => {
+            crate::drivers::usb::storage::set_big_writes(true);
+            out!("usb: scriere 64 KiB pe comanda (varianta noua; `usb scriere mica` revine)\n");
+        }
+        ["scriere", "mica"] => {
+            crate::drivers::usb::storage::set_big_writes(false);
+            out!("usb: scriere 4 KiB pe comanda (ca pana acum)\n");
+        }
         // P6-83 (C-113): how long the stick's writes and syncs took since power-on.
         ["timp"] => out!("{}\n", crate::drivers::usb::storage::timing_line()),
-        _ => out!("usb: folosire: usb citire [mare|mica] | usb timp\n"),
+        _ => out!("usb: folosire: usb citire [mare|mica] | usb scriere [mare|mica] | usb timp\n"),
     }
 }
 

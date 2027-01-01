@@ -1808,7 +1808,50 @@ fn test_fat_mare() {
     assert!(fs::read_all(path).unwrap() == want, "test: fat mare: jurnalul final difera");
     info!("test: fat mare: {}", storage::timing_line());
     test_fat_mare_copy();
+    test_fat_mare_big_writes();
     info!("test: fat mare OK (64 GB, clustere de 32 KiB, sincronizare refuzata tolerata)");
+}
+
+/// P6-740 (C-221 (B), 137 KB/s to the workstation's stick): the same 4 MiB written in 1 MiB pieces with 4 KiB per
+/// WRITE(10) (the default) and with `usb scriere mare` (64 KiB): both read back byte for byte, and the big one needs at
+/// least ~8 times fewer commands (data: 1 024 -> 64; the file system's own small writes stay the same).
+#[cfg(feature = "test-fat-mare")]
+fn test_fat_mare_big_writes() {
+    use crate::drivers::usb::storage;
+    use fs::Kind;
+    const MIB: usize = 1 << 20;
+    const PIECES: usize = 4;
+    let byte = |i: usize| (i.wrapping_mul(2_246_822_519) >> 11) as u8;
+    let mut piece = alloc::vec![0u8; MIB];
+    let mut one = |path: &str, big: bool| -> (u64, u64, u64) {
+        storage::set_big_writes(big);
+        fs::create(path, Kind::File).expect("test: fat mare: scriere mare: fisierul");
+        let (n0, b0, us0) = storage::write_stats();
+        for k in 0..PIECES {
+            for (j, b) in piece.iter_mut().enumerate() {
+                *b = byte(k * MIB + j);
+            }
+            fs::write(path, (k * MIB) as u64, &piece).expect("test: fat mare: scriere mare: o bucata");
+        }
+        fs::flush(path).expect("test: fat mare: scriere mare: golirea");
+        let (n1, b1, us1) = storage::write_stats();
+        let all = fs::read_all(path).expect("test: fat mare: scriere mare: recitirea");
+        assert!(all.len() == PIECES * MIB, "test: fat mare: scriere mare: {} octeti in loc de {}", all.len(), PIECES * MIB);
+        if let Some(i) = all.iter().enumerate().position(|(i, &b)| b != byte(i)) {
+            panic!("test: fat mare: scriere {} KiB: octetul {} recitit altfel", if big { 64 } else { 4 }, i);
+        }
+        (n1 - n0, b1 - b0, us1 - us0)
+    };
+    let (ns, bs, us_s) = one("/usb/raport/scriere-4k.bin", false);
+    let (nb, bb, us_b) = one("/usb/raport/scriere-64k.bin", true);
+    storage::set_big_writes(false);
+    info!(
+        "test: fat mare: scriere 4 MiB: 4 KiB pe comanda = {} comenzi WRITE(10), {} KiB, {} ms; 64 KiB pe comanda = {} comenzi, {} KiB, {} ms",
+        ns, bs >> 10, us_s / 1000, nb, bb >> 10, us_b / 1000
+    );
+    assert!(ns >= (PIECES * MIB / 4096) as u64, "test: fat mare: 4 KiB pe comanda: doar {} comenzi", ns);
+    assert!(nb * 8 <= ns, "test: fat mare: 64 KiB pe comanda: {} comenzi, nu de 8 ori mai putine decat {}", nb, ns);
+    info!("test: fat mare: scrierea de 64 KiB pe comanda OK (aceiasi octeti, de {} ori mai putine comenzi)", ns / nb.max(1));
 }
 
 /// P6-592: a large file grown piece by piece (as `copiaza` does: read 1 MiB of the source, write it at the end of the copy)

@@ -22,7 +22,9 @@ use cyber_crypto::{Digest, sha2::Sha256};
 const SOURCE: &str = "/disk/antrenare/punct-513";
 /// The only place this command writes.
 const DEST: &str = "/usb/kgr-din-os";
-const BLOCK: usize = 1 << 20;
+/// P6-740: 4 MiB per file write (was 1 MiB): the file system's own writes (FAT, FSInfo, the directory entry: ~6 small
+/// scattered commands, each a whole erase-block rewrite on a flash stick) come once per 4 MiB instead of once per MiB.
+const BLOCK: usize = 4 << 20;
 /// Free space kept on the stick beyond the copy (at most a sixteenth of a small stick): the reports go there too.
 const SPARE: u64 = 64 << 20;
 /// The list's safety clock is pushed to at least this much after every block moved.
@@ -130,11 +132,15 @@ fn copy(name: &str) -> Result<String, String> {
             return Err(format!("pe stick sunt liberi {} MiB, modelul cere {} MiB (+{} MiB rezerva)", free >> 20, size >> 20, spare >> 20));
         }
     }
-    let t0 = crate::time::uptime_ms().unwrap_or(0);
+    let now = || crate::time::uptime_ms().unwrap_or(0);
+    let t0 = now();
+    let (n0, b0, _) = crate::drivers::usb::storage::write_stats();
+    let mut t_written = t0;
     fs::create(&part, Kind::File).map_err(|x| e(&part, x))?;
     let done = (|| {
         let sha = pass(&from, size, Some(&part))?;
         fs::flush("/usb").map_err(|x| e("golirea stick-ului", x))?;
+        t_written = now();
         let back = pass(&part, size, None)?;
         if back != sha {
             return Err(format!("recitit de pe stick: SHA-256 {}, pe disc {}", back, sha));
@@ -151,6 +157,16 @@ fn copy(name: &str) -> Result<String, String> {
     };
     fs::rename(&part, &to).map_err(|x| e(&to, x))?;
     fs::flush("/usb").map_err(|x| e("golirea stick-ului", x))?;
-    let s = crate::time::uptime_ms().unwrap_or(0).saturating_sub(t0) / 1000;
-    Ok(format!("{}: COPIAT SI RECITIT de pe stick, ACEIASI OCTETI ({} octeti; SHA-256 {}; {} s)", to, size, sha, s))
+    let t1 = now();
+    let s = t1.saturating_sub(t0) / 1000;
+    // P6-740 (C-221 (B)): the speed of the write part (read from the disk + written + synced) and of the read-back, and
+    // what the stick's commands carried, so the next run on the workstation gives the figure before / after.
+    let (n1, b1, _) = crate::drivers::usb::storage::write_stats();
+    let ms_w = t_written.saturating_sub(t0).max(1);
+    let ms_r = t1.saturating_sub(t_written).max(1);
+    Ok(format!(
+        "{}: COPIAT SI RECITIT de pe stick, ACEIASI OCTETI ({} octeti; SHA-256 {}; {} s: scris {} ms = {} KB/s, recitit {} ms = {} KB/s; {} comenzi WRITE(10), {} KiB, {} KiB pe comanda)",
+        to, size, sha, s, ms_w, size / ms_w, ms_r, size / ms_r, n1 - n0, (b1 - b0) >> 10,
+        if crate::drivers::usb::storage::big_writes() { 64 } else { 4 }
+    ))
 }

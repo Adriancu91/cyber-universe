@@ -20,4 +20,14 @@ want += "".join(f"[{i:5}.000000] gpu: rand de proba {i:04} pe stick-ul FAT32 de 
 want += "# dupa sincronizarea refuzata\n"
 sys.exit(0 if open(sys.argv[1], encoding="ascii").read() == want else 1)
 PY
-echo "[after-fat-mare] fsck.fat curat pe 64 GB, jurnalul de 800 de rânduri se citește corect în Linux"
+# P6-740: the 4 MiB written with 64 KiB per WRITE(10) (and the one with 4 KiB) read the same in Linux.
+for f in scriere-4k.bin scriere-64k.bin; do
+    mcopy -i "$IMG" "::/raport/$f" "$TMP/$f" || fail "$f lipsește"
+    python3 - "$TMP/$f" <<'PY' || fail "conținutul lui $f"
+import sys
+d = open(sys.argv[1], "rb").read()
+want = bytes((((i * 2246822519) & 0xFFFFFFFFFFFFFFFF) >> 11) & 0xFF for i in range(4 << 20))
+sys.exit(0 if d == want else 1)
+PY
+done
+echo "[after-fat-mare] fsck.fat curat pe 64 GB, jurnalul de 800 de rânduri și fișierele de 4 MiB (4 / 64 KiB pe comandă) se citesc corect în Linux"
