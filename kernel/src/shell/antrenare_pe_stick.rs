@@ -12,6 +12,11 @@
 //!   from the stick, and only a copy with the same SHA-256 gets the real name;
 //! - a model already on the stick with the same SHA-256 is kept; another file under the same name is never written over;
 //! - the free space of the stick is checked before each model. A model that cannot be copied does not stop the others.
+//! - P6-762 (RO79-3 / R79-2): after a copy read back whole (or an old copy compared whole), its SHA-256 goes next to it,
+//!   `<nume>.sha256` (`<sha>  <nume>`, the `sha256sum -c` form). A later run still reads the model on the disk whole,
+//!   but when that SHA-256 and the size match the recorded one it does not read the stick's copy again (the night
+//!   list's bare `model-pe-stick` read every old model back from the stick at ~5.6 MB/s). A `.sha256` that does not
+//!   match, or none, = the old whole comparison; an existing `.sha256` is never written over.
 //! The only thing removed is this command's own `.part`.
 
 use crate::fs::{self, Kind};
@@ -164,9 +169,17 @@ fn copy(name: &str) -> Result<String, String> {
     if let Ok(there) = fs::size(&to) {
         // P6-742: comparing an old model with its copy reads both whole (~1 min per 500 MiB): say it as it goes.
         super::auto::progress(&format!("{}: {}: e deja pe stick un fisier cu acest nume ({} MiB); il compar cu cel de pe disc", P, name, there >> 20));
+        if there != size {
+            return Err(format!("pe stick e alt fisier cu acelasi nume ({} octeti); nu scriu peste el", there));
+        }
         let sha = pass(&from, size, None, Some(&format!("{}: citit de pe disc", name)))?;
-        if there == size && pass(&to, size, None, Some(&format!("{}: citit de pe stick", name)))? == sha {
-            return Ok(format!("{}: DEJA PE STICK, aceiasi octeti ({} octeti; SHA-256 {})", to, size, sha));
+        // P6-762: the copy was read back whole when it was written (or compared whole later); with the same sum on
+        // record, the disk's bytes just read are those bytes.
+        if recorded(&to, name).as_deref() == Some(sha.as_str()) {
+            return Ok(format!("{}: DEJA PE STICK, aceiasi octeti ({} octeti; SHA-256 {}; ca in {}.sha256, scrisa dupa recitirea copiei; copia nu e recitita)", to, size, sha, name));
+        }
+        if pass(&to, size, None, Some(&format!("{}: citit de pe stick", name)))? == sha {
+            return Ok(format!("{}: DEJA PE STICK, aceiasi octeti ({} octeti; SHA-256 {}{})", to, size, sha, record(&to, name, &sha)));
         }
         return Err(format!("pe stick e alt fisier cu acelasi nume ({} octeti); nu scriu peste el", there));
     }
@@ -218,8 +231,49 @@ fn copy(name: &str) -> Result<String, String> {
     let ms_w = t_written.saturating_sub(t0).max(1);
     let ms_r = t1.saturating_sub(t_written).max(1);
     Ok(format!(
-        "{}: COPIAT SI RECITIT de pe stick, ACEIASI OCTETI ({} octeti; SHA-256 {}; {} s: scris {} ms = {} KB/s, recitit {} ms = {} KB/s; {} comenzi WRITE(10), {} KiB, {} KiB pe comanda)",
+        "{}: COPIAT SI RECITIT de pe stick, ACEIASI OCTETI ({} octeti; SHA-256 {}; {} s: scris {} ms = {} KB/s, recitit {} ms = {} KB/s; {} comenzi WRITE(10), {} KiB, {} KiB pe comanda{})",
         to, size, sha, s, ms_w, size / ms_w, ms_r, size / ms_r, n1 - n0, (b1 - b0) >> 10,
-        if crate::drivers::usb::storage::big_writes() { 64 } else { 4 }
+        if crate::drivers::usb::storage::big_writes() { 64 } else { 4 },
+        record(&to, name, &sha)
     ))
+}
+
+/// P6-762: the `.sha256` line for `name` (`sha256sum` form, one line).
+fn sum_line(sha: &str, name: &str) -> String {
+    format!("{}  {}\n", sha, name)
+}
+
+/// P6-762: the SHA-256 recorded next to the copy `to`, if its `.sha256` is exactly our line for `name`.
+fn recorded(to: &str, name: &str) -> Option<String> {
+    let path = format!("{}.sha256", to);
+    let n = fs::size(&path).ok()?;
+    if n != (64 + 2 + name.len() + 1) as u64 {
+        return None;
+    }
+    let mut buf = vec![0u8; n as usize];
+    if fs::read(&path, 0, &mut buf).ok()? != buf.len() {
+        return None;
+    }
+    let text = core::str::from_utf8(&buf).ok()?;
+    let sha = text.get(..64)?;
+    let hex = sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    (hex && text == sum_line(sha, name)).then(|| String::from(sha))
+}
+
+/// P6-762: writes `<to>.sha256` after the copy was read back whole; never over an existing file. The text to add to the
+/// verdict row (empty when written; a failure does not undo the copy, it only means the next run compares whole).
+fn record(to: &str, name: &str, sha: &str) -> String {
+    let path = format!("{}.sha256", to);
+    if fs::kind(&path).is_ok() {
+        return format!("; {}.sha256 exista deja, nu scriu peste el", name);
+    }
+    let line = sum_line(sha, name);
+    let done = fs::create(&path, Kind::File)
+        .and_then(|_| fs::write(&path, 0, line.as_bytes()))
+        .and_then(|w| if w == line.len() { Ok(()) } else { Err(fs::FsError::NoSpace) })
+        .and_then(|_| fs::flush("/usb"));
+    match done {
+        Ok(()) => format!("; suma in {}.sha256", name),
+        Err(e) => format!("; suma nescrisa ({}.sha256: {})", name, e.message()),
+    }
 }

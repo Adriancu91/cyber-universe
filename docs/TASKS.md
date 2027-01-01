@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-761**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-763**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -14,6 +14,7 @@ Reguli:
 ---
 
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
+- [x] **P6-762** (lista revizorului `e25-revizie-os` trecerea 79, RO79-3 / `e25-revizie-motor` R79-2, mărunt) `antrenare model-pe-stick` scrie lângă fiecare copie recitită suma `<nume>.sha256` (forma `sha256sum -c`; niciodată peste un fișier existent); la rularea următoare un model vechi e citit doar de pe disc, iar copia de pe stick nu mai e recitită când suma se potrivește; mărime diferită = refuz fără nicio citire; QEMU `antrenare-model-pe-stick-suma` (nou) + 4 scenarii vechi TREC. Plan: `docs/plans/P6-762.md`.
 - [x] **P6-761** (lista revizorului `e25-revizie-os` trecerea 83, RO83-1, mărunt) testul `kronos-fereastra`, partea P6-711: două copii ale modelului mic (`yy_q8_0.kgr`, `zz_q8_0.kgr`), ca lista să aibă 3 rânduri și „clicul pe alt rând” să nu cadă pe modelul în folosință; `assert!` nou (ultimul rând ≥ 2 sub cel ales) + rândul `randul ales 1 -> ultimul 3 (RO83-1)`; QEMU `kronos-fereastra` TRECE (76). Doar testul. Plan: `docs/plans/P6-761.md`.
 - [x] **P6-760** (PREDAREA `e25-revizie-os` trecerea 90, RO90-1) privirea înainte RO73-3 vede și `timp antrenare verifica-pachet` mai jos în listă: `punct-nou` e REFUZAT înainte de acord (înainte: acordul scris, apoi rândul `timp` refuzat, acordul rămânea pe disc); diff-ul revizorului neschimbat; QEMU `auto-lista-timp-verifica-jos` (nou; PICĂ fără reparație) + 4 liste vechi TREC. Plan: `docs/plans/P6-760.md`.
 - [x] **P6-759** (PREDAREA Navigator 96, hub `4c61580ae`) `cyber_js` la octet (sesiunea 99: `Op::PushEnv` pune locurile mediului luat din nou pe rând, fără copiere; un test nou); `js` 84 + `pagina` 260 de teste verzi, test262 48 954 / 48 974, construirea pentru nucleu merge, QEMU `web` TRECE. Plan: `docs/plans/P6-759.md`.
