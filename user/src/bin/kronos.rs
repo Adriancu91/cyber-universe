@@ -505,6 +505,7 @@ struct Opts {
     pool_test: Option<usize>,
     /// P6-685: `--test-taiere`, the sentence cut checked on fixed texts (no model).
     cut_test: bool,
+    days_test: Option<String>,
     /// P6-712: `--test-pauza-simbol MS`, the window waits MS ms after each symbol (QEMU test only: with KVM a 12-symbol
     /// answer of the tiny model is over before the test can see the window while Kronos writes).
     test_pause_ms: u64,
@@ -615,6 +616,7 @@ fn parse_args() -> Result<Opts, String> {
         model: None,
         pool_test: None,
         cut_test: false,
+        days_test: None,
         test_pause_ms: 0,
         dir: None,
         control: false,
@@ -684,6 +686,7 @@ fn parse_args() -> Result<Opts, String> {
             "--bloc" => o.block = true,
             "--echipe" => o.team = Some(val()?.parse().map_err(|_| String::from("--echipe cere un numar"))?),
             "--test-taiere" => o.cut_test = true,
+            "--test-zile" => o.days_test = Some(val()?.into()),
             // RO75-3 (hub e25-revizie-os T75): at most 2000 ms, so a wrong value cannot keep each symbol (and Esc) waiting minutes.
             "--test-pauza-simbol" => o.test_pause_ms = val()?.parse::<u64>().map_err(|_| String::from("--test-pauza-simbol cere un numar"))?.min(TEST_PAUSE_MAX_MS),
             "--test-fire" => o.pool_test = Some(val()?.parse().map_err(|_| String::from("--test-fire cere un numar"))?),
@@ -1645,8 +1648,10 @@ pub struct DayFiles {
     dir: String,
     /// `<model file without .kgr>_<first 8 hex of its SHA-256>`.
     model: String,
-    /// The file written last in the discussion under way, one per kind (empty = a new discussion begins).
-    last: [String; 2],
+    /// The files written in the discussion under way, one list per kind (empty = a new discussion begins). Mărunt B of
+    /// `e25-revizie-os` trecerea 86: before, only the last one was kept, so after a decision on yesterday's answer, one on
+    /// today's and one more on yesterday's, yesterday's file got a second empty line inside the same discussion.
+    seen: [Vec<String>; 2],
 }
 
 /// Which of the day's files: the original (written by the window) or the corrected one (Adrian's decisions).
@@ -1666,7 +1671,7 @@ impl DayFiles {
         let stem = model_file(model);
         let stem = stem.strip_suffix(".kgr").unwrap_or(stem);
         let short: String = sum.chars().take(8).collect();
-        DayFiles { dir: alloc::format!("{}/discutii", folder), model: alloc::format!("{}_{}", stem, short), last: [String::new(), String::new()] }
+        DayFiles { dir: alloc::format!("{}/discutii", folder), model: alloc::format!("{}_{}", stem, short), seen: [Vec::new(), Vec::new()] }
     }
 
     /// The file of `kind` for the day of `t` (`fara-data` when the computer has no clock).
@@ -1677,7 +1682,7 @@ impl DayFiles {
 
     /// The next pair begins a new discussion (the window opened, or "Sterge conversatia"): an empty line goes first.
     pub fn new_discussion(&mut self) {
-        self.last = [String::new(), String::new()];
+        self.seen = [Vec::new(), Vec::new()];
     }
 
     /// Adds the pair `q` / `a` to the day's file of `kind`: the folder and the file are made when missing (the file
@@ -1727,14 +1732,70 @@ impl DayFiles {
             piece += &alloc::format!("Discuții cu Kronos · {} · de la {} · model {} · {}\n", day, at, self.model, what);
         } else if there < 0 {
             return Err(alloc::format!("{}: {}", path, cyber_user::error_text(there)));
-        } else if self.last[kind as usize] != path {
+        } else if !self.seen[kind as usize].contains(&path) {
             piece.push('\n');
         }
         piece += &pair_text(q, a);
         append(&path, piece.as_bytes())?;
-        self.last[kind as usize] = path.clone();
+        if !self.seen[kind as usize].contains(&path) {
+            self.seen[kind as usize].push(path.clone());
+        }
         Ok(path)
     }
+}
+
+/// Mărunt B (`e25-revizie-os` trecerea 86): `--test-zile <dosar>`, the day files of one discussion with decisions on
+/// yesterday's and today's answers, in turn: each file has one empty line before its pairs of this discussion (none when
+/// the file is new), and one more only after a new discussion. 0 when both files are as they should be.
+fn days_self_test(folder: &str) -> i64 {
+    if cyber_user::stat(folder) == cyber_user::E_NOT_FOUND && cyber_user::create(folder, true) < 0 {
+        println!("kronos: test zile: nu pot face {}", folder);
+        return 1;
+    }
+    let hist = alloc::format!("{}/istoric.txt", folder);
+    let mut day = DayFiles::new(&hist, "/disk/kronos/proba.kgr", "0123456789abcdef");
+    let old = alloc::format!("{}/2026-12-31_proba_01234567-original.txt", day.dir);
+    let new = alloc::format!("{}/2027-01-01_proba_01234567-original.txt", day.dir);
+    let (old_c, new_c) = (old.replace("-original.txt", "-indreptat.txt"), new.replace("-original.txt", "-indreptat.txt"));
+    for p in [&old_c, &new_c] {
+        let _ = cyber_user::remove(p);
+    }
+    // Yesterday's corrected file is already there, from an earlier discussion.
+    if let Err(e) = day.add_beside(&old, "Ieri?", "Da.") {
+        println!("kronos: test zile: {}", e);
+        return 1;
+    }
+    day.new_discussion();
+    let steps: [(&str, &str); 4] = [(&old, "A?"), (&new, "B?"), (&old, "C?"), (&new, "D?")];
+    for (orig, q) in steps.iter() {
+        if let Err(e) = day.add_beside(orig, q, "Bine.") {
+            println!("kronos: test zile: {}", e);
+            return 1;
+        }
+    }
+    let body = |p: &str| {
+        let t = read_text(p);
+        t.split_once('\n').map_or(String::new(), |(_, rest)| String::from(rest))
+    };
+    let want_old = alloc::format!("{}\n{}{}", pair_text("Ieri?", "Da."), pair_text("A?", "Bine."), pair_text("C?", "Bine."));
+    let want_new = alloc::format!("{}{}", pair_text("B?", "Bine."), pair_text("D?", "Bine."));
+    let (got_old, got_new) = (body(&old_c), body(&new_c));
+    let mut bad = 0;
+    if got_old != want_old {
+        println!("kronos: test zile: GRESIT fisierul de ieri: {:?}, asteptat {:?}", got_old, want_old);
+        bad += 1;
+    }
+    if got_new != want_new {
+        println!("kronos: test zile: GRESIT fisierul de azi: {:?}, asteptat {:?}", got_new, want_new);
+        bad += 1;
+    }
+    for p in [&old_c, &new_c] {
+        let _ = cyber_user::remove(p);
+    }
+    if bad == 0 {
+        println!("kronos: test zile: ieri / azi / ieri / azi intr-o discutie: un singur rand gol, doar la discutia noua (OK)");
+    }
+    bad
 }
 
 /// The prompt: as many of the latest exchanges as fit in about 3/4 of the context, then the question.
@@ -3818,6 +3879,9 @@ fn run(held: &mut Held) -> i64 {
     };
     if o.cut_test {
         return cut_self_test();
+    }
+    if let Some(folder) = o.days_test.take() {
+        return days_self_test(&folder);
     }
     // coada #42: the window opens before the model is read (a real model takes seconds), with a line saying so.
     if let (true, Some(doc)) = (o.window, &o.summarize) {

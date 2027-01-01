@@ -9786,6 +9786,10 @@ fn test_kronos_window() {
     let cut = proc::spawn_path("/bin/kronos", &["kronos", "--test-taiere"]).expect("test kronos fereastra: /bin/kronos");
     assert!(proc::wait(cut) == 0, "test kronos fereastra: taierea la ultima propozitie intreaga");
     serial_println!("test: kronos fereastra: raspunsul taiat la buget se opreste la ultima propozitie intreaga OK");
+    // Mărunt B (hub e25-revizie-os trecerea 86): decisions on yesterday's and today's answers in turn, in one discussion.
+    let days = proc::spawn_path("/bin/kronos", &["kronos", "--test-zile", "/disk/proba-zile"]).expect("test kronos fereastra: /bin/kronos");
+    assert!(proc::wait(days) == 0, "test kronos fereastra: fisierele zilelor (marunt B)");
+    serial_println!("test: kronos fereastra: hotarari pe ieri si pe azi in aceeasi discutie: fara rand gol in plus (marunt B) OK");
     // P6-712: with KVM (the TUF bench) a 12-symbol answer of the tiny model ended between two looks of the test
     // ("n-am prins fereastra cat Kronos scrie", 6 runs in a row); 150 ms after each symbol keeps it on screen >= 1.8 s.
     let args = ["kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--n", "12", "--istoric", hist, "--test-pauza-simbol", "150", "--fereastra"];
