@@ -14,6 +14,7 @@ Reguli:
 ---
 
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
+- [x] **P6-743** (PREDAREA `e25-revizie-os` trecerea 85, RO84-2) după un NU al lui `antrenare punct-deoparte` (de ex. un `.nou` rămas), un rând care citește pachetul nu mai rulează cât timp e un `punct.ck` pe disc (diff-ul revizorului neschimbat); QEMU `auto-lista-noaptea-2-copie-nu` (nou; PICĂ fără reparație), `auto-lista-noaptea-1`, `-fara-loc` TREC. Plan: `docs/plans/P6-743.md`.
 - [x] **P6-738** (C-216, predarea `e25-revizie-motor` RETETA-N2) lista nopții 2 îndreptată: varianta B (rețeta 0 + fără `acc`) e REFUZATĂ pe `cc24ac5`; lista bună = A-scurt (rețeta 1, `minute_bucati` > 0), hub `LISTA-NOAPTEA-2-CONTINUARE.txt` `cd0e7b02…`, proba 200 opțională, `model-pe-stick` cu `ore-max 2`.
 - [ ] **P6-739** `verifica-pachet` + `check_windows` primesc rețeta 0 (fără bucăți, K 1) lângă `--adunare-fara-acc` (−1,4 % pe pas), cu probă; pentru noaptea 3, nu pentru noaptea 2.
 - [x] **P6-740** (C-221 (B)) scrierea pe stick: cauza = 4 KiB pe WRITE(10) (~132.000 de comenzi × ~28 ms pentru 505 MiB); `usb scriere mare` (64 KiB pe comandă, oprită implicit) + `model-pe-stick` câte 4 MiB, cu viteza în rând; QEMU: 4 MiB = 1.048 → 88 de comenzi, aceiași octeți; `fat-mare`, `antrenare-model-pe-stick(-mare)`, `usb-disk`, `stick-complet` TREC. Plan: `docs/plans/P6-740.md`.

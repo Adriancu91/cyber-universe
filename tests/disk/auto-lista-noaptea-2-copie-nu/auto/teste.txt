@@ -1,0 +1,10 @@
+# P6-743 (RO84-2, e25-revizie-os trecerea 84): lista noptii 2 (fara `antrenare punct-nou`) dupa o copie taiata: un `.nou`
+# ramas in deoparte/ => `antrenare punct-deoparte` NU => randul care citeste pachetul NU A RULAT, punct.ck neatins
+ceas 30
+ore-max 10
+reia 2
+antrenare verifica-pachet --forma 2x16 --vocabular 64
+antrenare punct-513
+antrenare punct-deoparte
+test-placa-sim --baza --pas-q8-adunare-2 --viteza-513 --lot-513 6 --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati --zone-comune --greutati-o-data --fara-zone-moarte --p-impaturit --garda-scara --garda-creste 250
+antrenare punct-513

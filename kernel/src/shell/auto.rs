@@ -337,6 +337,22 @@ pub fn run_if_present() {
             board_refused_note(i + 1, total, cmd, None, why, &mut refused_notes);
             continue;
         }
+        // RO84-2 (hub e25-revizie-os, trecerea 84): a copy aside that said NU holds back the package's rows too, while a
+        // checkpoint is on the disk. T54-1 stopped them only through `antrenare punct-nou`; a list without it (the night that
+        // starts from the model of the night before, whose checkpoint's model is out) would write over that checkpoint at its
+        // first point, with its m and v, though the copy was not made (e.g. a `.nou` left by a cut copy).
+        if super::antrenare_verifica_pachet::reads_package(cmd)
+            && super::antrenare_model513::ASIDE_REFUSED.load(Ordering::SeqCst)
+            && [crate::drivers::gpu_i14::CKPT_513_PATH, crate::drivers::gpu_i14::CKPT_513_PATH_SIM].iter().any(|p| fs::kind(p).is_ok())
+        {
+            refused += 1;
+            let why = "antrenare #513 pe placa: NU A RULAT: `antrenare punct-deoparte` de mai sus a spus NU, deci punctul de pe disc nu e copiat deoparte (RO84-2); punctul neatins, nimic trimis";
+            say(&format!("auto: [{}/{}] {}\n", i + 1, total, why));
+            out.add(&format!("{}\n", why));
+            results.push(String::from(why));
+            board_refused_note(i + 1, total, cmd, None, why, &mut refused_notes);
+            continue;
+        }
         // P6-705 (RO73-3, e25-revizie-os T73): `antrenare punct-nou` before the list's `antrenare verifica-pachet` would write the
         // agreement before the package's verdict, and a REFUSED package would leave it on the disk for a later list (as T48-1).
         // The agreement comes only after the verdict: such a row is refused, nothing written.
