@@ -9,6 +9,8 @@
 //!   ... [--start SHA] [--ferestre SHA] [--pasi N] [--vocabular V]
 //!                                                  the decided pair, the row's steps, the board's vocabulary (default
 //!                                                  16384, as `verifica_noapte`; 0 = not asked)
+//!   ... [--reteta 0|1]                             P6-739: the recipe the night row needs (default 1, with `--faza-bucati`;
+//!                                                  0 = the row without patches, with `--adunare-fara-acc`: recipe 0, K 1)
 //!
 //! Read only, on the processor. This file only READS the folder: every file's SHA-256 is computed here block by block (the
 //! start, ~392 MB, is never held whole in memory), and so is the count of non-finite F32 numbers in the start's data; the
@@ -37,7 +39,7 @@ const BLOCK: usize = 1 << 20;
 const HEAD_MAX: u64 = 64 << 20;
 /// Small files read whole: a package's `ferestre.bin` is ~3.5 MB, its recipe and index a few KB.
 const SMALL_MAX: u64 = 256 << 20;
-const USAGE: &str = "folosire: antrenare verifica-pachet [nume | dosar] [--minute M] [--forma LxE] [--start SHA] [--ferestre SHA] [--pasi N] [--vocabular V]   (e bun pachetul pentru o noapte? sumele, index.json <-> ferestre.bin, reteta, startul; implicit /disk/antrenare/pachet, un nume = /usb/antrenare/pachete/<nume>; doar citire, pe procesor)";
+const USAGE: &str = "folosire: antrenare verifica-pachet [nume | dosar] [--minute M] [--forma LxE] [--start SHA] [--ferestre SHA] [--pasi N] [--vocabular V] [--reteta 0|1]   (e bun pachetul pentru o noapte? sumele, index.json <-> ferestre.bin, reteta, startul; implicit /disk/antrenare/pachet, un nume = /usb/antrenare/pachete/<nume>; doar citire, pe procesor)";
 
 /// P6-703 (C-216, the centre's note of 30 Dec 17:35 (3), RO72-1 of `e25-revizie-os`): the night-1 list starts with
 /// `antrenare verifica-pachet --forma 16x768`. Set by the automatic list (`auto.rs`) when such a row of the list did not end
@@ -107,7 +109,7 @@ pub(super) fn folder_arg(a: &str) -> Option<String> {
 /// One option of the night's expectations (the same words as `verifica_noapte` / `aduna_pachet`): None = not one of
 /// them; Some(Err) = one of them with a bad or missing value.
 pub(super) fn option(name: &str, value: Option<&str>, expect: &mut Asteptari) -> Option<Result<(), String>> {
-    if !matches!(name, "--minute" | "--forma" | "--vocabular" | "--start" | "--ferestre" | "--pasi") {
+    if !matches!(name, "--minute" | "--forma" | "--vocabular" | "--start" | "--ferestre" | "--pasi" | "--reteta") {
         return None;
     }
     let v = match value {
@@ -139,6 +141,15 @@ pub(super) fn option(name: &str, value: Option<&str>, expect: &mut Asteptari) ->
                 Ok(())
             }
             Err(_) => Err(format!("--vocabular: astept un numar intreg (0 = nu se cere), nu {}", v)),
+        },
+        // P6-739: the recipe the night row needs: 1 = with the patch phase (`--faza-bucati`, the default), 0 = the row
+        // without patches (with `--adunare-fara-acc`): recipe 0, K 1 in the recipe and in `ferestre.bin`'s head.
+        "--reteta" => match v {
+            "0" | "1" => {
+                expect.reteta = Some(if v == "0" { 0 } else { 1 });
+                Ok(())
+            }
+            _ => Err(format!("--reteta: astept 0 (randul fara --faza-bucati, cu --adunare-fara-acc) sau 1 (cu --faza-bucati), nu {}", v)),
         },
         "--pasi" => match v.parse::<u64>() {
             Ok(n) => {

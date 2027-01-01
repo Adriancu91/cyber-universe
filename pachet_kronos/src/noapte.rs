@@ -54,6 +54,9 @@ pub struct Asteptari {
     pub ferestre: Option<String>,
     /// Pașii rândului de noapte (`--pasi-513`): lista trebuie să aibă cel puțin atâția.
     pub pasi: Option<u64>,
+    /// Rețeta pe care o cere rândul nopții (P6-739): `None` / 1 = cu faza pe bucăți (`--faza-bucati`, rețeta 1, K 2–4);
+    /// 0 = rândul fără bucăți (fără `--faza-bucati`, de obicei cu `--adunare-fara-acc`): rețeta 0, K 1 în rețetă și în antet.
+    pub reteta: Option<i64>,
 }
 
 /// Vocabularul plăcii (tokenizerul W2): OS-ul îl cere startului la `--start-pachet` (`VERIFICA-NOAPTE.md` r. 24).
@@ -481,9 +484,16 @@ fn verifica_reteta(j: &Json, fe: Option<&Ferestre>, ix: Option<&bucati::Index>, 
             r.nu(format!("reteta.json: OS-ul citește din comandă {:?}, argumentele spun {:?}", o, din_arg));
         }
     }
-    // faza pe bucăți a nopții (`--faza-bucati`, VERIFICA-NOAPTE.md r. 17): rețeta 1, K de la 2 la 4 care împarte contextul
-    if rt != 1 {
-        r.nu(format!("reteta.json: rețeta {}: noaptea (--faza-bucati) cere rețeta 1, cu faza pe bucăți", rt));
+    // faza pe bucăți a nopții (`--faza-bucati`, VERIFICA-NOAPTE.md r. 17): rețeta 1, K de la 2 la 4 care împarte contextul.
+    // P6-739: cu `ast.reteta = Some(0)` rândul nopții e fără bucăți (cu `--adunare-fara-acc`): rețeta 0, K 1 (`k_bucata` al
+    // lui `KronosArgs`, `check_windows`); `faze.k_bucata` și antetul lui `ferestre.bin` se verifică mai jos față de K 1.
+    let cerut = ast.reteta.unwrap_or(1);
+    if cerut == 0 && rt == 0 {
+        r.ok(String::from("reteta.json: rețeta 0, fără faza pe bucăți (K 1), cum cere --reteta 0 (rândul nopții fără --faza-bucati, P6-739)"));
+    } else if cerut == 0 {
+        r.nu(format!("reteta.json: rețeta {}: --reteta 0 (rândul nopții fără --faza-bucati, cu --adunare-fara-acc) cere rețeta 0, fără faza pe bucăți", rt));
+    } else if rt != 1 {
+        r.nu(format!("reteta.json: rețeta {}: noaptea (--faza-bucati) cere rețeta 1, cu faza pe bucăți (un rând fără bucăți se verifică cu --reteta 0, P6-739)", rt));
     } else if !(2..=4).contains(&kb) || c <= 0 || c % kb != 0 {
         r.nu(format!("reteta.json: K = {} la context {}: faza pe bucăți cere K de la 2 la 4, care împarte contextul", kb, c));
     } else if kb != 4 {
@@ -560,7 +570,9 @@ fn verifica_reteta(j: &Json, fe: Option<&Ferestre>, ix: Option<&bucati::Index>, 
     if let Some(fe) = fe {
         for (n, v, w) in [("adunarea", fe.adunare as i64, ad), ("lotul", fe.lot as i64, lot), ("contextul", fe.context as i64, c),
                           ("K", fe.k as i64, kb)] {
-            if v != w {
+            if v != w && n == "K" && rt == 0 {
+                r.nu(format!("ferestre.bin: K = {}, rețeta 0 (fără faza pe bucăți) cere K 1 în antet (ca check_windows al OS-ului, P6-739)", v));
+            } else if v != w {
                 r.nu(format!("ferestre.bin: {} = {}, rețeta cere {}", n, v, w));
             }
         }
