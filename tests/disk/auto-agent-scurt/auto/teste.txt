@@ -1,0 +1,7 @@
+# lista de test P6-742 (scenariul auto-agent-scurt): o lista cu ore-max si fara niciun test-placa / lucrare / run kronos
+# (ca lista scurta din 1 ian 04:19): agent veghe porneste inaintea primului rand, deci o tura ajunge in hub si aici
+ceas 5
+ore-max 1
+uptime
+test-asteapta /disk/agent/live/os-agent.md 60
+uptime

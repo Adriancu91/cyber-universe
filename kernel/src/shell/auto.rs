@@ -72,6 +72,13 @@ fn board_banner() {
     crate::info!("ecran: randul mare inaintea placii video (P6-606): {}", if drawn { "pus" } else { "fara ecran de text (nimic desenat)" });
 }
 
+/// P6-206 / P6-497 / P6-742: whether the background `agent veghe` starts before this row: a board test, a long job, a
+/// `run kronos`, or any row of a list with `ore-max N` (`ore_max_ms` > 0; a long list, whatever its rows are).
+fn watch_row(cmd: &str, ore_max_ms: u64) -> bool {
+    let first = cmd.split_whitespace().next().unwrap_or("");
+    ore_max_ms > 0 || first.starts_with("test-placa") || first == "lucrare" || cmd.split_whitespace().take(2).eq(["run", "kronos"])
+}
+
 /// P6-206: the thread of the background `agent veghe` (0 = none).
 pub fn watch_thread() -> u64 {
     WATCH.load(Ordering::Relaxed)
@@ -294,8 +301,11 @@ pub fn run_if_present() {
         out.add(&heap_line("inainte"));
         // P6-206 (C-166 step 3): `agent veghe` in the background from the first board test or long job on. P6-497: from a
         // `run kronos` row too: the exams of 16 Dec took 98 minutes before the first board test, and the hub saw nothing.
+        // P6-742 (C-221 (B)): and from the first row of a list with `ore-max N` (every long list has one, P6-464): the short
+        // list of 1 Jan 04:19 (`punct-513`, `model-pe-stick 193803`, `punct-513`, `ore-max 1`) had none of the rows above,
+        // so no tour reached the hub in 62 minutes and the centre thought the machine hung.
         let first = cmd.split_whitespace().next().unwrap_or("");
-        if first.starts_with("test-placa") || first == "lucrare" || cmd.split_whitespace().take(2).eq(["run", "kronos"]) {
+        if watch_row(cmd, plan.ore_max_ms) {
             watch_start(&mut out);
         }
         // P6-464 (C-200 a): a long run only in a list with `ore-max N`.

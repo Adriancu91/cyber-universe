@@ -30,6 +30,9 @@ const SPARE: u64 = 64 << 20;
 /// The list's safety clock is pushed to at least this much after every block moved.
 const CLOCK_MS: u64 = 120_000;
 const P: &str = "antrenare model-pe-stick";
+/// P6-742 (C-221 (B)): a `pe parcurs` row (the list's report, the system log the live tours read) every this many bytes of
+/// each pass, so a copy of ~1 h is not an hour of silence (1 Jan 04:19: 505 MiB, one row at the end, after 61 minutes).
+const PROGRESS_EVERY: u64 = 64 << 20;
 
 /// The step of `model_513_pas_<N>.kgr` or of its sibling `model_513_pas_<N>-<k>.kgr`; None for any other name.
 fn step_of(name: &str) -> Option<u64> {
@@ -82,8 +85,11 @@ pub fn command(args: &[&str]) -> Vec<String> {
     rows
 }
 
-/// The SHA-256 of `path` (`size` bytes), read block by block; with `to`, every block is also written there.
-fn pass(path: &str, size: u64, to: Option<&str>) -> Result<String, String> {
+/// The SHA-256 of `path` (`size` bytes), read block by block; with `to`, every block is also written there. With `what`
+/// (P6-742), a `pe parcurs` row every `PROGRESS_EVERY` bytes: how far, how fast.
+fn pass(path: &str, size: u64, to: Option<&str>, what: Option<&str>) -> Result<String, String> {
+    let t0 = crate::time::uptime_ms().unwrap_or(0);
+    let mut next_row = PROGRESS_EVERY;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; BLOCK];
     let mut at = 0u64;
@@ -103,6 +109,14 @@ fn pass(path: &str, size: u64, to: Option<&str>) -> Result<String, String> {
         }
         at += got as u64;
         let _ = super::auto::push_safety_clock(CLOCK_MS);
+        if let Some(what) = what
+            && at >= next_row
+            && at < size
+        {
+            next_row = at + PROGRESS_EVERY;
+            let ms = crate::time::uptime_ms().unwrap_or(0).saturating_sub(t0).max(1);
+            super::auto::progress(&format!("{}: {}: {} / {} MiB in {} s ({} KB/s)", P, what, at >> 20, size >> 20, ms / 1000, at / ms));
+        }
     }
     let mut d = [0u8; 32];
     h.finish_into(&mut d);
@@ -115,8 +129,10 @@ fn copy(name: &str) -> Result<String, String> {
     let (from, to) = (format!("{}/{}", SOURCE, name), format!("{}/{}", DEST, name));
     let size = fs::size(&from).map_err(|x| e(&from, x))?;
     if let Ok(there) = fs::size(&to) {
-        let sha = pass(&from, size, None)?;
-        if there == size && pass(&to, size, None)? == sha {
+        // P6-742: comparing an old model with its copy reads both whole (~1 min per 500 MiB): say it as it goes.
+        super::auto::progress(&format!("{}: {}: e deja pe stick un fisier cu acest nume ({} MiB); il compar cu cel de pe disc", P, name, there >> 20));
+        let sha = pass(&from, size, None, Some(&format!("{}: citit de pe disc", name)))?;
+        if there == size && pass(&to, size, None, Some(&format!("{}: citit de pe stick", name)))? == sha {
             return Ok(format!("{}: DEJA PE STICK, aceiasi octeti ({} octeti; SHA-256 {})", to, size, sha));
         }
         return Err(format!("pe stick e alt fisier cu acelasi nume ({} octeti); nu scriu peste el", there));
@@ -137,11 +153,15 @@ fn copy(name: &str) -> Result<String, String> {
     let (n0, b0, _) = crate::drivers::usb::storage::write_stats();
     let mut t_written = t0;
     fs::create(&part, Kind::File).map_err(|x| e(&part, x))?;
+    // P6-742: the start of each model and the end of its write, as they happen (the verdict row still comes at the end).
+    super::auto::progress(&format!("{}: {}: incep copierea pe stick ({} MiB, {} KiB pe comanda)", P, name, size >> 20, if crate::drivers::usb::storage::big_writes() { 64 } else { 4 }));
     let done = (|| {
-        let sha = pass(&from, size, Some(&part))?;
+        let sha = pass(&from, size, Some(&part), Some(&format!("{}: scris", name)))?;
         fs::flush("/usb").map_err(|x| e("golirea stick-ului", x))?;
         t_written = now();
-        let back = pass(&part, size, None)?;
+        let ms = t_written.saturating_sub(t0).max(1);
+        super::auto::progress(&format!("{}: {}: scris si golit ({} MiB in {} s, {} KB/s); recitesc de pe stick", P, name, size >> 20, ms / 1000, size / ms));
+        let back = pass(&part, size, None, Some(&format!("{}: recitit", name)))?;
         if back != sha {
             return Err(format!("recitit de pe stick: SHA-256 {}, pe disc {}", back, sha));
         }
