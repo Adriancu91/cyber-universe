@@ -9966,11 +9966,13 @@ fn test_kronos_window() {
         let a1 = h.split("Intrebare: Unu?\nRaspuns: ").nth(1).and_then(|r| r.split("\n\n").next()).unwrap_or("");
         let f = read(fixed);
         let body = f.split_once('\n').map(|(_, b)| b).unwrap_or("");
-        let want = alloc::format!("Întrebare: Unu?\n{}\nÎntrebare: Doi?\nRăspuns: Doi e un numar.\n", alloc::format!("Răspuns: {}", a1).trim_end());
+        // RO84-3: "scoate" writes its pair with an empty answer, in the order of the decisions (FORMA.md: "scoasa prin
+        // raspuns gol"), so a pair missing from the corrected file means "not decided".
+        let want = alloc::format!("Întrebare: Unu?\n{}\nÎntrebare: Trei?\nRăspuns:\nÎntrebare: Doi?\nRăspuns: Doi e un numar.\n", alloc::format!("Răspuns: {}", a1).trim_end());
         assert!(f.starts_with("Discuții cu Kronos · ") && f.lines().next().is_some_and(|l| l.ends_with("indreptat de Adrian")) && body == want, "test kronos fereastra: fisierul indreptat: {:?} (astept dupa titlu {:?})", f, want);
         // The original was only added to: still the same five pairs.
         assert!(read(orig) == o, "test kronos fereastra: originalul s-a schimbat dupa indreptare");
-        serial_println!("test: kronos fereastra: Ctrl+D lasa, clic pe scoate, Ctrl+E indreapta: fisierul indreptat are doar ce a hotarat omul (P6-735) OK");
+        serial_println!("test: kronos fereastra: Ctrl+D lasa, clic pe scoate, Ctrl+E indreapta: fisierul indreptat are doar ce a hotarat omul, scoate cu raspunsul gol (P6-735, RO84-3) OK");
     }
     // P6-688 (C-215 (A) item 5): the window is resizable. The maximize button (left of the close one) fills the screen
     // and Kronos draws again at that size ("Trimite" at the new bottom-right); a second press puts it back at 960 x 600;

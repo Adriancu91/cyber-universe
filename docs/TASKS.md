@@ -14,6 +14,9 @@ Reguli:
 ---
 
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
+- [ ] **P6-745** (PREDAREA `cyber-gpu` C-221 D, P-1, doar citire) rândul `pci.pachet.cauza` în turul plăcii: `gpu_pci::payload::pcie_sizes` + `diagnose` pe placă și pe port (cere `gpu-pci` la `9478559`; `hw/uhl.rs` citește azi doar mărimea setată, nu și cea știută); pentru candidatul de după noaptea 2.
+- [ ] **P6-746** (RO85-1, mărunt) `scsi_with`: la `READ(10)` / `WRITE(10)`, CSW 0 cu `dCSWDataResidue` ≠ 0 = eroare cu rând în jurnal; proba pe logica izolată a verdictului.
+- [x] **P6-744** (PREDAREA `e25-revizie-os` trecerile 84–85, RO84-1 + RO84-3) fereastra de chat: „lasa” / „indreapta” scriu în fișierul îndreptat de lângă originalul răspunsului (și după miezul nopții), „scoate” scrie perechea cu `Răspuns:` gol (cererea (a) a bibliotecii); diff-urile revizorului neschimbate; QEMU `kronos-fereastra` (trei perechi) TRECE (71). Plan: `docs/plans/P6-744.md`.
 - [x] **P6-743** (PREDAREA `e25-revizie-os` trecerea 85, RO84-2) după un NU al lui `antrenare punct-deoparte` (de ex. un `.nou` rămas), un rând care citește pachetul nu mai rulează cât timp e un `punct.ck` pe disc (diff-ul revizorului neschimbat); QEMU `auto-lista-noaptea-2-copie-nu` (nou; PICĂ fără reparație), `auto-lista-noaptea-1`, `-fara-loc` TREC. Plan: `docs/plans/P6-743.md`.
 - [x] **P6-738** (C-216, predarea `e25-revizie-motor` RETETA-N2) lista nopții 2 îndreptată: varianta B (rețeta 0 + fără `acc`) e REFUZATĂ pe `cc24ac5`; lista bună = A-scurt (rețeta 1, `minute_bucati` > 0), hub `LISTA-NOAPTEA-2-CONTINUARE.txt` `cd0e7b02…`, proba 200 opțională, `model-pe-stick` cu `ore-max 2`.
 - [ ] **P6-739** `verifica-pachet` + `check_windows` primesc rețeta 0 (fără bucăți, K 1) lângă `--adunare-fara-acc` (−1,4 % pe pas), cu probă; pentru noaptea 3, nu pentru noaptea 2.

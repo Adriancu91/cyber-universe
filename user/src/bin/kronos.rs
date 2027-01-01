@@ -1686,6 +1686,23 @@ impl DayFiles {
     pub fn add(&mut self, kind: Kind, q: &str, a: &str) -> Result<String, String> {
         let t = local_now();
         let path = self.path(kind, t);
+        self.add_at(kind, path, t, q, a)
+    }
+
+    /// RO84-1 (hub `echipa-25/e25-revizie-os/RUNDA-5.md`): Adrian's decision on an answer goes into the corrected file of
+    /// that answer's own original (`orig`, the path `add` gave for it), even when he decides after midnight: the two
+    /// files of one day stay a pair (the hub's `compara_chat` and `verifica.sh` read them by the day in the name).
+    pub fn add_beside(&mut self, orig: &str, q: &str, a: &str) -> Result<String, String> {
+        let t = local_now();
+        let path = match orig.strip_suffix("-original.txt") {
+            Some(stem) => alloc::format!("{}-indreptat.txt", stem),
+            None => self.path(Kind::Corrected, t),
+        };
+        self.add_at(Kind::Corrected, path, t, q, a)
+    }
+
+    /// `add` into `path` (`t` = now, for the hour of a new file's title; the day of the title is the one in the name).
+    fn add_at(&mut self, kind: Kind, path: String, t: Option<cyber_user::DateTime>, q: &str, a: &str) -> Result<String, String> {
         let d = cyber_user::stat(&self.dir);
         if d == cyber_user::E_NOT_FOUND {
             let r = cyber_user::create(&self.dir, true);
@@ -1699,10 +1716,13 @@ impl DayFiles {
         let mut piece = String::new();
         let there = cyber_user::stat(&path);
         if there == cyber_user::E_NOT_FOUND {
-            let (day, at) = match t {
-                Some(t) => (alloc::format!("{:04}-{:02}-{:02}", t.year, t.month, t.day), alloc::format!("{:02}:{:02}", t.hour, t.minute)),
-                None => (String::from("fara data"), String::from("--:--")),
+            // RO84-1: the day of the name (a corrected file begun after midnight keeps its original's day).
+            let name = path.rsplit('/').next().unwrap_or(&path);
+            let day = match name.split('_').next() {
+                Some(d) if d.len() == 10 && d != "fara-data" => String::from(d),
+                _ => String::from("fara data"),
             };
+            let at = t.map_or(String::from("--:--"), |t| alloc::format!("{:02}:{:02}", t.hour, t.minute));
             let what = if kind == Kind::Original { "originalul, scris de fereastra" } else { "indreptat de Adrian" };
             piece += &alloc::format!("Discuții cu Kronos · {} · de la {} · model {} · {}\n", day, at, self.model, what);
         } else if there < 0 {
@@ -2275,6 +2295,8 @@ mod chat_win {
         pub q: String,
         pub a: String,
         pub done: Option<Act>,
+        /// RO84-1: the day's original file it was written to (its corrected file is the one next to it).
+        pub orig: String,
     }
 
     /// P6-735: the words next to an answer not decided yet, and where they start right of the "KRONOS" label.
@@ -2578,7 +2600,7 @@ mod chat_win {
         /// P6-735: an answer Kronos just gave (exchange `turn` of `turns()`) goes into the day's original file.
         pub fn record(&mut self, turn: usize, q: &str, a: &str) -> Result<String, String> {
             let path = self.day.add(Kind::Original, q, a)?;
-            self.review.push(Review { turn: Some(turn), q: String::from(q), a: String::from(a), done: None });
+            self.review.push(Review { turn: Some(turn), q: String::from(q), a: String::from(a), done: None, orig: path.clone() });
             Ok(path)
         }
 
@@ -2595,7 +2617,7 @@ mod chat_win {
             let n = k + 1;
             let of = self.review.len();
             match act {
-                Act::Keep => match self.day.add(Kind::Corrected, &self.review[k].q.clone(), &self.review[k].a.clone()) {
+                Act::Keep => match self.day.add_beside(&self.review[k].orig.clone(), &self.review[k].q.clone(), &self.review[k].a.clone()) {
                     Ok(path) => {
                         self.review[k].done = Some(Act::Keep);
                         self.status = alloc::format!("lasat: raspunsul la \"{}\" e in {}", q, path);
@@ -2603,11 +2625,16 @@ mod chat_win {
                     }
                     Err(e) => self.status = alloc::format!("NU s-a scris in fisierul indreptat: {}", e),
                 },
-                Act::Drop => {
-                    self.review[k].done = Some(Act::Drop);
-                    self.status = alloc::format!("scos: raspunsul la \"{}\" nu intra in fisierul indreptat", q);
-                    println!("kronos: fereastra: indreptare: scos raspunsul {} din {}", n, of);
-                }
+                // RO84-3 (the hub's `biblioteca/retete/chat-kronos/RETETA.md` §7 (a)): "scoate" writes the pair with an empty
+                // `Răspuns:` (FORMA.md: "scoasa prin raspuns gol"), so a missing pair means "not decided", not "removed".
+                Act::Drop => match self.day.add_beside(&self.review[k].orig.clone(), &self.review[k].q.clone(), "") {
+                    Ok(path) => {
+                        self.review[k].done = Some(Act::Drop);
+                        self.status = alloc::format!("scos: raspunsul la \"{}\" e in {} cu raspunsul gol (nu intra in raft)", q, path);
+                        println!("kronos: fereastra: indreptare: scos raspunsul {} din {} ({})", n, of, path);
+                    }
+                    Err(e) => self.status = alloc::format!("NU s-a scris in fisierul indreptat: {}", e),
+                },
                 Act::Fix => {
                     self.editing = Some(k);
                     self.input = self.review[k].a.replace('\n', " ");
@@ -2627,7 +2654,8 @@ mod chat_win {
                 return;
             }
             let q = self.review[k].q.clone();
-            match self.day.add(Kind::Corrected, &q, &text) {
+            let orig = self.review[k].orig.clone();
+            match self.day.add_beside(&orig, &q, &text) {
                 Ok(path) => {
                     self.review[k].done = Some(Act::Fix);
                     self.editing = None;
