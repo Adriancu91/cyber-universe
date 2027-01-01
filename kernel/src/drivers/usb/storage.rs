@@ -258,7 +258,15 @@ impl Bot {
             return Err(BlockError::OutOfRange);
         }
         self.last_csw = Some(csw[12]);
-        if csw[12] == 0 { Ok(()) } else { Err(BlockError::OutOfRange) }
+        let residue = u32::from_le_bytes(csw[8..12].try_into().unwrap());
+        match csw_verdict(op, csw[12], residue, len) {
+            Ok(()) => Ok(()),
+            Err(Some(why)) => {
+                crate::warn!("usb: port {}: SCSI {:02x}: {}", self.port, op, why);
+                Err(BlockError::OutOfRange)
+            }
+            Err(None) => Err(BlockError::OutOfRange),
+        }
     }
 
     /// REQUEST SENSE (SPC): (sense key, ASC, ASCQ) of the last failed command; it also clears "unit attention".
@@ -559,4 +567,35 @@ impl BlockDevice for UsbDisk {
         SYNC_TIME.add(now_us().saturating_sub(t0));
         r.ok_or(BlockError::OutOfRange)?
     }
+}
+
+/// RO85-1 (hub `echipa-25/e25-revizie-os/RUNDA-5.md`, trecerea 85): the verdict of one Bulk-Only command from its CSW
+/// status and `dCSWDataResidue` (BOT 1.0 §5.2). `Ok` = done whole; `Err(None)` = failed (status != 0, the caller asks
+/// REQUEST SENSE as before); `Err(Some(why))` = the stick said "passed" but moved fewer bytes than asked on a READ(10) /
+/// WRITE(10): a hole that nothing else would see (only `model-pe-stick` reads back and compares). A residue on the other
+/// commands (REQUEST SENSE, INQUIRY: a shorter answer than the buffer) is normal and stays `Ok`.
+pub fn csw_verdict(op: u8, status: u8, residue: u32, len: u32) -> Result<(), Option<alloc::string::String>> {
+    if status != 0 {
+        return Err(None);
+    }
+    if residue != 0 && (op == 0x28 || op == 0x2A) {
+        let what = if op == 0x2A { "WRITE(10)" } else { "READ(10)" };
+        return Err(Some(alloc::format!(
+            "{} cu stare reusita (CSW 0), dar {} din {} octeti nemutati (dCSWDataResidue); tratat ca eroare (RO85-1)",
+            what, residue.min(len), len
+        )));
+    }
+    Ok(())
+}
+
+/// RO85-1: the verdict's cases, checked in the QEMU test `usb-disk` (QEMU's stick always answers whole, so a residue
+/// cannot be made there).
+#[cfg(feature = "test-usbdisk")]
+pub fn self_test_csw_verdict() {
+    assert!(csw_verdict(0x2A, 0, 0, 65536).is_ok(), "RO85-1: WRITE(10) intreg");
+    assert!(matches!(csw_verdict(0x2A, 0, 4096, 65536), Err(Some(_))), "RO85-1: WRITE(10) cu rest");
+    assert!(matches!(csw_verdict(0x28, 0, 512, 4096), Err(Some(_))), "RO85-1: READ(10) cu rest");
+    assert!(csw_verdict(0x03, 0, 4, 18).is_ok(), "RO85-1: REQUEST SENSE cu rest e firesc");
+    assert!(csw_verdict(0x12, 0, 0x20, 36).is_ok(), "RO85-1: INQUIRY cu rest e firesc");
+    assert!(matches!(csw_verdict(0x2A, 1, 0, 65536), Err(None)), "RO85-1: stare 1 = esec ca inainte");
 }

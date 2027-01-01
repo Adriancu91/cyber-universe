@@ -639,6 +639,8 @@ fn run_tests() -> ! {
         test_disk_files("/usb");
         crate::drivers::usb::storage::set_big_reads(false);
         info!("test: usb: citire 64 KiB pe comanda OK, inapoi la 4 KiB");
+        crate::drivers::usb::storage::self_test_csw_verdict();
+        info!("test: usb: restul din CSW la READ(10) / WRITE(10) = eroare, la celelalte comenzi nu (RO85-1) OK");
     }
     #[cfg(feature = "test-disk")]
     test_fat32_mbr();
