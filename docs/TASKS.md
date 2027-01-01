@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-750**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-752**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -14,6 +14,7 @@ Reguli:
 ---
 
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
+- [x] **P6-751** (PREDAREA `e25-revizie-os` trecerea 87, RO87-1) `antrenare model-pe-stick ultimul` / `ultimul-513`: punctul oprit la capătul fazei pe bucăți nu mai trece drept rulare terminată (`last_model` întreabă `run_end`, ca `punct-nou`) → „nu e terminata (…; oprit: faza pe bucati incheiata)”, nimic pe stick, fără sfatul `antrenare model-513`; diff-ul revizorului neschimbat; QEMU `antrenare-model-pe-stick-ultimul-faza` (nou), `-ultimul`, `antrenare-model-pe-stick` TREC. Plan: `docs/plans/P6-751.md`.
 - [x] **P6-750** (PREDAREA `e25-revizie-os` trecerea 84, RO84-5) fereastra de chat: Ctrl+L în mijlocul unei îndreptări nu mai deschide lista (alt model ar fi închis fereastra și ar fi pierdut textul), spune „întâi termină îndreptarea”; la închidere, un rând în raport cu câte răspunsuri au rămas nehotărâte; QEMU `kronos-fereastra` TRECE (73). Plan: `docs/plans/P6-750.md`.
 - [x] **P6-749** (CI roșu pe `4553a97`, `teste-19`) `telecomanda-cec3`: proba spune `gata` și citește până închide OS-ul, în loc să închidă imediat (cadrele necitite dădeau o resetare, iar OS-ul scria uneori „clientul nu mai primeste” înainte să citească `gata`); nucleul neschimbat; QEMU `telecomanda-cec3` TRECE de 2 ori. Plan: `docs/plans/P6-749.md`.
 - [x] **P6-748** (PREDAREA `e25-revizie-os` trecerea 86, RO86-1) verdictul unei comenzi USB după octeții mutați de controler (TRB Transfer Length), nu doar după restul spus de stick: etapa de date căzută sau scurtă cu CSW 0 = eroare; stick cu rest greșit dar date întregi = se citește, un rând în jurnal pe pornire (diff-ul revizorului neschimbat); QEMU `usb-disk` (9 cazuri), `fat-mare`, `antrenare-model-pe-stick` TREC. Plan: `docs/plans/P6-748.md`.

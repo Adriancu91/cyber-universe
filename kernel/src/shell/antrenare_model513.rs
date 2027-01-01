@@ -465,9 +465,10 @@ pub fn last_model() -> Result<String, String> {
     }
     let sig = h.get("semnatura").unwrap_or("-");
     let done: usize = h.get("pas").and_then(|v| v.parse().ok()).ok_or_else(|| format!("{}: pasul nu se citeste", CKPT_513_PATH))?;
-    let total: Option<usize> = sig.split(';').find_map(|part| part.trim().strip_prefix("pasi ")).and_then(|v| v.trim().parse().ok());
-    if h.get("oprit").is_none() && total.is_none_or(|t| done < t) {
-        return Err(format!("antrenarea din {} nu e terminata (pasul {})", CKPT_513_PATH, done));
+    // RO87-1 (hub e25-revizie-os, trecerea 87): the same test as `punct-nou` (`run_end`): the end of a patch phase is not
+    // its run's end (T47-3), so `ultimul` / `ultimul-513` say "not finished" there instead of asking for a model.
+    if run_end(&h) != Some(true) {
+        return Err(format!("antrenarea din {} nu e terminata (pasul {}; oprit: {})", CKPT_513_PATH, done, h.get("oprit").unwrap_or("nu")));
     }
     exported_model(crate::drivers::gpu_i14::CKPT_513_DIR, done, sig, h.get("start"))
         .ok_or_else(|| format!("langa {} nu e modelul pasului {} (`antrenare model-513` il scrie)", CKPT_513_PATH, done))
