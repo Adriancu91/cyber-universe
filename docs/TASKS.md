@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-736**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-741**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -14,6 +14,9 @@ Reguli:
 ---
 
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
+- [x] **P6-738** (C-216, predarea `e25-revizie-motor` RETETA-N2) lista nopții 2 îndreptată: varianta B (rețeta 0 + fără `acc`) e REFUZATĂ pe `cc24ac5`; lista bună = A-scurt (rețeta 1, `minute_bucati` > 0), hub `LISTA-NOAPTEA-2-CONTINUARE.txt` `cd0e7b02…`, proba 200 opțională, `model-pe-stick` cu `ore-max 2`.
+- [ ] **P6-739** `verifica-pachet` + `check_windows` primesc rețeta 0 (fără bucăți, K 1) lângă `--adunare-fara-acc` (−1,4 % pe pas), cu probă; pentru noaptea 3, nu pentru noaptea 2.
+- [ ] **P6-740** (C-221 (B)) scrierea pe stick și pe disc din OS: 137 KB/s la `model-pe-stick` (citirea 5,5 MB/s) — cauza, reparația, cifra înainte / după în QEMU; turele live și într-o pornire scurtă.
 - [x] **P6-736** (C-216, note 1 ian 04:05 / 04:16) partea OS-ului pentru a doua antrenare 16 × 768: din START (modelul nopții 1 ca `start_f32.kgr`), nu din punct (fără cod nou nu se poate); șablonul listei (A / B), `ore-max`, tabelul steagurilor; hub `integrare/cyber-universe/C-216/LISTA-NOAPTEA-2-CONTINUARE.md`. Plan: `docs/plans/P6-736.md`.
 - [ ] **P6-737** `antrenare model-pe-stick ultimul` (modelul ultimei rulări, fără să-l numești) și rândurile scrise pe parcurs (noaptea 1: rândul 9 tăcut 92 min); pentru un candidat nou, nu pentru noaptea 2.
 - [x] **P6-735** (C-220 (A), Adrian 1 ian 02:04 / 02:08) fereastra de chat scrie singură fiecare răspuns în originalul zilei (`<dosarul istoricului>/discutii/AAAA-LL-ZZ_<model>_<suma8>-original.txt`, forma FORMA.md), iar lângă fiecare răspuns „lasa / indreapta / scoate” (clic sau Ctrl+D / E / X) fac fișierul „îndreptat” alături; doar adăugare; QEMU `kronos-fereastra` TRECE (71). Plan: `docs/plans/P6-735.md`.
