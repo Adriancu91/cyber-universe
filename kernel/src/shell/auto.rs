@@ -438,6 +438,22 @@ pub fn run_if_present() {
             }
             continue;
         }
+        // P6-754 (RO88-1, e25-revizie-os T88): the recipe that `antrenare verifica-pachet` is asked for must be the one the
+        // list's night rows read; else the check says BUN, `punct-nou` writes the agreement and the night row is refused only
+        // at its start (a lost night). Refused here, before the agreement, with the reason.
+        if cmd.split_whitespace().take(2).eq(["antrenare", "verifica-pachet"]) {
+            if let Some(why) = recipe_mismatch(cmd, &plan.commands) {
+                refused += 1;
+                super::antrenare_verifica_pachet::LIST_REFUSED.store(true, Ordering::SeqCst);
+                say(&format!("auto: [{}/{}] {}\n", i + 1, total, why));
+                out.add(&format!("{}\n", why));
+                results.push(format!("antrenare verifica-pachet: NU TRECE: {}", why));
+                let line = "auto: pachetul noptii NU e bun pentru randurile listei (RO88-1): randurile care il citesc nu ruleaza, `antrenare punct-nou` nu scrie acordul\n";
+                say(line);
+                out.add(line);
+                continue;
+            }
+        }
         say(&format!("auto: [{}/{}] {}\n", i + 1, total, cmd));
         out.add(&format!("in lucru: {} (de la {})\n", cmd, now_text()));
         // P6-549: `ultimul-513` = the model of the last finished #513 run (its step is known only now).
@@ -1382,6 +1398,25 @@ pub(crate) fn now_text() -> String {
         .unwrap_or_else(|| String::from("ceasul nu s-a citit"))
 }
 
+/// P6-754 (RO88-1): the `--reteta` of an `antrenare verifica-pachet` row (1 when not given) against the list's rows that
+/// read the package: recipe 0 (no patches) cannot feed a row with `--faza-bucati`; recipe 1 (K 4) cannot feed a
+/// `--ferestre-pachet` row without `--faza-bucati` (that row wants K 1). `Some(reason)` = the list does not fit.
+pub(super) fn recipe_mismatch(check: &str, commands: &[String]) -> Option<String> {
+    let w: Vec<&str> = check.split_whitespace().collect();
+    let recipe = w.iter().position(|a| *a == "--reteta").and_then(|k| w.get(k + 1)).copied().unwrap_or("1");
+    for row in commands.iter().filter(|c| super::antrenare_verifica_pachet::reads_package(c)) {
+        let patches = row.split_whitespace().any(|a| a == "--faza-bucati");
+        let windows = row.split_whitespace().any(|a| a == "--ferestre-pachet");
+        if recipe == "0" && patches {
+            return Some(String::from("antrenare verifica-pachet: REFUZAT (RO88-1): `--reteta 0` (fara bucati), dar un rand al noptii din lista are `--faza-bucati`; scoate `--faza-bucati` din rand (cu `--adunare-fara-acc`) sau `--reteta 0` din verificare; nimic rulat, acordul nu se scrie"));
+        }
+        if recipe == "1" && windows && !patches {
+            return Some(String::from("antrenare verifica-pachet: REFUZAT (RO88-1): reteta 1 (cu bucati, implicita), dar un rand al noptii din lista are `--ferestre-pachet` fara `--faza-bucati` (cere reteta 0); pune `--reteta 0` la verificare (si pachetul de reteta 0) sau `--faza-bucati` in rand; nimic rulat, acordul nu se scrie"));
+        }
+    }
+    None
+}
+
 /// Progress on the screen and the serial port (never into the report capture).
 pub fn say(text: &str) {
     crate::print!("{}", text);
@@ -1397,6 +1432,14 @@ pub fn self_test() {
     for bad in ["instaleaza-os /disk", "instaleaza-os firmware /disk", "instaleaza-os kronos /usb", "antrenare copiaza-date /usb/altceva", "antrenare copiaza-pachet /usb/altceva", "antrenare copiaza-pachet ..", "antrenare copiaza-pachet a/b", "antrenare copiaza-pachet --x", "antrenare copiaza-pachet a b", "antrenare model-513 /tmp/x.ck", "antrenare model-513 --referinta", "antrenare model-pe-stick /usb/altceva", "antrenare model-pe-stick 4 --x", "antrenare model-pe-stick ultimul 4", "antrenare model-pe-stick ultima", "antrenare punct-513 /disk/x.ck", "antrenare punct-nou /disk/x.ck", "antrenare punct-nou 88000 x", "antrenare punct-nou -1", "antrenare roteste /disk", "antrenare roteste --pastreaza", "antrenare date", "test-placa", "test-placa --i9 c135", "gpu i6 --scrie", "gpu i6", "gpu lant", "gpu recupereaza", "gpu recupereaza --sim", "gpu lant --sim", "gpu pregatire-i6 --scrie", "reboot", "run fetch https://x", "http get x", "rtl", "run editor", "mod incarca x", "exit", "test-gata", "timp", "timp reboot", "timp gpu i6 --scrie", "timp timp uptime", "timp run editor", "run kronos --gpu Ana", "run kronos --n 3 --gpu-sim x", "timp run kronos --gpu", "run kronos --conversatie", "agent", "agent veghe", "agent veghe 10", "agent veghe 10 0", "gpu tur --trezire", "timp gpu tur --trezire", "gpu tur --trezire --sim", "panou", "panou porneste", "porneste vechi", "timp porneste vechi", "paznic arma", "paznic proba acum", "paznic proba-nucleu acum", "punte porneste", "punte", "usb", "usb scriere", "usb scriere enorma", "usb timp 5"] {
         assert!(allowed(bad).is_err(), "auto: `{}` trebuia refuzat", bad);
     }
+    // P6-754 (RO88-1): the recipe of the check against the night rows.
+    let night = |x: &str| alloc::vec![String::from("antrenare punct-nou"), format!("test-placa-sim --baza --start-pachet --ferestre-pachet {} --zone-comune", x)];
+    assert!(recipe_mismatch("antrenare verifica-pachet --forma 16x768", &night("--faza-bucati")).is_none(), "auto: reteta 1 + --faza-bucati");
+    assert!(recipe_mismatch("antrenare verifica-pachet --reteta 0", &night("--adunare-fara-acc")).is_none(), "auto: reteta 0 fara bucati");
+    assert!(recipe_mismatch("antrenare verifica-pachet --reteta 0 --forma 16x768", &night("--faza-bucati")).is_some(), "auto: RO88-1 (i)");
+    assert!(recipe_mismatch("antrenare verifica-pachet --reteta 1", &night("--adunare-fara-acc")).is_some(), "auto: RO88-1 (ii)");
+    assert!(recipe_mismatch("antrenare verifica-pachet", &night("--adunare-fara-acc")).is_some(), "auto: RO88-1 (ii) implicit");
+    assert!(recipe_mismatch("antrenare verifica-pachet --reteta 0", &[String::from("test-placa-sim --baza --start-pachet --zone-comune")]).is_none(), "auto: doar --start-pachet");
     crate::info!("test: lista alba a modului automat OK");
     super::reluare::self_test();
     let p = parse("reia 2\nramai\nuptime\nreia 9\n");
