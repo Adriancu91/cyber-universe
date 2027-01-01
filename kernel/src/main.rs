@@ -10153,13 +10153,18 @@ fn test_kronos_window() {
     // model in use. The gold bar (x 280..283 of the window, rows 16 px from y 83) shows the chosen row: the wheel towards
     // the user takes it to the last row, one notch away moves it up one row; a click on another row only chooses it (the
     // window stays), a click on the chosen row opens it as Enter does (a new Kronos window, this one leaves with 0).
+    // RO83-1 (hub e25-revizie-os T83): since P6-734 /disk/kronos keeps only mic_q8_0.kgr, so with one copy the list had
+    // 2 rows and "a click on another row" (last - 1) fell on the model in use. Two copies (yy, zz) keep last - 1 a model
+    // that is not in use, and the wheel makes more than one step between rows.
     {
-        let copy = "/disk/antrenare/lista-proba/zz_q8_0.kgr";
+        let copies = ["/disk/antrenare/lista-proba/yy_q8_0.kgr", "/disk/antrenare/lista-proba/zz_q8_0.kgr"];
         let _ = fs::create_dirs("/disk/antrenare/lista-proba");
-        let _ = fs::remove(copy);
         let bytes = fs::read_all("/disk/kronos/mic_q8_0.kgr").expect("test kronos fereastra: modelul mic");
-        fs::create(copy, fs::Kind::File).expect("test kronos fereastra: copia modelului");
-        fs::write(copy, 0, &bytes).expect("test kronos fereastra: copia modelului");
+        for copy in copies {
+            let _ = fs::remove(copy);
+            fs::create(copy, fs::Kind::File).expect("test kronos fereastra: copia modelului");
+            fs::write(copy, 0, &bytes).expect("test kronos fereastra: copia modelului");
+        }
         let list = proc::spawn_path("/bin/kronos", &["kronos", "--dosar", "/disk/kronos", "--model", "/disk/kronos/mic_q8_0.kgr", "--istoric", hist, "--fereastra-modele"]).expect("test kronos fereastra: /bin/kronos");
         wait_for("fereastra cu lista de modele nu se deschide (P6-711)", 30, &|| ui::top_window().is_some_and(|(o, _)| o == list));
         sched::sleep_ms(2500);
@@ -10175,6 +10180,8 @@ fn test_kronos_window() {
         wait_for("rotita spre tine nu duce la ultimul model", 10, &|| gold_row().is_some_and(|r| r > first));
         sched::sleep_ms(300);
         let last = gold_row().unwrap();
+        assert!(last >= first + 2, "test kronos fereastra: lista are prea putine randuri ({} -> {}; RO83-1)", first, last);
+        serial_println!("kronos: fereastra: lista de modele: randul ales {} -> ultimul {} (RO83-1)", first + 1, last + 1);
         input::push_wheel(1);
         wait_for("o treapta a rotitei nu urca un rand", 10, &|| gold_row() == Some(last - 1));
         input::push_wheel(-1);
@@ -10202,7 +10209,9 @@ fn test_kronos_window() {
         sched::sleep_ms(2000);
         proc::kill(id);
         proc::wait(id);
-        let _ = fs::remove(copy);
+        for copy in copies {
+            let _ = fs::remove(copy);
+        }
     }
     serial_println!("test: kronos fereastra: lista de modele: clic alege, clic pe cel ales il deschide (P6-711) OK");
     // RO75-1 (hub e25-revizie-os T75): in a narrow window a long path is cut so that it ends 2 characters (12 px) left of
