@@ -2597,6 +2597,15 @@ mod chat_win {
             self.review.iter().position(|r| r.done.is_none() && r.turn.is_some())
         }
 
+        /// RO84-5: the answers of this window nobody decided (they stay only in the original file); one line in the
+        /// report when the window closes, so none is lost without a word.
+        pub fn report_undecided(&self) {
+            let left = self.review.iter().filter(|r| r.done.is_none()).count();
+            if left > 0 {
+                println!("kronos: fereastra: la inchidere {} raspunsuri nehotarate din {} (raman doar in original, RO84-5)", left, self.review.len());
+            }
+        }
+
         /// P6-735: an answer Kronos just gave (exchange `turn` of `turns()`) goes into the day's original file.
         pub fn record(&mut self, turn: usize, q: &str, a: &str) -> Result<String, String> {
             let path = self.day.add(Kind::Original, q, a)?;
@@ -2846,6 +2855,7 @@ mod chat_win {
                         let r = cyber_user::spawn_with("/bin/kronos", &arg);
                         if r >= 0 {
                             println!("kronos: fereastra: model ales din lista: {} (fereastra noua; aceasta se inchide)", models[at]);
+                            chat.report_undecided();
                             return 0;
                         }
                         chat.status = alloc::format!("nu pot porni Kronos cu {}: {}", model_file(&models[at]), cyber_user::error_text(r));
@@ -3020,6 +3030,11 @@ mod chat_win {
                         }
                     }
                 }
+                Event::Ctrl('l') if chat.editing.is_some() => {
+                    // RO84-5: another model closes this window; the answer being written again would be lost.
+                    chat.status = String::from("intai termina indreptarea: Enter o pastreaza, Esc renunta");
+                    println!("kronos: fereastra: lista: intai termina indreptarea (RO84-5)");
+                }
                 Event::Ctrl('l') => open_list(&mut chat, dir),
                 Event::Key('\u{1b}') if chat.editing.is_some() => {
                     // P6-735: Esc while an answer is written again gives it up; the answer stays undecided.
@@ -3077,6 +3092,7 @@ mod chat_win {
             }
             chat.draw(&mut c, &win);
         }
+        chat.report_undecided();
         println!("kronos: fereastra inchisa; istoricul in {}", hist);
         0
     }

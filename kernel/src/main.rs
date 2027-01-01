@@ -9957,6 +9957,12 @@ fn test_kronos_window() {
         sched::sleep_ms(600);
         push_key(Key::Ctrl('e'));
         sched::sleep_ms(300);
+        // RO84-5: Ctrl+L while the answer is written again does not open the list (Enter there would close this window
+        // and lose the text); the keys below still write the correction.
+        let (me, _) = ui::top_window().expect("test kronos fereastra: fara fereastra");
+        push_key(Key::Ctrl('l'));
+        sched::sleep_ms(400);
+        assert!(ui::top_window().is_some_and(|(o, _)| o == me), "test kronos fereastra: Ctrl+L in mijlocul indreptarii a schimbat fereastra");
         push_key(Key::Ctrl('u'));
         sched::sleep_ms(200);
         typed("Doi e un numar.\n");
