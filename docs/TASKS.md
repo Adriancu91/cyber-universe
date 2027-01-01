@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-752**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-761**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -14,6 +14,7 @@ Reguli:
 ---
 
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
+- [x] **P6-760** (PREDAREA `e25-revizie-os` trecerea 90, RO90-1) privirea înainte RO73-3 vede și `timp antrenare verifica-pachet` mai jos în listă: `punct-nou` e REFUZAT înainte de acord (înainte: acordul scris, apoi rândul `timp` refuzat, acordul rămânea pe disc); diff-ul revizorului neschimbat; QEMU `auto-lista-timp-verifica-jos` (nou; PICĂ fără reparație) + 4 liste vechi TREC. Plan: `docs/plans/P6-760.md`.
 - [x] **P6-759** (PREDAREA Navigator 96, hub `4c61580ae`) `cyber_js` la octet (sesiunea 99: `Op::PushEnv` pune locurile mediului luat din nou pe rând, fără copiere; un test nou); `js` 84 + `pagina` 260 de teste verzi, test262 48 954 / 48 974, construirea pentru nucleu merge, QEMU `web` TRECE. Plan: `docs/plans/P6-759.md`.
 - [x] **P6-758** (PREDAREA `e25-revizie-os` trecerea 55, RO55-2) o probă `--faza-bucati` nu mai ia faza pe simboluri din `punct-proba.ck` al unei probe de altă formă sau cu alți pași și același S (24 de straturi, apoi 16, ambele `--trecere-proba 600`): capul semnăturii (`ckpt_513_shape`, un singur loc) se compară cu forma rândului (`row_shape_513`), altfel pornește pe bucăți de la pasul 1 (înainte: REFUZAT, fără ieșire); testul de pornire `ckpt_513_start_self_test` (aceeași probă da, 24 de straturi / alți pași nu, modelul mic mărit da); QEMU `boot` TRECE. Plan: `docs/plans/P6-758.md`.
 - [x] **P6-757** (PREDAREA `e25-revizie-os` trecerea 89, RO89-1) `timp` în fața lui `antrenare verifica-pachet / punct-nou / punct-deoparte / copiaza-pachet` = REFUZAT (diff-ul revizorului); în plus, un astfel de rând refuzat contează ca NU (verificarea / copia pachetului → `LIST_REFUSED`, copia deoparte → `ASIDE_REFUSED`), deci fără acord și fără rândurile nopții; QEMU `auto-lista-timp-verifica`, `auto-lista-timp-deoparte` (noi) + 3 liste vechi TREC. Plan: `docs/plans/P6-757.md`.

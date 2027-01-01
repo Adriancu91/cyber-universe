@@ -366,8 +366,10 @@ pub fn run_if_present() {
         // P6-705 (RO73-3, e25-revizie-os T73): `antrenare punct-nou` before the list's `antrenare verifica-pachet` would write the
         // agreement before the package's verdict, and a REFUSED package would leave it on the disk for a later list (as T48-1).
         // The agreement comes only after the verdict: such a row is refused, nothing written.
+        // RO90-1 (e25-revizie-os, trecerea 90): a `timp antrenare verifica-pachet` below is the same row (refused later,
+        // RO89-1), so the look ahead skips the `timp` in front.
         if cmd.split_whitespace().take(2).eq(["antrenare", "punct-nou"])
-            && plan.commands[i + 1..].iter().any(|c| c.split_whitespace().take(2).eq(["antrenare", "verifica-pachet"]))
+            && plan.commands[i + 1..].iter().any(|c| c.split_whitespace().skip_while(|w| *w == "timp").take(2).eq(["antrenare", "verifica-pachet"]))
         {
             refused += 1;
             let why = "antrenare punct-nou: REFUZAT (RO73-3): `antrenare verifica-pachet` vine mai jos in lista; acordul se scrie doar dupa verdictul pachetului (pune `verifica-pachet` inaintea lui `punct-nou`); nimic scris, punctul ramane neatins";
