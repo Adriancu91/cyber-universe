@@ -145,6 +145,19 @@ def main():
         if not ok:
             bad.append(what)
 
+    def bye(ch):
+        # P6-749: `gata`, then read until the OS closes the session. Closing at once left our frames unread, the host
+        # answered with a reset, and the OS could see the send fail before it read `gata` ("clientul nu mai primeste",
+        # CI run 53107955028, teste-19).
+        ch.sendall(b"gata\n")
+        t0 = time.time()
+        try:
+            while time.time() < t0 + 15:
+                tc.read_msg(ch, 2.0)
+        except (ConnectionError, OSError):
+            pass
+        ch.close()
+
     def connect(wait):
         ch = tc.connect("127.0.0.1", 12324, key, wait)
         check(tc.read_msg(ch).startswith(b"TXT OK"), "salutul OS-ului")
@@ -169,8 +182,7 @@ def main():
     check(refused, "pagina veche: randurile noi raman necunoscute")
     check(same, "pagina veche: copia = ecranul OS-ului")
     first_old = len(old.px)
-    ch.sendall(b"gata\n")
-    ch.close()
+    bye(ch)
 
     # 2. A new page.
     ch = connect(20)
@@ -259,8 +271,7 @@ def main():
     ch.sendall(b"vedere\n")
     check(take(b"MOD ") == b"MOD vedere", "`vedere`: MOD vedere")
     same("dupa control")
-    ch.sendall(b"gata\n")
-    ch.close()
+    bye(ch)
 
     # 3. Look only: control refused before the OS shows any password; then silence, and the OS closes the session.
     ch, scr = connect(20), New()

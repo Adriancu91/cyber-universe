@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-749**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-750**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -14,6 +14,7 @@ Reguli:
 ---
 
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
+- [x] **P6-749** (CI roșu pe `4553a97`, `teste-19`) `telecomanda-cec3`: proba spune `gata` și citește până închide OS-ul, în loc să închidă imediat (cadrele necitite dădeau o resetare, iar OS-ul scria uneori „clientul nu mai primeste” înainte să citească `gata`); nucleul neschimbat; QEMU `telecomanda-cec3` TRECE de 2 ori. Plan: `docs/plans/P6-749.md`.
 - [x] **P6-748** (PREDAREA `e25-revizie-os` trecerea 86, RO86-1) verdictul unei comenzi USB după octeții mutați de controler (TRB Transfer Length), nu doar după restul spus de stick: etapa de date căzută sau scurtă cu CSW 0 = eroare; stick cu rest greșit dar date întregi = se citește, un rând în jurnal pe pornire (diff-ul revizorului neschimbat); QEMU `usb-disk` (9 cazuri), `fat-mare`, `antrenare-model-pe-stick` TREC. Plan: `docs/plans/P6-748.md`.
 - [x] **P6-747** (PREDĂRILE Navigator 92–94, hub `e491c629d`) `cyber_js` la octet (sesiunile 95–97: `Closure` cu nume, iteratorii din altă lume direct, `{ ...d }` fără loc aruncat, `lastIndex` 0, lista de întoarceri păstrată, `split` care ține minte bucățile); `js` 81 + `pagina` 260 de teste verzi, test262 48 954 / 48 974, construirea pentru nucleu merge. Plan: `docs/plans/P6-747.md`.
 - [x] **P6-745** (PREDAREA `cyber-gpu` C-221 D, P-1, doar citire) turul plăcii (`gpu tur`) scrie `pci.pachet` (placa: știe / setat / cererea de citire / RCB), `pci.pachet.port` și `pci.pachet.cauza` (`gpu_pci::payload::diagnose`, plafoanele Gen3 x16 13,62 / 14,61 GB/s) după `pci.legatura.cauza`; bibliotecile `cyber-gpu` la `9478559`; QEMU `gpu-tur` (trei modele: LargerPossible / Closed / NoPort, 0 scrieri), `gpu-scrie`, `analiza-gpu` TREC. Plan: `docs/plans/P6-745.md`.
