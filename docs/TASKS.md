@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-743**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-748**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -14,6 +14,7 @@ Reguli:
 ---
 
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
+- [x] **P6-747** (PREDĂRILE Navigator 92–94, hub `e491c629d`) `cyber_js` la octet (sesiunile 95–97: `Closure` cu nume, iteratorii din altă lume direct, `{ ...d }` fără loc aruncat, `lastIndex` 0, lista de întoarceri păstrată, `split` care ține minte bucățile); `js` 81 + `pagina` 260 de teste verzi, test262 48 954 / 48 974, construirea pentru nucleu merge. Plan: `docs/plans/P6-747.md`.
 - [ ] **P6-745** (PREDAREA `cyber-gpu` C-221 D, P-1, doar citire) rândul `pci.pachet.cauza` în turul plăcii: `gpu_pci::payload::pcie_sizes` + `diagnose` pe placă și pe port (cere `gpu-pci` la `9478559`; `hw/uhl.rs` citește azi doar mărimea setată, nu și cea știută); pentru candidatul de după noaptea 2.
 - [x] **P6-746** (PREDAREA `e25-revizie-os` trecerea 85, RO85-1) `scsi_with` citește `dCSWDataResidue`: la `READ(10)` / `WRITE(10)`, CSW 0 cu rest ≠ 0 = eroare cu rând în jurnal (`csw_verdict`), la celelalte comenzi nu; QEMU `usb-disk` (6 cazuri ale verdictului), `fat-mare`, `antrenare-model-pe-stick` TREC. Plan: `docs/plans/P6-746.md`.
 - [x] **P6-744** (PREDAREA `e25-revizie-os` trecerile 84–85, RO84-1 + RO84-3) fereastra de chat: „lasa” / „indreapta” scriu în fișierul îndreptat de lângă originalul răspunsului (și după miezul nopții), „scoate” scrie perechea cu `Răspuns:` gol (cererea (a) a bibliotecii); diff-urile revizorului neschimbate; QEMU `kronos-fereastra` (trei perechi) TRECE (71). Plan: `docs/plans/P6-744.md`.

@@ -538,6 +538,17 @@ pub fn split(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Va
         }
         return Ok(Value::Obj(vm.new_array(out)));
     }
+    // A text cut in full is often cut again the same way: its pieces are kept (part 362). The steps are counted
+    // as when cutting (one for each separator found) and the array is always a new one.
+    let keep = lim == u32::MAX && u.len() <= 16_384;
+    if keep {
+        if let Some(out) = vm.split_memo(&st, &r) {
+            if out.len() > 1 {
+                vm.charge_n(out.len() as u64 - 2)?;
+            }
+            return Ok(Value::Obj(vm.new_array(out)));
+        }
+    }
     let mut start = 0;
     while let Some(i) = index_of(u, r.units(), start) {
         vm.charge()?;
@@ -548,6 +559,9 @@ pub fn split(vm: &mut Vm, t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Va
         start = i + r.len();
     }
     out.push(Value::Str(vm.piece(&u[start..])));
+    if keep {
+        vm.split_keep(&st, &r, &out);
+    }
     Ok(Value::Obj(vm.new_array(out)))
 }
 

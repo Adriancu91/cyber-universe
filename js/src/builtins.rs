@@ -1064,7 +1064,9 @@ fn plain_desc(vm: &Vm, o: ObjId) -> Option<Desc> {
     for (k, p) in obj.props.pairs() {
         let PropKey::Str(k) = k else { return None };
         let Slot::Data(v) = &p.slot else { return None };
-        match desc_key(k.units())? {
+        // The machine's own copies first, by address (part 355); then by the letters.
+        let at = vm.keys.desc.iter().position(|d| matches!(d, PropKey::Str(d) if d.ptr_eq(k)));
+        match at.or_else(|| desc_key(k.units()))? {
             0 => d.enumerable = Some(vm.to_boolean(v)),
             1 => d.configurable = Some(vm.to_boolean(v)),
             2 => d.value = Some(v.clone()),
@@ -2589,20 +2591,38 @@ fn array_iter_next(vm: &mut Vm, t: Value, _a: &[Value], _n: Option<ObjId>) -> Re
 pub fn iter_direct(vm: &mut Vm, it: &Value, next: &Value) -> Option<Res<Option<Value>>> {
     let (Value::Obj(io), Value::Obj(no)) = (it, next) else { return None };
     let Kind::Native { f, .. } = vm.obj(*no).kind else { return None };
-    // (One of another window makes its errors there.) The realm of one of the engine's own functions is read
-    // straight from the table, as `Vm::fn_realm` would for it (part 294).
-    if !vm.realms.is_empty() && vm.fn_realms.get(no.0 as usize).copied().unwrap_or(0) as u32 != vm.cur_realm {
+    // The realm of one of the engine's own functions is read straight from the table, as `Vm::fn_realm` would for
+    // it (part 294).
+    let realm = if vm.realms.is_empty() { vm.cur_realm } else { vm.fn_realms.get(no.0 as usize).copied().unwrap_or(0) as u32 };
+    let is = |g: NativeFn| core::ptr::fn_addr_eq(f, g);
+    // 0 array / string, 1 Map, 2 Set, 3 generator.
+    let which = match &vm.obj(*io).kind {
+        Kind::ArrayIter { kind: 3, .. } if is(string_iter_next) => 0,
+        Kind::ArrayIter { kind: 0..=2, .. } if is(array_iter_next) => 0,
+        Kind::CollIter { set: false, .. } if is(crate::collections::map_iter_next) => 1,
+        Kind::CollIter { set: true, .. } if is(crate::collections::set_iter_next) => 2,
+        Kind::Generator(g) if g.kind == 0 && is(generator_next) => 3,
+        _ => return None,
+    };
+    let step = |vm: &mut Vm| match which {
+        0 => array_iter_step(vm, *io),
+        1 => crate::collections::iter_step(vm, *io, false),
+        2 => crate::collections::iter_step(vm, *io, true),
+        _ => vm.generator_step(it),
+    };
+    if realm == vm.cur_realm {
+        return Some(step(vm));
+    }
+    if which == 3 {
         return None;
     }
-    let is = |g: NativeFn| core::ptr::fn_addr_eq(f, g);
-    match &vm.obj(*io).kind {
-        Kind::ArrayIter { kind: 3, .. } if is(string_iter_next) => Some(array_iter_step(vm, *io)),
-        Kind::ArrayIter { kind: 0..=2, .. } if is(array_iter_next) => Some(array_iter_step(vm, *io)),
-        Kind::CollIter { set: false, .. } if is(crate::collections::map_iter_next) => Some(crate::collections::iter_step(vm, *io, false)),
-        Kind::CollIter { set: true, .. } if is(crate::collections::set_iter_next) => Some(crate::collections::iter_step(vm, *io, true)),
-        Kind::Generator(g) if g.kind == 0 && is(generator_next) => Some(vm.generator_step(it)),
-        _ => None,
-    }
+    // `next` of another window: the step is done in its realm, as the call would (its errors, and the `[k, v]` of
+    // `entries()`, are made there), only without the `{ value, done }` object (part 348).
+    let here = vm.cur_realm;
+    vm.switch_realm(realm);
+    let r = step(vm);
+    vm.switch_realm(here);
+    Some(r)
 }
 
 /// `it` a values iterator of the engine over an array, not started, and `next` the engine's own (as `iter_direct`

@@ -879,3 +879,95 @@ fn array_literal_elements_ignore_prototype_setters() {
     "#;
     assert_eq!(run(src), "9 true false 2 x true 1,2,,4,x,y,5,,6 1,2,9\n1 2");
 }
+
+/// Part 348: the steps of an engine iterator whose `next` is of another realm are done directly, in that realm:
+/// the same values, the `[k, v]` of `entries()` made there, and the iterator moved on as by the calls.
+#[test]
+fn iterators_of_another_realm_step_directly() {
+    let src = r#"
+        var other = $262.createRealm().global;
+        var a = other.eval('[1, 2, 3]'), m = other.eval('new Map([[1, "a"], [2, "b"]])'), s = other.eval('new Set([4, 5])');
+        var out = [];
+        for (var x of a) out.push(x);
+        var [p, ...q] = a.entries();
+        out.push(p.join(':'), p instanceof Array, p instanceof other.Array, q.length);
+        for (var [k, v] of m) out.push(k + v);
+        out.push([...s].join('+'), [...other.eval('"xy"')].join('|'));
+        var it = a.values(); var [first] = it; out.push(first, it.next().value);
+        print(out.join(' '));
+    "#;
+    let mut e = Engine::new(Out::default(), Limits::default());
+    e.enable_test262_host();
+    assert_eq!(e.eval_script(src, "t.js").err(), None);
+    assert_eq!(e.host().0.trim_end(), "1 2 3 0:1 false true 2 1a 2b 4+5 x|y 1 2");
+}
+
+/// Part 349: a function of the engine from another realm, called on the short way, runs in its realm: what it makes
+/// (errors, arrays) is of that realm, and the caller's realm is back after it, also when it throws.
+#[test]
+fn engine_functions_of_another_realm_run_there() {
+    let src = r#"
+        var other = $262.createRealm().global;
+        var of = other.Array.of, keys = other.Object.keys, push = other.Array.prototype.push;
+        var e; try { push.call(Object.freeze([])); } catch (x) { e = x; }
+        var a = of(1, 2), k = keys({ p: 1 });
+        print(a instanceof other.Array, a instanceof Array, k instanceof other.Array, e instanceof other.TypeError,
+            e instanceof TypeError, [] instanceof Array, Object.getPrototypeOf([]) === Array.prototype);
+    "#;
+    let mut e = Engine::new(Out::default(), Limits::default());
+    e.enable_test262_host();
+    assert_eq!(e.eval_script(src, "t.js").err(), None);
+    assert_eq!(e.host().0.trim_end(), "true false true true false true true");
+}
+
+/// Part 354: a RegExp made by the engine (a literal, `match`, `search`) has its own `lastIndex` 0 from the start,
+/// writable, neither enumerable nor configurable, the only own property; `new RegExp` and subclasses are as before.
+#[test]
+fn regexp_create_has_last_index_zero() {
+    let out = run(r#"
+        var seen = [];
+        for (var i = 0; i < 2; i++) { var r = /a(b)?/g; seen.push(r.lastIndex, r.exec('ab')[0], r.lastIndex); }
+        var d = Object.getOwnPropertyDescriptor(/x/, 'lastIndex');
+        seen.push(d.value, d.writable, d.enumerable, d.configurable, Object.getOwnPropertyNames(/x/y).join());
+        var m; 'xay'.search({ toString() { m = 1; return 'a'; } });
+        class R extends RegExp {} var s = new R('q', 'g');
+        seen.push(m, s.lastIndex, s instanceof R, 'abc'.match('b').index, Object.isExtensible(/z/));
+        print(seen.join(' '));
+    "#);
+    assert_eq!(out.trim_end(), "0 ab 2 0 ab 2 0 true false false lastIndex 1 0 true 1 true");
+}
+
+/// Part 356: the backtrack list kept between runs of the expression machine; lookarounds (runs inside a run) and a
+/// run that stops with an error leave nothing behind for the next one.
+#[test]
+fn regexp_backtrack_list_kept_between_runs() {
+    let out = run(r#"
+        var r = /(a|ab)(?=(c|bc)(?!x))\w*?d/g, s = 'xxabcd abcxd abbcd abcd', seen = [];
+        for (var m; (m = r.exec(s)) !== null;) seen.push(m.index + ':' + m[0] + ':' + m[1] + ':' + m[2]);
+        var deep = /(?<=(a+)+b)c/.exec('aaabc');
+        seen.push(deep.index, deep[1], 'aaa'.replace(/a*?(?=a)/g, '-'), /^(?:(a)|b)*$/.exec('abab')[1]);
+        print(seen.join(' '));
+    "#);
+    assert_eq!(out.trim_end(), "2:abcd:a:bc 13:abbcd:ab:bc 19:abcd:a:bc 4 aaa -a-a-a");
+}
+
+/// Part 362: a text cut again the same way by `split` gives its kept pieces, in a new array each time; a limit,
+/// another separator or many long texts (the kept memory let go and filled again) give the same as cutting.
+#[test]
+fn split_keeps_pieces_of_a_cut() {
+    let out = run(r#"
+        var t = 'a,bb,,ccc', seen = [];
+        var x = t.split(','), y = ('a,b' + 'b,,ccc').split(','), z = t.split(',', 2);
+        x.push('q'); x[0] = 'w';
+        seen.push(x !== y, y.join('|'), y.length, z.join('|'), t.split(',,').join('|'), t.split(',').join('|'));
+        var ok = true;
+        for (var k = 0; k < 3; k++)
+            for (var i = 0; i < 150; i++) {
+                var s = ('x' + i + ' ').repeat(2000), p = s.split(' ');
+                if (p.length !== 2001 || p[1999] !== 'x' + i || p[2000] !== '') ok = false;
+            }
+        seen.push(ok, ''.split(',').length, 'abc'.split('').join('|'), 'abc'.split('abcd').join('|'));
+        print(seen.join(' '));
+    "#);
+    assert_eq!(out.trim_end(), "true a|bb||ccc 4 a|bb a,bb|ccc a|bb||ccc true 1 a|b|c abc");
+}

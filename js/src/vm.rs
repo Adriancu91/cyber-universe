@@ -394,12 +394,18 @@ pub struct Vm {
     pub local_zone: Option<Option<crate::temporal::Tz>>,
     /// Compiled regular expressions used lately.
     pub regexps: Vec<Option<crate::regexp_builtins::ReData>>,
+    /// The backtrack list of the expression machine, kept empty between runs (part 356).
+    pub(crate) re_stack: Vec<crate::regex_exec::Bt>,
     /// See `key`.
     names: core::cell::RefCell<Vec<Option<((usize, usize), PropKey)>>>,
     /// Operand stacks and argument lists of finished frames, to be used again.
     spare: Vec<Vec<Value>>,
     /// Short texts made by `piece` lately, two places for each hash (part 301).
     pieces: Vec<Option<JsStr>>,
+    /// Texts cut lately by `split`, with their pieces, two places for each hash (part 362); see `split_memo`.
+    splits: Vec<Option<(JsStr, JsStr, Vec<JsStr>)>>,
+    /// The memory `splits` holds, counted as in `split_cost`.
+    split_units: usize,
     /// The engine's own scripts (`eval_own`), translated once per machine (part 303).
     own_code: Vec<(&'static str, Rc<Code>)>,
     /// Names written in the engine's code, by their address (`static_atom`, part 305).
@@ -571,8 +577,11 @@ impl Vm {
             direct: (0, 0),
             local_zone: None,
             regexps: Vec::new(),
+            re_stack: Vec::new(),
             spare: Vec::new(),
             pieces: Vec::new(),
+            splits: Vec::new(),
+            split_units: 0,
             own_code: Vec::new(),
             static_atoms: Vec::new(),
             flag_places: Default::default(),
@@ -918,6 +927,48 @@ impl Vm {
         two[1] = two[0].take();
         two[0] = Some(s.clone());
         s
+    }
+
+    /// The pieces of `t` cut at every `sep`, if that same cut was kept lately by `split_keep` (part 362).
+    pub fn split_memo(&mut self, t: &JsStr, sep: &JsStr) -> Option<Vec<Value>> {
+        let i = split_slot(t, sep);
+        let two = self.splits.get_mut(i..i + 2)?;
+        for j in 0..2 {
+            if let Some((a, b, parts)) = &two[j] {
+                if (a.ptr_eq(t) || a == t) && (b.ptr_eq(sep) || b == sep) {
+                    let out = parts.iter().map(|p| Value::Str(p.clone())).collect();
+                    two.swap(0, j);
+                    return Some(out);
+                }
+            }
+        }
+        None
+    }
+
+    /// Keeps the pieces of a cut for `split_memo`; when the kept memory would pass ~1 million, all is let go first.
+    pub fn split_keep(&mut self, t: &JsStr, sep: &JsStr, parts: &[Value]) {
+        const SLOTS: usize = 2048;
+        const MAX: usize = 1 << 20;
+        let cost = split_cost(t, sep, parts.len());
+        if cost > MAX {
+            return;
+        }
+        if self.splits.is_empty() {
+            self.splits.resize(SLOTS, None);
+        }
+        if self.split_units + cost > MAX {
+            self.splits.iter_mut().for_each(|s| *s = None);
+            self.split_units = 0;
+        }
+        let i = split_slot(t, sep);
+        let Some(two) = self.splits.get_mut(i..i + 2) else { return };
+        if let Some((a, b, p)) = &two[1] {
+            self.split_units = self.split_units.saturating_sub(split_cost(a, b, p.len()));
+        }
+        let kept = parts.iter().filter_map(|v| if let Value::Str(s) = v { Some(s.clone()) } else { None }).collect();
+        two[1] = two[0].take();
+        two[0] = Some((t.clone(), sep.clone(), kept));
+        self.split_units += cost;
     }
 
     /// The one-unit string `u`.
@@ -1520,7 +1571,7 @@ impl Vm {
     pub fn is_constructor(&self, v: &Value) -> bool {
         match v {
             Value::Obj(o) => match &self.obj(*o).kind {
-                Kind::Function(c) => c.ctor != CtorKind::None,
+                Kind::Function(c) => c.ctor() != CtorKind::None,
                 Kind::Native { ctor, .. } => *ctor,
                 Kind::Bound { target, .. } => self.is_constructor(&Value::Obj(*target)),
                 Kind::Proxy { ctor, .. } => *ctor,
@@ -2722,17 +2773,13 @@ impl Vm {
         } else {
             self.intr.function_proto
         };
-        let ctor = if t.is_arrow || t.is_generator || t.is_async || matches!(t.kind, crate::ast::FnKind::Method | crate::ast::FnKind::Getter | crate::ast::FnKind::Setter | crate::ast::FnKind::ClassField) {
-            CtorKind::None
-        } else {
-            CtorKind::Base
-        };
+        let ctor = t.ctor;
         let sloppy = !t.strict && t.kind == crate::ast::FnKind::Normal && !t.is_generator && !t.is_async && !t.is_arrow;
-        let o = self.alloc(Object::new(p, Kind::Function(Closure { template: t.clone(), env, home: None, ctor, is_class_ctor: false, extra: None })));
+        let o = self.alloc(Object::new(p, Kind::Function(Closure::new(t.clone(), env))));
         // Its own `length`, `name` (and, for a sloppy plain function, `arguments` / `caller` set to null, an
         // extension 17.1 allows, so reading them never reaches the throwing accessors of %Function.prototype%;
         // for a plain function or a generator, `prototype`) are put in `props` only when needed (`unbare`).
-        let bits = crate::object::BARE | if sloppy { crate::object::BARE_SLOPPY } else { 0 } | if t.is_generator || ctor == CtorKind::Base { crate::object::BARE_PROTO } else { 0 };
+        let bits = crate::object::BARE | if sloppy { crate::object::BARE_SLOPPY } else { 0 } | if t.is_generator || ctor != CtorKind::None { crate::object::BARE_PROTO } else { 0 };
         if let Some(obj) = self.obj_mut(o) {
             obj.bare = bits;
         }
@@ -2780,12 +2827,12 @@ impl Vm {
             }
             return;
         }
-        let Kind::Function(c) = &obj.kind else { return };
         let bits = obj.bare;
+        let Kind::Function(c) = &mut obj.kind else { return };
         if bits == 0 {
             return;
         }
-        let (length, name) = (c.template.length, c.extra.as_ref().and_then(|x| x.name.clone()).unwrap_or_else(|| c.template.name.clone()));
+        let (length, name) = (c.template.length, c.name.take().unwrap_or_else(|| c.template.name.clone()));
         obj.bare = 0;
         let rest = core::mem::take(&mut obj.props);
         let m = &mut obj.props;
@@ -2826,7 +2873,7 @@ impl Vm {
         Some(match crate::object::born_key(s) {
             0 => return None,
             1 => Some(Desc::data(Value::Num(c.template.length as f64), false, false, true)),
-            2 => Some(Desc::data(Value::Str(c.extra.as_ref().and_then(|x| x.name.clone()).unwrap_or_else(|| c.template.name.clone())), false, false, true)),
+            2 => Some(Desc::data(Value::Str(c.name.clone().unwrap_or_else(|| c.template.name.clone())), false, false, true)),
             3 if bits & crate::object::BARE_SLOPPY != 0 => Some(Desc::data(Value::Null, false, false, false)),
             4 if bits & crate::object::BARE_SLOPPY != 0 => Some(Desc::data(Value::Undefined, false, false, false)),
             5 if bits & crate::object::BARE_PROTO != 0 => Some(Desc::data(Value::Empty, true, false, false)),
@@ -2942,7 +2989,7 @@ impl Vm {
             }
             K::Closure => {
                 if let Kind::Function(c) = &self.obj(fo).kind {
-                    if c.is_class_ctor {
+                    if c.is_class_ctor() {
                         return Err(self.class_call_error(fo));
                     }
                 }
@@ -3058,7 +3105,7 @@ impl Vm {
             return self.throw("RangeError", "Maximum call stack size exceeded");
         }
         let (t, env_parent, ctor) = match &self.obj(fo).kind {
-            Kind::Function(c) => (c.template.clone(), c.env, c.ctor),
+            Kind::Function(c) => (c.template.clone(), c.env, c.ctor()),
             _ => return self.type_error("not a function"),
         };
         let realm = self.fn_realm(fo);
@@ -4438,7 +4485,8 @@ impl Vm {
             if self.fatal.is_some() {
                 return Err(Value::Empty);
             }
-            if (self.allocs_since_gc > self.gc_after || self.released_now > 24) && self.native_depth <= self.gc_base + 1 {
+            // (Past 24 realms let go, `gc_after` is 0: one question, part 351.)
+            if self.allocs_since_gc > self.gc_after && self.native_depth <= self.gc_base + 1 {
                 self.gc();
             }
             let fi = self.frames.len().wrapping_sub(1);
@@ -5116,7 +5164,7 @@ impl Vm {
                 let f = self.pop();
                 let home = match f {
                     Value::Obj(fo) => match &self.obj(fo).kind {
-                        Kind::Function(c) => c.home,
+                        Kind::Function(c) => c.home(),
                         _ => None,
                     },
                     _ => None,
@@ -5645,8 +5693,10 @@ impl Vm {
             }
             Op::NewObject(n) => {
                 let o = self.plain_object();
-                if let Some(obj) = self.obj_mut(o) {
-                    obj.props.reserve(n as usize);
+                if n > 0 {
+                    if let Some(obj) = self.obj_mut(o) {
+                        obj.props.reserve(n as usize);
+                    }
                 }
                 self.push(Value::Obj(o));
             }
@@ -5806,7 +5856,7 @@ impl Vm {
                     match self.obj_mut(fo) {
                         // Still bare: the name waits in the rare part (part 309).
                         Some(Object { bare, kind: Kind::Function(c), .. }) if *bare != 0 => {
-                            c.extra.get_or_insert_with(Default::default).name = Some(name);
+                            c.name = Some(name);
                         }
                         Some(o) => {
                             o.props.insert(kn, Prop::data(Value::Str(name), false, false, true));
@@ -6154,7 +6204,7 @@ impl Vm {
                 let this = self.pop();
                 let home = match f {
                     Value::Obj(fo) => match &self.obj(fo).kind {
-                        Kind::Function(c) => c.home,
+                        Kind::Function(c) => c.home(),
                         _ => None,
                     },
                     _ => None,
@@ -6174,7 +6224,7 @@ impl Vm {
                 let this = self.pop();
                 let home = match f {
                     Value::Obj(fo) => match &self.obj(fo).kind {
-                        Kind::Function(c) => c.home,
+                        Kind::Function(c) => c.home(),
                         _ => None,
                     },
                     _ => None,
@@ -7040,7 +7090,6 @@ impl Vm {
                 }
             }
         };
-        let derived = heritage.is_some();
         let proto = self.new_object(proto_parent);
         let name = match &name {
             Value::Sym(s) => match self.symbols.get(s.0 as usize).and_then(|i| i.description.clone()) {
@@ -7058,9 +7107,7 @@ impl Vm {
         if let Some(o) = self.obj_mut(f) {
             o.proto = ctor_parent;
             if let Kind::Function(c) = &mut o.kind {
-                c.is_class_ctor = true;
-                c.home = Some(proto);
-                c.ctor = if derived { CtorKind::Derived } else { CtorKind::Base };
+                c.set_home(proto);
             }
             o.props.insert(kn, Prop::data(Value::Str(name), false, false, true));
             o.props.insert(kp, Prop::data(Value::Obj(proto), false, false, false));
@@ -7204,7 +7251,8 @@ impl Vm {
         let Value::Obj(fo) = f else { return Ok(()) };
         let mut statics = Vec::new();
         if let Some(o) = self.obj_mut(*fo) {
-            if let Kind::Function(c) = &mut o.kind {
+            // No rare part: no fields, nothing to sort (part 345).
+            if let Kind::Function(c @ Closure { extra: Some(_), .. }) = &mut o.kind {
                 let all = core::mem::take(c.fields_mut());
                 for d in all {
                     if d.is_static {
@@ -7480,7 +7528,7 @@ impl Vm {
             let oo = *oo;
             if let Some(obj) = self.obj_mut(*fo) {
                 if let Kind::Function(c) = &mut obj.kind {
-                    c.home = Some(oo);
+                    c.set_home(oo);
                 }
             }
         }
@@ -7635,7 +7683,7 @@ impl Vm {
     /// A call in tail position: when the callee is a plain function, its frame replaces the current one.
     fn tail_call_value(&mut self, callee: Value, this: Value, args: Vec<Value>) -> Res<()> {
         let plain = match &callee {
-            Value::Obj(fo) => matches!(&self.obj(*fo).kind, Kind::Function(c) if !c.is_class_ctor && !c.template.is_generator && !c.template.is_async),
+            Value::Obj(fo) => matches!(&self.obj(*fo).kind, Kind::Function(c) if !c.is_class_ctor() && !c.template.is_generator && !c.template.is_async),
             _ => false,
         };
         let replace = plain && self.frames.last().is_some_and(|f| !f.is_construct && f.handlers.is_empty());
@@ -7668,7 +7716,7 @@ impl Vm {
         }
         let Some(Some(Object { kind: Kind::Function(c), .. })) = self.objects.get(fo.0 as usize) else { return Ok(false) };
         let t = &c.template;
-        if !t.simple_params || (c.is_class_ctor && !construct) || (construct && (c.ctor != CtorKind::Base || t.is_arrow)) {
+        if !t.simple_params || (c.is_class_ctor() && !construct) || (construct && (c.ctor() != CtorKind::Base || t.is_arrow)) {
             return Ok(false);
         }
         // Not compiled yet: the ordinary call compiles it.
@@ -7726,9 +7774,11 @@ impl Vm {
         let fo = *fo;
         let Some(Some(Object { kind: Kind::Native { f: nf, .. }, .. })) = self.objects.get(fo.0 as usize) else { return Ok(false) };
         let nf = *nf;
-        if self.native_depth > 400 || self.frames.len() as u32 >= self.limits.max_call_depth || (!self.realms.is_empty() && self.fn_realms.get(fo.0 as usize).copied().unwrap_or(0) as u32 != self.cur_realm && !homeless(nf)) {
+        if self.native_depth > 400 || self.frames.len() as u32 >= self.limits.max_call_depth {
             return Ok(false);
         }
+        // Its realm, while it runs (as `call` does; one of the engine's own: straight from the table, part 349).
+        let theirs = if self.realms.is_empty() || homeless(nf) { self.cur_realm } else { self.fn_realms.get(fo.0 as usize).copied().unwrap_or(0) as u32 };
         let mut args = self.spare.pop().unwrap_or_default();
         let mut this = Value::Undefined;
         if let Some(f) = self.frames.last_mut() {
@@ -7745,6 +7795,9 @@ impl Vm {
         });
         self.native_depth += 1;
         let saved = self.current_native.replace(fo);
+        if theirs != realm {
+            self.switch_realm(theirs);
+        }
         let r = nf(self, this, &args, None);
         if let Some((mark, base)) = open {
             self.roots.truncate(mark);
@@ -7793,7 +7846,7 @@ impl Vm {
                 self.push(v);
                 return Ok(true);
             }
-            Kind::Function(c) if !c.is_class_ctor => {}
+            Kind::Function(c) if !c.is_class_ctor() => {}
             _ => return Ok(false),
         }
         if !keep {
@@ -7822,7 +7875,7 @@ impl Vm {
     fn call_value(&mut self, callee: Value, this: Value, args: Vec<Value>) -> Res<()> {
         if let Value::Obj(fo) = &callee {
             if let Kind::Function(c) = &self.obj(*fo).kind {
-                if c.is_class_ctor {
+                if c.is_class_ctor() {
                     return Err(self.class_call_error(*fo));
                 }
                 return self.push_call_frame(*fo, this, args, None);
@@ -8069,6 +8122,10 @@ impl Vm {
             if r != 0 && !self.released.contains(&r) {
                 self.released.push(r);
                 self.released_now += 1;
+                if self.released_now > 24 {
+                    // The collector comes at the next step it may (it sets the threshold again).
+                    self.gc_after = 0;
+                }
                 if let Some(g) = self.guards.get_mut(&global) {
                     *g = None;
                 }
@@ -8647,6 +8704,17 @@ pub fn make_undetectable(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjI
 }
 
 /// `charge(n)`: work that the host did at once for a script counts as `n` steps of it.
+/// The first of the two places of a cut in `Vm::splits`.
+fn split_slot(t: &JsStr, sep: &JsStr) -> usize {
+    let h = t.hash() ^ sep.hash().wrapping_mul(0x9E37_79B9);
+    (h as usize & 1023) * 2
+}
+
+/// The memory a kept cut counts for: the units of both texts and 24 for each piece.
+fn split_cost(t: &JsStr, sep: &JsStr, n: usize) -> usize {
+    t.len() + sep.len() + 24 * n
+}
+
 pub fn charge_many(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     if let Some(Value::Num(n)) = args.first() {
         vm.steps = vm.steps.saturating_add(*n as u64);

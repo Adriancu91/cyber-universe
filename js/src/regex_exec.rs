@@ -613,7 +613,7 @@ fn first_units(p: &Prog) -> Option<First> {
     Some(f)
 }
 
-enum Bt {
+pub(crate) enum Bt {
     Alt { pc: u32, pos: usize },
     Cap { slot: u32, old: usize },
     Counter { c: u32, old: u64 },
@@ -688,7 +688,19 @@ impl M<'_> {
 
     /// Runs the program from `pc` at `pos`; Some(end) on reaching Match / LookEnd.
     fn run(&mut self, vm: &mut Vm, pc0: u32, pos0: usize) -> Res<Option<usize>> {
-        let mut stack: Vec<Bt> = Vec::new();
+        // The backtrack list of the last run, emptied, is taken again (part 356); a nested run (a lookaround) finds it
+        // taken and makes its own.
+        let mut stack = core::mem::take(&mut vm.re_stack);
+        stack.clear();
+        let r = self.run_with(vm, pc0, pos0, &mut stack);
+        if stack.capacity() <= 4096 {
+            stack.clear();
+            vm.re_stack = stack;
+        }
+        r
+    }
+
+    fn run_with(&mut self, vm: &mut Vm, pc0: u32, pos0: usize, stack: &mut Vec<Bt>) -> Res<Option<usize>> {
         let mut pc = pc0;
         let mut pos = pos0;
         loop {

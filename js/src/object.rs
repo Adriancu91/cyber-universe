@@ -358,11 +358,13 @@ pub enum CtorKind {
 pub struct Closure {
     pub template: Rc<crate::compiler::FuncTemplate>,
     pub env: crate::vm::EnvId,
-    pub home: Option<ObjId>,
-    pub ctor: CtorKind,
-    pub is_class_ctor: bool,
+    /// [[HomeObject]]; `u32::MAX` = none (a number, not an `Option`, so that the name below fits, part 344).
+    home: u32,
     /// The rare parts (class fields, the key of a field initializer), apart so that a closure stays small.
     pub extra: Option<Box<ClosureExtra>>,
+    /// The `name` given at run time (SetFunctionName with a computed key) to a closure still bare (part 309): what
+    /// its own `name` is until `Vm::unbare` puts it in `props`. Here, not in `extra`: no memory asked for it (part 344).
+    pub name: Option<JsStr>,
 }
 
 /// The parts of a closure only some have.
@@ -371,18 +373,35 @@ pub struct ClosureExtra {
     pub fields: Vec<crate::vm::FieldDef>,
     /// Field initializers: the field's property key (NamedEvaluation with computed keys).
     pub field_key: Value,
-    /// The `name` given at run time (SetFunctionName with a computed key) to a closure still bare (part 309): what
-    /// its own `name` is until `Vm::unbare` puts it in `props`.
-    pub name: Option<JsStr>,
 }
 
 impl Default for ClosureExtra {
     fn default() -> Self {
-        ClosureExtra { fields: Vec::new(), field_key: Value::Undefined, name: None }
+        ClosureExtra { fields: Vec::new(), field_key: Value::Undefined }
     }
 }
 
 impl Closure {
+    pub fn new(template: Rc<crate::compiler::FuncTemplate>, env: crate::vm::EnvId) -> Closure {
+        Closure { template, env, home: u32::MAX, extra: None, name: None }
+    }
+    /// What kind of constructor it is: known from its code (part 344: kept in the template, not in each closure).
+    #[inline]
+    pub fn ctor(&self) -> CtorKind {
+        self.template.ctor
+    }
+    #[inline]
+    pub fn is_class_ctor(&self) -> bool {
+        self.template.class_ctor
+    }
+    #[inline]
+    pub fn home(&self) -> Option<ObjId> {
+        (self.home != u32::MAX).then_some(ObjId(self.home))
+    }
+    #[inline]
+    pub fn set_home(&mut self, h: ObjId) {
+        self.home = h.0;
+    }
     pub fn fields(&self) -> &[crate::vm::FieldDef] {
         self.extra.as_ref().map_or(&[], |x| &x.fields)
     }
@@ -735,7 +754,7 @@ pub fn trace_object(o: &Object, m: &mut Marks, out: &mut Vec<Value>, envs: &mut 
     match &o.kind {
         Kind::Function(c) => {
             envs.push(c.env);
-            if let Some(h) = c.home {
+            if let Some(h) = c.home() {
                 m.obj(h);
             }
             if let Some(x) = &c.extra {
@@ -832,3 +851,4 @@ fn trace_slot(s: &Slot, m: &mut Marks) {
         }
     }
 }
+

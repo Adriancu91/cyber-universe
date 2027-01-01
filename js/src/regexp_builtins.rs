@@ -172,8 +172,23 @@ fn initialize(vm: &mut Vm, o: ObjId, pattern: &Value, flags: &Value) -> Res<Valu
 
 /// RegExpCreate (for literals and String.prototype.match …).
 pub fn regexp_create(vm: &mut Vm, p: &Value, f: &Value) -> Res<Value> {
-    let o = alloc_re(vm, None)?;
-    initialize(vm, o, p, f)
+    // RegExpAlloc with %RegExp.prototype%, then RegExpInitialize. On this fresh ordinary object, whose own `lastIndex`
+    // is a writable data property, the Set of step 11 only changes its value: so it is 0 from the start, in a table of
+    // one place (part 354).
+    let proto = vm.intr.regexp_proto;
+    let o = vm.alloc(Object::new(proto, Kind::Ordinary));
+    let kl = vm.keys.last_index.clone();
+    if let Some(obj) = vm.obj_mut(o) {
+        obj.props.reserve(1);
+        obj.props.insert_new(kl, Prop::data(Value::Num(0.0), true, false, false));
+    }
+    let p = if p.is_undefined() { JsStr::from_str("") } else { vm.to_string(p)? };
+    let f = if f.is_undefined() { JsStr::from_str("") } else { vm.to_string(f)? };
+    let d = build(vm, &p, &f)?;
+    if let Some(obj) = vm.obj_mut(o) {
+        obj.kind = Kind::RegExp(Box::new(d));
+    }
+    Ok(Value::Obj(o))
 }
 
 /// A regular expression literal: the body and flags as source text.
