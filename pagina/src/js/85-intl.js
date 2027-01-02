@@ -41,12 +41,12 @@ function digits(o, k, low, high, def) { const v = o[k]; if (v === undefined) ret
 const optionsArg = (o) => { if (o === undefined) return {}; if (o === null) throw new TypeError('The options are null'); return Object(o); };
 /** A service class: `supportedLocalesOf` and the tag. */
 function service(C, name) {
-  oDefine(C, 'supportedLocalesOf', { value: { supportedLocalesOf(l, o) { return localeList(l).filter(spoken); } }.supportedLocalesOf, writable: true, configurable: true });
+  oPut(C, 'supportedLocalesOf', { supportedLocalesOf(l, o) { return localeList(l).filter(spoken); } }.supportedLocalesOf, true, undefined, true);
   oDefine(C.prototype, Symbol.toStringTag, { value: `Intl.${name}`, configurable: true });
   return C;
 }
 /** `format` and `compare` are functions bound to their object. */
-const bound = (s, f) => (s.bound ??= oDefine((...a) => f(...a), 'name', { value: '' }));
+const bound = (s, f) => (s.bound ??= oPut((...a) => f(...a), 'name', ''));
 
 const join = (parts) => parts.map((p) => p.value).join('');
 /** Parts next to one another that are only words become one. */
@@ -745,7 +745,7 @@ class Locale {
   maximize() { return this; } minimize() { return this; } toString() { return S(this).tag; }
   getWeekInfo() { const us = S(this).region === 'US'; return { firstDay: us ? 7 : 1, weekend: [6, 7] }; }
 }
-oDefine(Locale.prototype, Symbol.toStringTag, { value: 'Intl.Locale', configurable: true });
+oPut(Locale.prototype, Symbol.toStringTag, 'Intl.Locale', undefined, undefined, true);
 
 {
   const Intl = {}, classes = { NumberFormat, DateTimeFormat, PluralRules, RelativeTimeFormat, DurationFormat, ListFormat, Collator, Segmenter, DisplayNames, Locale };
@@ -753,18 +753,18 @@ oDefine(Locale.prototype, Symbol.toStringTag, { value: 'Intl.Locale', configurab
   for (const k in classes) {
     const C = classes[k], callable = ['NumberFormat', 'DateTimeFormat', 'Collator'].includes(k);
     const V = callable ? new Proxy(function () {}, { apply: (_, self, a) => new C(...a), construct: (_, a, t) => rConstruct(C, a, t === V ? C : t), get: (t, p) => C[p], has: (t, p) => p in C, getPrototypeOf: () => Function.prototype, getOwnPropertyDescriptor: (t, p) => { const d = p === 'prototype' ? oGetDesc(t, p) : oGetDesc(C, p); return p === 'prototype' ? { ...d, value: undefined } : d && { ...d, configurable: true }; } }) : C;
-    if (callable) oDefine(C.prototype, 'constructor', { value: V, writable: true, configurable: true });
-    oDefine(Intl, k, { value: V, writable: true, configurable: true });
+    if (callable) oPut(C.prototype, 'constructor', V, true, undefined, true);
+    oPut(Intl, k, V, true, undefined, true);
   }
   const plain = {
     getCanonicalLocales: (l) => localeList(l),
     supportedValuesOf(k) { const l = { calendar: ['gregory', 'iso8601'], collation: ['default'], currency: Object.keys(known('ro').c).sort(), numberingSystem: ['latn'], timeZone: ['Europe/Bucharest', 'Europe/Chisinau', 'UTC'], unit: Object.keys(known('en').u).filter((u) => !u.includes('-per-')).sort() }[str(k)]; if (!l) throw new RangeError(`Invalid key : ${str(k)}`); return l; },
   };
-  for (const k in plain) oDefine(Intl, k, { value: plain[k], writable: true, configurable: true });
-  oDefine(Intl, Symbol.toStringTag, { value: 'Intl', configurable: true });
-  oDefine(win, 'Intl', { value: Intl, writable: true, configurable: true });
+  for (const k in plain) oPut(Intl, k, plain[k], true, undefined, true);
+  oPut(Intl, Symbol.toStringTag, 'Intl', undefined, undefined, true);
+  oPut(win, 'Intl', Intl, true, undefined, true);
 
-  const method = (o, name, f) => oDefine(o, name, { value: f, writable: true, configurable: true });
+  const method = (o, name, f) => oPut(o, name, f, true, undefined, true);
   const { valueOf: numberValue } = Number.prototype, { valueOf: bigValue } = win.BigInt.prototype, { getTime } = Date.prototype;
   method(Number.prototype, 'toLocaleString', { toLocaleString(l = undefined, o = undefined) { const n = rApply(numberValue, this, []); return join(numberParts(S(new NumberFormat(l, o)), n)); } }.toLocaleString);
   method(win.BigInt.prototype, 'toLocaleString', { toLocaleString(l = undefined, o = undefined) { const n = rApply(bigValue, this, []); return join(numberParts(S(new NumberFormat(l, o)), n)); } }.toLocaleString);

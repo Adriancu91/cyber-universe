@@ -25,7 +25,7 @@ class TouchList {
   item(i) { if (arguments.length < 1) few(1, arguments.length); return S(this).items[i >>> 0] ?? null; }
 }
 idl(TouchList);
-oDefine(TouchList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+oPut(TouchList.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
 const touchListHandler = listHandler({ items: (s) => s.items });
 CONVERT.touches = (v) => makeList(TouchList.prototype, touchListHandler, { items: Array.from(v ?? []) });
 const TouchEvent = eventClass('TouchEvent', UIEvent, [['touches', 'touches', null], ['targetTouches', 'touches', null], ['changedTouches', 'touches', null], ...MODIFIERS], { getModifierState(keyArg) { if (arguments.length < 1) few(1, 0); const k = { Control: 'ctrlKey', Shift: 'shiftKey', Alt: 'altKey', Meta: 'metaKey' }[str(keyArg)], s = S(this); return k !== undefined && !!s[k]; } });
@@ -678,8 +678,8 @@ if (!frame) {
     if (what === 'title') return { title: `${{ signin: 'Sign in to', signup: 'Sign up to', use: 'Use', continue: 'Continue to' }[r.context]} ${page}` };
     if (what === 'list') return r.list.map((a) => ({ accountId: a.id, name: a.name, email: a.email, idpConfigUrl: a.p.said }));
     return S(r.w).api.accountSaid(what, i);
-  }, mouse: asTask(timed(under(inputMouse))), touch: asTask(timed(under(inputTouch))), at: deepHit, pen: usePen, inside: (el, n) => { for (let x = n; x !== null; ) { if (x === el) return true; x = eventParentNode(x) ?? frameOf(docState(S(x)))?.self ?? null; } return S(el).local === 'img' && S(n).local === 'area'; }, wheelDone: () => { X.wheelTx = null; }, wheel: (n, x, y, dx, dy) => { const go = inputWheel(n, x, y, dx, dy); if (go) wheelDefault(n, dx, dy); return go; }, files: (el, list) => filesChosen(S(el), list), get keys() { return X.testKeys; }, heard: (x, deep) => heardForTests(x, deep), report: (w, message) => { const d = S(S(w).api.document); S(w).api.reportOf('test', { message }, d.endpoints?.get('default')); }, idOf: (x) => `n${S(x).id}`, key: asTask(timed((...a) => { const t = tabOf(caller() ?? win); if (t && t !== (X.focusTab ?? X.tab)) switchTab(t); return inputKey(...a); })) }; oDefine(win, '__intrare', { value: X.testInput }); });
+  }, mouse: asTask(timed(under(inputMouse))), touch: asTask(timed(under(inputTouch))), at: deepHit, pen: usePen, inside: (el, n) => { for (let x = n; x !== null; ) { if (x === el) return true; x = eventParentNode(x) ?? frameOf(docState(S(x)))?.self ?? null; } return S(el).local === 'img' && S(n).local === 'area'; }, wheelDone: () => { X.wheelTx = null; }, wheel: (n, x, y, dx, dy) => { const go = inputWheel(n, x, y, dx, dy); if (go) wheelDefault(n, dx, dy); return go; }, files: (el, list) => filesChosen(S(el), list), get keys() { return X.testKeys; }, heard: (x, deep) => heardForTests(x, deep), report: (w, message) => { const d = S(S(w).api.document); S(w).api.reportOf('test', { message }, d.endpoints?.get('default')); }, idOf: (x) => `n${S(x).id}`, key: asTask(timed((...a) => { const t = tabOf(caller() ?? win); if (t && t !== (X.focusTab ?? X.tab)) switchTab(t); return inputKey(...a); })) }; oPut(win, '__intrare', X.testInput); });
 }
 if (frame && !frame.worker && X.testInput) {
-  oDefine(win, '__intrare', { value: X.testInput });
+  oPut(win, '__intrare', X.testInput);
 }

@@ -13,8 +13,8 @@ function installReactions() {
         try { return rApply(f, this, a); } finally { endReactions(mine); }
       },
     }[k];
-    oDefine(w, 'name', { value: f.name, configurable: true });
-    oDefine(w, 'length', { value: f.length, configurable: true });
+    oPut(w, 'name', f.name, undefined, undefined, true);
+    oPut(w, 'length', f.length, undefined, undefined, true);
     return w;
   };
   /** Functions by name and, with `setters`, everything that can be assigned (not the `on…` handlers). */

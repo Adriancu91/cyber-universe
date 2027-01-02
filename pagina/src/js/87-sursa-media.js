@@ -74,7 +74,7 @@ class SourceBufferList extends EventTarget {
 }
 handlerAccessors(SourceBufferList.prototype, ['addsourcebuffer', 'removesourcebuffer']);
 idl(SourceBufferList);
-oDefine(SourceBufferList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+oPut(SourceBufferList.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
 const bufferListHandler = listHandler({ items: (s) => s.items().map((b) => b.self) });
 function newList(items) { makingBuffers = items; const t = new SourceBufferList(), p = brand(new Proxy(t, bufferListHandler), S(t)); S(t).self = p; return p; }
 
@@ -507,7 +507,7 @@ const avHandler = listHandler({ items: (s) => s.list.map((t) => t.self) });
 const avMembers = { get length() { return S(this).list.length; }, getTrackById(id) { if (arguments.length < 1) few(1, arguments.length); const t = str(id); return S(this).list.find((x) => x.name === t)?.self ?? null; } };
 class AudioTrackList extends EventTarget { constructor() { if (makingAv === null) illegal(); super(); Object.assign(S(this), makingAv); makingAv = null; } }
 class VideoTrackList extends EventTarget { constructor() { if (makingAv === null) illegal(); super(); Object.assign(S(this), makingAv); makingAv = null; } get selectedIndex() { return S(this).list.findIndex((t) => t.on); } }
-for (const C of [AudioTrackList, VideoTrackList]) { mixin([C], avMembers); handlerAccessors(C.prototype, ['change', 'addtrack', 'removetrack']); oDefine(C.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true }); }
+for (const C of [AudioTrackList, VideoTrackList]) { mixin([C], avMembers); handlerAccessors(C.prototype, ['change', 'addtrack', 'removetrack']); oPut(C.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true); }
 idl(AudioTrackList); idl(VideoTrackList);
 function newTrackList(what) { makingAv = { list: [] }; const t = what === 'audio' ? new AudioTrackList() : new VideoTrackList(), p = brand(new Proxy(t, avHandler), S(t)); S(t).self = p; return p; }
 const avList = (m, what) => (m[what] ??= newTrackList(what));

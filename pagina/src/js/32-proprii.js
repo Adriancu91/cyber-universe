@@ -445,7 +445,7 @@ class CustomStateSet {
   keys() { return S(this).set.values(); } values() { return S(this).set.values(); } entries() { return S(this).set.entries(); }
   forEach(f, self = undefined) { if (arguments.length < 1) few(1, arguments.length); for (const v of S(this).set) rApply(f, self, [v, v, this]); }
 }
-oDefine(CustomStateSet.prototype, Symbol.iterator, { value: CustomStateSet.prototype.values, writable: true, configurable: true });
+oPut(CustomStateSet.prototype, Symbol.iterator, CustomStateSet.prototype.values, true, undefined, true);
 idl(CustomStateSet);
 const tellStates = (s) => { if (s.el.custom) markCustom(s.el); };
 

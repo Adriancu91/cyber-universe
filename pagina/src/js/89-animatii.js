@@ -1082,7 +1082,7 @@ class KeyframeEffect extends AnimationEffect {
     const s = Eff(this);
     if (s.cssFrames) return s.cssFrames();
     const { frames } = s, at = placed(frames);
-    return frames.map((f, i) => { const o = { offset: f.offset, computedOffset: at[i], easing: f.ease.text, composite: f.composite }; for (const [k, v] of f.values) oDefine(o, k, { value: keptText(k, v), writable: true, enumerable: true, configurable: true }); return o; });
+    return frames.map((f, i) => { const o = { offset: f.offset, computedOffset: at[i], easing: f.ease.text, composite: f.composite }; for (const [k, v] of f.values) oPut(o, k, keptText(k, v), true, true, true); return o; });
   }
   setKeyframes(keyframes) { const s = S(this); if (arguments.length < 1) few(1, arguments.length); s.frames = readKeyframes(keyframes); s.byProperty = s.logical = undefined; s.cssFrames = undefined; s.first = undefined; if (s.animation?.css) s.animation.css.own.add('keyframes'); if (s.animation) changed(s.animation); }
 }

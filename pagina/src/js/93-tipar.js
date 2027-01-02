@@ -293,7 +293,7 @@ function match(s, input, baseURL) {
     const m = s[k].re.exec(at[k]);
     if (m === null) return null;
     const groups = {};
-    s[k].names.forEach((n, i) => oDefine(groups, n, { value: m[i + 1], writable: true, enumerable: true, configurable: true }));
+    s[k].names.forEach((n, i) => oPut(groups, n, m[i + 1], true, true, true));
     out[k] = { input: at[k], groups };
   }
   return out;

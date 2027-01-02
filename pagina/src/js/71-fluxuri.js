@@ -475,7 +475,7 @@ function stepStream(s) {
   readFor(r, { chunk: (v) => d.resolve([v]), close: () => { releaseReader(r); d.resolve(null); }, error: (e) => { releaseReader(r); d.reject(e); } });
   return chain(d.promise, (l) => { s.now = null; if (l === null) { s.finished = true; return { value: undefined, done: true }; } return { value: l[0], done: false }; }, (e) => { s.now = null; s.finished = true; throw e; });
 }
-oDefine(ReadableStream.prototype, Symbol.asyncIterator, { value: ReadableStream.prototype.values, writable: true, configurable: true });
+oPut(ReadableStream.prototype, Symbol.asyncIterator, ReadableStream.prototype.values, true, undefined, true);
 idl(ReadableStream);
 
 /** ReadableStreamFromIterable */
@@ -942,7 +942,7 @@ const transformArg = (v) => { const s = S(v); if (s.transform !== true) throw ne
 idl(TransformStream);
 
 for (const [name, size] of [['CountQueuingStrategy', () => 1], ['ByteLengthQueuingStrategy', (chunk) => chunk.byteLength]]) {
-  oDefine(size, 'name', { value: 'size', configurable: true });
+  oPut(size, 'name', 'size', undefined, undefined, true);
   const C = { [name]: class { constructor(init) { if (arguments.length < 1) few(1, arguments.length); const { highWaterMark } = optionsArg(init); if (highWaterMark === undefined) throw new TypeError('highWaterMark is missing'); brand(this, { mark: +highWaterMark }); } get highWaterMark() { return S(this).mark; } get size() { S(this); return size; } } }[name];
   idl(C);
 }

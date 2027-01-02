@@ -138,10 +138,10 @@ if (!frame?.worker) {
   const listed = (name, C, items) => {
     // (The iterators stay right when the list changes.)
     const P = C === Highlight ? Set.prototype : Map.prototype, own = { forEach: P.forEach, size: oGetDesc(P, 'size').get };
-    for (const k of ['entries', 'keys', 'values']) { own[k] = P[k]; oDefine(C.prototype, k, { value: { [k]() { const l = items(this); return rApply(own[k], l, []); } }[k], writable: true, enumerable: true, configurable: true }); }
-    oDefine(C.prototype, 'forEach', { value: { forEach(callback, thisArg = undefined) { const l = items(this), me = this; if (arguments.length < 1) few(1, 0); if (typeof callback !== 'function') throw new TypeError('not a function'); rApply(own.forEach, l, [(v, k) => rApply(callback, thisArg, [v, k, me])]); } }.forEach, writable: true, enumerable: true, configurable: true });
+    for (const k of ['entries', 'keys', 'values']) { own[k] = P[k]; oPut(C.prototype, k, { [k]() { const l = items(this); return rApply(own[k], l, []); } }[k], true, true, true); }
+    oPut(C.prototype, 'forEach', { forEach(callback, thisArg = undefined) { const l = items(this), me = this; if (arguments.length < 1) few(1, 0); if (typeof callback !== 'function') throw new TypeError('not a function'); rApply(own.forEach, l, [(v, k) => rApply(callback, thisArg, [v, k, me])]); } }.forEach, true, true, true);
     oDefine(C.prototype, 'size', oGetDesc({ get size() { return rApply(own.size, items(this), []); } }, 'size'));
-    oDefine(C.prototype, Symbol.iterator, { value: C.prototype[name], writable: true, configurable: true });
+    oPut(C.prototype, Symbol.iterator, C.prototype[name], true, undefined, true);
   };
   const SET = { ...Object.fromEntries(['add', 'delete', 'clear', 'has'].map((k) => [k, Set.prototype[k]])) }, MAP = { ...Object.fromEntries(['get', 'set', 'delete', 'clear', 'has'].map((k) => [k, Map.prototype[k]])) };
   /** The page engine paints them: it hears of every change, once before the next frame. */
@@ -180,7 +180,7 @@ if (!frame?.worker) {
     }
   }
   listed('entries', HighlightRegistry, (o) => S(o).map);
-  oDefine(HighlightRegistry.prototype, 'has', { value: { has(key) { if (arguments.length < 1) few(1, arguments.length); return rApply(MAP.has, S(this).map, [str(key)]); } }.has, writable: true, enumerable: true, configurable: true });
+  oPut(HighlightRegistry.prototype, 'has', { has(key) { if (arguments.length < 1) few(1, arguments.length); return rApply(MAP.has, S(this).map, [str(key)]); } }.has, true, true, true);
   idl(HighlightRegistry);
   const highlights = brand(oCreate(HighlightRegistry.prototype), { map: new Map(), planned: false });
   oDefine(win.CSS, 'highlights', oGetDesc({ get highlights() { return highlights; } }, 'highlights'));

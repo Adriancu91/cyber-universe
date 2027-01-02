@@ -219,7 +219,7 @@ const CSS = {
     return supportsText(t) ?? supportsText(`(${t})`) ?? false;
   },
 };
-oDefine(CSS, Symbol.toStringTag, { value: 'CSS', configurable: true });
+oPut(CSS, Symbol.toStringTag, 'CSS', undefined, undefined, true);
 
 {
   // A script may give an <input type=file> the files of a DataTransfer.
@@ -232,5 +232,5 @@ oDefine(CSS, Symbol.toStringTag, { value: 'CSS', configurable: true });
 {
   const crypto = brand(oCreate(Crypto.prototype), {});
   oDefine(win, 'crypto', { get: { get crypto() { if (this !== win && this !== undefined && this !== S(win).outer) throw new TypeError('not a window'); return crypto; } }.__lookupGetter__('crypto'), set: undefined, enumerable: true, configurable: true });
-  oDefine(win, 'CSS', { value: CSS, writable: true, configurable: true });
+  oPut(win, 'CSS', CSS, true, undefined, true);
 }

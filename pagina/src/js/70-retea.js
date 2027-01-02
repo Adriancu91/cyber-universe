@@ -45,7 +45,7 @@ for (const [name, i] of Object.entries(URL_PARTS)) {
   oDefine(URL.prototype, name, { ...d, enumerable: true });
 }
 idl(URL);
-oDefine(win, 'webkitURL', { value: URL, writable: true, configurable: true });
+oPut(win, 'webkitURL', URL, true, undefined, true);
 const uuid = () => { const h = () => Math.floor(Math.random() * 65536).toString(16).padStart(4, '0'); return `${h()}${h()}-${h()}-4${h().slice(1)}-a${h().slice(1)}-${h()}${h()}${h()}`; };
 
 const formEncode = (t, charset = 'UTF-8') => {
@@ -94,7 +94,7 @@ function pairIterable(C, name, list) {
     entries() { return make(this, 0); }, keys() { return make(this, 1); }, values() { return make(this, 2); },
     forEach(f, self = undefined) { if (arguments.length < 1) few(1, arguments.length); if (typeof f !== 'function') throw new TypeError('not a function'); const s = S(this); for (let i = 0; i < list(s).length; i++) { const [k, v] = list(s)[i]; rApply(f, self, [v, k, this]); } },
   });
-  oDefine(C.prototype, Symbol.iterator, { value: C.prototype.entries, writable: true, configurable: true });
+  oPut(C.prototype, Symbol.iterator, C.prototype.entries, true, undefined, true);
 }
 class URLSearchParams {
   constructor(init = '') {
@@ -231,7 +231,7 @@ class File extends Blob {
 idl(File);
 class FileList { constructor() { illegal(); } get length() { return S(this).items.length; } item(index) { if (arguments.length < 1) few(1, 0); return S(this).items[index >>> 0] ?? null; } }
 idl(FileList);
-oDefine(FileList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+oPut(FileList.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
 
 const ProgressEvent = win.ProgressEvent;
 const fire = (o, type, loaded = 0, total = 0, known = false) => dispatch(S(o), o, makeEvent(ProgressEvent, type, { loaded, total, lengthComputable: known }));

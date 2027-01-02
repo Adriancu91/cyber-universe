@@ -152,6 +152,12 @@ pub trait Host: core::any::Any {
     fn import_later(&mut self, _id: u32, _url: &str, _kind: u8) -> bool {
         false
     }
+    /// Groups of indexes of the list given by the prelude tool `groups`: objects that keep each other alive, of which
+    /// the host would not need one that no script holds (the nodes of a closed document). Asked by the collector
+    /// while realms let go wait; a group that nothing else reaches is taken out of the list (part 373).
+    fn dead_groups(&mut self) -> alloc::vec::Vec<alloc::vec::Vec<u32>> {
+        alloc::vec::Vec::new()
+    }
     /// Reads property `key` of host object `obj`; `None` = no such property (normal lookup goes on).
     fn host_get(&mut self, _obj: u64, _key: &str) -> Option<HostValue> {
         None
@@ -233,6 +239,11 @@ impl<H: Host> Engine<H> {
             Some(h) => h,
             None => unreachable!("engine host has the type it was created with"),
         }
+    }
+
+    /// How many realms are in use now (the first one included); those let go count until the collector takes them.
+    pub fn realms_in_use(&self) -> usize {
+        self.vm.realms_in_use()
     }
 
     pub fn limits(&self) -> Limits {
@@ -335,12 +346,12 @@ impl<H: Host> Engine<H> {
     /// Runs the prelude here: its function is called with `make_realm` and `args`. `make_realm.checkpoint()` empties
     /// the job queue at once; `make_realm.script(text, global, address, line)` runs a Script in the realm of `global`;
     /// `make_realm.release(global)` says that this realm is not needed any more; the others are tools for the
-    /// prelude: see `vm::unused`, `lazy_names`, `outer_object`, `watch_object`, `set_site`, `set_guard`, `enumerable`, `mix`, `put`, `brand`, `state`, `branded`. `make_realm(...more)` makes a new
+    /// prelude: see `vm::unused`, `vm::set_group_list` (`groups`), `lazy_names`, `outer_object`, `watch_object`, `set_site`, `set_guard`, `enumerable`, `mix`, `put`, `brand`, `state`, `branded`. `make_realm(...more)` makes a new
     /// realm, runs the prelude there as `f(make_realm, ...more)` and returns what that returns.
     pub fn run_prelude(&mut self, args: &[HostValue]) -> Result<HostValue, JsError> {
         let maker = value::Value::Obj(self.vm.make_native("", 0, vm::make_realm, false));
         self.vm.tracks_rejections = true;
-        let tools: [(&str, u32, vm::NativeTool); 37] = [
+        let tools: [(&str, u32, vm::NativeTool); 38] = [
             ("parses", 1, vm::parses),
             ("checkpoint", 0, vm::checkpoint),
             ("here", 0, vm::here),
@@ -366,6 +377,7 @@ impl<H: Host> Engine<H> {
             ("caller", 0, vm::caller),
             ("entered", 0, vm::entered),
             ("unused", 3, vm::unused),
+            ("groups", 1, vm::set_group_list),
             ("enumerable", 1, vm::enumerable),
             ("mix", 2, vm::mix),
             ("put", 6, vm::put),

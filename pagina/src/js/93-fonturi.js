@@ -38,5 +38,5 @@ if (secureOnly && !frame?.worker && hFull('fonts', 0) === true) {
       return out;
     },
   };
-  oDefine(win, 'queryLocalFonts', { value: query.queryLocalFonts, writable: true, enumerable: true, configurable: true });
+  oPut(win, 'queryLocalFonts', query.queryLocalFonts, true, true, true);
 }

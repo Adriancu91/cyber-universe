@@ -475,6 +475,9 @@ pub struct Vm {
     pub fn_realms: Vec<u16>,
     /// Realms the host does not need any more (`release_realm`): they go when nothing of them is in use.
     released: Vec<u32>,
+    /// The list given by `groups(list)`: while realms let go wait, every pass takes out of it, for the marking, the
+    /// elements of the groups `Host::dead_groups` names (part 373).
+    group_list: Option<ObjId>,
     /// By realm: did the last marking reach a function of it? (Set while marking.)
     realm_seen: Vec<bool>,
     /// The marks of the last marking, one bit per object (part 306), and the stack of objects marked but not visited.
@@ -616,6 +619,7 @@ impl Vm {
             last_realm: 0,
             fn_realms: Vec::new(),
             released: Vec::new(),
+            group_list: None,
             realm_seen: Vec::new(),
             marks: Vec::new(),
             mark_stack: Vec::new(),
@@ -8132,6 +8136,11 @@ impl Vm {
         self.mark_stack = stack;
     }
 
+    /// How many realms are in use (see `Engine::realms_in_use`).
+    pub fn realms_in_use(&self) -> usize {
+        self.realms.len() - self.free_realms.len()
+    }
+
     /// The host does not need the realm of this global object any more: when nothing of it is in use, it goes.
     pub fn release_realm(&mut self, global: ObjId) {
         if let Some(r) = self.realm_of_global(global) {
@@ -8151,22 +8160,29 @@ impl Vm {
 
     /// Which groups of objects (elements of the array `list`, by index) are used by nobody? `list` itself does not
     /// count as a user of them. Does not free anything.
-    fn unused_groups(&mut self, list: ObjId, groups: &[Vec<usize>]) -> Vec<bool> {
-        let mut taken: Vec<(usize, Value)> = Vec::new();
+    /// Takes the objects of each group (indexes of the array `list`) out of it: the objects by group, and (group,
+    /// index, value) of each one taken.
+    fn take_groups<G: AsRef<[I]>, I: Copy + TryInto<usize>>(&mut self, list: ObjId, groups: &[G]) -> (Vec<Vec<ObjId>>, Vec<(usize, usize, Value)>) {
+        let mut taken: Vec<(usize, usize, Value)> = Vec::new();
         let mut ids: Vec<Vec<ObjId>> = Vec::new();
         if let Some(Kind::Array(v)) = self.obj_mut(list).map(|o| &mut o.kind) {
-            for g in groups {
+            for (k, g) in groups.iter().enumerate() {
                 let mut here = Vec::new();
-                for &i in g {
+                for i in g.as_ref().iter().filter_map(|i| (*i).try_into().ok()) {
                     if let Some(x @ Value::Obj(_)) = v.get_mut(i) {
                         let old = core::mem::replace(x, Value::Undefined);
                         here.extend(slot_obj(&old));
-                        taken.push((i, old));
+                        taken.push((k, i, old));
                     }
                 }
                 ids.push(here);
             }
         }
+        (ids, taken)
+    }
+
+    fn unused_groups(&mut self, list: ObjId, groups: &[Vec<usize>]) -> Vec<bool> {
+        let (mut ids, taken) = self.take_groups(list, groups);
         let empty: Vec<bool> = ids.iter().map(Vec::is_empty).collect();
         self.mark(&mut ids);
         // Those of the groups that nobody uses are as good as gone: who holds them weakly must not find them again.
@@ -8179,7 +8195,7 @@ impl Vm {
         self.marks.fill(0);
         self.env_marks.fill(0);
         if let Some(Kind::Array(v)) = self.obj_mut(list).map(|o| &mut o.kind) {
-            for (i, x) in taken {
+            for (_, i, x) in taken {
                 if let Some(slot) = v.get_mut(i) {
                     *slot = x;
                 }
@@ -8192,7 +8208,26 @@ impl Vm {
     pub fn gc(&mut self) {
         self.allocs_since_gc = 0;
         self.released_now = 0;
-        self.mark(&mut []);
+        // While realms let go wait, the groups of nodes of closed documents are tried here, as `unused` does: a
+        // group that nobody else reaches stays out of the list and goes now, with its realm (part 373).
+        let (mut ids, taken) = match self.group_list {
+            Some(list) if self.released.iter().any(|r| *r != self.cur_realm) => {
+                let groups = self.host.dead_groups();
+                self.take_groups(list, &groups)
+            }
+            _ => (Vec::new(), Vec::new()),
+        };
+        self.mark(&mut ids);
+        if let Some(Kind::Array(v)) = self.group_list.and_then(|l| self.obj_mut(l)).map(|o| &mut o.kind) {
+            for (g, i, x) in taken {
+                // Those reached were emptied by the marking.
+                if ids.get(g).is_some_and(Vec::is_empty) {
+                    if let Some(slot) = v.get_mut(i) {
+                        *slot = x;
+                    }
+                }
+            }
+        }
         self.forget_weak(&|vm, v| !vm.lives(v));
         let (objects, marks) = (&self.objects, &self.marks);
         self.htmldda.retain(|o| crate::object::bit_set(marks, *o) && objects.get(o.0 as usize).is_some_and(Option::is_some));
@@ -9059,6 +9094,12 @@ pub fn release(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res
     if let Some(g) = args.first().and_then(slot_obj) {
         vm.release_realm(g);
     }
+    Ok(Value::Undefined)
+}
+
+/// `groups(list)`: the list of which `Host::dead_groups` gives groups of indexes (see `Vm::gc`; part 373).
+pub fn set_group_list(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    vm.group_list = args.first().and_then(slot_obj);
     Ok(Value::Undefined)
 }
 

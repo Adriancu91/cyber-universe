@@ -9,7 +9,7 @@ class AudioParamMap {
   entries() { return S(this).map.entries(); } keys() { return S(this).map.keys(); } values() { return S(this).map.values(); }
   forEach(f, self = undefined) { for (const [k, v] of S(this).map) rApply(f, self, [v, k, this]); }
 }
-oDefine(AudioParamMap.prototype, Symbol.iterator, { value: AudioParamMap.prototype.entries, writable: true, configurable: true });
+oPut(AudioParamMap.prototype, Symbol.iterator, AudioParamMap.prototype.entries, true, undefined, true);
 idl(AudioParamMap);
 const W_ = (o) => { const s = S(o); if (!s.audioWorklet) throw new TypeError('Illegal invocation'); return s; };
 class Worklet {
@@ -164,7 +164,7 @@ S(win).api.becomeWorklet = ({ id, rate, quantum, m }) => {
   for (const k of ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'fetch', 'XMLHttpRequest', 'postMessage', 'close', 'importScripts', 'location', 'navigator', 'indexedDB', 'performance', 'name', 'WebSocket', 'DedicatedWorkerGlobalScope', 'WorkerGlobalScope', 'requestAnimationFrame', 'cancelAnimationFrame', 'self', 'atob', 'btoa']) delete win[k];
   oSetProto(win, AudioWorkletGlobalScope.prototype);
   const frame = () => hSound(id, 'frame'), fixed = { currentFrame: frame, currentTime: () => frame() / rate, sampleRate: () => rate, renderQuantumSize: () => quantum, port: () => shared };
-  for (const k in fixed) oDefine(win, k, { get: fixed[k], set(v) { oDefine(win, k, { value: v, writable: true, enumerable: true, configurable: true }); }, enumerable: true, configurable: true });
+  for (const k in fixed) oDefine(win, k, { get: fixed[k], set(v) { oPut(win, k, v, true, true, true); }, enumerable: true, configurable: true });
   const registerProcessor = function registerProcessor(name, processorCtor) {
     if (arguments.length < 2) few(2, arguments.length);
     const n = str(name);
@@ -190,7 +190,7 @@ S(win).api.becomeWorklet = ({ id, rate, quantum, m }) => {
     }
     processors.set(n, { ctor: processorCtor, descriptors });
   };
-  oDefine(win, 'registerProcessor', { value: registerProcessor, writable: true, enumerable: true, configurable: true });
+  oPut(win, 'registerProcessor', registerProcessor, true, true, true);
   Object.assign(S(win).api, {
     processors,
     makeProcessor({ ctor }, m) {

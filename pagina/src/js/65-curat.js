@@ -185,7 +185,7 @@ for (const [k, read] of Object.entries({
   allowAttribute: attrName, removeAttribute: attrName, setComments: (v) => !!v, setDataAttributes: (v) => !!v, setJavascriptURLs: (v) => !!v, removeUnsafe: null,
 })) {
   const f = read === null ? { [k]() { const c = cleanOf(this); c.rules = 0; return CLEAN_CHANGES[k](c); } }[k] : { [k](value) { const c = cleanOf(this); if (arguments.length < 1) few(1, arguments.length); const v = read(value); c.rules = 0; return CLEAN_CHANGES[k](c, v); } }[k];
-  oDefine(Sanitizer.prototype, k, { value: f, writable: true, configurable: true });
+  oPut(Sanitizer.prototype, k, f, true, undefined, true);
 }
 idl(Sanitizer);
 
@@ -233,7 +233,7 @@ oDefine(TrustedTypePolicy.prototype, 'createParserOptions', { value: { createPar
   if (s.options.createParserOptions === undefined) throw new TypeError(`The policy '${s.name}' has no createParserOptions`);
   return brand(oCreate(TrustedHTMLParserOptions.prototype), { parserOptions: policyOptions(s, o, more, true) });
 } }.createParserOptions, writable: true, configurable: true, enumerable: true });
-oDefine(TrustedTypePolicy.prototype.createParserOptions, 'length', { value: 0, configurable: true });
+oPut(TrustedTypePolicy.prototype.createParserOptions, 'length', 0, undefined, undefined, true);
 
 const optionsByDefault = (o, place) => { const p = S(trustedTypes).main; return p ? policyOptions(S(p), o, ['TrustedHTMLParserOptions', place], false) : null; };
 /** "Get trusted type compliant input": the text (`html` = undefined: it comes later) and the options that may go to this place. `kind` = what the caller
@@ -427,7 +427,7 @@ for (const [name, classes, places] of CLEAN_PLACES) {
     const receiver = name === 'ShadowRoot' ? (o) => { const s = N(o); if (!s.host) throw new TypeError('Illegal invocation'); return s; } : name === 'Element' ? E : N;
     const put = { [k](html, options = {}) { const s = receiver(this); if (arguments.length < 1) few(1, arguments.length); placeHtml(s, where, html, options, safe, `${name} ${k}`); } }[k];
     const flow = { [stream](options = {}) { return streamHtml(receiver(this), where, options, safe, `${name} ${stream}`); } }[stream];
-    for (const C of classes) for (const [n, f] of [[k, put], [stream, flow]]) oDefine(C.prototype, n, { value: f, writable: true, enumerable: true, configurable: true });
+    for (const C of classes) for (const [n, f] of [[k, put], [stream, flow]]) oPut(C.prototype, n, f, true, true, true);
   }
 }
 for (const safe of [true, false]) {

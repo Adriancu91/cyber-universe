@@ -12,7 +12,7 @@ class ViewTransitionTypeSet {
   keys() { return S(this).set.values(); } values() { return S(this).set.values(); } entries() { return S(this).set.entries(); }
   forEach(callback, self = undefined) { if (arguments.length < 1) few(1, arguments.length); for (const v of S(this).set) rApply(callback, self, [v, v, this]); }
 }
-oDefine(ViewTransitionTypeSet.prototype, Symbol.iterator, { value: ViewTransitionTypeSet.prototype.values, writable: true, configurable: true });
+oPut(ViewTransitionTypeSet.prototype, Symbol.iterator, ViewTransitionTypeSet.prototype.values, true, undefined, true);
 idl(ViewTransitionTypeSet);
 
 const promisedBy = (o, k) => { try { return S(o)[k].promise; } catch (x) { return Promise.reject(x); } };

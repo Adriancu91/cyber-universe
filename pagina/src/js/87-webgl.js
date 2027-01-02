@@ -75,7 +75,7 @@ const RAW_2 = 'getFragDataLocation:ps getQueryParameter:qe getSamplerParameter:m
 const least1 = new Map(), least2 = new Map();
 for (const [text, map] of [[WEBGL1_LEAST, least1], [WEBGL2_LEAST, least2]]) { const w = text.split(' '); for (let i = 0; i < w.length; i += 2) map.set(w[i], +w[i + 1]); }
 /** Puts a function on the contexts: enumerable, with the length that its definition gives. */
-function put(X, name, f, n) { oDefine(f, 'length', { value: n, configurable: true }); oDefine(X.prototype, name, { value: f, writable: true, enumerable: true, configurable: true }); }
+function put(X, name, f, n) { oPut(f, 'length', n, undefined, undefined, true); oPut(X.prototype, name, f, true, true, true); }
 function simple(X, list, least, raw) {
   for (const w of list.split(/\s+/)) {
     const [name, args] = w.split(':'), convert = [...args].map((c) => CONVERT[c]), n = convert.length, op = OP[name], pays = name === 'clear' || name === 'blitFramebuffer' || name === 'compileShader' || name === 'generateMipmap';
@@ -467,7 +467,7 @@ const EXTENSIONS = {
 function newExtension(s, name) {
   const members = EXTENSIONS[name]?.(s) ?? {}, proto = {};
   for (const k of rOwnKeys(members)) oDefine(proto, k, { value: members[k], writable: typeof members[k] === 'function', enumerable: true, configurable: typeof members[k] === 'function' });
-  oDefine(proto, Symbol.toStringTag, { value: name, configurable: true });
+  oPut(proto, Symbol.toStringTag, name, undefined, undefined, true);
   return oCreate(proto);
 }
 

@@ -290,7 +290,7 @@ for (let i = 0; i < 16; i++) {
 if (frame?.worker) { delete DOMMatrixReadOnly.prototype.toString; delete DOMMatrix.prototype.setMatrixValue; }
 idl(DOMMatrixReadOnly);
 idl(DOMMatrix);
-if (!frame?.worker) oDefine(win, 'WebKitCSSMatrix', { value: DOMMatrix, writable: true, configurable: true });
+if (!frame?.worker) oPut(win, 'WebKitCSSMatrix', DOMMatrix, true, undefined, true);
 const copyMatrix = (o) => DOMMatrix.fromMatrix(o);
 
 // ---- ImageData, ImageBitmap

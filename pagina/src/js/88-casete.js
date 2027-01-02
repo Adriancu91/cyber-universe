@@ -93,10 +93,10 @@ member(Element, {
     });
   },
 });
-for (const k of ['scroll', 'scrollTo', 'scrollBy']) oDefine(Element.prototype[k], 'length', { value: 0, configurable: true });
+for (const k of ['scroll', 'scrollTo', 'scrollBy']) oPut(Element.prototype[k], 'length', 0, undefined, undefined, true);
 class DOMRectList { constructor() { illegal(); } get length() { return S(this).items.length; } item(i) { if (arguments.length < 1) few(1, arguments.length); return S(this).items[i >>> 0] ?? null; } }
 idl(DOMRectList);
-oDefine(DOMRectList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+oPut(DOMRectList.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
 const rectListHandler = listHandler({ items: (s) => s.items });
 const rectList = (items) => makeList(DOMRectList.prototype, rectListHandler, { items });
 function clientSize(s, i) {

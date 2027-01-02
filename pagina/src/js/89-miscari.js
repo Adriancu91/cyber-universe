@@ -204,7 +204,7 @@ function shownFrames(r, e) {
   return list.map((f) => {
     const o = { offset: f.offset, computedOffset: f.offset, easing: f.ease.text, composite: f.composite };
     // (A logical property is said as the physical one it is for the element.)
-    for (const [k, v] of f.values) { const p = K.sideOf(r.el, K.animatedName(k)), x = K.computedOf(r.el, p, v, () => ask(r, p)), c = /color$/.test(p) ? hCColor(x, 0, 0, 0, 1) : null; oDefine(o, camel(p), { value: c === null ? x : K.colorText(c), writable: true, enumerable: true, configurable: true }); }
+    for (const [k, v] of f.values) { const p = K.sideOf(r.el, K.animatedName(k)), x = K.computedOf(r.el, p, v, () => ask(r, p)), c = /color$/.test(p) ? hCColor(x, 0, 0, 0, 1) : null; oPut(o, camel(p), c === null ? x : K.colorText(c), true, true, true); }
     return o;
   });
 }

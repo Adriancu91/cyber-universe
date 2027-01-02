@@ -6,7 +6,7 @@ oDefine(OwnError, 'captureStackTrace', { value: function captureStackTrace(error
   let head = 'Error';
   try { head = `${OwnError.prototype.toString.call(error)}`; } catch { /* it stays so */ }
   const lines = `${new OwnError('').stack ?? ''}`.split('\n').slice(1), own = typeof constructor === 'function' && constructor.name ? lines.findIndex((l) => new RegExp(`\\bat (?:new )?${constructor.name.replace(/[$]/g, '\\$&')} `).test(l)) : -1;
-  oDefine(error, 'stack', { value: [head, ...lines.slice(own + 1)].join('\n'), writable: true, enumerable: false, configurable: true });
+  oPut(error, 'stack', [head, ...lines.slice(own + 1)].join('\n'), true, false, true);
 }, writable: true, enumerable: false, configurable: true });
 
 // ---- the mouse and its wheel (UI Events, the old names)
@@ -31,8 +31,8 @@ member(Document, {
 class External { constructor() { illegal(); } AddSearchProvider() { S(this); } IsSearchProviderInstalled() { S(this); } }
 idl(External);
 const external = brand(oCreate(External.prototype), {});
-oDefine(win, 'external', { get() { return external; }, set(v) { oDefine(win, 'external', { value: v, writable: true, enumerable: true, configurable: true }); }, enumerable: true, configurable: true });
-for (const k of ['captureEvents', 'releaseEvents']) oDefine(win, k, { value: { [k]() {} }[k], writable: true, enumerable: true, configurable: true });
+oDefine(win, 'external', { get() { return external; }, set(v) { oPut(win, 'external', v, true, true, true); }, enumerable: true, configurable: true });
+for (const k of ['captureEvents', 'releaseEvents']) oPut(win, k, { [k]() {} }[k], true, true, true);
 
 // ---- `document.all`: there, but `if (document.all)` says no, so that old scripts do not take this browser for a very old one (HTML 2.7.2.1, ECMA-262 B.3.6)
 
@@ -52,7 +52,7 @@ class HTMLAllCollection {
   namedItem(name) { allOf(this); if (arguments.length < 1) few(1, arguments.length); return allNamed(S(this).all, str(name)); }
   item(nameOrIndex = undefined) { allOf(this); return nameOrIndex === undefined ? null : allItem(S(this).all, nameOrIndex); }
 }
-oDefine(HTMLAllCollection.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+oPut(HTMLAllCollection.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
 idl(HTMLAllCollection);
 const allGet = (d, k) => { const i = indexSaid(k); if (i < 0) return allNamed(d, k) ?? undefined; const id = hElements(d.id)[i]; return id === undefined ? undefined : wrap(id); };
 const ALL_PROTO = HTMLAllCollection.prototype;
@@ -272,9 +272,9 @@ for (const line of `Node getRootNode 0;Document createElement 1 createElementNS 
 ElementInternals setValidity 1;DOMPointReadOnly matrixTransform 0;CustomElementRegistry define 2;CanvasRenderingContext2D drawImage 3;OffscreenCanvasRenderingContext2D drawImage 3;AbortController abort 0;Navigator vibrate 1
 PluginArray item 1 namedItem 1;MimeTypeArray item 1 namedItem 1`.split(/[;\n]/)) {
   const [C, ...l] = line.split(' '), o = oGetDesc(win, C)?.value?.prototype; // (those made only when they are asked for stay so)
-  for (let i = 0; i < l.length; i += 2) { const f = o && oGetDesc(o, l[i])?.value; if (typeof f === 'function') oDefine(f, 'length', { value: +l[i + 1], configurable: true }); }
+  for (let i = 0; i < l.length; i += 2) { const f = o && oGetDesc(o, l[i])?.value; if (typeof f === 'function') oPut(f, 'length', +l[i + 1], undefined, undefined, true); }
 }
-for (const [k, n] of [['moveBy', 2], ['moveTo', 2], ['resizeBy', 2], ['resizeTo', 2], ['postMessage', 1]]) if (typeof win[k] === 'function' && oGetDesc(win, k)?.value) oDefine(win[k], 'length', { value: n, configurable: true });
+for (const [k, n] of [['moveBy', 2], ['moveTo', 2], ['resizeBy', 2], ['resizeTo', 2], ['postMessage', 1]]) if (typeof win[k] === 'function' && oGetDesc(win, k)?.value) oPut(win[k], 'length', n, undefined, undefined, true);
 member(G.HTMLFormElement, { get relList() { return tokenList(E(this), 'rel', ['noreferrer', 'noopener', 'opener']); } });
 
 // ---- the parts of a table, given whole (HTML 4.9.1)

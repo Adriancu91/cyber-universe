@@ -9,7 +9,7 @@ const fsKit = () => (fsParts ??= makeFsKit());
 if (secureOnly && !frame?.worker) fsKit();
 if (secureOnly && !frame?.worker && hDisk(0)) {
   for (const k of ['showOpenFilePicker', 'showSaveFilePicker', 'showDirectoryPicker']) {
-    oDefine(win, k, { value: { [k](options = undefined) { return fsKit()[k](options); } }[k], writable: true, enumerable: true, configurable: true });
+    oPut(win, k, { [k](options = undefined) { return fsKit()[k](options); } }[k], true, true, true);
   }
 }
 /** The root of the site's own folder (for StorageManager.getDirectory). */
@@ -236,7 +236,7 @@ class FileSystemDirectoryHandleIterator {
   async return(value = undefined) { S(this).done = true; return { value, done: true }; }
 }
 oSetProto(FileSystemDirectoryHandleIterator.prototype, AsyncIteratorPrototype);
-oDefine(FileSystemDirectoryHandleIterator.prototype, Symbol.toStringTag, { value: 'FileSystemDirectoryHandle AsyncIterator', configurable: true });
+oPut(FileSystemDirectoryHandleIterator.prototype, Symbol.toStringTag, 'FileSystemDirectoryHandle AsyncIterator', undefined, undefined, true);
 const none = () => {};
 const listing = (s, what) => { needs(s, 'read'); return brand(oCreate(FileSystemDirectoryHandleIterator.prototype), { of: s, what, seen: new Set(), done: false, last: null }); };
 
@@ -266,7 +266,7 @@ class FileSystemDirectoryHandle extends FileSystemHandle {
   }
   async move(a = undefined, b = undefined) { return moveTo(H(this, DIRECTORY), arguments.length, a, b); }
 }
-oDefine(FileSystemDirectoryHandle.prototype, Symbol.asyncIterator, { value: FileSystemDirectoryHandle.prototype.entries, writable: true, configurable: true });
+oPut(FileSystemDirectoryHandle.prototype, Symbol.asyncIterator, FileSystemDirectoryHandle.prototype.entries, true, undefined, true);
 idl(FileSystemDirectoryHandle);
 function child(s, name, d, kind) {
   const create = !!d.create;

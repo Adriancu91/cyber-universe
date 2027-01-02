@@ -339,7 +339,7 @@ function travel(key, info) {
 handlerAccessors(Navigation.prototype, ['navigate', 'navigatesuccess', 'navigateerror', 'currententrychange']);
 idl(Navigation);
 nav.self = brand(oCreate(Navigation.prototype), nav);
-oDefine(win, 'navigation', oGetDesc({ get navigation() { return nav.self; }, set navigation(v) { oDefine(win, 'navigation', { value: v, writable: true, enumerable: true, configurable: true }); } }, 'navigation'));
+oDefine(win, 'navigation', oGetDesc({ get navigation() { return nav.self; }, set navigation(v) { oPut(win, 'navigation', v, true, true, true); } }, 'navigation'));
 Object.assign(nav, { begin, goingTo, entered, prune, giveUp, whenAll, objOf });
 /** What a page on its way out is told of where it goes (`pageswap`). */
 nav.leavesFor = ({ url, entry, type }) => brand(oCreate(NavigationActivation.prototype), { from: current(), entry: objOf(entry ?? { url, doc: -1, origin: originOfUrl(url) }), type });

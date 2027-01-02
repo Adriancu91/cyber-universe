@@ -12,7 +12,7 @@ mixin([G.HTMLElement, G.SVGElement, G.MathMLElement].filter(Boolean), {
 mixin([Element], { computedStyleMap() { const s = E(this); return (s.typedComputed ??= typedKit().mapOf({ el: s })); } });
 mixin([win.CSSStyleRule], { get styleMap() { const s = S(this); return (s.typedStyle ??= typedKit().mapOf({ decl: s.decl })); } });
 for (const u of ['number', 'percent', 'deg', 'grad', 'rad', 'turn', 's', 'ms', 'Hz', 'kHz', 'dpi', 'dpcm', 'dppx', 'fr', ...[...LENGTHS].map((x) => (x === 'q' ? 'Q' : x))]) {
-  oDefine(CSS, u, { value: { [u](value) { if (arguments.length < 1) few(1, arguments.length); return typedKit().numObj(unitNode(cssDouble(value), lower(u))); } }[u], writable: true, enumerable: true, configurable: true });
+  oPut(CSS, u, { [u](value) { if (arguments.length < 1) few(1, arguments.length); return typedKit().numObj(unitNode(cssDouble(value), lower(u))); } }[u], true, true, true);
 }
 function cssDouble(v) { const n = +v; if (n - n !== 0) throw new TypeError('The number is not finite'); return n; }
 
@@ -30,8 +30,8 @@ const listed = {
 };
 function listing(C) {
   const P = Array.prototype;
-  for (const [k, f] of [['entries', P.entries], ['keys', P.keys], ['values', P.values], ['forEach', P.forEach]]) oDefine(C.prototype, k, { value: f, writable: true, enumerable: true, configurable: true });
-  oDefine(C.prototype, Symbol.iterator, { value: P.values, writable: true, configurable: true });
+  for (const [k, f] of [['entries', P.entries], ['keys', P.keys], ['values', P.values], ['forEach', P.forEach]]) oPut(C.prototype, k, f, true, true, true);
+  oPut(C.prototype, Symbol.iterator, P.values, true, undefined, true);
 }
 
 // ---- values
@@ -554,7 +554,7 @@ class StylePropertyMapReadOnly {
   values() { const s = S(this); return namesIn(s).map((k) => valuesIn(s, k)).values(); }
   forEach(f, self = undefined) { const s = S(this); for (const k of namesIn(s)) rApply(f, self, [valuesIn(s, k), k, this]); }
 }
-oDefine(StylePropertyMapReadOnly.prototype, Symbol.iterator, { value: StylePropertyMapReadOnly.prototype.entries, writable: true, configurable: true });
+oPut(StylePropertyMapReadOnly.prototype, Symbol.iterator, StylePropertyMapReadOnly.prototype.entries, true, undefined, true);
 idl(StylePropertyMapReadOnly);
 class StylePropertyMap extends StylePropertyMapReadOnly {
   constructor() { super(); }

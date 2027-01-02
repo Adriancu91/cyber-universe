@@ -783,7 +783,7 @@ class BaseAudioContext extends EventTarget {
     }));
   }
 }
-for (const k in makers) { const X = makers[k]; oDefine(BaseAudioContext.prototype, k, { value: { [k]() { C_(this); return new (X())(this); } }[k], writable: true, enumerable: true, configurable: true }); }
+for (const k in makers) { const X = makers[k]; oPut(BaseAudioContext.prototype, k, { [k]() { C_(this); return new (X())(this); } }[k], true, true, true); }
 handlerAccessors(BaseAudioContext.prototype, ['statechange']);
 idl(BaseAudioContext);
 let makingContext = null;
@@ -873,7 +873,7 @@ const active = () => { if (S(win).dead) fail('InvalidStateError', 'The page is g
 const sinkArg = (v) => { if (typeof v !== 'object' || v === null) return str(v); const t = word(v.type, ['none']); return brand(oCreate(AudioSinkInfo.prototype), { type: t }); };
 handlerAccessors(AudioContext.prototype, ['sinkchange', 'error']);
 idl(AudioContext);
-oDefine(win, 'webkitAudioContext', { value: AudioContext, writable: true, configurable: true });
+oPut(win, 'webkitAudioContext', AudioContext, true, undefined, true);
 const liveContexts = new Set();
 /** A context that plays renders a little ahead of the clock, every few milliseconds. */
 function startClock(c) {

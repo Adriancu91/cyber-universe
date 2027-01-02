@@ -584,7 +584,7 @@ function svgTypes() {
       consolidate() { const s = L(this, item), h = s.holder; if (h.anim) READ_ONLY(); const raws = refresh(h); if (raws.length === 0) return null; const t = valueObject('transform', transformRaw(1, raws.reduce((m, r) => mulMatrix(m, r.m), SAME_MATRIX))); clearList(s); return putItem(s, 0, t, 0); },
     });
     put(C);
-    oDefine(C.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+    oPut(C.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
   }
   const checkItem = (s, v) => { const { item } = s.holder.spec; if (item !== 'string' && (v === null || typeof v !== 'object' || !branded(v) || S(v).value !== item)) throw new TypeError(`The value is not an ${SVG_KINDS[item].name}`); };
   const An = (o, name) => { const s = S(o); if (s.animated !== name) throw new TypeError('Illegal invocation'); return s; };

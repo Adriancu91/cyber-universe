@@ -605,6 +605,8 @@ function framesRemoved(id) {
       if (!S(w).initial) unloadWindow(w);
       killWindow(w);
       s.frame = null;
+      // (A frame put back gets a new window, and a new WindowProxy: the old one would hold the closed realm, part 373.)
+      s.stands = undefined;
       any = true;
     }
   }
@@ -635,6 +637,7 @@ function dropPlug(s) {
   if (s.going) { X.frames.delete(s.going.id); s.going.stop?.(); s.going = null; }
   killWindow(w);
   s.frame = null;
+  s.stands = undefined;
   refreshFrames(docState(s));
 }
 function updatePlug(s) {
@@ -728,12 +731,12 @@ function structuredClone(value, stored = false, seen = new Map()) {
     if (Error.isError(v)) {
       const name = ['EvalError', 'RangeError', 'ReferenceError', 'SyntaxError', 'TypeError', 'URIError'].includes(v.name) ? v.name : 'Error';
       const m = oGetDesc(v, 'message'), c = keep(m && 'value' in m ? new win[name](str(m.value)) : new win[name]());
-      if (Object.hasOwn(v, 'cause')) oDefine(c, 'cause', { value: copy(v.cause, depth + 1), writable: true, configurable: true });
+      if (Object.hasOwn(v, 'cause')) oPut(c, 'cause', copy(v.cause, depth + 1), true, undefined, true);
       return c;
     }
     if (tag.startsWith('[object WebAssembly.')) bad(tag);
     const c = keep({});
-    for (const k of Object.keys(v)) { const x = copy(v[k], depth + 1); if (k in c) oDefine(c, k, { value: x, writable: true, enumerable: true, configurable: true }); else c[k] = x; }
+    for (const k of Object.keys(v)) { const x = copy(v[k], depth + 1); if (k in c) oPut(c, k, x, true, true, true); else c[k] = x; }
     return c;
   };
   return copy(value, 0);

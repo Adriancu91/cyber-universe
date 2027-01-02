@@ -176,6 +176,8 @@ pub struct Bridge<P: Pagina> {
     loose_mark: usize,
     /// Frames and workers closed since the last look: each of them holds a whole world.
     closed: usize,
+    /// The documents of the frames and workers closed (`nowLoose`) and not yet forgotten: `dead_groups` (part 373).
+    pub(crate) dead_docs: Vec<Node>,
     pub(crate) loose_groups: Vec<Vec<Node>>,
     /// Shadow root or content of a template → its element; element → shadow root.
     pub(crate) hosts: BTreeMap<Node, Node>,
@@ -1866,6 +1868,9 @@ impl<P: Pagina + 'static> Bridge<P> {
             Op::nowLoose => {
                 self.loose.push(n);
                 self.closed += 1;
+                if self.page.kind(n) == Some(NodeKind::Document) && !self.dead_docs.contains(&n) {
+                    self.dead_docs.push(n);
+                }
                 V::Undefined
             }
             Op::dropNodes => {
@@ -3262,6 +3267,10 @@ impl<P: Pagina + 'static> Host for Bridge<P> {
         }
         kind != 3
     }
+    fn dead_groups(&mut self) -> Vec<Vec<u32>> {
+        self.closed_groups()
+    }
+
     /// Only the prelude ever sees this object.
     fn host_get(&mut self, obj: u64, key: &str) -> Option<V> {
         if obj != 0 {
@@ -3329,7 +3338,7 @@ impl<P: Pagina + 'static> Page<P> {
 
     /// The same, with the prelude kept in `cache` (first `None`) for the next pages: they start twice as fast.
     pub fn with_prelude(page: P, limits: Limits, cache: &mut Option<Prelude>) -> Result<Self, JsError> {
-        let mut engine = Engine::new(Bridge { page, hooks: BTreeMap::new(), selectors: Vec::new(), watch: 0, mirrors: false, targets: BTreeMap::new(), loose: Vec::new(), loose_mark: LOOSE, closed: 0, loose_groups: Vec::new(), hosts: BTreeMap::new(), shadows: BTreeMap::new(), focus: Rc::default(), maps: BTreeMap::new(), map_of: 0, drawings: Drawings::default(), shown: BTreeMap::new(), vp8: BTreeMap::new(), vp8_enc: BTreeMap::new(), own: BTreeMap::new(), ears: BTreeMap::new(), twins: BTreeMap::new(), caps: BTreeMap::new(), cap_taps: BTreeMap::new(), audio_dec: BTreeMap::new(), audio_enc: BTreeMap::new(),
+        let mut engine = Engine::new(Bridge { page, hooks: BTreeMap::new(), selectors: Vec::new(), watch: 0, mirrors: false, targets: BTreeMap::new(), loose: Vec::new(), loose_mark: LOOSE, closed: 0, dead_docs: Vec::new(), loose_groups: Vec::new(), hosts: BTreeMap::new(), shadows: BTreeMap::new(), focus: Rc::default(), maps: BTreeMap::new(), map_of: 0, drawings: Drawings::default(), shown: BTreeMap::new(), vp8: BTreeMap::new(), vp8_enc: BTreeMap::new(), own: BTreeMap::new(), ears: BTreeMap::new(), twins: BTreeMap::new(), caps: BTreeMap::new(), cap_taps: BTreeMap::new(), audio_dec: BTreeMap::new(), audio_enc: BTreeMap::new(),
             sounds: Sounds::default(), feeds: Default::default(), rules: Default::default(), streams: Default::default(), packs: Default::default(), local: Local::default(), news: VecDeque::new(), marked: Vec::new(), apart: BTreeMap::new(), doubled: BTreeSet::new(), policed: false, work: Work::default() }, limits);
         let compiled = match cache {
             Some(p) => p.clone(),

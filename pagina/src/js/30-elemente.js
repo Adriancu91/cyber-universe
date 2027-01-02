@@ -155,7 +155,7 @@ class NamedNodeMap {
   }
 }
 idl(NamedNodeMap);
-oDefine(NamedNodeMap.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+oPut(NamedNodeMap.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
 const attrMapHandler = listHandler({
   items: (s) => elementAttrs(s.el).map((a) => a.self),
   named: (s, name) => { if (s.el.ns === HTML && isHtmlDoc(s.el) && name !== lower(name)) return undefined; const a = findAttr(s.el, name); return a ? attrNode(s.el, a[0], a[1], a[2]) : undefined; },
@@ -255,9 +255,9 @@ class DOMTokenList {
   set value(v) { const s = S(this); changeAttr(s.el, null, null, s.attr, str(v)); }
   toString() { return this.value; }
 }
-for (const key of ['entries', 'forEach', 'keys', 'values']) oDefine(DOMTokenList.prototype, key, { value: Array.prototype[key], writable: true, enumerable: true, configurable: true });
+for (const key of ['entries', 'forEach', 'keys', 'values']) oPut(DOMTokenList.prototype, key, Array.prototype[key], true, true, true);
 idl(DOMTokenList);
-oDefine(DOMTokenList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+oPut(DOMTokenList.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
 const tokenHandler = listHandler({ items: tokenSet });
 const tokenList = (el, attr, supported) => ((el.tokenLists ??= {})[attr] ??= makeList(DOMTokenList.prototype, tokenHandler, { el, attr, supported, text: null, items: [] }));
 
@@ -926,7 +926,7 @@ function flatTransform(el, v) {
   return plain.replace(/perspective\(\s*([+-]?[\d.]+(?:e[+-]?\d+)?)px\s*\)/gi, (all, n) => (+n < 1 ? 'perspective(1px)' : all)).replace(/calc\(([+-]?[\d.]+(?:e[+-]?\d+)?)px ([+-]) ([+-]?[\d.]+(?:e[+-]?\d+)?)px\)/gi, (_, a, o, b) => `${o === '+' ? +a + +b : +a - +b}px`);
 }
 idl(CSSStyleDeclaration);
-oDefine(CSSStyleDeclaration.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+oPut(CSSStyleDeclaration.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
 const styleHandler = {
   get(t, k, r) {
     if (typeof k !== 'string' || k in t) return rGet(t, k, r);

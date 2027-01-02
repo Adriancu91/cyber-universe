@@ -5,7 +5,7 @@ Comanda: `cargo run --release --example test262 -- <copia test262>` (din `naviga
 
 ## Ultima măsurătoare
 2027-01-02 · **48 954 / 48 974 = 100,0 %** · language 23 959 / 23 979 (99,9 %) · built-ins 23 909 / 23 909 (100,0 %) · annexB 1 086 / 1 086 (100,0 %)
-(100,0 % e rotunjit: 99,96 %; 0 căderi, 0 teste peste bugetul de pași; măsurată din nou întreagă în sesiunea 101, după ultima schimbare a motorului (257 s))
+(100,0 % e rotunjit: 99,96 %; 0 căderi, 0 teste peste bugetul de pași; măsurată din nou întreagă în sesiunea 102, după ultima schimbare a motorului (255 s))
 (ce lipsește, 20 de teste: toate cer decoratorii `@nume`, o propunere care nu e în standard)
 Separat, nenumărat: `test/intl402/Temporal` 204 / 2 066 — cele picate cer `Intl` sau alte calendare; dintre cele care țin doar de fusuri pică unul, unde baza IANA 2026f spune altceva decât testul (`CST6CDT`).
 
@@ -194,3 +194,4 @@ Testul vechi de viteză (`--example viteza`, fixat la J4): 1 342 → ≈ 600–8
 | 2027-01-01 | N3b: B6, părțile 366–368 (păstrată 368: la intrarea într-un bloc cu nume proprii, locurile mediului luat din nou puse pe rând, fără `clone` — pe o pagină cu multe lumi 6,0283 → 6,0188 miliarde de instrucțiuni, −0,16 %; scoase 366 (tabelele de proprietăți în pași mai mari, −0,28 %, sub țintă) și 367 (−0,49 %, dar o țintă secundară ratată; de luat din nou)) | 48 954 / 48 974 | 100,0 % |
 | 2027-01-02 | N3b: B6, partea 369 (păstrată: 367 luată din nou, cu ținte socotite pe cifrele ei — un obiect nou pus într-un loc gol fără aruncare și fără copie, locurile mediilor puse pe rând, cu loc cerut o dată; pe o pagină cu multe lumi 6,0185 → 5,9916 miliarde de instrucțiuni, −0,45 %, pe ceas nu mai încet); motorul schimbat în `src/vm.rs`; un test nou | 48 954 / 48 974 | 100,0 % (99,96 %) |
 | 2027-01-02 | N3b: B6, părțile 370–372 (păstrate 370: unealta nouă a preludiului `put`, = `Object.defineProperty` fără obiectul-descriere, folosită de `idl`; 371: getter-ele preludiului puse fără copia descrierii; pe o pagină cu multe lumi 5,9918 → 5,7600 miliarde de instrucțiuni, −3,87 %, pe ceas 1,316 → 1,192 s; scoasă 372 — `put` în restul preludiului, câștig ascuns de o trecere în plus a colectorului); motorul schimbat în `src/vm.rs`, `src/lib.rs`; un test nou | 48 954 / 48 974 | 100,0 % (99,96 %) |
+| 2027-01-02 | N3b: B6, părțile 373–374 (păstrate 373: lumile închise pleacă la prima trecere a colectorului — `Host::dead_groups`, unealta `groups`, grupurile documentelor închise încercate în trecere; 374: `put` în restul preludiului; pe o pagină cu multe lumi 5,7599 → 5,5720 miliarde de instrucțiuni, −3,26 %, pe ceas 0,995 → 0,778 s); motorul schimbat în `src/vm.rs`, `src/lib.rs` | 48 954 / 48 974 | 100,0 % (99,96 %) |

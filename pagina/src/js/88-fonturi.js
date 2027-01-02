@@ -171,7 +171,7 @@ class FontFaceSet extends EventTarget {
     return Promise.all(l.map((f) => f.loaded.promise));
   }
 }
-oDefine(FontFaceSet.prototype, Symbol.iterator, { value: FontFaceSet.prototype.values, writable: true, configurable: true });
+oPut(FontFaceSet.prototype, Symbol.iterator, FontFaceSet.prototype.values, true, undefined, true);
 const faceArg = (v, n) => { if (n < 1) few(1, n); if (!branded(v) || !S(v).face) throw new TypeError('not a FontFace'); return S(v); };
 handlerAccessors(FontFaceSet.prototype, ['loading', 'loadingdone', 'loadingerror']);
 idl(FontFaceSet);

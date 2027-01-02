@@ -75,6 +75,39 @@ impl<P: Pagina + 'static> Bridge<P> {
         (ids, of)
     }
 
+    /// For the collector (`Host::dead_groups`, part 373): the nodes of each closed document, with the trees out of it
+    /// that it owns — as `look_for_unused` groups them. Those that a script holds stay, with their group.
+    pub(crate) fn closed_groups(&mut self) -> Vec<Vec<Node>> {
+        let page = &self.page;
+        self.dead_docs.retain(|d| page.kind(*d) == Some(NodeKind::Document));
+        if self.dead_docs.is_empty() {
+            return Vec::new();
+        }
+        let mut tops: BTreeSet<Node> = BTreeSet::new();
+        for &n in self.loose.iter().chain(self.loose_groups.iter().flatten()) {
+            if self.page.kind(n).is_some() {
+                tops.insert(self.top(n));
+            }
+        }
+        let mut owned: BTreeMap<Node, Vec<Node>> = BTreeMap::new();
+        for t in tops {
+            if self.page.kind(t) != Some(NodeKind::Document) {
+                owned.entry(self.page.owner_document(t)).or_default().push(t);
+            }
+        }
+        let mut seen = BTreeSet::new();
+        let mut out = Vec::new();
+        for d in self.dead_docs.clone() {
+            let mut nodes = Vec::new();
+            self.whole(d, &mut seen, &mut nodes);
+            for &t in owned.get(&d).map_or(&[][..], Vec::as_slice) {
+                self.whole(t, &mut seen, &mut nodes);
+            }
+            out.push(nodes);
+        }
+        out
+    }
+
     /// The groups `dead` (numbers from the last `look_for_unused`) go; the others are looked at again next time.
     pub(crate) fn drop_unused(&mut self, dead: &[usize]) -> usize {
         let mut count = 0;

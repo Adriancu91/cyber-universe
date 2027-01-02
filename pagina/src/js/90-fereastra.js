@@ -253,8 +253,8 @@ const location = (() => {
     if ('value' in d) d.writable = false;
     oDefine(own, k, d);
   }
-  oDefine(own, 'valueOf', { value: Object.prototype.valueOf });
-  oDefine(own, Symbol.toPrimitive, { value: undefined });
+  oPut(own, 'valueOf', Object.prototype.valueOf);
+  oPut(own, Symbol.toPrimitive, undefined);
   return brand(new Proxy(own, { setPrototypeOf: (t, p) => p === Location.prototype, preventExtensions: () => false }), { place: true });
 })();
 newRealm.fix(location, 1);
@@ -520,12 +520,12 @@ function movedTo(e, from, turn = undefined) {
   if (!S(win).dead && from.url.split('#')[0] === e.url.split('#')[0] && from.url !== e.url) dispatch(S(win), win, makeEvent(HashChangeEvent, 'hashchange', { oldURL: from.url, newURL: e.url }));
 }
 // There are no plugins; pages still ask.
-const noPlugins = (C) => { oDefine(C.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true }); idl(C); return C; };
+const noPlugins = (C) => { oPut(C.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true); idl(C); return C; };
 const PluginArray = noPlugins(class PluginArray { constructor() { illegal(); } get length() { S(this); return 0; } item() { return null; } namedItem() { return null; } refresh() {} });
 const MimeTypeArray = noPlugins(class MimeTypeArray { constructor() { illegal(); } get length() { S(this); return 0; } item() { return null; } namedItem() { return null; } });
 class Plugin { constructor() { illegal(); } get name() { return S(this).name; } get description() { return S(this).description; } get filename() { return S(this).filename; } get length() { return S(this).types.length; } item(index) { if (arguments.length < 1) few(1, arguments.length); return S(this).types[index >>> 0] ?? null; } namedItem(name) { if (arguments.length < 1) few(1, arguments.length); return S(this).types.find((t) => t.type === str(name)) ?? null; } }
 class MimeType { constructor() { illegal(); } get type() { return S(this).type; } get description() { return S(this).description; } get suffixes() { return S(this).suffixes; } get enabledPlugin() { return S(this).plugin; } }
-oDefine(Plugin.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true }); idl(Plugin); idl(MimeType);
+oPut(Plugin.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true); idl(Plugin); idl(MimeType);
 const SAFE_SCHEMES = new Set('bitcoin cabal dat did dweb ethereum ftp ftps geo hyper im ipfs ipns irc ircs magnet mailto matrix mms news nntp openpgp4fpr sftp sip sms smsto ssb ssh tel urn webcal wtai xmpp'.split(' '));
 /** "Normalize protocol handler parameters": the pages of a site may open links of this kind (`mailto:` in a mail site). */
 function handlerFor(scheme, url) {
@@ -595,7 +595,7 @@ const console = {
   time(k = 'default') { clocks.set(str(k), hNow()); }, timeStamp() {}, timeLog(k = 'default') { print(`${str(k)}: ${hNow() - clocks.get(str(k))} ms`); }, timeEnd(k = 'default') { console.timeLog(k); clocks.delete(str(k)); },
 };
 oSetProto(console, {});
-oDefine(console, Symbol.toStringTag, { value: 'console', configurable: true });
+oPut(console, Symbol.toStringTag, 'console', undefined, undefined, true);
 
 // ---- the global object
 
@@ -625,7 +625,7 @@ idl(Window);
     },
     defineProperty() { return false; }, deleteProperty() { return false; }, preventExtensions() { return false; },
   });
-  oDefine(properties, Symbol.toStringTag, { value: 'WindowProperties', configurable: true });
+  oPut(properties, Symbol.toStringTag, 'WindowProperties', undefined, undefined, true);
   oSetProto(Window.prototype, named);
   newRealm.fix(properties, 1); newRealm.fix(Window.prototype, 1);
 }
@@ -667,7 +667,7 @@ brand(win, {
 });
 if (!frame) { const t = S(win).tab; t.at = 0; t.hist = [(t.entry = newEntry(0, S(document).url, S(document).id))]; S(document).activation = { from: null, entry: t.entry, type: 'push' }; } else if (frame.url.startsWith('about:blank')) S(document).whole = true;
 /** What is only for pages brought safely. */
-function onlySecure() { if (frame?.worker) return; if (S(win).api.secure()) for (const o of [win, HTMLElement.prototype, win.SVGElement?.prototype, win.MathMLElement?.prototype, Document.prototype]) { if (o) handlerAccessors(o, ['pointerrawupdate']); } else delete PointerEvent.prototype.getCoalescedEvents; if (S(win).api.secure()) oDefine(win, 'fetchLater', { value: fetchLater, writable: true, enumerable: true, configurable: true }); else if (S(document).url.startsWith('about:')) oDefine(win, 'fetchLater', { get: () => (S(win).api.secure() ? fetchLater : undefined), enumerable: true, configurable: true }); else delete win.fetchLater; }
+function onlySecure() { if (frame?.worker) return; if (S(win).api.secure()) for (const o of [win, HTMLElement.prototype, win.SVGElement?.prototype, win.MathMLElement?.prototype, Document.prototype]) { if (o) handlerAccessors(o, ['pointerrawupdate']); } else delete PointerEvent.prototype.getCoalescedEvents; if (S(win).api.secure()) oPut(win, 'fetchLater', fetchLater, true, true, true); else if (S(document).url.startsWith('about:')) oDefine(win, 'fetchLater', { get: () => (S(win).api.secure() ? fetchLater : undefined), enumerable: true, configurable: true }); else delete win.fetchLater; }
 if (!frame?.worker) X.windows.push(win);
 if (frame?.element && !frame.worker) watchOwnSize();
 onlySecure();
@@ -752,7 +752,7 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
   };
   S(win).api.sameHere = functions;
   const scrollPage = (a, by) => promised(() => scrollTo_(pageKey(), scrollArgs(a), by, () => { const r = document.documentElement; return r ? hStyle(S(r).id, 'scroll-behavior') : null; }));
-  for (const k in functions) oDefine(win, k, { value: functions[k], writable: true, enumerable: true, configurable: true });
+  for (const k in functions) oPut(win, k, functions[k], true, true, true);
   // What this window is for scripts (`S(win).outer`).
   let me = win;
   Object.assign(S(win).api, {
@@ -769,12 +769,12 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
     screenLeft: () => place(2), screenTop: () => place(3), locationbar: bar('location'), menubar: bar('menu'), personalbar: bar('personal'), scrollbars: bar('scroll'), statusbar: bar('status'), toolbar: bar('tool'), origin: () => originText(S(document)), clientInformation: () => navigator,
   };
   for (const k in replaceable) {
-    oDefine(win, k, { get: replaceable[k], set(v) { oDefine(win, k, { value: v, writable: true, enumerable: true, configurable: true }); }, enumerable: true, configurable: true });
+    oDefine(win, k, { get: replaceable[k], set(v) { oPut(win, k, v, true, true, true); }, enumerable: true, configurable: true });
   }
   let status = '';
   const plain = {
     history: [() => history], navigator: [() => navigator], customElements: [() => registry], localStorage: [() => storageOf('local')], sessionStorage: [() => storageOf('session')],
-    frameElement: [() => (frame?.element && reaches(S(document), docState(frame.element)) && !S(win).dead ? frame.element.self : null)], closed: [() => S(win).api.closed()], isSecureContext: [() => S(win).api.secure()], opener: [() => { const o = S(win).api.opener(); return o === null ? null : windowSeenBy(S(document), o); }, (v) => { if (v === null) { const h = tabHolder(win); if (h) h.opener = null; } else oDefine(win, 'opener', { value: v, writable: true, enumerable: true, configurable: true }); }],
+    frameElement: [() => (frame?.element && reaches(S(document), docState(frame.element)) && !S(win).dead ? frame.element.self : null)], closed: [() => S(win).api.closed()], isSecureContext: [() => S(win).api.secure()], opener: [() => { const o = S(win).api.opener(); return o === null ? null : windowSeenBy(S(document), o); }, (v) => { if (v === null) { const h = tabHolder(win); if (h) h.opener = null; } else oPut(win, 'opener', v, true, true, true); }],
     name: [() => (S(win).dead ? '' : holderName(tabHolder(win))), (v) => { const t = str(v); if (!S(win).dead) tabHolder(win).targetName = t; }],
     originAgentCluster: [() => originOf(S(document)).startsWith('null:') || !!S(document).keyed],
     status: [() => status, (v) => { status = str(v); }], crossOriginIsolated: [() => false], crossOriginEmbedderPolicy: [() => S(document).coep?.v ?? 'unsafe-none'],
@@ -782,7 +782,7 @@ if (frame) { const s = S(document); s.url = frame.url; s.view = win; s.fallbackB
   for (const k in plain) oDefine(win, k, { get: plain[k][0], set: plain[k][1], enumerable: true, configurable: true });
   const registry = brand(oCreate(CustomElementRegistry.prototype), globalRegistry);
   S(win).api.registry = () => registry;
-  oDefine(win, 'console', { value: console, writable: true, configurable: true });
+  oPut(win, 'console', console, true, undefined, true);
 }
 // (A worker gets its own, at its end: 97-lucratori.js.)
 if (!frame?.worker) handlerAccessors(win, [...GLOBAL_HANDLERS, ...WINDOW_HANDLERS]);
@@ -790,7 +790,7 @@ if (!frame?.worker) handlerAccessors(win, [...GLOBAL_HANDLERS, ...WINDOW_HANDLER
 const constructorFor = (name, X, tag) => {
   const f = { [name](...args) { if (!new.target) throw new TypeError(`${name} needs 'new'`); return X(args); } }[name];
   const ctor = new Proxy(function () {}, { construct: (_, args) => X(args), get: (t, k) => (k === 'name' ? name : k === 'prototype' ? htmlClasses[tag].prototype : rGet(t, k)) });
-  oDefine(win, name, { value: ctor, writable: true, configurable: true });
+  oPut(win, name, ctor, true, undefined, true);
   return f;
 };
 constructorFor('Image', ([w, h]) => { const e = document.createElement('img'); if (w !== undefined) e.width = w; if (h !== undefined) e.height = h; return e; }, 'img');

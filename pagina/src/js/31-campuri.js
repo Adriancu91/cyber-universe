@@ -203,8 +203,8 @@ member(G.HTMLInputElement, {
 });
 const dateTime = Date.prototype.getTime;
 member(G.HTMLSelectElement, { showPicker() { openPicker(E(this)); } });
-oDefine(G.HTMLSelectElement.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
-oDefine(G.HTMLFormElement.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+oPut(G.HTMLSelectElement.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
+oPut(G.HTMLFormElement.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
 const PICKED = new Set(['color', 'date', 'datetime-local', 'month', 'time', 'week', 'file']);
 /** The page engine opens its own list, calendar or color board; a page may ask only after the user did something. */
 function openPicker(s) {

@@ -279,7 +279,7 @@ delete Document.prototype.location;
 if (!frame?.worker) handlerAccessors(Document.prototype, [...GLOBAL_HANDLERS, 'readystatechange', 'visibilitychange', 'freeze', 'resume', 'fullscreenchange', 'fullscreenerror', 'pointerlockchange', 'pointerlockerror']);
 class XMLDocument extends Document { constructor() { illegal(); } }
 idl(XMLDocument);
-oDefine(win, 'HTMLDocument', { value: Document, writable: true, configurable: true });
+oPut(win, 'HTMLDocument', Document, true, undefined, true);
 
 /** Is the page still being read by its parser? */
 const reading = (s) => s.view !== null && s.readyState === 'loading' && !s.opened;
@@ -497,8 +497,8 @@ const NodeFilter = { NodeFilter() { illegal(); } }.NodeFilter;
 for (const [k, v] of Object.entries({
   FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2, SHOW_TEXT: 4, SHOW_CDATA_SECTION: 8, SHOW_ENTITY_REFERENCE: 16,
   SHOW_ENTITY: 32, SHOW_PROCESSING_INSTRUCTION: 64, SHOW_COMMENT: 128, SHOW_DOCUMENT: 256, SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024, SHOW_NOTATION: 2048,
-})) oDefine(NodeFilter, k, { value: v, enumerable: true });
-oDefine(win, 'NodeFilter', { value: NodeFilter, writable: true, configurable: true });
+})) oPut(NodeFilter, k, v, undefined, true);
+oPut(win, 'NodeFilter', NodeFilter, true, undefined, true);
 
 function filterArg(v) {
   if (v === null || v === undefined) return null;

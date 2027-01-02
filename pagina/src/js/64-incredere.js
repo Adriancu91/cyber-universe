@@ -5,7 +5,7 @@
 
 const trustedClass = (name) => {
   const C = { [name]: class { constructor() { illegal(); } toString() { return trustedText(this, name); } toJSON() { return trustedText(this, name); } } }[name];
-  oDefine(C.prototype.toString, 'name', { value: 'toString', configurable: true });
+  oPut(C.prototype.toString, 'name', 'toString', undefined, undefined, true);
   return idl(C);
 };
 const trustedText = (o, name) => { const s = S(o); if (s.trusted !== name) throw new TypeError('Illegal invocation'); return s.data; };
@@ -16,7 +16,7 @@ const MAKES = { TrustedHTML: 'createHTML', TrustedScript: 'createScript', Truste
 class TrustedTypePolicy { constructor() { illegal(); } get name() { return S(this).name; } }
 for (const type in MAKES) {
   const k = MAKES[type];
-  oDefine(TrustedTypePolicy.prototype, k, { value: { [k](input, ...more) { if (arguments.length < 1) few(1, arguments.length); const t = str(input), v = policyValue(S(this), type, t, more, true); return makeTrusted(type, v === null || v === undefined ? '' : v); } }[k], writable: true, configurable: true });
+  oPut(TrustedTypePolicy.prototype, k, { [k](input, ...more) { if (arguments.length < 1) few(1, arguments.length); const t = str(input), v = policyValue(S(this), type, t, more, true); return makeTrusted(type, v === null || v === undefined ? '' : v); } }[k], true, undefined, true);
 }
 idl(TrustedTypePolicy);
 /** "Get Trusted Type policy value"; null = the function gave nothing (or is not there). */
@@ -156,7 +156,7 @@ let trustReady = false, placesReady = false;
 function installTrust() {
   if (trustReady || !placesReady || frame?.worker) return;
   trustReady = true;
-  const named = (d, k, f) => { oDefine(f, 'name', { value: d.name, configurable: true }); oDefine(f, 'length', { value: d.length, configurable: true }); return f; };
+  const named = (d, k, f) => { oPut(f, 'name', d.name, undefined, undefined, true); oPut(f, 'length', d.length, undefined, undefined, true); return f; };
   /** An attribute of an interface: `look(element)` = [type, place], or null. */
   const setter = (C, k, look, empty = true) => {
     const p = C.prototype, d = oGetDesc(p, k), was = d.set;

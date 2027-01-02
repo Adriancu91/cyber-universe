@@ -93,7 +93,7 @@ class EventCounts {
   values() { S(this); return countsOfEvents.values(); }
   forEach(callback, thisArg = undefined) { S(this); if (arguments.length < 1) few(1, arguments.length); if (typeof callback !== 'function') throw new TypeError('not a function'); for (const [k, v] of countsOfEvents) rApply(callback, thisArg, [v, k, this]); }
 }
-oDefine(EventCounts.prototype, Symbol.iterator, { value: EventCounts.prototype.entries, writable: true, configurable: true });
+oPut(EventCounts.prototype, Symbol.iterator, EventCounts.prototype.entries, true, undefined, true);
 
 // ---- Largest Contentful Paint
 

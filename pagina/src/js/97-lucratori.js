@@ -227,7 +227,7 @@ if (frame?.worker) {
   const { name } = frame;
   const fixed = { self: () => win, location: () => location, navigator: () => navigator, isSecureContext: () => frame.secure };
   for (const k in fixed) oDefine(win, k, { get: fixed[k], set: undefined, enumerable: true, configurable: true });
-  oDefine(win, 'name', { get: () => name, set(v) { oDefine(win, 'name', { value: v, writable: true, enumerable: true, configurable: true }); }, enumerable: true, configurable: true });
+  oDefine(win, 'name', { get: () => name, set(v) { oPut(win, 'name', v, true, true, true); }, enumerable: true, configurable: true });
   s.close = () => {
     if (s.closing) return;
     s.closing = true;
@@ -267,7 +267,7 @@ if (frame?.worker) {
     if (o) send(); else s.early.push(send);
   };
   s.early = [];
-  for (const k in functions) oDefine(win, k, { value: functions[k], writable: true, enumerable: true, configurable: true });
+  for (const k in functions) oPut(win, k, functions[k], true, true, true);
   let { outside } = s;
   // What the script sends while it runs for the first time leaves when the worker is known outside.
   oDefine(s, 'outside', { get: () => outside, set(v) { outside = v; for (const f of s.early.splice(0)) f(); } });

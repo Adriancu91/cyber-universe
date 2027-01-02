@@ -137,7 +137,7 @@ class CSSKeyframesRule extends CSSRule {
   deleteRule(k) { if (arguments.length < 1) few(1, arguments.length); const s = S(this), t = keyTexts(str(k)), i = s.rules.findLastIndex((r) => r.head === t); if (i >= 0) { const [r] = s.rules.splice(i, 1); r.sheet = null; r.parent = null; ruleTouched(s); } }
 }
 idl(CSSKeyframesRule);
-oDefine(CSSKeyframesRule.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+oPut(CSSKeyframesRule.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
 class CSSFontFaceRule extends CSSRule {}
 mixin([CSSFontFaceRule], styled);
 idl(CSSFontFaceRule);
@@ -245,7 +245,7 @@ class CSSFontFeatureValuesMap {
   values() { return S(this).map.values(); }
   forEach(callback, thisArg = undefined) { if (typeof callback !== 'function') throw new TypeError('not a function'); for (const [k, v] of S(this).map) callback.call(thisArg, v, k, this); }
 }
-oDefine(CSSFontFeatureValuesMap.prototype, Symbol.iterator, { value: CSSFontFeatureValuesMap.prototype.entries, writable: true, configurable: true });
+oPut(CSSFontFeatureValuesMap.prototype, Symbol.iterator, CSSFontFeatureValuesMap.prototype.entries, true, undefined, true);
 idl(CSSFontFeatureValuesMap);
 class CSSFontFeatureValuesRule extends CSSRule {
   get fontFamily() { return S(this).head.replace(/^@font-feature-values\s*/, ''); }
@@ -320,7 +320,7 @@ function importedSheet(s) {
 }
 class CSSRuleList { constructor() { illegal(); } get length() { return rulesIn(S(this).of).length; } item(i) { if (arguments.length < 1) few(1, arguments.length); return rulesIn(S(this).of)[i >>> 0]?.self ?? null; } }
 idl(CSSRuleList);
-oDefine(CSSRuleList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+oPut(CSSRuleList.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
 const rulesIn = (s) => (s.rules ??= s.late());
 const ruleListHandler = listHandler({ items: (s) => rulesIn(s.of).map((r) => r.self), at: (s, i) => rulesIn(s.of)[i]?.self, size: (s) => rulesIn(s.of).length });
 const keyframesHandler = { ...listHandler({ items: (s) => s.rules.map((r) => r.self), at: (s, i) => s.rules[i]?.self, size: (s) => s.rules.length }), set(t, k, v, r) { return /^\d+$/.test(String(k)) ? false : rSet(t, k, v); } };
@@ -592,7 +592,7 @@ class MediaList {
   toString() { return this.mediaText; }
 }
 idl(MediaList);
-oDefine(MediaList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+oPut(MediaList.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
 const mediaListHandler = listHandler({ items: (s) => s.list });
 const mediaSetter = { ...mediaListHandler, set(t, k, v, r) { if (k === 'mediaText') { t.mediaText = v; return true; } return mediaListHandler.set(t, k, v, r); } };
 const mediaList = (t, changed) => { const s = { list: splitMedia(t), changed }, o = brand(oCreate(MediaList.prototype), s); return brand(new Proxy(o, mediaSetter), s); };
@@ -656,7 +656,7 @@ function sheetOf(s) {
 }
 class StyleSheetList { constructor() { illegal(); } get length() { return sheetsOf(S(this)).length; } item(i) { if (arguments.length < 1) few(1, arguments.length); return sheetsOf(S(this))[i >>> 0] ?? null; } }
 idl(StyleSheetList);
-oDefine(StyleSheetList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+oPut(StyleSheetList.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
 const sheetsOf = (s) => hByTags(s.root.id, 'style link').map((id) => S(wrap(id))).filter((x) => x.ns === HTML || x.ns === SVG).map(sheetOf).filter(Boolean);
 const sheetListHandler = listHandler({ items: sheetsOf });
 const sheetMembers = {

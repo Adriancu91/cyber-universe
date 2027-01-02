@@ -9,7 +9,7 @@ class DOMStringList {
   contains(t) { if (arguments.length < 1) few(1, arguments.length); return S(this).items.includes(str(t)); }
 }
 idl(DOMStringList);
-oDefine(DOMStringList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+oPut(DOMStringList.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
 const stringListHandler = listHandler({ items: (s) => s.items });
 
 lazy('indexedDB IDBFactory IDBDatabase IDBObjectStore IDBIndex IDBTransaction IDBRequest IDBOpenDBRequest IDBCursor IDBCursorWithValue IDBKeyRange IDBRecord IDBVersionChangeEvent', () => {
@@ -23,7 +23,7 @@ const tagOf = (v) => Object.prototype.toString.call(v);
 const isBuffer = (v) => { const t = tagOf(v); return t === '[object ArrayBuffer]' || t === '[object SharedArrayBuffer]'; };
 /** "Convert a value to a key": null = invalid. An exception of a getter goes on to the caller. */
 /** `push`, whatever setters the page has put on the prototypes. */
-const append = (l, v) => oDefine(l, l.length, { value: v, writable: true, enumerable: true, configurable: true });
+const append = (l, v) => oPut(l, l.length, v, true, true, true);
 function toKey(v, seen = []) {
   if (typeof v === 'number') return v !== v ? null : { t: NUMBER_KEY, v: v === 0 ? 0 : v };
   if (typeof v === 'string') return { t: STRING_KEY, v };
@@ -139,7 +139,7 @@ function canInject(v, path) {
   return isObject(v);
 }
 function inject(v, path, key) {
-  const names = path.split('.'), last = names.pop(), put = (o, n, value) => oDefine(o, n, { value, writable: true, enumerable: true, configurable: true });
+  const names = path.split('.'), last = names.pop(), put = (o, n, value) => oPut(o, n, value, true, true, true);
   for (const n of names) { if (!Object.hasOwn(v, n)) put(v, n, {}); v = v[n]; }
   put(v, last, fromKey(key));
 }
@@ -196,7 +196,7 @@ function unpackValue(text) {
     if (p.i !== undefined) return BigInt(p.i);
     return made[p.o] ?? make(p.o);
   };
-  const members = (o, n, i) => { for (; i + 1 < n.length; i += 2) oDefine(o, n[i], { value: part(n[i + 1]), writable: true, enumerable: true, configurable: true }); return o; };
+  const members = (o, n, i) => { for (; i + 1 < n.length; i += 2) oPut(o, n[i], part(n[i + 1]), true, true, true); return o; };
   const make = (at) => {
     const n = nodes[at], keep = (o) => (made[at] = o);
     switch (n[0]) {
@@ -213,7 +213,7 @@ function unpackValue(text) {
       case 'Set': { const m = keep(new Set()); for (let i = 1; i < n.length; i++) m.add(part(n[i])); return m; }
       case 'Buffer': return keep(Uint8Array.fromBase64(n[1]).buffer);
       case 'View': return keep(new win[n[1]](part(n[2]), n[3], n[4]));
-      case 'Error': { const e = keep(new win[PLAIN_ERRORS.has(n[1]) ? n[1] : 'Error'](n[2])); if (n[3]) oDefine(e, 'cause', { value: part(n[3][0]), writable: true, configurable: true }); return e; }
+      case 'Error': { const e = keep(new win[PLAIN_ERRORS.has(n[1]) ? n[1] : 'Error'](n[2])); if (n[3]) oPut(e, 'cause', part(n[3][0]), true, undefined, true); return e; }
       default: return members(keep({}), n, 1);
     }
   };
@@ -687,8 +687,8 @@ class IDBIndex {
 for (const C of [IDBObjectStore, IDBIndex]) for (const k of oNames(Readable.prototype)) if (k !== 'constructor') {
   // Every interface has functions of its own.
   const f = Readable.prototype[k], own = { [k](...a) { return rApply(f, this, a); } }[k];
-  oDefine(own, 'length', { value: f.length, configurable: true });
-  oDefine(C.prototype, k, { value: own, writable: true, configurable: true });
+  oPut(own, 'length', f.length, undefined, undefined, true);
+  oPut(C.prototype, k, own, true, undefined, true);
 }
 idl(IDBObjectStore);
 idl(IDBIndex);

@@ -107,7 +107,7 @@ function idl(C, { constants, expose = true, name = C.name, unscopables } = {}) {
   if (unscopables) {
     const u = oCreate(null);
     for (const k of unscopables) u[k] = true;
-    oDefine(C.prototype, Symbol.unscopables, { value: u, configurable: true });
+    oPut(C.prototype, Symbol.unscopables, u, undefined, undefined, true);
   }
   if (expose) oPut(win, name, C, true, undefined, true);
   return C;

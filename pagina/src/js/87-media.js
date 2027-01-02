@@ -588,7 +588,7 @@ const cuesMoved = (t) => { if (t.m) { marchOn(t.m, true); mediaPlan(t.m); } };
 const cueItems = (s) => s.items(s.of), cueListHandler = listHandler({ items: cueItems });
 class TextTrackCueList { constructor() { illegal(); } get length() { return cueItems(S(this)).length; } getCueById(id) { if (arguments.length < 1) few(1, arguments.length); const t = str(id); return t === '' ? null : cueItems(S(this)).find((c) => S(c).name === t) ?? null; } }
 idl(TextTrackCueList);
-oDefine(TextTrackCueList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+oPut(TextTrackCueList.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
 const cueList = (of, items) => makeList(TextTrackCueList.prototype, cueListHandler, { of, items });
 
 /** The tracks in their order: those of `<track>` elements as they are in the page, then the others as they came. */
@@ -606,7 +606,7 @@ class TextTrackList extends EventTarget {
 }
 handlerAccessors(TextTrackList.prototype, ['change', 'addtrack', 'removetrack']);
 idl(TextTrackList);
-oDefine(TextTrackList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+oPut(TextTrackList.prototype, Symbol.iterator, Array.prototype.values, true, undefined, true);
 function tracksOf(m) {
   if (m.list === null) { makingList = m; const t = new TextTrackList(); m.list = brand(new Proxy(t, trackListHandler), S(t)); S(t).self = m.list; }
   return m.list;

@@ -521,6 +521,20 @@ fn memory_of_unused_nodes_and_frames() {
     assert!(p.page().count() < 200, "{} nodes are still here", p.page().count());
 }
 
+/// The realms of frames taken out in one script go while it runs (part 373); a closed document that a script still holds,
+/// or only a node of it, stays the same object, with what was put on it.
+#[test]
+fn closed_frames_go_at_once_unless_held() {
+    let mut p = open("<body><script>let doc3, p5, b7, late, d9;\
+        for (let i = 0; i < 60; i++) { const f = document.createElement('iframe'); document.body.append(f); const d = f.contentDocument; d.mark = i;\
+          if (i === 3) doc3 = d; if (i === 5) p5 = d.createElement('p'); if (i === 7) { b7 = d.body.appendChild(d.createElement('b')); b7.tag = 7; } if (i === 9) d9 = d;\
+          f.remove(); if (i === 9) { late = d9.createElement('i'); d9 = null; } }\
+        console.log(doc3.mark, doc3 === doc3.body.ownerDocument, p5.ownerDocument.mark, b7.ownerDocument.mark, b7.tag, b7.parentNode === b7.ownerDocument.body, late.ownerDocument.mark, doc3.defaultView);</script>");
+    assert_eq!(lines(&mut p), ["3 true 5 7 7 true 9 null"]);
+    let n = p.engine().realms_in_use();
+    assert!(n < 24, "{n} realms are still in use");
+}
+
 /// Import maps: bare names, whole folders, other rules for some modules; a blocked name.
 #[test]
 fn import_maps() {
