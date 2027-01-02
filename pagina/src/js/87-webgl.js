@@ -23,7 +23,7 @@ idl(WebGLObject);
 const CLASSES = KINDS.map((k) => { const n = `WebGL${k}`, X = { [n]: class extends WebGLObject { constructor() { illegal(); } } }[n]; idl(X); return X; });
 const plain = (name, keys) => {
   const X = { [name]: class { constructor() { illegal(); } } }[name];
-  for (const k of keys) oDefine(X.prototype, k, { ...oGetDesc({ get [k]() { return S(this)[k]; } }, k), enumerable: true, configurable: true });
+  for (const k of keys) oDefine(X.prototype, k, oGetDesc({ get [k]() { return S(this)[k]; } }, k));
   idl(X);
   return (s) => brand(oCreate(X.prototype), s);
 };

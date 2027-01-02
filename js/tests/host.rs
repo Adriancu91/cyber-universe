@@ -156,3 +156,39 @@ fn prelude_arrows_read_at_first_call() {
     assert_eq!(e.run_jobs(), Ok(()));
     assert_eq!(e.host().out, "bc true [object Object] false 3 4 5 1} 2} 2 1\nasync\n");
 }
+
+/// `put` of the prelude (part 370) defines what `Object.defineProperty` with the same descriptor would, an `undefined`
+/// flag being a missing field.
+#[test]
+fn prelude_put_is_define_property() {
+    let prelude = r#"(function (make) { 'use strict';
+        const out = [], show = (o, k) => JSON.stringify(Object.getOwnPropertyDescriptor(o, k));
+        const a = {}, b = {};
+        make.put(a, 'x', 1, true, undefined, true); Object.defineProperty(b, 'x', { value: 1, writable: true, configurable: true });
+        out.push(show(a, 'x'), show(a, 'x') === show(b, 'x'));
+        for (const o of [a, b]) Object.defineProperty(o, 'y', { get() { return 0; }, enumerable: true, configurable: true });
+        make.put(a, 'y', 2, true, undefined, true); Object.defineProperty(b, 'y', { value: 2, writable: true, configurable: true });
+        out.push(show(a, 'y'), show(a, 'y') === show(b, 'y'));
+        const s = Symbol('t');
+        make.put(a, s, 'n', undefined, undefined, 1);
+        out.push(show(a, s));
+        make.put(a, 7, 'seven', 0, 'yes', undefined);
+        out.push(show(a, '7'), Reflect.ownKeys(a).map(String).join());
+        Object.freeze(b);
+        try { make.put(b, 'z', 1); out.push('no'); } catch (e) { out.push(e instanceof TypeError); }
+        try { make.put(a, 'x', 3, true, false, false); make.put(a, 'x', 4, undefined, true); out.push('no'); } catch (e) { out.push(e instanceof TypeError, a.x); }
+        try { make.put(1, 'z', 1); out.push('no'); } catch (e) { out.push(e instanceof TypeError); }
+        globalThis.r = out.join('|'); })"#;
+    let mut e = Engine::new(Dom::default(), Limits::default());
+    let p = e.compile_prelude(prelude).expect("the prelude compiles");
+    e.set_prelude(&p);
+    e.run_prelude(&[]).expect("the prelude runs");
+    assert_eq!(e.eval_script("print(r)", "t.js"), Ok(()));
+    assert_eq!(
+        e.host().out,
+        "{\"value\":1,\"writable\":true,\"enumerable\":false,\"configurable\":true}|true|\
+         {\"value\":2,\"writable\":true,\"enumerable\":true,\"configurable\":true}|true|\
+         {\"value\":\"n\",\"writable\":false,\"enumerable\":false,\"configurable\":true}|\
+         {\"value\":\"seven\",\"writable\":false,\"enumerable\":true,\"configurable\":false}|7,x,y,Symbol(t)|true|true|3|true\n"
+    );
+}

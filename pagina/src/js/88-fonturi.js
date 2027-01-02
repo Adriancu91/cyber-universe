@@ -105,10 +105,10 @@ class FontFace {
   load() { const s = F(this); if (s.status === 'unloaded') bringFace(s); return s.loaded.promise; }
 }
 for (const k in FACE_PARTS) {
-  oDefine(FontFace.prototype, k, { ...oGetDesc({
+  oDefine(FontFace.prototype, k, oGetDesc({
     get [k]() { const s = F(this); return (s.rule ? declared(s, FACE_PARTS[k][0]) : s.parts[k]) || FACE_PARTS[k][1]; },
     set [k](v) { const s = F(this), t = facePart(k, str(v)); if (k === 'width' || k === 'stretch') s.parts.width = s.parts.stretch = t; if (s.rule) s.rule.self.style.setProperty(FACE_PARTS[k][0], t); else s.parts[k] = t; },
-  }, k), enumerable: true, configurable: true });
+  }, k));
 }
 idl(FontFace);
 const F = (o) => { const s = S(o); if (!s.face) throw new TypeError('Illegal invocation'); return s; };

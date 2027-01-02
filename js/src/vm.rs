@@ -8778,6 +8778,22 @@ pub fn waiting(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res
     Ok(Value::Obj(vm.new_array(out)))
 }
 
+/// `put(object, key, value, writable, enumerable, configurable)` of the prelude (part 370): what
+/// `Object.defineProperty(object, key, { value, writable, enumerable, configurable })` does, without the descriptor
+/// object. Each of the last three that is `undefined` is left out of the descriptor, as a missing field would be.
+pub fn put(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
+    let Some(o) = args.first().and_then(slot_obj) else { return vm.type_error("Object.defineProperty called on non-object") };
+    let k = vm.to_property_key(args.get(1).unwrap_or(&Value::Undefined))?;
+    let flag = |i: usize| match args.get(i) {
+        None | Some(Value::Undefined) => None,
+        Some(v) => Some(vm.to_boolean(v)),
+    };
+    let (writable, enumerable, configurable) = (flag(3), flag(4), flag(5));
+    let d = Desc { value: Some(args.get(2).cloned().unwrap_or(Value::Undefined)), writable, enumerable, configurable, get: None, set: None };
+    vm.define_or_throw(o, k, d)?;
+    Ok(Value::Obj(o))
+}
+
 /// `mix(target, source)`: gives `target` all own properties of `source`, as they are.
 pub fn mix(vm: &mut Vm, _t: Value, args: &[Value], _n: Option<ObjId>) -> Res<Value> {
     if let (Some(to), Some(from)) = (args.first().and_then(slot_obj), args.get(1).and_then(slot_obj)) {

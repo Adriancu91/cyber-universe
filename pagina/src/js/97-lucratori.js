@@ -209,7 +209,7 @@ if (frame?.worker) {
     get href() { S(this); return S(document).url; }
     toString() { return this.href; }
   }
-  for (const k of ['origin', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']) oDefine(WorkerLocation.prototype, k, { ...oGetDesc({ get [k]() { const u = S(this).parts; return u[k === 'origin' ? ORIGIN : URL_PARTS[k]]; } }, k), enumerable: true });
+  for (const k of ['origin', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']) oDefine(WorkerLocation.prototype, k, oGetDesc({ get [k]() { const u = S(this).parts; return u[k === 'origin' ? ORIGIN : URL_PARTS[k]]; } }, k));
   idl(WorkerLocation);
   class WorkerNavigator { constructor() { illegal(); } }
   for (const k of ['appCodeName', 'appName', 'appVersion', 'platform', 'product', 'userAgent', 'language', 'languages', 'onLine', 'hardwareConcurrency', 'permissions', 'locks', 'storage', 'serviceWorker', 'setAppBadge', 'clearAppBadge', 'globalPrivacyControl']) { const x = oGetDesc(Navigator.prototype, k); if (x) oDefine(WorkerNavigator.prototype, k, x); }

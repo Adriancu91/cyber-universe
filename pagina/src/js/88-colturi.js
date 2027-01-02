@@ -244,7 +244,7 @@ function pseudoPlace(s) {
   return { m: [1, 0, 0, 1, pieces[0][0], pieces[0][1]], edges: [four('margin'), four('border', '-width'), four('padding')], size: pieces[0].slice(2), pieces, flat: true };
 }
 // `event.pseudoTarget`: the pseudo-element that was hit, when the page engine says so; else null.
-oDefine(UIEvent.prototype, 'pseudoTarget', { ...oGetDesc({ get pseudoTarget() { return S(this).pseudoTarget ?? null; } }, 'pseudoTarget'), enumerable: true, configurable: true });
+oDefine(UIEvent.prototype, 'pseudoTarget', oGetDesc({ get pseudoTarget() { return S(this).pseudoTarget ?? null; } }, 'pseudoTarget'));
 
 // ---- where the layout put a box, without the moves of any `transform` (`offsetTop`, `offsetLeft`, `img.x`, `img.y`)
 

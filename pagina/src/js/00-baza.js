@@ -60,6 +60,8 @@ const hasTouch = hFull('touch') === true;
 const ELEMENT = 1, ATTRIBUTE = 2, TEXT = 3, CDATA = 4, PI = 7, COMMENT = 8, DOCUMENT = 9, DOCTYPE = 10, FRAGMENT = 11;
 
 const { create: oCreate, defineProperty: oDefine, getOwnPropertyDescriptor: oGetDesc, getOwnPropertyNames: oNames, setPrototypeOf: oSetProto } = Object;
+/** `oPut(o, k, v, writable, enumerable, configurable)` = `oDefine(o, k, { value: v, … })` without the descriptor object; an `undefined` flag is left out (part 370). */
+const oPut = newRealm.put;
 const { apply: rApply, ownKeys: rOwnKeys, get: rGet, set: rSet, has: rHas, construct: rConstruct } = Reflect;
 
 // ---- platform objects: the engine keeps their state, so scripts cannot see or fake it
@@ -94,12 +96,12 @@ const callbackOrNull = (v) => (typeof v === 'function' || (typeof v === 'object'
 /** Makes a class look like a Web IDL interface and puts it on the global object. */
 function idl(C, { constants, expose = true, name = C.name, unscopables } = {}) {
   newRealm.enumerable(C);
-  oDefine(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
+  oPut(C.prototype, Symbol.toStringTag, name, undefined, undefined, true);
   if (constants) {
     for (const key in constants) {
-      const d = { value: constants[key], enumerable: true };
-      oDefine(C, key, d);
-      oDefine(C.prototype, key, d);
+      const v = constants[key];
+      oPut(C, key, v, undefined, true, undefined);
+      oPut(C.prototype, key, v, undefined, true, undefined);
     }
   }
   if (unscopables) {
@@ -107,7 +109,7 @@ function idl(C, { constants, expose = true, name = C.name, unscopables } = {}) {
     for (const k of unscopables) u[k] = true;
     oDefine(C.prototype, Symbol.unscopables, { value: u, configurable: true });
   }
-  if (expose) oDefine(win, name, { value: C, writable: true, configurable: true });
+  if (expose) oPut(win, name, C, true, undefined, true);
   return C;
 }
 

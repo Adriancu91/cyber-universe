@@ -84,7 +84,7 @@ idl(TrustedTypePolicyFactory);
 let givenOptions = null;
 const isTrusted = (v, type) => branded(v) && S(v).trusted === type;
 const trustedTypes = brand(oCreate(TrustedTypePolicyFactory.prototype), { names: new Set(), main: null });
-oDefine(win, 'trustedTypes', { ...oGetDesc({ get trustedTypes() { return trustedTypes; } }, 'trustedTypes'), enumerable: true });
+oDefine(win, 'trustedTypes', oGetDesc({ get trustedTypes() { return trustedTypes; } }, 'trustedTypes'));
 
 // ---- what the policies of a document say
 

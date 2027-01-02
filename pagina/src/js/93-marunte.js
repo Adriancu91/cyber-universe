@@ -9,7 +9,7 @@ CONVERT.cookieItems = (v) => Object.freeze(Array.from(v, (x) => { const d = dict
 const CookieChangeEvent = secureOnly ? eventClass('CookieChangeEvent', Event, [['changed', 'cookieItems', null], ['deleted', 'cookieItems', null]]) : null;
 if (secureOnly) {
   const NO_COOKIES = Object.freeze([]);
-  for (const k of ['changed', 'deleted']) oDefine(CookieChangeEvent.prototype, k, { ...oGetDesc({ get [k]() { return (S(this)[k] ??= NO_COOKIES); } }, k), enumerable: true, configurable: true });
+  for (const k of ['changed', 'deleted']) oDefine(CookieChangeEvent.prototype, k, oGetDesc({ get [k]() { return (S(this)[k] ??= NO_COOKIES); } }, k));
 }
 const cookieState = { listeners: null, seen: null, planned: false };
 /** The cookies that this page may see, in their order: [{ name, value }]. */
@@ -118,7 +118,7 @@ if (secureOnly) {
   delete CookieStore.prototype.addEventListener;
   idl(CookieStore);
   cookieStore_ = brand(oCreate(CookieStore.prototype), cookieState);
-  oDefine(win, 'cookieStore', { ...oGetDesc({ get cookieStore() { cookieState.seen ??= cookiesNow(); return cookieStore_; } }, 'cookieStore'), enumerable: true, configurable: true });
+  oDefine(win, 'cookieStore', oGetDesc({ get cookieStore() { cookieState.seen ??= cookiesNow(); return cookieStore_; } }, 'cookieStore'));
 }
 
 // ---- scheduler: tasks by priority

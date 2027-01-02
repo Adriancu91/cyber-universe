@@ -524,7 +524,7 @@ if (X.services && (secureHere() || S(document).url.startsWith('about:')) && fram
       if (c.told) S(win).api.task(tell); else c.waiting.push(tell);
     },
   });
-  const place_ = (C) => oDefine(C.prototype, 'serviceWorker', { ...oGetDesc({ get serviceWorker() { S(this); if (!secureHere()) return undefined; if (!allows(S(document), 'allow-same-origin')) fail('SecurityError', 'A sandboxed document has no service workers'); return container; } }, 'serviceWorker'), enumerable: true, configurable: true });
+  const place_ = (C) => oDefine(C.prototype, 'serviceWorker', oGetDesc({ get serviceWorker() { S(this); if (!secureHere()) return undefined; if (!allows(S(document), 'allow-same-origin')) fail('SecurityError', 'A sandboxed document has no service workers'); return container; } }, 'serviceWorker'));
   if (secureHere()) place_(Navigator);
 
   // ---- inside a service worker

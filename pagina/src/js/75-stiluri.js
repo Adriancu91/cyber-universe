@@ -251,7 +251,7 @@ class CSSFontFeatureValuesRule extends CSSRule {
   get fontFamily() { return S(this).head.replace(/^@font-feature-values\s*/, ''); }
   set fontFamily(v) { const s = S(this), f = featureFamilies(str(v)); if (f !== null) s.head = `@font-feature-values ${f}`; }
 }
-for (const [, attr] of FEATURE_BLOCKS) oDefine(CSSFontFeatureValuesRule.prototype, attr, { ...oGetDesc({ get [attr]() { const s = S(this); return ((s.ffvMaps ??= {})[attr] ??= brand(oCreate(CSSFontFeatureValuesMap.prototype), { map: s.ffv.maps[attr] })); } }, attr), enumerable: true, configurable: true });
+for (const [, attr] of FEATURE_BLOCKS) oDefine(CSSFontFeatureValuesRule.prototype, attr, oGetDesc({ get [attr]() { const s = S(this); return ((s.ffvMaps ??= {})[attr] ??= brand(oCreate(CSSFontFeatureValuesMap.prototype), { map: s.ffv.maps[attr] })); } }, attr));
 idl(CSSFontFeatureValuesRule);
 // ---- `@view-transition` (CSS View Transitions 2, 3.1): a page opts in to transitions between its documents.
 class CSSViewTransitionRule extends CSSRule {

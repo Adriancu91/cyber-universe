@@ -271,7 +271,7 @@ class URLPattern {
   }
   get hasRegExpGroups() { const p = S(this).urlPattern; return PARTS.some((k) => p[k].own); }
 }
-for (const k of PARTS) oDefine(URLPattern.prototype, k, { ...oGetDesc({ get [k]() { return S(this).urlPattern[k].text; } }, k), enumerable: true, configurable: true });
+for (const k of PARTS) oDefine(URLPattern.prototype, k, oGetDesc({ get [k]() { return S(this).urlPattern[k].text; } }, k));
 idl(URLPattern);
 function match(s, input, baseURL) {
   const inputs = [], at = Object.fromEntries(PARTS.map((k) => [k, '']));

@@ -1836,7 +1836,7 @@ class ValidityState {
   constructor() { illegal(); }
   get valid() { return problems(S(this).el).length === 0; }
 }
-for (const f of FLAGS) oDefine(ValidityState.prototype, f, { ...oGetDesc({ get [f]() { return problems(S(this).el).includes(f); } }, f), enumerable: true, configurable: true });
+for (const f of FLAGS) oDefine(ValidityState.prototype, f, oGetDesc({ get [f]() { return problems(S(this).el).includes(f); } }, f));
 idl(ValidityState);
 const EMAIL = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
 /** A `required` list where nothing is chosen, or only its first line that says what to choose. */

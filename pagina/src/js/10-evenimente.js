@@ -138,7 +138,7 @@ function eventClass(name, Parent, members, extra = {}, options = {}) {
   for (const [key, conv] of options.quiet ?? []) { spec.keys.push(key); spec.convert[key] = CONVERT[conv]; }
   eventSpecs.set(C, spec);
   for (const [key] of members) {
-    oDefine(C.prototype, key, { ...oGetDesc(key === 'view' ? { get view() { return seenAs(S(this).view); } } : { get [key]() { return S(this)[key]; } }, key), enumerable: true, configurable: true });
+    oDefine(C.prototype, key, oGetDesc(key === 'view' ? { get view() { return seenAs(S(this).view); } } : { get [key]() { return S(this)[key]; } }, key));
   }
   for (const key of rOwnKeys(extra)) oDefine(C.prototype, key, { ...oGetDesc(extra, key), enumerable: true });
   return idl(C, { name, ...options });
@@ -160,12 +160,12 @@ const UIEvent = eventClass('UIEvent', Event, [['view', 'window', null], ['detail
   },
 });
 /** `which`: the key, or the button (1, 2, 3); for what the mouse only passes over, the button that is held. Many libraries go by it. */
-oDefine(UIEvent.prototype, 'which', { ...oGetDesc({ get which() {
+oDefine(UIEvent.prototype, 'which', oGetDesc({ get which() {
   const s = S(this);
   if (s.which || s.button === undefined) return s.which;
   // (A pointer says the button that has changed, -1 = none.)
   return s.trusted && !PRESSES.has(s.type) && s.pointerId === undefined ? (s.buttons & 1 ? 1 : s.buttons & 4 ? 2 : s.buttons & 2 ? 3 : 0) : s.button + 1;
-} }, 'which'), enumerable: true, configurable: true });
+} }, 'which'));
 const PRESSES = new Set(['mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'pointerdown', 'pointerup']);
 const MODIFIERS = [['ctrlKey', 'bool', false], ['shiftKey', 'bool', false], ['altKey', 'bool', false], ['metaKey', 'bool', false]];
 const EXTRA_MODIFIERS = new Map([['AltGraph', 'modifierAltGraph'], ['CapsLock', 'modifierCapsLock'], ['Fn', 'modifierFn'], ['FnLock', 'modifierFnLock'], ['Hyper', 'modifierHyper'],
@@ -324,7 +324,7 @@ oDefine(BeforeUnloadEvent.prototype, 'returnValue', {
 // (How the machine is held: nothing here can feel it, so the events never come by themselves.)
 const threeOf = (kind, keys) => {
   const C = { [kind]: class { constructor() { illegal(); } } }[kind];
-  for (const k of keys) oDefine(C.prototype, k, { ...oGetDesc({ get [k]() { return S(this)[k]; } }, k), enumerable: true, configurable: true });
+  for (const k of keys) oDefine(C.prototype, k, oGetDesc({ get [k]() { return S(this)[k]; } }, k));
   idl(C);
   return (v) => { if (v === null || v === undefined) return null; if (typeof v !== 'object') throw new TypeError('not an object'); const s = {}; for (const k of keys) s[k] = v[k] === undefined || v[k] === null ? null : CONVERT.double(v[k]); return brand(oCreate(C.prototype), s); };
 };

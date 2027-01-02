@@ -488,7 +488,7 @@ mixin([Path2D], PATHS);
 idl(Path2D);
 class TextMetrics { constructor() { illegal(); } }
 for (const k of ['width', 'actualBoundingBoxLeft', 'actualBoundingBoxRight', 'fontBoundingBoxAscent', 'fontBoundingBoxDescent', 'actualBoundingBoxAscent', 'actualBoundingBoxDescent', 'emHeightAscent', 'emHeightDescent', 'hangingBaseline', 'alphabeticBaseline', 'ideographicBaseline']) {
-  oDefine(TextMetrics.prototype, k, { ...oGetDesc({ get [k]() { return S(this)[k]; } }, k), enumerable: true, configurable: true });
+  oDefine(TextMetrics.prototype, k, oGetDesc({ get [k]() { return S(this)[k]; } }, k));
 }
 idl(TextMetrics);
 

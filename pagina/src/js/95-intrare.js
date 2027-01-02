@@ -16,7 +16,7 @@ class Touch {
   }
 }
 for (const k of ['identifier', 'target', 'clientX', 'clientY', 'screenX', 'screenY', 'pageX', 'pageY', 'radiusX', 'radiusY', 'rotationAngle', 'force', 'altitudeAngle', 'azimuthAngle', 'touchType']) {
-  oDefine(Touch.prototype, k, { ...oGetDesc({ get [k]() { return S(this)[k]; } }, k), enumerable: true, configurable: true });
+  oDefine(Touch.prototype, k, oGetDesc({ get [k]() { return S(this)[k]; } }, k));
 }
 idl(Touch);
 class TouchList {
@@ -41,7 +41,7 @@ function touchesFor(s, list, k, at) {
   return made;
 }
 for (const k of ['touches', 'targetTouches', 'changedTouches']) {
-  oDefine(TouchEvent.prototype, k, { ...oGetDesc({ get [k]() { const s = S(this); return touchesFor(s, (s[k] ??= CONVERT.touches([])), k, this.currentTarget); } }, k), enumerable: true, configurable: true });
+  oDefine(TouchEvent.prototype, k, oGetDesc({ get [k]() { const s = S(this); return touchesFor(s, (s[k] ??= CONVERT.touches([])), k, this.currentTarget); } }, k));
 }
 if (hasTouch) EVENT_INTERFACES.touchevent = TouchEvent;
 // (Sites take a page for one of a phone when these are there: only with a screen that feels fingers.)

@@ -69,7 +69,7 @@ class PerformanceResourceTiming extends PerformanceEntry {
 }
 const TIMING_NAMES = ['initiatorType', 'deliveryType', 'nextHopProtocol', 'workerStart', 'workerRouterEvaluationStart', 'workerCacheLookupStart', 'workerMatchedRouterSource', 'workerFinalRouterSource', 'redirectStart', 'redirectEnd', 'fetchStart', 'domainLookupStart', 'domainLookupEnd', 'connectStart', 'connectEnd', 'secureConnectionStart', 'requestStart', 'finalResponseHeadersStart',
   'firstInterimResponseStart', 'responseStart', 'responseEnd', 'transferSize', 'encodedBodySize', 'decodedBodySize', 'responseStatus', 'renderBlockingStatus', 'contentType', 'contentEncoding'];
-for (const k of TIMING_NAMES) oDefine(PerformanceResourceTiming.prototype, k, { ...oGetDesc({ get [k]() { return S(this).parts[k] ?? (k.endsWith('RouterSource') ? '' : 0); } }, k), enumerable: true, configurable: true });
+for (const k of TIMING_NAMES) oDefine(PerformanceResourceTiming.prototype, k, oGetDesc({ get [k]() { return S(this).parts[k] ?? (k.endsWith('RouterSource') ? '' : 0); } }, k));
 idl(PerformanceResourceTiming);
 const NAVIGATION_NAMES = ['unloadEventStart', 'unloadEventEnd', 'domInteractive', 'domContentLoadedEventStart', 'domContentLoadedEventEnd', 'domComplete', 'loadEventStart', 'loadEventEnd', 'activationStart', 'criticalCHRestart'];
 class PerformanceNavigationTiming extends PerformanceResourceTiming {
@@ -78,7 +78,7 @@ class PerformanceNavigationTiming extends PerformanceResourceTiming {
   get redirectCount() { return S(this).nav.redirectCount; }
   get notRestoredReasons() { S(this); return null; }
 }
-for (const k of NAVIGATION_NAMES) oDefine(PerformanceNavigationTiming.prototype, k, { ...oGetDesc({ get [k]() { return S(this).nav[k] ?? 0; } }, k), enumerable: true, configurable: true });
+for (const k of NAVIGATION_NAMES) oDefine(PerformanceNavigationTiming.prototype, k, oGetDesc({ get [k]() { return S(this).nav[k] ?? 0; } }, k));
 class PerformanceServerTiming {
   constructor() { illegal(); }
   get name() { return S(this).name; } get duration() { return S(this).time; } get description() { return S(this).text; }
@@ -189,7 +189,7 @@ class PerformanceTiming {
 }
 /** A time of `performance.timing`, from the beginning of the page; undefined = it has not been. */
 const timeNamed = (k) => (k === 'navigationStart' ? 0 : pageTimes()[k] ?? (navigationEntry && S(navigationEntry).parts[k]) ?? undefined);
-for (const k of TIMING_ATTRIBUTES) oDefine(PerformanceTiming.prototype, k, { ...oGetDesc({ get [k]() { S(this); const v = timeNamed(k); return v || (v !== undefined && !MAYBE_TIMES.has(k)) || ALWAYS_TIMES.has(k) ? Math.floor(startTime + (v ?? 0)) : 0; } }, k), enumerable: true, configurable: true });
+for (const k of TIMING_ATTRIBUTES) oDefine(PerformanceTiming.prototype, k, oGetDesc({ get [k]() { S(this); const v = timeNamed(k); return v || (v !== undefined && !MAYBE_TIMES.has(k)) || ALWAYS_TIMES.has(k) ? Math.floor(startTime + (v ?? 0)) : 0; } }, k));
 class PerformanceNavigation {
   constructor() { illegal(); }
   get type() { S(this); return { navigate: 0, reload: 1, back_forward: 2 }[pageTimes().type] ?? 0; }

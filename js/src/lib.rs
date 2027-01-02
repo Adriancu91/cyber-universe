@@ -335,12 +335,12 @@ impl<H: Host> Engine<H> {
     /// Runs the prelude here: its function is called with `make_realm` and `args`. `make_realm.checkpoint()` empties
     /// the job queue at once; `make_realm.script(text, global, address, line)` runs a Script in the realm of `global`;
     /// `make_realm.release(global)` says that this realm is not needed any more; the others are tools for the
-    /// prelude: see `vm::unused`, `lazy_names`, `outer_object`, `watch_object`, `set_site`, `set_guard`, `enumerable`, `mix`, `brand`, `state`, `branded`. `make_realm(...more)` makes a new
+    /// prelude: see `vm::unused`, `lazy_names`, `outer_object`, `watch_object`, `set_site`, `set_guard`, `enumerable`, `mix`, `put`, `brand`, `state`, `branded`. `make_realm(...more)` makes a new
     /// realm, runs the prelude there as `f(make_realm, ...more)` and returns what that returns.
     pub fn run_prelude(&mut self, args: &[HostValue]) -> Result<HostValue, JsError> {
         let maker = value::Value::Obj(self.vm.make_native("", 0, vm::make_realm, false));
         self.vm.tracks_rejections = true;
-        let tools: [(&str, u32, vm::NativeTool); 36] = [
+        let tools: [(&str, u32, vm::NativeTool); 37] = [
             ("parses", 1, vm::parses),
             ("checkpoint", 0, vm::checkpoint),
             ("here", 0, vm::here),
@@ -368,6 +368,7 @@ impl<H: Host> Engine<H> {
             ("unused", 3, vm::unused),
             ("enumerable", 1, vm::enumerable),
             ("mix", 2, vm::mix),
+            ("put", 6, vm::put),
             ("brand", 2, vm::brand),
             ("tail", 2, vm::tail),
             ("state", 1, vm::state),

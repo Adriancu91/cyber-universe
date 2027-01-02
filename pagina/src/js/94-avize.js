@@ -87,7 +87,7 @@ lazy('Notification', () => {
     get data() { const s = S(this); if (!('data' in s)) s.data = receiveMessage(s.n.data).data; return s.data; }
     close() { const { n } = S(this); closeNotice(n); }
   }
-  for (const k of NOTICE_PARTS) oDefine(Notification.prototype, k, { ...oGetDesc({ get [k]() { return S(this).n[k]; } }, k), enumerable: true, configurable: true });
+  for (const k of NOTICE_PARTS) oDefine(Notification.prototype, k, oGetDesc({ get [k]() { return S(this).n[k]; } }, k));
   if (!frame?.worker) newRealm.mix(Notification, {
     requestPermission(deprecatedCallback = undefined) {
       const say = (p) => { const now = p === 'prompt' ? 'default' : p; if (typeof deprecatedCallback === 'function') deprecatedCallback(now); return now; };

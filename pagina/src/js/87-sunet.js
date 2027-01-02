@@ -210,7 +210,7 @@ function channelOptions(o, d) {
   if (d.channelInterpretation !== undefined) { word(d.channelInterpretation, SPREADS); o.channelInterpretation = d.channelInterpretation; }
 }
 /** Puts getters for the parameters on a class. */
-function paramsOn(X, names) { for (const k of names) oDefine(X.prototype, k, { ...oGetDesc({ get [k]() { return N_(this).params[k]; } }, k), enumerable: true, configurable: true }); }
+function paramsOn(X, names) { for (const k of names) oDefine(X.prototype, k, oGetDesc({ get [k]() { return N_(this).params[k]; } }, k)); }
 const firstValue = (s, name, v) => { if (v !== undefined) s.params[name].value = single(v); };
 const set = (s, what, v) => hSound(s.ctx.cid, 'set', s.n, what, v);
 
@@ -437,7 +437,7 @@ class PannerNode extends AudioNode {
   setOrientation(x, y, z) { if (arguments.length < 3) few(3, arguments.length); setAll(N_(this), PLACES.slice(3), [x, y, z]); }
 }
 const setAll = (s, names, v) => { const n = v.map(single); n.forEach((x, i) => { s.params[names[i]].value = x; }); };
-for (const k in PANNER) oDefine(PannerNode.prototype, k, { ...oGetDesc({ get [k]() { return N_(this).numbers[k]; }, set [k](v) { const s = N_(this), n = real(v); PANNER[k][1]?.(n); s.numbers[k] = n; set(s, k, n); } }, k), enumerable: true, configurable: true });
+for (const k in PANNER) oDefine(PannerNode.prototype, k, oGetDesc({ get [k]() { return N_(this).numbers[k]; }, set [k](v) { const s = N_(this), n = real(v); PANNER[k][1]?.(n); s.numbers[k] = n; set(s, k, n); } }, k));
 paramsOn(PannerNode, PLACES); idl(PannerNode);
 
 const EARS = ['positionX', 'positionY', 'positionZ', 'forwardX', 'forwardY', 'forwardZ', 'upX', 'upY', 'upZ'];
@@ -447,7 +447,7 @@ class AudioListener {
   setOrientation(x, y, z, xUp, yUp, zUp) { if (arguments.length < 6) few(6, arguments.length); setAll(L_(this), EARS.slice(3), [x, y, z, xUp, yUp, zUp]); }
 }
 const L_ = (o) => { const s = S(o); if (!s.listener) throw new TypeError('Illegal invocation'); return s; };
-for (const k of EARS) oDefine(AudioListener.prototype, k, { ...oGetDesc({ get [k]() { return L_(this).params[k]; } }, k), enumerable: true, configurable: true });
+for (const k of EARS) oDefine(AudioListener.prototype, k, oGetDesc({ get [k]() { return L_(this).params[k]; } }, k));
 idl(AudioListener);
 
 // ---- the sources
