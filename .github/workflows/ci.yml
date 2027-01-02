@@ -167,7 +167,10 @@ jobs:
     needs: hotarare
     if: needs.hotarare.outputs.ruleaza == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    # P6-767: 150 -> 250 min. CI run 53275083042 (7a1f0ec): `teste-1` = the single scenario `-513-adunare-8` was cut at
+    # 147 min by this limit (about 120 min in the green runs the same day; its own limit is 14400 s = 240 min), so the
+    # scenario's limit now fires first, with the test's message.
+    timeout-minutes: 250
     # P6-414: the parts come from tools/shard.py --matrice: official = teste-1..40 + stick (as before), history = istoric-1..N.
     strategy:
       fail-fast: false
