@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-768**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-769**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -14,6 +14,7 @@ Reguli:
 ---
 
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
+- [x] **P6-768** (PREDAREA `e25-revizie-os` trecerea 95, RO95-1) `timeout-minutes` al jobului `build-and-test` 250 → 290: ceasul scenariului pornește abia după pregătire și construirea nucleului (~17 min, mai mult pe o mașină lentă), deci la 250 jobul tot putea tăia `teste-1` / `teste-2` înaintea mesajului scenariului; diff-ul revizorului neschimbat; proba revizorului 6 / 6 → 0 / 6. Plan: `docs/plans/P6-768.md`.
 - [x] **P6-767** (CI pe `main`: rularea 53275083042 pe `7a1f0ec` oprită, `teste-1` tăiată la 147 min de limita jobului în mijlocul lui `kronos-gpu-antrenare-513-adunare-8`, ~120 min în rulările verzi de azi) `timeout-minutes` al jobului `build-and-test` 150 → 250, ca limita scenariului (240 min) să vină prima, cu mesajul testului; nimic altceva schimbat. Plan: `docs/plans/P6-767.md`.
 - [x] **P6-766** (PREDAREA Navigator 98, hub `888a5b33b`) `cyber_js` (unealta `put` a preludiului, 37 de unelte, un test nou) + preludiul `cyber_pagina` (19 fișiere `src/js/*.js`) la octet; `js` 86 + `pagina` 260 de teste verzi, test262 48 954 / 48 974, construirea pentru nucleu merge, QEMU `web` TRECE (86). Plan: `docs/plans/P6-766.md`.
 - [x] **P6-765** (PREDAREA `e25-revizie-os` trecerea 92, RO92-1, mărunt) o redenumire `.part` → nume tăiată de curent pe stick (model de 0 octeți sau sumă de 0 octeți, `.part` pe veci) se reface la începutul lui `copy` (`heal`, diff-ul revizorului neschimbat); QEMU `antrenare-model-pe-stick-taiat` (nou: stick-ul pregătit cu două tăieri; PICĂ fără reparație) + 5 scenarii vechi TREC. Plan: `docs/plans/P6-765.md`.
