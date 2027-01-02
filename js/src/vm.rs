@@ -650,7 +650,8 @@ impl Vm {
         }
         let callable = self.cur_realm != 0 && o.is_callable();
         let id = if let Some(i) = self.free_objects.pop() {
-            self.objects[i as usize] = Some(o);
+            // The slot is empty: written without dropping what was there (part 369).
+            fill_empty(&mut self.objects[i as usize], o);
             ObjId(i)
         } else {
             self.objects.push(Some(o));
@@ -815,17 +816,23 @@ impl Vm {
         }
         if let Some(i) = self.free_envs.pop() {
             if let Some(Some(e)) = self.envs.get_mut(i as usize) {
-                // Its slots were emptied when it was given back; the memory is used again.
-                e.slots.resize(n as usize, Value::Undefined);
+                // Its slots were emptied when it was given back; the memory is used again (set one by one, part 369).
+                e.slots.clear();
+                e.slots.reserve(n as usize);
+                for _ in 0..n {
+                    e.slots.push(Value::Undefined);
+                }
                 e.parent = parent;
                 e.scope = scope;
                 e.free = false;
                 return EnvId(i);
             }
-            self.envs[i as usize] = Some(Env { parent, slots: vec![Value::Undefined; n as usize], scope, with_obj: None, extra: Vec::new(), free: false });
-            return EnvId(i);
+            if let Some(slot) = self.envs.get_mut(i as usize) {
+                fill_empty(slot, Env { parent, slots: undefined_slots(n), scope, with_obj: None, extra: Vec::new(), free: false });
+                return EnvId(i);
+            }
         }
-        self.envs.push(Some(Env { parent, slots: vec![Value::Undefined; n as usize], scope, with_obj: None, extra: Vec::new(), free: false }));
+        self.envs.push(Some(Env { parent, slots: undefined_slots(n), scope, with_obj: None, extra: Vec::new(), free: false }));
         EnvId((self.envs.len() - 1) as u32)
     }
 
@@ -9436,4 +9443,24 @@ fn is_global_ref(v: Option<&Value>, global: ObjId) -> bool {
         Some(Value::Bool(true)) => true,
         _ => false,
     }
+}
+
+/// Puts `v` in a slot that should be empty; an empty slot has nothing to drop (part 369).
+#[inline(always)]
+fn fill_empty<T>(slot: &mut Option<T>, v: T) {
+    if slot.is_none() {
+        slot.get_or_insert(v);
+    } else {
+        *slot = Some(v);
+    }
+}
+
+/// `n` slots holding `undefined`, set one by one (no `clone` per slot, part 369).
+#[inline]
+fn undefined_slots(n: u32) -> Vec<Value> {
+    let mut v = Vec::with_capacity(n as usize);
+    for _ in 0..n {
+        v.push(Value::Undefined);
+    }
+    v
 }

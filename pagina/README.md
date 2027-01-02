@@ -332,6 +332,11 @@ Model de urmat: `src/arbore.rs` (arborele de probă) și `examples/pagina.rs`.
 - Locurile din `@keyframes` pot fi scrise cu `calc()` (`calc(10%)`, `entry calc(10%)`).
 - `cyber_js` **nu s-a schimbat** în sesiunea asta.
 
+### Sesiunea 100 (2 ian 2027)
+- **Schimbat doar `cyber_js`** (preludiul și puntea `cyber_pagina` neschimbate), un lot păstrat (partea 369): `src/vm.rs` (`Vm::alloc`: locul gol dat de colector umplut fără aruncare și fără copie, prin `fill_empty`; `Vm::alloc_env`: locurile mediului păstrat puse pe rând, cu loc cerut o dată, iar mediile noi prin `undefined_slots`); un test nou în `tests/eval.rs` (`function_environments_used_again_start_fresh`).
+- **Mai repede, la fel de văzut din JavaScript** (pe pagina cu multe lumi, în `callgrind`: **6,0185 → 5,9916 miliarde** de instrucțiuni, **−0,45 %**; pe ceas nu mai încet): un obiect sau un mediu nou nu mai face pași degeaba.
+- **De știut pentru gazdă:** nimic nou de legat.
+
 ### Sesiunea 99 (1 ian 2027)
 - **Schimbat doar `cyber_js`** (preludiul și puntea `cyber_pagina` neschimbate), un lot păstrat (partea 368), două scoase (366, 367): `src/vm.rs` (`run_simple`, `Op::PushEnv`: locurile mediului păstrat puse pe rând, fără `Vec::resize`); un test nou în `tests/eval.rs` (`block_environments_used_again_start_fresh`).
 - **Mai repede, la fel de văzut din JavaScript** (pe pagina cu multe lumi, în `callgrind`: **6,0283 → 6,0188 miliarde** de instrucțiuni, **−0,16 %**; pe ceas în zgomot): la intrarea într-un bloc cu `let` / `const` proprii, locurile mediului luat din nou se pun cu `undefined` pe rând, fără copiile lui `clone`.

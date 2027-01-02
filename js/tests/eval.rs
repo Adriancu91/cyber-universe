@@ -1010,3 +1010,21 @@ fn block_environments_used_again_start_fresh() {
     "#);
     assert_eq!(out.trim_end(), "true true kept? ReferenceError 0 true true kept? ReferenceError 1 true true kept? ReferenceError 2");
 }
+
+#[test]
+fn function_environments_used_again_start_fresh() {
+    // Part 369: a function's environment taken back and given to a call with more (or fewer) slots starts empty;
+    // objects made in slots the collector freed are whole.
+    let out = run(r#"
+        const seen = [];
+        function small(v) { var a; seen.push(a === undefined); a = v; return a; }
+        function big(v) { var a, b, c, d, e, f, g, h; seen.push([a, b, c, d, e, f, g, h].every((x) => x === undefined)); a = b = c = d = e = f = g = h = v; return h; }
+        for (let i = 0; i < 3; i++) { small(i); big(i); small(i); }
+        let objs = [];
+        for (let i = 0; i < 20000; i++) { objs.push({ i, s: 'x' + i }); if (objs.length > 50) objs = []; }
+        const o = { p: 1 };
+        seen.push(Object.keys(o).join(), objs.every((x, k) => typeof x.i === 'number' && x.s === 'x' + x.i));
+        print(seen.join(' '));
+    "#);
+    assert_eq!(out.trim_end(), "true true true true true true true true true p true");
+}
