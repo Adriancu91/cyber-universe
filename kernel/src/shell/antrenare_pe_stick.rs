@@ -262,18 +262,32 @@ fn recorded(to: &str, name: &str) -> Option<String> {
 
 /// P6-762: writes `<to>.sha256` after the copy was read back whole; never over an existing file. The text to add to the
 /// verdict row (empty when written; a failure does not undo the copy, it only means the next run compares whole).
+/// RO91-1 (e25-revizie-os T91): the sum goes to `<to>.sha256.part` first and gets its real name only when written whole,
+/// as the model does; a failure removes that own `.part`, so a broken `.sha256` (never written over later) is not left.
 fn record(to: &str, name: &str, sha: &str) -> String {
     let path = format!("{}.sha256", to);
     if fs::kind(&path).is_ok() {
-        return format!("; {}.sha256 exista deja, nu scriu peste el", name);
+        // RO91-1: a foreign `.sha256` that is not this copy's sum is said, so `sha256sum -c` failing on it is not a surprise.
+        let warn = if recorded(to, name).as_deref() == Some(sha) { "" } else { " (ATENTIE: nu e suma acestei copii)" };
+        return format!("; {}.sha256 exista deja, nu scriu peste el{}", name, warn);
+    }
+    let part = format!("{}.part", path);
+    if fs::kind(&part).is_ok() {
+        let _ = fs::remove(&part); // own, left by a cut
     }
     let line = sum_line(sha, name);
-    let done = fs::create(&path, Kind::File)
-        .and_then(|_| fs::write(&path, 0, line.as_bytes()))
+    let done = fs::create(&part, Kind::File)
+        .and_then(|_| fs::write(&part, 0, line.as_bytes()))
         .and_then(|w| if w == line.len() { Ok(()) } else { Err(fs::FsError::NoSpace) })
+        .and_then(|_| fs::flush("/usb"))
+        .and_then(|_| fs::rename(&part, &path))
         .and_then(|_| fs::flush("/usb"));
     match done {
         Ok(()) => format!("; suma in {}.sha256", name),
-        Err(e) => format!("; suma nescrisa ({}.sha256: {})", name, e.message()),
+        Err(e) => {
+            let _ = fs::remove(&part);
+            let _ = fs::flush("/usb");
+            format!("; suma nescrisa ({}.sha256: {})", name, e.message())
+        }
     }
 }
