@@ -1,0 +1,5 @@
+# lista de test P6-770 (scenariul auto-punte): puntea Claude trebuie sa mearga IN TIMPUL listei (noptile de antrenare),
+# nu abia dupa ea; releul de proba cere `stare` cat asteapta randul 1
+ceas 5
+asteapta-test 40
+uptime

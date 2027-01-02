@@ -34,6 +34,7 @@ def main():
         key = f.read().strip()
     hold = int(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[3] == "--tine" else None
     deed = sys.argv[4] if len(sys.argv) > 4 and sys.argv[3] == "--fapta" else None
+    listed = len(sys.argv) > 3 and sys.argv[3] == "--lista"
     log = open(sys.argv[2], "w", buffering=1)
     problems = []
 
@@ -130,6 +131,9 @@ def main():
         return
     if deed is not None:
         power(Os, key, deed, check, log, problems)
+        return
+    if listed:
+        during_list(Os, key, check, log, problems)
         return
 
     # 1. Another OS holds the place.
@@ -398,6 +402,33 @@ def held(Os, key, seconds, check, log, problems):
     check(time.time() < end, f"OS-ul inchide singur la capatul timpului ({pings} ping-uri dupa ultima cerere)")
     check(time.time() - began >= seconds - 10, f"legatura a tinut {time.time() - began:.0f} s din {seconds}")
     log.write("PUNTE-TINE: TOATE VERIFICARILE AU TRECUT\n" if not problems else f"PUNTE-TINE: {len(problems)} verificari esuate\n")
+
+
+def during_list(Os, key, check, log, problems):
+    """--lista (P6-770, the `auto-punte` scenario): the OS calls while its automatic list runs; `stare` says so, `scrie` is
+    refused (the list holds the machine), and at the list's end the OS restarts, which ends the link."""
+    link = Os()
+    check(link.prove(key), "dovada OS-ului e buna")
+    status, _ = link.http({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": OLD, "capabilities": {}, "clientInfo": {"name": "proba", "version": "1"}}})
+    check(status == 200, "initialize")
+    bad, t = link.tool("stare")
+    check(not bad and "lista automata: ruleaza" in t[0], f"stare in timpul listei: {t[0][-200:] if t else t}")
+    bad, t = link.tool("scrie", cale="/disk/punte/lista.txt", text="nu trebuie scris\n")
+    check(bad and "placa lucreaza" in t[0], f"scrie in timpul listei refuzat: {t[0][:80] if t else t}")
+    bad, t = link.tool("listeaza", cale="/disk/raport")
+    check(not bad, "listeaza merge in timpul listei")
+    log.write("PUNTE-LISTA: TOATE VERIFICARILE AU TRECUT\n" if not problems else f"PUNTE-LISTA: {len(problems)} verificari esuate\n")
+    # Answer the pings until the OS restarts at the list's end.
+    end = time.time() + 120
+    while time.time() < end:
+        try:
+            line = link.line(10)
+        except (socket.timeout, TimeoutError, OSError):
+            line = None
+        if line is None:
+            break
+        if line == b"ping":
+            link.conn.sendall(b"pong\n")
 
 
 def power(Os, key, deed, check, log, problems):

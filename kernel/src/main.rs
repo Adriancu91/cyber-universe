@@ -199,6 +199,9 @@ extern "C" fn kernel_main() -> ! {
             if revenire::auto_update("/usb") {
                 power::reboot(None); // `/usb/actualizare-automata`: a new version was put in place
             }
+            // P6-770 (C-221 (C)): the Claude bridge before the list, the resumed job and the resumed live session: each of
+            // them holds this thread until its end (a night of training), so after them the bridge never started.
+            start_bridge_at_boot();
             // P6-130 (C-159 step 3): a live session that asked for the restart (`actualizeaza`) goes on here.
             let resumed_from_list = shell::live::resume_if_asked();
             shell::lucrare::resume_if_present(); // P6-140: a long job cut off (power, hang) goes on from its next step
@@ -219,9 +222,6 @@ extern "C" fn kernel_main() -> ! {
                 net::remote::start_if_asked(); // P6-49: `remote.porneste` next to the key = the remote console at boot
             }
             net::telecomanda_releu::start_at_boot(); // P6-492: `telecomanda.releu` on the stick = the remote screen's relay
-            if servicii::enabled("punte") {
-                net::punte::start_at_boot(); // P6-577 (C-206 p. 1): `punte.cheie` + `telecomanda.releu` = the Claude bridge at boot
-            }
             if servicii::enabled("hub") {
                 shell::hubcmd::start_if_asked(); // P6-64: `/usb/hub/la-pornire` = run Adrian's commands from the hub
             }
@@ -268,6 +268,14 @@ fn run_desktop(args: &[&str]) -> bool {
             false
         }
     }
+}
+
+/// P6-577 / P6-770: the Claude bridge at boot (`punte.cheie` + `telecomanda.releu`, not turned off in Setari > Pornire), started
+/// before anything that holds the boot thread (the automatic list, a resumed job); the bridge's own guards keep it to reading,
+/// `coada-opreste` and `opreste-urgent` while they run. The test `auto-punte` calls the same function before its list.
+#[cfg_attr(all(feature = "qemu-test", not(feature = "test-auto-punte")), allow(dead_code))]
+fn start_bridge_at_boot() -> bool {
+    servicii::enabled("punte") && net::punte::start_at_boot()
 }
 
 /// Settings saved by the Settings app that the kernel applies at start-up (the keyboard layout).
@@ -834,6 +842,8 @@ fn run_tests() -> ! {
             shell::lucrare::resume_if_present();
             #[cfg(feature = "test-auto-agent")]
             test_auto_agent_setup();
+            #[cfg(feature = "test-auto-punte")]
+            test_auto_punte_setup();
             shell::auto::run_if_present();
         }
         serial_println!("TASTATURA: astept taste");
@@ -5436,7 +5446,7 @@ fn test_web() {
 
 /// Adds the test root (tls/tests/data, its private key is public) to /etc/certs, under the name the programs look
 /// for (its subject id). Only test builds do this.
-#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-punte", feature = "test-punte-tine", feature = "test-punte-putere", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide", feature = "test-email-deschide-capcane", feature = "test-email-clic-capcane", feature = "test-email-agrafa", feature = "test-email-proba"))]
+#[cfg(any(feature = "test-https", feature = "test-https-nucleu", feature = "test-telecomanda-releu", feature = "test-punte", feature = "test-punte-tine", feature = "test-punte-putere", feature = "test-web", feature = "test-navigator", feature = "test-navigator-stil", feature = "test-navigator-n1", feature = "test-navigator-n2", feature = "test-claude", feature = "test-claude-app", feature = "test-claude-tools", feature = "test-update", feature = "test-magazin", feature = "test-ghpush", feature = "test-urgenta", feature = "test-agent", feature = "test-auto-agent", feature = "test-auto-punte", feature = "test-git-retea", feature = "test-claude-git", feature = "test-email", feature = "test-email-fereastra", feature = "test-email-dosare", feature = "test-email-noi", feature = "test-email-mutare", feature = "test-email-necitite", feature = "test-email-redirectionare", feature = "test-email-conturi", feature = "test-email-agenda", feature = "test-email-ciorne", feature = "test-email-semnatura", feature = "test-email-ciorne-cont", feature = "test-email-stea", feature = "test-email-filtru", feature = "test-email-alese", feature = "test-email-alese-refuz", feature = "test-email-fisiere", feature = "test-email-fisiere-capcane", feature = "test-email-deschide", feature = "test-email-deschide-capcane", feature = "test-email-clic-capcane", feature = "test-email-agrafa", feature = "test-email-proba"))]
 fn add_test_root() {
     let root: &[u8] = include_bytes!("../../tls/tests/data/root.der");
     let subject = cyber_crypto::x509::Cert::parse(root).expect("test: radacina de test").subject;
@@ -5609,6 +5619,17 @@ fn test_agent() {
 /// P6-206 (C-166 step 3): before the list of scenario `auto-agent` runs: the network, the test root, and GitHub pointed
 /// at its imitation (tools/ghpush-test-server.py). The key, the token and agent.setari (the API imitation) are on the
 /// test disk (tests/disk/auto-agent/), as they would be on the stick.
+/// P6-770 (C-221 (C)): the bridge is started by the boot's own function before the list (`tests/disk/auto-punte`); the harness
+/// relay (`punte-test.py --lista`) asks `stare` while the list runs and wants `scrie` refused; at the list's end the OS restarts.
+#[cfg(feature = "test-auto-punte")]
+fn test_auto_punte_setup() {
+    assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
+    add_test_root();
+    assert!(fs::kind("/disk/auto/teste.txt").is_ok(), "test: auto-punte: lista lipseste de pe disc");
+    assert!(start_bridge_at_boot(), "test: auto-punte: cheia si adresa trebuiau gasite inaintea listei");
+    info!("test: auto-punte: puntea ceruta inaintea listei");
+}
+
 #[cfg(feature = "test-auto-agent")]
 fn test_auto_agent_setup() {
     assert!(net::wait_ready(5000), "test: DHCP nu a dat nicio adresa");
