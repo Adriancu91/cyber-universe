@@ -6,7 +6,7 @@ Reguli:
 - `[ ]` de făcut · `[~]` în lucru · `[x]` gata · `BLOCAT` = vezi `BLOCKERS.md` · „așteaptă” = depinde de altcineva.
 - **Următoarea sarcină = primul rând liber din „Coada”**, de sus în jos (C-191: coada unică a proiectului).
   Un rând care așteaptă pe altcineva (Adrian, placa, alt proiect) nu e de lucru; treci la următorul.
-- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-770**), scrii planul în
+- Când iei un rând din Coadă: îi dai un ID nou `P6-NNN` (următorul liber: **P6-772**), scrii planul în
   `docs/plans/P6-NNN.md` (format: `docs/plans/README.md`) și treci ID-ul pe rând. Gata → `[x]` + o propoziție.
 - O comandă nouă din hub (C-NNN, `stare: nou`) intră aici ca rând nou, cu ID și plan, pe locul cerut de ea.
 - Sarcinile terminate rămân aici cel mult 2 săptămâni; apoi se mută în arhivă (`docs/arhiva/<data>/`), cu un rând de trimitere.
@@ -14,6 +14,7 @@ Reguli:
 ---
 
 ## Coada (C-191, ordinea din `sedinta/2026-12-08/PLAN.md` §7.1)
+- [x] **P6-771** (CI roșu pe `main`, rularea 53321236576, `teste-19`) `email-deschide` pica din cauza unei curse, nu a OS-ului: editorul (alt proces) scrie uneori `editor: deschis …` înaintea rândului e-mailului, iar lista în ordine a testului aluneca; textul editorului scos din lista scenariului (deschiderea rămâne dovedită de rândul e-mailului și de testul din OS); QEMU `email-deschide` (×3), `email-deschide-capcane` TREC. Plan: `docs/plans/P6-771.md`.
 - [x] **P6-770** (C-221 (C), nota laboratorului 1 ian 07:05: „OS-ul nu s-a mai legat de releu din 24 dec”) cauza: lista automată de pe stick (toate nopțile de antrenare) ținea firul pornirii până la capătul ei și repornea, iar puntea Claude pornea abia după ea, deci niciodată în timpul unei liste; acum puntea pornește înaintea listei, a lucrării reluate și a sesiunii live (aceleași condiții: cheia + adresa, nu în modul musafir, neoprită în Setări), cu gărzile ei de „placa lucrează” (doar citire, `coada-opreste`, `opreste-urgent`); QEMU `auto-punte` (nou: `stare` în timpul listei = „lista automata: ruleaza”, `scrie` refuzat), `punte`, `auto-agent-scurt` TREC. Plan: `docs/plans/P6-770.md`.
 - [x] **P6-769** (PREDAREA Navigator 99, hub `a0607d1b7`) `cyber_js` (colectorul încearcă în trecere grupurile documentelor închise, `groups`, `realms_in_use`, `Host::dead_groups`) + `cyber_pagina` (puntea `dead_groups` / `closed_groups`, 41 de fișiere ale preludiului, un test nou) la octet, 49 de fișiere; `js` 86 + `pagina` 261 de teste verzi, test262 48 954 / 48 974, construirea pentru nucleu merge, QEMU `web` TRECE (86). Plan: `docs/plans/P6-769.md`.
 - [x] **P6-768** (PREDAREA `e25-revizie-os` trecerea 95, RO95-1) `timeout-minutes` al jobului `build-and-test` 250 → 290: ceasul scenariului pornește abia după pregătire și construirea nucleului (~17 min, mai mult pe o mașină lentă), deci la 250 jobul tot putea tăia `teste-1` / `teste-2` înaintea mesajului scenariului; diff-ul revizorului neschimbat; proba revizorului 6 / 6 → 0 / 6. Plan: `docs/plans/P6-768.md`.
