@@ -155,6 +155,8 @@ pub fn unattended() -> bool {
 pub fn run_if_present() {
     let list = format!("{}/teste.txt", DIR);
     let Ok(bytes) = fs::read_all(&list) else { return };
+    // RO97-1 (hub e25-revizie-os T97): the list holds the machine from here to `close_list`, not only between its rows.
+    LIST_OPEN.store(true, Ordering::Release);
     let marker = format!("{}/in-lucru.txt", DIR);
     let stamp = date_stamp();
     let text = String::from_utf8_lossy(&bytes).into_owned();
@@ -551,6 +553,13 @@ pub fn run_if_present() {
         ran += 1;
     }
     LIST_LOOP.store(false, Ordering::Release);
+    // P6-772 (RO97-1), test builds only: the time after the last row made long (as `agent veghe`'s last turn can be), so
+    // the harness relay can ask for a restart while the list is still open (`auto-punte-deschisa`).
+    #[cfg(feature = "test-auto-punte-deschisa")]
+    {
+        say("auto: test: lista inca deschisa dupa ultimul rand (30 s)\n");
+        crate::sched::sleep_ms(30_000);
+    }
     super::urgenta::stop_limits();
     out.add(&heap_line("la sfarsitul listei"));
     watch_stop(&mut out);
@@ -1251,6 +1260,16 @@ pub fn list_in_loop() -> bool {
     LIST_LOOP.load(Ordering::Acquire)
 }
 
+/// RO97-1 (hub e25-revizie-os T97): from the list read at boot to its close (renamed, marker removed): also the time before
+/// its first row (rows left on the stick, the marker) and after its last (`agent veghe`'s last turn, the report, the queue's
+/// verdict). Not the `telecomanda <minute>` / `ramai` time after it: the list is closed then.
+static LIST_OPEN: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// RO97-1: whether the automatic list read at boot is still open (see [`LIST_OPEN`]).
+pub fn list_open() -> bool {
+    LIST_OPEN.load(Ordering::Acquire)
+}
+
 /// P6-463 (C-200): the emergency stop closes a list that is still on the stick (a cut list must not run or resume by
 /// itself at the next boot in the OS): the line in its report, the list renamed, the marker removed. Nothing when no
 /// list is there.
@@ -1285,6 +1304,7 @@ fn close_list(list: &str, marker: &str, stamp: &str) {
     let _ = fs::remove(marker);
     let _ = fs::flush(DIR);
     crate::info!("auto: {}", fs::flush_all());
+    LIST_OPEN.store(false, Ordering::Release);
 }
 
 /// P6-109 (C-159): a live session in the list pushes the safety clock to at least `ms` from now while it works

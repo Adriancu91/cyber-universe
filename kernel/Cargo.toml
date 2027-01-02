@@ -314,6 +314,8 @@ test-auto = ["test-shell"]
 # P6-206 (C-166): the automatic list starts `agent veghe` in the background (imitations of the API and of GitHub).
 test-auto-agent = ["test-auto"]
 test-auto-punte = ["test-auto"]
+# P6-772 (RO97-1): the list stays open 30 s after its last row (like `agent veghe`'s last turn); the bridge must refuse a restart.
+test-auto-punte-deschisa = ["test-auto-punte"]
 # P6-23: program permissions (secret files, visible paths, promises) checked by /bin/cat and `hello drepturi`.
 test-rights = ["qemu-test"]
 # P6-19: /bin/kronos-calcul (gpu-compute on every processor) started by the kernel test.

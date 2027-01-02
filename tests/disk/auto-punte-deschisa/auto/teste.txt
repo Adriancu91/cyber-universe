@@ -1,0 +1,5 @@
+# lista de test P6-772 (RO97-1, scenariul auto-punte-deschisa): dupa ultimul rand lista mai e deschisa 30 s (in nucleul de
+# test); releul de proba cere atunci `reporneste` si trebuie refuzat, apoi lista se inchide cu REZULTAT-ul ei
+ceas 5
+asteapta-test 15
+uptime

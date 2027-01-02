@@ -484,7 +484,7 @@ impl Host for Machine {
     }
 
     fn busy(&self) -> bool {
-        telecomanda::board_running() || auto::list_in_loop() || crate::shell::coada_lista::bridge_list() || lucrare::running_job().is_some()
+        telecomanda::board_running() || auto::list_in_loop() || auto::list_open() || crate::shell::coada_lista::bridge_list() || lucrare::running_job().is_some()
     }
 
     fn is_secret(&self, lower: &str) -> bool {
@@ -493,7 +493,13 @@ impl Host for Machine {
 
     fn status(&self) -> String {
         let mut s = telecomanda::state_line();
-        s.push_str(if auto::list_in_loop() || crate::shell::coada_lista::bridge_list() { "\nlista automata: ruleaza" } else { "\nlista automata: nu ruleaza" });
+        s.push_str(if auto::list_in_loop() || crate::shell::coada_lista::bridge_list() {
+            "\nlista automata: ruleaza"
+        } else if auto::list_open() {
+            "\nlista automata: se deschide sau se inchide (raportul, agentul veghe); apoi repornirea"
+        } else {
+            "\nlista automata: nu ruleaza"
+        });
         if let Some(job) = lucrare::running_job() {
             s.push_str(&format!("\nlucrare in curs: {}", job));
         }

@@ -35,6 +35,7 @@ def main():
     hold = int(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[3] == "--tine" else None
     deed = sys.argv[4] if len(sys.argv) > 4 and sys.argv[3] == "--fapta" else None
     listed = len(sys.argv) > 3 and sys.argv[3] == "--lista"
+    opened = len(sys.argv) > 3 and sys.argv[3] == "--deschisa"
     log = open(sys.argv[2], "w", buffering=1)
     problems = []
 
@@ -134,6 +135,9 @@ def main():
         return
     if listed:
         during_list(Os, key, check, log, problems)
+        return
+    if opened:
+        list_open(Os, key, check, log, problems)
         return
 
     # 1. Another OS holds the place.
@@ -419,6 +423,43 @@ def during_list(Os, key, check, log, problems):
     check(not bad, "listeaza merge in timpul listei")
     log.write("PUNTE-LISTA: TOATE VERIFICARILE AU TRECUT\n" if not problems else f"PUNTE-LISTA: {len(problems)} verificari esuate\n")
     # Answer the pings until the OS restarts at the list's end.
+    end = time.time() + 120
+    while time.time() < end:
+        try:
+            line = link.line(10)
+        except (socket.timeout, TimeoutError, OSError):
+            line = None
+        if line is None:
+            break
+        if line == b"ping":
+            link.conn.sendall(b"pong\n")
+
+
+def list_open(Os, key, check, log, problems):
+    """--deschisa (P6-772, RO97-1, the `auto-punte-deschisa` scenario): after the list's last row and before its report and
+    close (the test build keeps it open 30 s there) `stare` says so and `reporneste` / `opreste-calculatorul` are refused;
+    then the list closes with its REZULTAT and the OS restarts by itself."""
+    link = Os()
+    check(link.prove(key), "dovada OS-ului e buna")
+    status, _ = link.http({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": OLD, "capabilities": {}, "clientInfo": {"name": "proba", "version": "1"}}})
+    check(status == 200, "initialize")
+    bad, t = link.tool("stare")
+    check(not bad and "lista automata: ruleaza" in t[0], f"stare in timpul randului: {t[0][-200:] if t else t}")
+    # Below the OS's 30 calls a minute: one `stare` every 3 s until the rows are over.
+    seen, end = None, time.time() + 90
+    while time.time() < end:
+        time.sleep(3)
+        bad, t = link.tool("stare")
+        if bad or not t:
+            break
+        if "lista automata: ruleaza" not in t[0]:
+            seen = t[0]
+            break
+    check(seen is not None and "lista automata: se deschide sau se inchide" in seen, f"stare dupa ultimul rand, lista deschisa: {seen[-200:] if seen else seen}")
+    for name in ("reporneste", "opreste-calculatorul"):
+        bad, t = link.tool(name)
+        check(bad and "placa lucreaza" in t[0], f"cat lista e deschisa, {name} nu: {t[0][:120] if t else t}")
+    log.write("PUNTE-DESCHISA: TOATE VERIFICARILE AU TRECUT\n" if not problems else f"PUNTE-DESCHISA: {len(problems)} verificari esuate\n")
     end = time.time() + 120
     while time.time() < end:
         try:
