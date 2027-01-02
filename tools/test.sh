@@ -169,6 +169,10 @@ while IFS='|' read -r name features ending expects screenshot qextra; do
         if [[ -d "$extra" ]]; then
             MTOOLS_SKIP_CHECK=1 mcopy -o -s -i "$STICK_IMG@@1M" "$extra"/* ::/
         fi
+        # P6-765: tools/stick-<scenario>.sh (if it exists) shapes the fresh stick before QEMU starts (e.g. a cut rename).
+        if [[ -x "$ROOT/tools/stick-$name.sh" ]]; then
+            "$ROOT/tools/stick-$name.sh" "$STICK_IMG" || echo "[test] stick-$name.sh a esuat"
+        fi
         # P6-423: put in front, so a `keys=` at the end (cut off below with everything after it) does not take it away.
         qextra=" -device qemu-xhci -drive if=none,id=stk,format=raw,snapshot=off,file=$STICK_IMG -device usb-storage,drive=stk $qextra"
     fi

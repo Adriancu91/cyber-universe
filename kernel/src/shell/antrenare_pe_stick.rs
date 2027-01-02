@@ -166,6 +166,8 @@ fn copy(name: &str) -> Result<String, String> {
     let e = |what: &str, x: fs::FsError| format!("{}: {}", what, x.message());
     let (from, to) = (format!("{}/{}", SOURCE, name), format!("{}/{}", DEST, name));
     let size = fs::size(&from).map_err(|x| e(&from, x))?;
+    heal(&to);
+    heal(&format!("{}.sha256", to));
     if let Ok(there) = fs::size(&to) {
         // P6-742: comparing an old model with its copy reads both whole (~1 min per 500 MiB): say it as it goes.
         super::auto::progress(&format!("{}: {}: e deja pe stick un fisier cu acest nume ({} MiB); il compar cu cel de pe disc", P, name, there >> 20));
@@ -236,6 +238,18 @@ fn copy(name: &str) -> Result<String, String> {
         if crate::drivers::usb::storage::big_writes() { 64 } else { 4 },
         record(&to, name, &sha)
     ))
+}
+
+/// RO92-1 (e25-revizie-os T92): a rename `<to>.part` -> `<to>` cut in the middle (`fat32::rename`) leaves one file under
+/// both names, the new one maybe still with size 0. The `.part` was written whole, flushed (and, for a model, read back)
+/// before the rename, so the name `<to>` goes and the rename is done again, as `bucati::recover` does. Nothing changes when
+/// the two are not one file (a foreign file keeps its name; a `.part` of a write cut earlier is removed later, as today).
+fn heal(to: &str) {
+    let part = format!("{}.part", to);
+    if fs::kind(&part).is_ok() && fs::kind(to).is_ok() && matches!(fs::drop_name_if_shared(to, &part), Ok(true)) {
+        let _ = fs::rename(&part, to);
+        let _ = fs::flush("/usb");
+    }
 }
 
 /// P6-762: the `.sha256` line for `name` (`sha256sum` form, one line).
